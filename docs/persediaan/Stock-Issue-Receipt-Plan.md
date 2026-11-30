@@ -159,7 +159,9 @@ sisi penerima**, dan dokumen penerima dibuat dari salinan itu.
 | SR-6 | Nilai BSTB Pengeluaran dipilih Unit di Production Issue saat Kirim; Stock Receipt hanya menerima (mengubah P304) | Ya — arahan user 27/11/2026 |
 | SR-7 | Aturan nilai melekat pada tujuan: Rata-rata, Dari sumber, Nol, Diketik (§3.3) | Ya — arahan user 27/11/2026 |
 | SI-4 | Cermin di Stock Issue: Pengeluaran Lain-lain | Nanti, bila diminta. Pemusnahan dan Sampel sudah menutup kebutuhan sekarang |
-| PR-1 | Production Receipt di sisi produksi mengikuti pola yang sama (Unit *Buat* dari Stock Issue yang menunggu, bukan lahir saat Kirim) | Ditunda. Unit bekerja dari Workspace, dan tombol Terima di tab Masuk sudah seperti itu bagi pengguna |
+| PR-1 | Production Receipt di sisi produksi mengikuti pola yang sama (Unit *Buat* dari Stock Issue yang menunggu, bukan lahir saat Kirim) | Ditunda. Unit bekerja dari Workspace, dan tombol Terima di tab Masuk sudah seperti itu bagi pengguna. **Dibangun oleh P345**: kiriman menunggu di `connect_log_stock_issue`, Unit membuat Production Receipt dari sana |
+
+> **Sesudah P341–P345 (`Connector-Plan.md`):** `log_stock_receipt_inbox(_line)` berganti nama menjadi `connect_prd_issue(_line)`, salinan yang dimiliki ERP; Stock Receipt menyebutnya lewat `connect_prd_issue_id`, dan Terima-nya menulis `connect_log_stock_receipt` di Produksi. Kata *inbox* di bawah ini berarti tabel itu.
 
 ## 7. Langkah bangun (selesai, P340)
 

@@ -25,6 +25,7 @@ Dua draf yang belum di-commit juga sudah dipindah dan belum didaftar: `penjualan
 | [Value-Naming-Plan.md](umum/Value-Naming-Plan.md) | Penyeragaman nama kolom nilai |
 | [Connector-Plan.md](umum/Connector-Plan.md) | Tabel `connect_` ERP ↔ Produksi (P341) |
 | [DB-Consistency-Review.md](umum/DB-Consistency-Review.md) | Review konsistensi nama dan struktur DB |
+| [Connector-Table-Review.md](umum/Connector-Table-Review.md) | Lembar review tabel per tabel konektor (langkah 8) |
 
 ## Penjualan
 

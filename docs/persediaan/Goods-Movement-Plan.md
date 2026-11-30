@@ -267,6 +267,8 @@ Pesan memakai **kode dan nomor**, tidak pernah id.
 
 **Tabel replika (P319, user 24/11/2026).** Saat database dipisah, dokumen pengirim (misalnya Stock Issue) diport ke tabel replika dengan menunya sendiri di sisi penerima, dan dokumen penerima (misalnya Production Receipt) dibuat dari data replika itu, sehingga keduanya tetap tersambung. Ini cara kerja nanti: DBML dan cara menulisnya tetap satu skema seperti sekarang, tanpa tabel replika.
 
+> **Diubah oleh P341–P353 (`Connector-Plan.md`).** Tabel replika dibuat sekarang, bernama `connect_` + tabel sumber, dimiliki penerima dan ditulis di transaksi pengirim selama masih satu database: `connect_log_stock_issue(_line)` dan `connect_prd_receipt` (ERP ↔ Produksi untuk Stock Issue), `connect_prd_issue(_line)` dan `connect_log_stock_receipt` (Produksi ↔ ERP untuk Production Issue), `connect_prd_posting(_move, _cost)` menggantikan `prd_cost_entry` (`ProductionPosted`), `connect_prd_usage` untuk penanda pakai, dan tiga belas salinan master plus `connect_acc_fiscal_period`. Production Receipt dan Stock Receipt dibuat lewat *Buat* dari kiriman yang menunggu, tidak lahir sendiri. Pesan di `handover.ts` tetap menjadi jalurnya; outbox / inbox dan percobaan ulang (§7.2) baru diperlukan saat database benar-benar dipisah.
+
 ### 7.2 Cara kirim
 
 - **Outbox dan inbox** di tiap database. Pesan ditulis dalam transaksi yang sama dengan buku; pengirim mencoba ulang; inbox unik per id pesan dan diproses dalam satu transaksi dengan bukunya. Urutan per dokumen dijaga, antar dokumen tidak perlu.
@@ -279,7 +281,7 @@ Pesan memakai **kode dan nomor**, tidak pernah id.
 | --- | --- | --- |
 | Nilai stok, jurnal, WIP di GL | ERP | |
 | Nilai per No. Stok di dalam produksi | **Produksi menghitung**, ERP menjurnal totalnya | Pembagian nilai grading dan kotak butuh buku bucket. Menghitungnya di ERP berarti ERP menyalin seluruh buku produksi |
-| No. Stok | Tiap database punya register sendiri, dikenali dari nomor | ERP menerbitkan nomor pembelian; Produksi menerbitkan `<induk>-<n>` dan `KTK-…`. ERP menolak nomor ketikan berbentuk keduanya agar tidak bentrok |
+| No. Stok | Satu register dalam dua salinan (P346): `log_stock_tracking` (ERP) dan `prd_tracking` (Produksi), id sama | ERP menomori di bawah 1.000.000.000, Produksi mulai dari sana; trigger menyalin baris milik masing-masing ke sisi lain, sehingga nomor ganda ditolak oleh kunci unik di tiap sisi |
 | No. Partai, No. Job, Kerja, silsilah | Produksi | Telusur dari ERP membuka halaman Produksi |
 | Routing, Unit, Standard Cost | ERP | P254 |
 

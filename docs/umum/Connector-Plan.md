@@ -173,10 +173,10 @@ Dimasukkan atas permintaan user lewat sesi *Penanganan item sebelum dan sesudah 
 
 Setiap butir: migrasi + DBML + reconcile + tes, `Produksi Walet (Real).md` dan `Claude-ERP.md` §12 diperbarui di commit yang sama.
 
-### Langkah 8 — penutup
-- `Produksi Walet (Real).md`, `Goods-Movement-Plan.md` §7 dan `Stock-Issue-Receipt-Plan.md` disesuaikan dengan konektor; `DB-Consistency-Review.md` ditandai yang selesai.
-- Review tabel per tabel bersama user (bahasa dan kolom yang verbose).
-- Pemeriksaan layar: Workspace › Penerimaan → Buat Production Receipt → Terima; ERP Stock Receipt dari kiriman produksi; menu Master ERP.
+### Langkah 8 — penutup (sebagian selesai 01/12/2026)
+- **Selesai:** `Goods-Movement-Plan.md` §7 dan `Stock-Issue-Receipt-Plan.md` diberi catatan konektor; `DB-Consistency-Review.md` §5 menandai yang selesai; `Produksi Walet (Real).md` W157 ditandai dibangun (P353).
+- **Selesai:** pemeriksaan layar lokal (data `db:seed-walet-ledger`): Workspace UGH › Penerimaan → Buat Production Receipt → Simpan & Terima (Stock Issue menjadi Diterima); BSTB Pengeluaran dari Stand By UPW → kartu *Menunggu Diterima* di Stock Receipt → Buat → Terima dengan journal Dr Persediaan / Cr WIP (Production Issue menjadi Diterima); menu Master ERP hanya-lihat. `db:reconcile` 116 cek sesudahnya. Tercatat: tombol di tab Penerimaan berbunyi *Terima* padahal membuka form *Buat*; kolom Gram baris Stock Issue kosong (C6).
+- **Menunggu user:** review tabel per tabel di `Connector-Table-Review.md` (37 tabel); temuan yang disetujui menjadi satu migrasi rename.
 
 ### Catatan dan *shortcut* yang tercatat di kode
 - No. Stok: id < 1.000.000.000 milik ERP, ≥ 1.000.000.000 milik Produksi; kedua register sama baris per baris (P346). Saat database dipisah, trigger menjadi outbox.
