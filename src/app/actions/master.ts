@@ -16,7 +16,6 @@ import { openCashBankBook } from "@/lib/erp/cash-bank";
 import { BASE_CURRENCY_LABEL, isBaseCurrency } from "@/lib/erp/currency";
 import { fiscalYearShape, parseYear } from "@/lib/erp/fiscal";
 import {
-  optionsFor,
   CASH_BANK_SUBCATEGORY,
   accountDescendants,
   accountUsage,
@@ -57,6 +56,7 @@ import {
   writeRoutingCollections,
   writeUnitCollections,
   checkUnitCollections,
+  activeRoutingClash,
 } from "@/lib/erp/production-master";
 import type { Prisma } from "@/generated/prisma/client";
 import { paymentTermDaysError, withholdingRateError } from "@/lib/erp/reference-rules";
@@ -383,10 +383,6 @@ async function validate(
     })) {
       errors[k] ??= v;
     }
-  }
-  if (entity.key === "prd_line" && values.variance_account_id) {
-    const accepted = await optionsFor("acc_account", "costOfSalesAccount");
-    if (!accepted.some((o) => o.id === Number(values.variance_account_id))) errors.variance_account_id ??= "Pilih account kelompok Harga Pokok Penjualan yang bisa diposting.";
   }
   if (entity.key === "m_partner" && (applies.has("default_term_id") || applies.has("purchase_term_id"))) {
     for (const [k, v] of Object.entries(await checkPartnerSalesDefaults(values, currentId))) {
@@ -790,6 +786,12 @@ export async function toggleStatus(
   const guard = await authorize(entity.key, nextActive ? "activate" : "deactivate");
   if (!guard.ok) return { ok: false, message: guard.denial.errors._form };
   const actor = guard.actor;
+
+  // One active routing per line, and one active segment before the partai (P347).
+  if (entity.key === "prd_routing" && nextActive) {
+    const clash = await activeRoutingClash((row.line_id as number | null) ?? null, id);
+    if (clash) return { ok: false, message: clash };
+  }
 
   // The Gudang Transit stays active while System Default names it (P300).
   if (entity.key === "ref_warehouse" && !nextActive) {

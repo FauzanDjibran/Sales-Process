@@ -143,7 +143,7 @@ Data tidak direset: baris lama dibawa (K7 tidak perlu dijalankan). Tabel `connec
 - **Laporan produksi** (Kartu Produksi, Telusur) berhenti membaca register ERP (*shortcut* `suppliersOfNos` di production-report.ts): pemasok dan nomor Receipt Note dibawa di `connect_log_stock_issue_line` (kolom `supplier_name`, `source_no`), posisi stok dan pengiriman ke customer tidak lagi ditampilkan di Produksi atau dibuka di ERP.
 - Uji batas modul: kode produksi tidak menyebut delegate ERP selain `connect*`, dan kode ERP tidak menyebut `prd*` (kecuali pembaca konektor milik ERP).
 
-### Langkah 7 — Produksi 1 / Produksi 2 (P347, W157; disetujui, belum dibangun)
+### Langkah 7 — Produksi 1 / Produksi 2 (P347, W157) ✅ dibangun 01/12/2026 (P353)
 
 Dimasukkan atas permintaan user lewat sesi *Penanganan item sebelum dan sesudah partai* (01/12/2026). Ditempatkan
 **sebelum penutup**, karena mengubah tabel produksi yang akan direview (`prd_routing`, `prd_line`, `prd_job`,

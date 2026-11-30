@@ -82,20 +82,25 @@ async function stillOffered(routingId: number | null, unit: UnitInfo): Promise<b
   return (await prisma.prdRoutingStep.count({ where: { routing_id: routingId, unit_id: unit.id } })) > 0;
 }
 
-/** A line may have several routings; the segment before the partai is one (P227). */
-async function segmentClash(lineId: number | null, routingId: number | null): Promise<string | null> {
-  if (lineId) return null;
+/**
+ * One active routing per line, and one active segment before the partai (P347): a changed flow is a
+ * new routing, the old one deactivated first; partai already running keep theirs. Older versions stay.
+ */
+export async function activeRoutingClash(lineId: number | null, routingId: number | null): Promise<string | null> {
   const other = await prisma.prdRouting.findFirst({
-    where: { line_id: null, ...(routingId ? { id: { not: routingId } } : {}) },
+    where: { line_id: lineId, status: "Active", ...(routingId ? { id: { not: routingId } } : {}) },
     select: { routing_label: true },
   });
-  return other ? `Segmen sebelum partai sudah ada: ${other.routing_label}.` : null;
+  if (!other) return null;
+  return lineId
+    ? `Line ini sudah punya routing aktif: ${other.routing_label}. Nonaktifkan dulu routing itu.`
+    : `Segmen sebelum partai yang aktif: ${other.routing_label}. Nonaktifkan dulu segmen itu.`;
 }
 
-/** The last Unit of the segment before the partai, where every line's routing takes over. */
-export async function segmentEnd(): Promise<RouteUnit | null> {
+/** The last Unit of the segment before the partai, where every line's routing takes over: the same Unit in every version (P347). */
+export async function segmentEnd(exceptRoutingId: number | null = null): Promise<RouteUnit | null> {
   const step = await prisma.prdRoutingStep.findFirst({
-    where: { routing: { line_id: null } },
+    where: { routing: { line_id: null, status: "Active", ...(exceptRoutingId ? { id: { not: exceptRoutingId } } : {}) } },
     orderBy: { seq: "desc" },
     select: { unit: { select: { id: true, workstation_id: true, steps: { select: { process: true } } } } },
   });
@@ -146,11 +151,11 @@ export async function checkRoutingCollections(
   if (!problems.length) {
     const hasLine = Number(values.line_id) > 0;
     // shortcut: a segment saved after its lines is not rechecked against them; a used one is locked anyway.
-    problems.push(...stepRuleErrors(clean.steps, hasLine, (id) => units.get(id), hasLine ? await segmentEnd() : null));
+    problems.push(...stepRuleErrors(clean.steps, hasLine, (id) => units.get(id), await segmentEnd(hasLine ? null : routingId)));
   }
   const errors: Record<string, string> = problems.length ? { [STEPS_KEY]: problems.join(" ") } : {};
-  const clash = await segmentClash(Number(values.line_id) || null, routingId);
-  if (clash) errors.line_id = clash;
+  const clash = values.status === "Inactive" ? null : await activeRoutingClash(Number(values.line_id) || null, routingId);
+  if (clash) errors.status = clash;
   if (!problems.length && (await changesUsedRouting(routingId, clean.steps))) {
     errors[STEPS_KEY] = "Routing ini sudah dipakai: langkahnya tidak dapat diubah. Buat routing baru untuk line ini.";
   }
@@ -224,6 +229,10 @@ export async function checkUnitCollections(
     for (const row of stored) {
       if (!next.includes(row.process) && (await stepInUse(row.id))) problems.push(`Proses ${row.process} sudah dipakai barang atau Standard Cost: tidak dapat dihapus.`);
     }
+  }
+  // Produksi 1 holds each No. Stok whole: a Unit of the segment before the partai does no Job Order (P347).
+  if (!problems.length && unitId && valid.some((s) => s.process === "JobOrder") && (await prisma.prdRoutingStep.count({ where: { unit_id: unitId, routing: { line_id: null } } })) > 0) {
+    problems.push("Unit ini ada di segmen sebelum partai: proses Job Order tidak diizinkan di sana.");
   }
   if (!problems.length) clean.steps = valid.map((s) => ({ process: s.process! }));
   return { errors: problems.length ? { [UNIT_STEPS_KEY]: problems.join(" ") } : {}, clean };

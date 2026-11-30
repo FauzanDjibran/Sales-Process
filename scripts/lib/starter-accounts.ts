@@ -124,6 +124,7 @@ export const STARTER_MAPPINGS: [setting: string, account: string][] = [
   ["production_cost_payable_account", "productionCostPayable"],
   ["production_scrap_account", "productionScrap"],
   ["production_absorbed_account", "costAbsorbed"],
+  ["production_variance_account", "prodVariance"],
 ];
 
 /**

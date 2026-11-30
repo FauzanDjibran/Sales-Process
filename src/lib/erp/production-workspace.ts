@@ -48,7 +48,7 @@ const toUnit = (u: UnitRow): WorkspaceUnit => ({
 
 /** Where a Unit sits on the routings: the lines it serves, or the segment before the partai. */
 function placesOf(map: RouteMap, unitId: number) {
-  const on = map.routings.filter((r) => r.steps.some((s) => s.unitId === unitId));
+  const on = map.routings.filter((r) => r.active && r.steps.some((s) => s.unitId === unitId));
   return {
     pre: on.some((r) => r.lineId === null),
     lineIds: [...new Set(on.flatMap((r) => (r.lineId ? [r.lineId] : [])))],

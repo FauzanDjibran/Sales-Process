@@ -1345,6 +1345,13 @@ export const CHECKS: Check[] = [
             WHERE NOT EXISTS (SELECT 1 FROM connect_prd_usage u WHERE u.source_table = 'prd_routing' AND u.source_id = x.routing_id)`,
   },
   {
+    area: "production",
+    name: "a received BSTB Penyebaran gave every pickup a Job, and every one of them is the partai it formed (P347, W92)",
+    sql: `SELECT t.transfer_no, l.line_no, l.job_id, j.partai_id, t.partai_id AS formed
+          FROM prd_transfer t JOIN prd_transfer_line l ON l.transfer_id = t.id LEFT JOIN prd_job j ON j.id = l.job_id
+          WHERE t.kind = 'BstbPartai' AND t.status = 'Received' AND (l.job_id IS NULL OR j.partai_id IS DISTINCT FROM t.partai_id)`,
+  },
+  {
     area: "connect",
     name: "every connect_ copy equals its ERP master, row for row (P341)",
     sql: `(SELECT 'ref_uom' AS master, id FROM ((SELECT "id", "uom_code", "uom_label", "uom_name", "status" FROM ref_uom EXCEPT SELECT "id", "uom_code", "uom_label", "uom_name", "status" FROM connect_ref_uom)

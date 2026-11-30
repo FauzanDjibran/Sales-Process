@@ -250,6 +250,12 @@ describe("simulasi 7.8: dari PO sampai Gudang Finish Goods", () => {
     assert.equal(r.kind, "BstbPartai");
     const [arrived] = await at((await unit("UPW")).id, "Preparation");
     assert.ok(arrived.partaiId, "partai lahir saat Terima");
+    // A Job per pickup, all of them the new partai's (P347, W92).
+    const lines = await prisma.prdTransferLine.findMany({ where: { transfer_id: r.id } });
+    assert.ok(lines.every((l) => l.job_id && l.is_new_job), "tiap ambilan mendapat No. Job baru");
+    assert.equal(new Set(lines.map((l) => l.job_id)).size, lines.length, "satu Job per No. Stok");
+    const jobs = await prisma.prdJob.findMany({ where: { id: { in: lines.map((l) => l.job_id!) } } });
+    assert.ok(jobs.every((j) => j.partai_id === arrived.partaiId), "semua Job ber-partai sama setelah Terima");
     say("Penyebaran", `${r.no}: partai ${arrived.partaiNo}`);
   });
 

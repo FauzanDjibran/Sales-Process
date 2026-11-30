@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
 import { holdProductionPeriod } from "./production-period";
 import { DAY, Refused, asDate, docTypeId, fourDecimals, fromUnits, isoDay, nextDailyNumber, parseQty, refusable, text, unitSeries, units as scaled } from "./production-doc";
-import { availableBuckets, bucketsByIds, formPartai, issueJob, partaiHoldings, sendInTransit, transferBucket, trackingsByIds, unitStepsOf, type BucketView } from "./production-ledger";
+import { availableBuckets, bucketsByIds, formPartai, issueJob, joinPartai, partaiHoldings, sendInTransit, transferBucket, trackingsByIds, unitStepsOf, type BucketView } from "./production-ledger";
 import { routeMap, type RouteMap } from "./production-route";
 import type { TransferKind, TransferStatus } from "./production-transfer-shape";
 
@@ -44,14 +44,14 @@ type Where = { routingId: number | null; step: number; routing: RouteMap["routin
 
 /** Where a Unit sits on the routing goods follow: their partai's, else the segment before the partai. */
 function placeOn(map: RouteMap, unitId: number, routingId: number | null): Where {
-  const routing = routingId ? map.routings.find((r) => r.id === routingId) : map.routings.find((r) => r.lineId === null);
+  const routing = routingId ? map.routings.find((r) => r.id === routingId) : map.routings.find((r) => r.lineId === null && r.active);
   const step = routing ? routing.steps.findIndex((s) => s.unitId === unitId) : -1;
   return routing && step >= 0 ? { routingId, step, routing } : null;
 }
 
-/** The partai's lines a BSTB Partai may start: the routings of each active line whose first Unit is a Unit of its own. */
+/** The partai's lines a BSTB Partai may start: each line's one active routing (P347), the Line alone chosen on the BSTB. */
 function birthRoutes(map: RouteMap) {
-  return map.routings.flatMap((r) => (r.lineId !== null && r.steps.length ? [{ lineId: r.lineId, routingId: r.id, toUnitId: r.steps[0].unitId, workstationId: r.steps[0].workstationId }] : []));
+  return map.routings.flatMap((r) => (r.lineId !== null && r.active && r.steps.length ? [{ lineId: r.lineId, routingId: r.id, toUnitId: r.steps[0].unitId, workstationId: r.steps[0].workstationId }] : []));
 }
 
 async function check(db: Db, input: TransferInput) {
@@ -155,8 +155,9 @@ async function check(db: Db, input: TransferInput) {
     birth,
     rows,
     partaiId,
-    // Goods without a Job get one on the way out, except at birth and into a Unit that assembles (W92).
-    needJob: !birth && !toSteps.some((s) => s.process === "Assembly"),
+    // Goods without a Job get one per pickup on the way out, a BSTB Penyebaran too (W92; P347 corrects P277),
+    // except into a Unit that assembles.
+    needJob: !toSteps.some((s) => s.process === "Assembly"),
     date: asDate(input.transfer_date),
     note: text(input.note),
   };
@@ -253,6 +254,8 @@ export async function receiveTransfer(id: number, actorId: number): Promise<{ ok
         const born = await formPartai(tx, { lineId: t.line_id!, routingId: t.routing_id!, date, source, actorId });
         partaiId = born.id;
         await tx.prdTransfer.update({ where: { id }, data: { partai_id: born.id } });
+        // The Jobs it carried, one per pickup, become this partai's.
+        await joinPartai(tx, t.lines.flatMap((l) => (l.job_id ? [l.job_id] : [])), born.id);
       }
       for (const l of t.lines) {
         const moved = await transferBucket(tx, { bucketId: l.transit_bucket_id!, baseQty: l.base_qty, toUnitId: t.to_unit_id, fromStage: "InTransit", partaiId, jobId: l.job_id, date, source, actorId });

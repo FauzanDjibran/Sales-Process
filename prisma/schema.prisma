@@ -978,22 +978,20 @@ model RefUnitStep {
 /// A production line (P225). The routing hangs on it; the variance of the
 /// month goes to its account at the close (W23).
 model PrdLine {
-  id                  Int          @id @default(autoincrement())
-  line_code           String       @unique
-  line_label          String
-  line_name           String
-  variance_account_id Int?
-  note                String?
-  status              ActiveStatus @default(Active)
+  id         Int          @id @default(autoincrement())
+  line_code  String       @unique
+  line_label String
+  line_name  String
+  note       String?
+  status     ActiveStatus @default(Active)
 
   created_by Int
   updated_by Int?
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  variance_account AccAccount?             @relation("PrdLineVariance", fields: [variance_account_id], references: [id])
-  routings         PrdRouting[]
-  posting_costs    ConnectPrdPostingCost[]
+  routings      PrdRouting[]
+  posting_costs ConnectPrdPostingCost[]
 
   @@map("prd_line")
 }
@@ -1785,7 +1783,6 @@ model AccAccount {
   category_wip       AccItemCategoryAccount[] @relation("CategoryWip")
   cost_types         AccCostType[]            @relation("CostTypeExpense")
   cost_bills         PrdCostBill[]            @relation("CostBillPayable")
-  prd_lines          PrdLine[]                @relation("PrdLineVariance")
 
   @@unique([account_label])
   @@index([account_subcategory_id])

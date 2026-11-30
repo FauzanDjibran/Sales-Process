@@ -82,11 +82,11 @@ after(async () => {
   await prisma.auditLog.deleteMany({ where: { entity_key: "prd_transfer", row_id: { in: transfers } } });
   await prisma.prdTransfer.deleteMany({ where: { id: { in: transfers } } });
   await cleanupProduction([f.material, f.product, f.byproduct]);
-  await prisma.prdPartai.deleteMany({ where: { id: { in: [ids.partai, ids.other, ids.cp].filter(Boolean) } } });
+  await prisma.prdPartai.deleteMany({ where: { id: { in: [ids.partai, ids.other, ids.cp, ids.born].filter(Boolean) } } });
   await prisma.prdRateVersion.deleteMany({ where: { id: ids.version } });
-  await prisma.prdRouting.deleteMany({ where: { id: ids.routing } });
+  await prisma.prdRouting.deleteMany({ where: { id: { in: [ids.routing, ids.segment].filter(Boolean) } } });
   await prisma.prdLine.deleteMany({ where: { id: ids.line } });
-  await prisma.refUnit.deleteMany({ where: { id: ids.c } });
+  await prisma.refUnit.deleteMany({ where: { id: { in: [ids.c, ids.z].filter(Boolean) } } });
   await f.teardown();
   await prisma.refWorkstation.deleteMany({ where: { id: { in: [ids.ws1, ids.ws2] } } });
   await cleanupFixtures();
@@ -196,6 +196,37 @@ describe("BSTB between Workstations", () => {
     const o = (await transferOptions(ids.a))!;
     assert.ok(o.buckets.length >= 1);
     assert.deepEqual(o.routes.map((r) => [r.toUnitId, r.kind]), [[ids.b, "Push"]]);
+  });
+});
+
+describe("BSTB Penyebaran forms the partai of its Jobs (P347, W92)", () => {
+  test("two No. Stok leave as two Jobs, one per pickup, and both are the new partai's at Terima", async () => {
+    const a = f.actor;
+    // A segment before the partai ending at Unit Z, kept inactive: the goods follow the version they locked.
+    ids.z = (await prisma.refUnit.create({ data: { unit_code: `test.${f.key("Z")}`, unit_label: f.key("Z"), unit_name: "Z", workstation_id: ids.ws2, created_by: a, steps: { create: [{ seq: 1, process: "Grading" }] } } })).id;
+    ids.segment = (
+      await prisma.prdRouting.create({ data: { routing_code: `test.${f.key("SG")}`, routing_label: f.key("SG"), routing_name: "Segmen uji", line_id: null, status: "Inactive", created_by: a, steps: { create: [{ seq: 1, unit_id: ids.z }] } } })
+    ).id;
+    const lots: number[] = [];
+    for (const qty of [40, 60]) {
+      const b = await stand(ids.z, qty, null);
+      await prisma.prdTrackingInfo.create({ data: { tracking_id: b.lotId, rate_version_id: ids.version, routing_id: ids.segment, created_by: a } });
+      lots.push(b.lotId);
+    }
+    const held = (await standBy(ids.z)).filter((b) => lots.includes(b.lotId));
+    const r = await send({ from_unit_id: ids.z, to_unit_id: ids.a, line_id: ids.line, lines: held.map((b) => ({ bucket_id: b.id, qty: b.qty })) });
+    assert.ok(r.ok, JSON.stringify(r));
+    assert.equal(r.kind, "BstbPartai");
+    const lines = await prisma.prdTransferLine.findMany({ where: { transfer_id: r.id } });
+    assert.equal(new Set(lines.map((l) => l.job_id)).size, 2, "one Job per pickup");
+    assert.ok(lines.every((l) => l.is_new_job));
+    const got = await receiveTransfer(r.id, a);
+    assert.ok(got.ok, JSON.stringify(got));
+    const partai = (await prisma.prdTransfer.findUniqueOrThrow({ where: { id: r.id } })).partai_id;
+    assert.ok(partai, "the partai is born at Terima");
+    const jobs = await prisma.prdJob.findMany({ where: { id: { in: lines.map((l) => l.job_id!) } } });
+    assert.deepEqual(jobs.map((j) => j.partai_id), [partai, partai], "both Jobs are the new partai's");
+    ids.born = partai!;
   });
 });
 

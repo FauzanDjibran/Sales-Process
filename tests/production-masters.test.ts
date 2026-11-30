@@ -148,11 +148,14 @@ describe("a routing is the order of Units (P230)", () => {
     assert.deepEqual(other.errors, {});
   });
 
-  test("a line may have several routings, each naming its line (P227)", async () => {
-    const second = await checkRoutingCollections({ line_id: f.line, [STEPS_KEY]: JSON.stringify([step(f.grade)]) }, null);
-    assert.deepEqual(second.errors, {});
-    const row = await prisma.prdRouting.create({ data: { routing_code: `test.${key("R2")}`, routing_label: key("R2"), routing_name: "Uji", line_id: f.line, created_by: actor } });
+  test("a line has one active routing; older versions stay inactive (P347, amends P227)", async () => {
+    const second = await checkRoutingCollections({ line_id: f.line, status: "Active", [STEPS_KEY]: JSON.stringify([step(f.grade)]) }, null);
+    assert.match(second.errors.status ?? "", /sudah punya routing aktif/);
+    const inactive = await checkRoutingCollections({ line_id: f.line, status: "Inactive", [STEPS_KEY]: JSON.stringify([step(f.grade)]) }, null);
+    assert.deepEqual(inactive.errors, {});
+    const row = await prisma.prdRouting.create({ data: { routing_code: `test.${key("R2")}`, routing_label: key("R2"), routing_name: "Uji", line_id: f.line, status: "Inactive", created_by: actor } });
     assert.equal(row.line_id, f.line);
+    await assert.rejects(prisma.prdRouting.update({ where: { id: row.id }, data: { status: "Active" } }), "the database holds one active routing per line too");
   });
 });
 

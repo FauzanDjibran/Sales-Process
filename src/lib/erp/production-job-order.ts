@@ -44,6 +44,8 @@ async function check(db: Db, input: JobOrderInput) {
   const step = unit ? (await unitStepsOf(db, unit.id)).find((s) => s.process === "JobOrder") : undefined;
   if (!unit) errors.unit_id = "Pilih Unit.";
   else if (!step) errors.unit_id = `${unit.unit_label} tidak punya proses Job Order.`;
+  // Produksi 1 holds each No. Stok whole: no Job Order before the partai (P347).
+  else if ((await db.connectPrdRoutingStep.count({ where: { unit_id: unit.id, routing: { line_id: null } } })) > 0) errors.unit_id = `${unit.unit_label} ada di segmen sebelum partai: Job Order tidak diizinkan.`;
   if (!DAY.test(input.doc_date)) errors.doc_date = "Isi tanggal.";
 
   const raw = Array.isArray(input.lines) ? input.lines : [];

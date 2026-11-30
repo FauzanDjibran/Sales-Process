@@ -830,7 +830,6 @@ table prd_line {
 
   line_label                  varchar [not null]
   line_name                   varchar [not null]
-  variance_account_id         int [ref : > acc_account.id]
 
   note                        varchar
 
@@ -843,8 +842,8 @@ table prd_line {
   updated_at                  timestamptz [not null, default: `now()`]
 }
 
-// Routing (P227): the ordered Units; several per line for now, each naming its line;
-// one row with no line = the segment before the partai (partial unique index prd_routing_one_segment)
+// Routing (P227, P347): the ordered Units of a line, or with no line the segment before the partai;
+// one active per line and one active segment (partial unique prd_routing_one_active), older versions kept inactive
 table prd_routing {
   id                          int [pk, increment, not null]
 

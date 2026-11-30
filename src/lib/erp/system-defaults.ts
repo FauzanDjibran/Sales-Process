@@ -54,6 +54,7 @@ export type SystemDefaultKey =
   | "production_cost_payable_account"
   | "production_scrap_account"
   | "production_absorbed_account"
+  | "production_variance_account"
   | "ppn_rate"
   | "ppn_dpp_other_numerator"
   | "ppn_dpp_other_denominator"
@@ -558,6 +559,16 @@ export const SYSTEM_DEFAULTS = [
     group: "production",
     help: "dikredit saat penutupan bulan membebankan biaya produksi",
   },
+  {
+    // One account for the whole of production (P347): a period cost, not split by line or Unit, never charged to stock.
+    key: "production_variance_account",
+    name: "Account Varians Produksi",
+    icon: "calc",
+    type: "ref",
+    ref: "acc_account",
+    group: "production",
+    help: "selisih biaya aktual dan standar saat Closing; biaya periode, tidak masuk persediaan",
+  },
 
   // ------------------------------------------------------------------ fx
   //
@@ -636,6 +647,7 @@ export const EMPTY_SYSTEM_DEFAULTS: SystemDefaultValues = {
   production_cost_payable_account: null,
   production_scrap_account: null,
   production_absorbed_account: null,
+  production_variance_account: null,
   ppn_rate: null,
   ppn_dpp_other_numerator: null,
   ppn_dpp_other_denominator: null,

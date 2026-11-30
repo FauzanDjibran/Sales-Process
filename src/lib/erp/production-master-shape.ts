@@ -113,6 +113,14 @@ export function stepRuleErrors(
   if (!hasLine && !units[units.length - 1]?.processes.includes("Grading")) {
     out.push("Routing tanpa line harus berakhir di unit Grading, tempat BSTB keluarnya melahirkan partai.");
   }
+  // Every version of the segment ends at the Unit that forms the partai (P347).
+  if (!hasLine && segmentEnd && units[units.length - 1] && units[units.length - 1]!.id !== segmentEnd.id) {
+    out.push("Setiap versi segmen sebelum partai harus berakhir di Unit pembentuk partai yang sama dengan segmen aktif.");
+  }
+  // Produksi 1 holds each No. Stok whole: no Job Order or Mix before the partai (P347).
+  if (!hasLine && units.some((u) => u?.processes.includes("JobOrder"))) {
+    out.push("Segmen sebelum partai tidak boleh berisi Unit dengan proses Job Order.");
+  }
   if (hasLine && segmentEnd) {
     if (units.some((u) => u?.id === segmentEnd.id)) out.push("Routing milik line dimulai sesudah partai lahir. Akhir segmen sebelum partai tidak boleh ada di sini.");
     else if (units[0]?.workstation_id === segmentEnd.workstation_id) out.push("Langkah pertama harus di Workstation lain, karena partai lahir pada BSTB.");

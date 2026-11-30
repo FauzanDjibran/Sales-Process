@@ -587,6 +587,7 @@
     "connect_prd_posting_move",
     "connect_prd_usage",
     "prd_balance",
+    "prd_job",
     "prd_kerja",
     "prd_kerja_line",
     "prd_ledger",
@@ -617,7 +618,6 @@
     "m_item",
     "prd_grading",
     "prd_grading_input",
-    "prd_job",
     "prd_line",
     "prd_qc_check",
     "prd_qc_check_line",
@@ -770,6 +770,7 @@
     "connect_prd_line",
     "connect_prd_rate_version",
     "connect_prd_routing",
+    "connect_prd_routing_step",
     "connect_ref_unit",
     "connect_ref_unit_step",
     "connect_ref_uom",
@@ -903,11 +904,14 @@
     "prd_receipt",
     "prd_receipt_line",
     "prd_tracking",
+    "prd_tracking_info",
     "sys_number_counter"
    ],
    "r": [
     "connect_acc_fiscal_period",
     "connect_m_item",
+    "connect_prd_rate_version",
+    "connect_prd_routing",
     "connect_ref_unit",
     "connect_ref_unit_step",
     "connect_ref_warehouse",
@@ -2306,9 +2310,7 @@
     "audit_log",
     "prd_line"
    ],
-   "r": [
-    "acc_account"
-   ]
+   "r": []
   },
   "prd_routing": {
    "main": "prd_routing",

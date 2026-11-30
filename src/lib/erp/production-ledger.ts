@@ -720,6 +720,11 @@ export async function formPartai(
   return { id: row.id, no, rateVersionId };
 }
 
+/** The Jobs a BSTB Penyebaran carried join the partai its Terima forms (P347, W92): a Job born before the partai. */
+export async function joinPartai(tx: Tx, jobIds: number[], partaiId: number): Promise<void> {
+  if (jobIds.length) await tx.prdJob.updateMany({ where: { id: { in: jobIds }, partai_id: null }, data: { partai_id: partaiId } });
+}
+
 /** A No. Job: one pickup of one No. Stok at the Unit issuing it (W31). */
 export async function issueJob(
   tx: Tx,
@@ -748,7 +753,7 @@ export async function issueJob(
 }
 
 /**
- * Records what a No. Stok locked when it started production (§7): the Standard
+ * Records what a No. Stok locked when it came into production (§7; at Terima of its Production Receipt, P347): the Standard
  * Cost active today and the segment before the partai, unless given (an output
  * inherits its input's). Once only: a later call returns what was locked.
  */
@@ -848,7 +853,7 @@ export type BucketView = {
   stepProcess: UnitStep["process"] | null;
   partaiId: number | null;
   partaiNo: string | null;
-  /** The partai's line and routing: where its goods go next (P263). */
+  /** The partai's line, and the routing the goods follow: the partai's, or before it the segment the No. Stok locked (P263, P347). */
   partaiLineId: number | null;
   partaiLineName: string | null;
   partaiRoutingId: number | null;
@@ -871,7 +876,7 @@ export type BucketView = {
 };
 
 const bucketInclude = {
-  tracking: { select: { tracking_no: true, expiry_date: true, prd_info: { select: { grams: true } } } },
+  tracking: { select: { tracking_no: true, expiry_date: true, prd_info: { select: { grams: true, routing_id: true } } } },
   item: { select: { item_label: true, item_name: true, is_bjl: true } },
   uom: { select: { uom_label: true } },
   unit: { select: { unit_label: true, unit_name: true } },
@@ -906,7 +911,7 @@ const view = (b: BucketRow): BucketView => ({
   partaiNo: b.partai?.partai_no ?? null,
   partaiLineId: b.partai?.line_id ?? null,
   partaiLineName: b.partai?.line.line_name ?? null,
-  partaiRoutingId: b.partai?.routing_id ?? null,
+  partaiRoutingId: b.partai?.routing_id ?? b.tracking.prd_info?.routing_id ?? null,
   jobId: b.job_id,
   jobNo: b.job?.job_no ?? null,
   auxiliary: b.auxiliary,

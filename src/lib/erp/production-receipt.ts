@@ -5,7 +5,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { holdProductionPeriod } from "./production-period";
 import { HandoverRefusal, deliver, type HandoverMessage } from "./handover";
 import { Refused, asDate, docTypeId, isoDay, nextDailyNumber, refusable, unitSeries } from "./production-doc";
-import { enterProduction, issueJob, jobsByIds, registerReceivedStock } from "./production-ledger";
+import { enterProduction, issueJob, jobsByIds, recordTrackingInfo, registerReceivedStock } from "./production-ledger";
 import type { ProductionReceiptPurpose, ProductionReceiptStatus } from "./production-handover-shape";
 
 /**
@@ -14,7 +14,8 @@ import type { ProductionReceiptPurpose, ProductionReceiptStatus } from "./produc
  * `connect_log_stock_issue(_line)`, which the ERP's Kirim writes and nothing here changes.
  *
  * The Unit makes it from one waiting shipment, whole (C-4, K4): a Draft names the
- * shipment and its day. **Terima** registers each No. Stok in Produksi's register,
+ * shipment and its day. **Terima** registers each No. Stok in Produksi's register, locks
+ * the Standard Cost and the segment active that day (P347),
  * puts it in the Unit's Persiapan at the value the warehouse froze — bahan under a
  * No. Job of its own (W98), bahan penolong under none — with no journal (the value
  * became WIP at Kirim), and tells the ERP, which marks its Stock Issue Diterima.
@@ -116,6 +117,8 @@ export async function receiveProductionReceipt(id: number, actorId: number): Pro
       const auxiliary = r.shipment.purpose === "auxiliary_issue";
       for (const l of r.shipment.lines) {
         const tracking = await registerReceivedStock(tx, { trackingNo: l.tracking_no, itemId: l.item_id, expiry: l.expiry_date, date, sourceNo: r.receipt_no, actorId });
+        // Produksi 1: the No. Stok locks the Standard Cost and the segment active the day it comes in (P347, not first worked as P241).
+        if (!auxiliary) await recordTrackingInfo(tx, { lotId: tracking.id, actorId });
         const job = auxiliary ? null : await issueJob(tx, { unitId: r.unit_id, lotId: tracking.id, date, source, actorId });
         const entered = await enterProduction(tx, { jobId: job?.id ?? null, lotId: tracking.id, itemId: l.item_id, unitId: r.unit_id, baseQty: l.base_qty, value: l.base_cost_amount, auxiliary, date, source, actorId });
         await tx.prdReceiptLine.create({ data: { receipt_id: id, connect_log_stock_issue_line_id: l.id, tracking_id: tracking.id, job_id: job?.id ?? null, bucket_id: entered.bucketId } });

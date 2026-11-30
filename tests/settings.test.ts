@@ -123,6 +123,8 @@ describe("the settings catalogue lives in code", () => {
         "production_cost_payable_account",
         "production_scrap_account",
         "production_absorbed_account",
+        // One global variance, a period cost (P347).
+        "production_variance_account",
         "fx_account",
         "accumulated_pl_account",
         "current_pl_account",

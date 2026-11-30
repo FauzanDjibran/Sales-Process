@@ -123,8 +123,6 @@ async function main() {
   }
   for (const label of RETIRED) await prisma.refUnit.updateMany({ where: { unit_label: label, status: "Active" }, data: { status: "Inactive", updated_by: actor } });
 
-  // The account is the starter chart's, when it has been seeded; the Line form sets it otherwise.
-  const variance = await prisma.accAccount.findFirst({ where: { account_name: "Varians Produksi" }, select: { id: true } });
   const lineId = new Map<string, number>();
   for (const [label, name] of LINES) {
     const known = await prisma.prdLine.findFirst({ where: { OR: [{ line_label: label }, { line_name: name }] } });
@@ -135,11 +133,9 @@ async function main() {
           line_code: await nextCode("line", (await prisma.prdLine.findMany({ select: { line_code: true } })).map((l) => l.line_code)),
           line_label: label,
           line_name: name,
-          variance_account_id: variance?.id ?? null,
           created_by: actor,
         },
       }));
-    if (!line.variance_account_id && variance) await prisma.prdLine.update({ where: { id: line.id }, data: { variance_account_id: variance.id, updated_by: actor } });
     lineId.set(label, line.id);
   }
 
