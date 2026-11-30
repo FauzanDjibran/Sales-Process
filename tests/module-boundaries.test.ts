@@ -180,6 +180,7 @@ const TABLE_OWNERS: Record<string, string[]> = {
   prdJob: ["src/lib/erp/production-ledger.ts"],
   prdTrackingInfo: ["src/lib/erp/production-ledger.ts"],
   // Production charges a Unit cost; the ERP records it (P318).
+  connectPrdUsage: ["src/lib/erp/production-ledger.ts", "src/lib/erp/production-usage.ts"],
   connectPrdPosting: ["src/lib/erp/production-posting.ts"],
   connectPrdPostingMove: ["src/lib/erp/production-posting.ts"],
   connectPrdPostingCost: ["src/lib/erp/production-posting.ts"],

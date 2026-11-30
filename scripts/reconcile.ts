@@ -1334,6 +1334,18 @@ export const CHECKS: Check[] = [
   },
   {
     area: "connect",
+    name: "everything production has used is in connect_prd_usage: items, Unit processes, fiscal periods and routings (P341 step 6)",
+    sql: `SELECT 'm_item' AS what, t.item_id AS id FROM prd_ledger l JOIN prd_tracking t ON t.id = l.tracking_id
+            WHERE NOT EXISTS (SELECT 1 FROM connect_prd_usage u WHERE u.source_table = 'm_item' AND u.source_id = t.item_id)
+          UNION SELECT 'ref_unit_step', l.unit_step_id FROM prd_ledger l
+            WHERE l.unit_step_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM connect_prd_usage u WHERE u.source_table = 'ref_unit_step' AND u.source_id = l.unit_step_id)
+          UNION SELECT 'acc_fiscal_period', p.id FROM prd_ledger l JOIN acc_fiscal_period p ON l.posting_date BETWEEN p.start_date AND p.end_date
+            WHERE NOT EXISTS (SELECT 1 FROM connect_prd_usage u WHERE u.source_table = 'acc_fiscal_period' AND u.source_id = p.id)
+          UNION SELECT 'prd_routing', x.routing_id FROM prd_partai x
+            WHERE NOT EXISTS (SELECT 1 FROM connect_prd_usage u WHERE u.source_table = 'prd_routing' AND u.source_id = x.routing_id)`,
+  },
+  {
+    area: "connect",
     name: "every connect_ copy equals its ERP master, row for row (P341)",
     sql: `(SELECT 'ref_uom' AS master, id FROM ((SELECT "id", "uom_code", "uom_label", "uom_name", "status" FROM ref_uom EXCEPT SELECT "id", "uom_code", "uom_label", "uom_name", "status" FROM connect_ref_uom)
                  UNION ALL (SELECT "id", "uom_code", "uom_label", "uom_name", "status" FROM connect_ref_uom EXCEPT SELECT "id", "uom_code", "uom_label", "uom_name", "status" FROM ref_uom)) d)

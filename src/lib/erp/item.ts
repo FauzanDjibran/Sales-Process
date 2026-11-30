@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
 import { parseList } from "./partner-shape";
 import { UOMS_KEY, WEIGHTING_KEY, uomErrors, weightingErrors, type UomDraft, type WeightingDraft } from "./item-shape";
-import { itemUsedInProduction } from "./production-ledger";
+import { itemUsedInProduction } from "./production-usage";
 
 /**
  * An Item's own collection — its alternate units and their conversion to the
@@ -177,13 +177,8 @@ export async function itemInUse(itemId: number): Promise<boolean> {
     },
     select: { id: true },
   });
-  if (row) return true;
-  // shortcut: reads Produksi through its copy of the item, until connect_prd_usage (P341 step 6) says it.
-  const used = await prisma.connectMItem.findFirst({
-    where: { id: itemId, OR: [{ prd_ledger: some }, { stock_issue_lines: some }, { prd_issue_lines: some }, { grading_outputs: some }, { job_order_targets: some }, { boxes: some }] },
-    select: { id: true },
-  });
-  return Boolean(used);
+  // What Produksi has used it for, it says in connect_prd_usage (P341 step 6).
+  return Boolean(row) || itemUsedInProduction(itemId);
 }
 
 /** The base unit must exist and be active, unless the item already has it; it is fixed once the item is used (P320). */

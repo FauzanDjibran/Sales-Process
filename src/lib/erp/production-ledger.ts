@@ -228,11 +228,31 @@ const highestLedgerNo = (tx: Tx) => async (series: string) =>
  * period and its ledger number once, not per row (Workspace plan §4). Keyed by
  * the transaction, so it ends with it, a dry run included.
  */
-const postings = new WeakMap<Tx, { periods: Map<string, Promise<string | null>>; positions: Map<string, { ledger_no: string; line_no: number }> }>();
+const postings = new WeakMap<Tx, { periods: Map<string, Promise<string | null>>; positions: Map<string, { ledger_no: string; line_no: number }>; used: Set<string>; periodIds: Map<string, number | null> }>();
 function postingOf(tx: Tx) {
   let p = postings.get(tx);
-  if (!p) postings.set(tx, (p = { periods: new Map(), positions: new Map() }));
+  if (!p) postings.set(tx, (p = { periods: new Map(), positions: new Map(), used: new Set(), periodIds: new Map() }));
   return p;
+}
+
+/**
+ * Tells the ERP, once per posting, what production has used of its masters and periods
+ * (`connect_prd_usage`, P341 step 6): only the first use of each is kept.
+ */
+async function markUsed(tx: Tx, rows: { table: string; id: number | null }[], date: Date): Promise<void> {
+  const seen = postingOf(tx).used;
+  const fresh = rows.filter((x): x is { table: string; id: number } => x.id != null && !seen.has(`${x.table}:${x.id}`));
+  if (!fresh.length) return;
+  for (const x of fresh) seen.add(`${x.table}:${x.id}`);
+  await tx.connectPrdUsage.createMany({ data: fresh.map((x) => ({ source_table: x.table, source_id: x.id, first_used_on: date })), skipDuplicates: true });
+}
+
+/** The fiscal period a date falls in, from Produksi's copy; asked once per date per posting. */
+async function periodIdOf(tx: Tx, date: Date): Promise<number | null> {
+  const key = date.toISOString().slice(0, 10);
+  const cache = postingOf(tx).periodIds;
+  if (!cache.has(key)) cache.set(key, (await tx.connectAccFiscalPeriod.findFirst({ where: { start_date: { lte: date }, end_date: { gte: date } }, select: { id: true } }))?.id ?? null);
+  return cache.get(key)!;
 }
 
 /** A costed period takes no production posting (R15); asked once per date per posting. */
@@ -255,6 +275,7 @@ async function write(tx: Tx, b: Bucket, m: { movement: Movement; qty: Dec; value
   // A bucket rising from empty starts its *Sejak* again (W111).
   const entered = b.qty.isZero() && qty.gt(0) ? { entered_at: m.date } : {};
   await tx.prdBalance.update({ where: { id: b.id }, data: { qty_balance: qty, value_balance: value, ...entered, updated_by: m.actorId } });
+  await markUsed(tx, [{ table: "m_item", id: b.itemId }, { table: "ref_unit_step", id: b.stepId }, { table: "acc_fiscal_period", id: await periodIdOf(tx, m.date) }], m.date);
   await tx.prdLedger.create({
     data: {
       ...(await position(tx, m.date, m.source)),
@@ -695,6 +716,7 @@ export async function formPartai(
       created_by: p.actorId,
     },
   });
+  await markUsed(tx, [{ table: "prd_routing", id: p.routingId }], p.date);
   return { id: row.id, no, rateVersionId };
 }
 
@@ -753,6 +775,7 @@ export async function recordTrackingInfo(
       created_by: i.actorId,
     },
   });
+  await markUsed(tx, [{ table: "prd_routing", id: routingId }], new Date(new Date().toISOString().slice(0, 10)));
   return { rateVersionId, routingId };
 }
 
@@ -990,11 +1013,6 @@ export async function unitStageTotals(db: Db = prisma): Promise<UnitStageTotal[]
   return [...out.values()];
 }
 
-/** Whether anything moved in production between two dates — what the year-end guard asks (R28). */
-export async function hasProductionMovement(from: Date, to: Date, db: Db = prisma): Promise<boolean> {
-  return Boolean(await db.prdLedger.findFirst({ where: { posting_date: { gte: from, lte: to } }, select: { id: true } }));
-}
-
 /** The Pass Through Units before the partai: they carry a result note to Penyebaran (W42). */
 export async function preparationNoteUnits(db: Db = prisma): Promise<Set<number>> {
   const steps = await db.connectPrdRoutingStep.findMany({
@@ -1002,29 +1020,6 @@ export async function preparationNoteUnits(db: Db = prisma): Promise<Set<number>
     select: { unit_id: true },
   });
   return new Set(steps.map((s) => s.unit_id));
-}
-
-/** Whether a partai or a started No. Stok follows this routing: its steps may no longer change. */
-export async function routingInUse(routingId: number): Promise<boolean> {
-  const [partai, info] = await Promise.all([
-    prisma.prdPartai.count({ where: { routing_id: routingId } }),
-    prisma.prdTrackingInfo.count({ where: { routing_id: routingId } }),
-  ]);
-  return partai + info > 0;
-}
-
-/** Every routing goods follow, for the list that marks them locked. */
-export async function routingsInUse(): Promise<Set<number>> {
-  const [partai, info] = await Promise.all([
-    prisma.prdPartai.findMany({ distinct: ["routing_id"], select: { routing_id: true } }),
-    prisma.prdTrackingInfo.findMany({ distinct: ["routing_id"], select: { routing_id: true } }),
-  ]);
-  return new Set([...partai, ...info].flatMap((r) => (r.routing_id == null ? [] : [r.routing_id])));
-}
-
-/** Whether goods have waited at this Unit step or it has been costed: what keeps its Unit from dropping it (T1). */
-export async function unitStepHasHistory(stepId: number): Promise<boolean> {
-  return (await prisma.prdLedger.count({ where: { unit_step_id: stepId } })) > 0;
 }
 
 /**
@@ -1038,11 +1033,6 @@ export async function partaiHoldings(partaiId: number, db: Db = prisma): Promise
     select: { id: true, unit_id: true, stage: true, qty_balance: true, unit: { select: { unit_label: true } }, tracking: { select: { tracking_no: true } } },
   });
   return rows.map((r) => ({ id: r.id, unitId: r.unit_id, unitLabel: r.unit.unit_label, stage: r.stage, qty: r.qty_balance.toNumber(), lotNo: r.tracking.tracking_no }));
-}
-
-/** Whether any stock of the item has ever been in production — what locks its BJL flag (W32). */
-export async function itemUsedInProduction(itemId: number): Promise<boolean> {
-  return (await prisma.prdLedger.count({ where: { tracking: { item_id: itemId } } })) > 0;
 }
 
 /** The No. Stok by id with their item, for documents that name goods by id only. */

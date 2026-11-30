@@ -3567,6 +3567,19 @@ table prd_bom_component {
   }
 }
 
+// What Produksi has used of the ERP's masters and periods (P341 step 6): written by its book the first
+// time an item, a Unit's process, a routing or a fiscal period appears in it; the ERP locks and closes from it.
+table connect_prd_usage {
+  id                          int [pk, increment, not null]
+  source_table                varchar [not null] // m_item | ref_unit_step | prd_routing | acc_fiscal_period
+  source_id                   int [not null]
+  first_used_on               date [not null]
+
+  indexes {
+    (source_table, source_id) [unique]
+  }
+}
+
 // What a production posting told the ERP (P318, P341 step 5): written by its ProductionPosted, never
 // changed here; the ERP journals from it. A document that posts more than once (a Kerja) has a row each time.
 table connect_prd_posting {

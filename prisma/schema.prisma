@@ -6376,3 +6376,17 @@ model ConnectAccFiscalPeriod {
   @@index([start_date, end_date])
   @@map("connect_acc_fiscal_period")
 }
+
+/// What Produksi has used of the ERP's masters and periods (P341 step 6): written by its book the
+/// first time an item, a Unit's process, a routing or a fiscal period appears in it; never changed
+/// here. What the ERP locks (Satuan Dasar, BJL, a routing's steps, the year close) is read from it.
+model ConnectPrdUsage {
+  id            Int      @id @default(autoincrement())
+  /// m_item | ref_unit_step | prd_routing | acc_fiscal_period.
+  source_table  String
+  source_id     Int
+  first_used_on DateTime @db.Date
+
+  @@unique([source_table, source_id])
+  @@map("connect_prd_usage")
+}

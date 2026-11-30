@@ -3,7 +3,7 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { accountNetMovements } from "./ledger";
 import { costPoolAccountIds } from "./production-cost";
-import { hasProductionMovement } from "./production-ledger";
+import { hasProductionMovement } from "./production-usage";
 
 /**
  * What is left of the production close until Closing Costing Produksi is built

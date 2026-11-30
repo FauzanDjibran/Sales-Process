@@ -1,8 +1,7 @@
 -- Produksi knows the Gudang Transit from its copy of the warehouses (P341 step 6), kept when a warehouse
 -- or the System Default setting changes.
 ALTER TABLE "connect_ref_warehouse" ADD COLUMN "is_transit" BOOLEAN NOT NULL DEFAULT false;
-UPDATE "connect_ref_warehouse" w SET "is_transit" = (w."id"::text = (SELECT "setting_value" FROM "sys_setting" WHERE "setting_key" = 'transit_warehouse'));
-UPDATE "connect_ref_warehouse" SET "is_transit" = false WHERE "is_transit" IS NULL;
+UPDATE "connect_ref_warehouse" w SET "is_transit" = COALESCE(w."id"::text = (SELECT "setting_value" FROM "sys_setting" WHERE "setting_key" = 'transit_warehouse'), false);
 
 CREATE OR REPLACE FUNCTION "connect_ref_warehouse_sync"() RETURNS TRIGGER LANGUAGE plpgsql AS $$
 BEGIN
