@@ -266,6 +266,7 @@ Layar memakai istilah v5 di seluruh aplikasi; kode tetap memakai nama `tracking`
 | W154 | **Semua produksi dari Sales Order punya perintah** (P325, `Perintah-Produksi-Plan.md`; disetujui, belum dibangun): Rencana Produksi (pilih SO, cek FG dan bahan, prioritas) → Perintah Produksi (satu item, satu line, tahap Grading, Proses, Packing) → Planning Produksi (workstation × hari) → proses produksi. BSTB Issue, BSTB Penyebaran dan Kotak wajib menunjuk Perintah Dirilis; line partai datang dari Perintah. Mengubah W15, W54, W73 dan bagian 11 saat dibangun | User |
 | W155 | **Hasil produksi yang tidak menentu adalah hal wajar.** Kebutuhan sisa dihitung ulang sesudah setiap hasil; hasil lebih menjadi stok siap pakai, dan barang satu Perintah boleh dipakai Perintah lain. Produksi tanpa Sales Order punya alur khusus, rencananya terpisah | User |
 | W156 | **Nama kolom nilai** (P334, 26/11/2026, hanya nama): nilai barang di semua dokumen produksi adalah `base_cost_amount`, biaya Unit `base_process_amount`, bahan penolong `base_aux_amount`, nilai tanpa penerima `base_scrap_amount`. Buku produksi tetap `value_change` / `value_balance`. |
+| W157 | **Produksi 1 dan Produksi 2** (P347, 30/11/2026; disetujui, belum dibangun). Pembedanya **ada atau tidaknya partai**, bukan line. **Produksi 1** (segmen sebelum partai, kini UGH → UPC → UPY): barang hanya punya No. Stok dan No. Job, tanpa partai dan tanpa line; urutan Unit-nya bukan line. Standard Cost dikunci **per No. Stok saat masuk** (Terima Production Receipt, bukan saat pertama dikerjakan seperti P241), hasil grading mewarisinya, dan versi itu hanya dipakai di Produksi 1. Tidak ada Mix atau Job Order di Produksi 1, supaya setiap No. Stok punya satu versi. **Produksi 2**: partai lahir saat Terima BSTB Penyebaran; user hanya memilih **Line**, dan partai mengunci **routing aktif line itu** serta **Standard Cost aktif hari itu**. Line, routing dan versi adalah informasi partai; yang dikunci No. Stok tidak dibaca lagi. **Satu line, satu routing aktif**: perubahan alur menjadi routing baru, yang lama dinonaktifkan, dan partai yang berjalan tetap di routing yang dikuncinya (mengubah P227). Segmen sebelum partai juga boleh punya banyak versi dengan satu yang aktif, dan No. Stok mengunci yang aktif saat ia masuk. **Varians satu akun global, tetap menjadi biaya periode**, tidak dibagi per line atau Unit dan tidak dibebankan ke persediaan; akun varians di Line (P239) dihapus. **HPP per line** dibaca dari Item barang jadi, yang khas per line (Reguler dan Mie masing-masing punya Item sendiri), pada nilai standar. Masih terbuka: biaya rework (barang Balik QC) tetap menaikkan nilai barang seperti sekarang, atau menjadi varians | User |
 
 ---
 
@@ -487,7 +488,7 @@ Satu periode bulan = satu closing. Checklist P210 tetap, ditambah tidak ada BSTB
 | **Varians** | A − S |
 
 ```
-A > S:  Dr Varians Produksi (akun HPP milik line) / Cr Biaya Produksi Dibebankan
+A > S:  Dr Varians Produksi (satu akun di Account Mapping, W157) / Cr Biaya Produksi Dibebankan
 A < S:  Dr Biaya Produksi Dibebankan / Cr Varians Produksi
 ```
 
@@ -495,7 +496,7 @@ Sesudahnya akun biaya dikurangi Biaya Produksi Dibebankan = 0.
 
 - **Bahan penolong tidak ikut**, karena sudah masuk WIP sebesar MAC, bukan lewat akun Jenis Biaya.
 - **Tidak ada alokasi ke WIP atau FG:** Driver, revaluasi maju dan `revaluePool` dihapus.
-- **HPP line** = HPP Delivery Note kotak line itu + varians line. Dengan satu line, seluruh S dan A milik Reguler, termasuk pra-partai.
+- **HPP line** = HPP Delivery Note Item barang jadi line itu, pada nilai standar (W157). **Varians tidak dibagi ke line**: satu angka global, biaya periode di bawah laba kotor standar, termasuk varians Unit Produksi 1.
 - **Proyeksi Varians** menggantikan Costing Sementara: kalkulasi yang sama, tanpa menulis apa pun.
 
 ---
