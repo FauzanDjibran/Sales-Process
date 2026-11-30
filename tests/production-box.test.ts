@@ -47,7 +47,7 @@ before(async () => {
   ids.aux = (await prisma.mItem.create({ data: { item_code: `test.${f.key("AUX")}`, item_label: f.key("AUX"), item_name: "Stiker Uji", item_type: "Barang", category_id: f.category, base_uom_id: pcs, track_stock: true, created_by: a } })).id;
   ids.bom = (
     await prisma.prdBom.create({
-      data: { bom_code: `test.${f.key("BOM")}`, bom_label: f.key("BOM"), bom_name: "Uji", item_id: ids.kotak, target_grams: 50, tolerance_grams: 1, min_pieces: 3, max_pieces: 5, created_by: a, components: { create: [{ item_id: ids.aux, qty: 2 }] } },
+      data: { bom_code: `test.${f.key("BOM")}`, bom_label: f.key("BOM"), bom_name: "Uji", item_id: ids.kotak, target_grams: 50, tolerance_grams: 1, min_pieces: 3, max_pieces: 5, created_by: a, components: { create: [{ item_id: ids.aux, base_qty: 2 }] } },
     })
   ).id;
   // Bahan penolong held by the Unit: 3 stickers worth Rp 300.

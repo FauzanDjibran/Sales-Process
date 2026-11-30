@@ -79,7 +79,7 @@ async function nextNo(tx: Prisma.TransactionClient, series: string) {
 }
 
 const lineRows = (lines: { line_no: number; bucket_id: number; qty: number; value: number; decision: QcDecision | null; reason: string | null }[]) =>
-  lines.map(({ line_no, bucket_id, qty, value, decision, reason }) => ({ line_no, bucket_id, qty, base_cost_amount: value, decision, reason }));
+  lines.map(({ line_no, bucket_id, qty, value, decision, reason }) => ({ line_no, bucket_id, base_qty: qty, base_cost_amount: value, decision, reason }));
 
 export async function createQcCheck(input: QcInput, actorId: number): Promise<QcResult> {
   const c = await check(prisma, input, false);
@@ -147,7 +147,7 @@ export async function transitionQcCheck(id: number, action: ProdDocAction, actor
       for (const stored of q.lines) {
         const moved = await decideQcBucket(tx, {
           bucketId: stored.bucket_id,
-          baseQty: stored.qty,
+          baseQty: stored.base_qty,
           decision: stored.decision!,
           qcCheckId: id,
           date: c.data.qc_date,
@@ -181,7 +181,7 @@ export async function listQcChecks(units: number[] | null = null): Promise<QcLis
   const rows = await prisma.prdQcCheck.findMany({
     where: units ? { unit_id: { in: units } } : undefined,
     orderBy: [{ qc_date: "desc" }, { id: "desc" }],
-    include: { unit: true, lines: { select: { bucket_id: true, qty: true } } },
+    include: { unit: true, lines: { select: { bucket_id: true, base_qty: true } } },
   });
   const buckets = await bucketsByIds(rows.flatMap((r) => r.lines.map((l) => l.bucket_id)));
   return rows.map((r) => {
@@ -196,7 +196,7 @@ export async function listQcChecks(units: number[] | null = null): Promise<QcLis
       partaiNo: held.find((x) => x.b?.partaiNo)?.b?.partaiNo ?? null,
       // A row is a Job, or a No. Stok without one (A4.2).
       lines: new Set(held.map(({ l, b }) => (b?.jobId ? `j${b.jobId}` : `b${l.bucket_id}`))).size,
-      grams: held.reduce((a, { l, b }) => a + l.qty.toNumber() * (b?.gramsEach ?? 0), 0),
+      grams: held.reduce((a, { l, b }) => a + l.base_qty.toNumber() * (b?.gramsEach ?? 0), 0),
     };
   });
 }
@@ -229,7 +229,7 @@ export async function getQcCheck(id: number): Promise<QcView | null> {
     inspector: q.inspector,
     note: q.note,
     reason: q.status_reason,
-    lines: q.lines.map((l) => ({ bucketId: l.bucket_id, qty: l.qty.toNumber(), value: l.base_cost_amount.toNumber(), decision: l.decision as QcDecision | null, reason: l.reason })),
+    lines: q.lines.map((l) => ({ bucketId: l.bucket_id, qty: l.base_qty.toNumber(), value: l.base_cost_amount.toNumber(), decision: l.decision as QcDecision | null, reason: l.reason })),
   };
 }
 

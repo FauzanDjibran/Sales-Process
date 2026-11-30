@@ -100,7 +100,7 @@ describe("Dokumen Push inside a Workstation", () => {
     const r = await send({ lines: [{ bucket_id: b.id, qty: 40 }] });
     assert.ok(r.ok, JSON.stringify(r));
     assert.equal(r.kind, "Push");
-    assert.equal(r.status, "Posted");
+    assert.equal(r.status, "Received");
     assert.match(r.no, new RegExp(`^PSH_${f.key("WSA")}_\\d{6}_00001$`));
     const [out] = (await persiapan(ids.b)).filter((x) => x.lotId === b.lotId);
     assert.equal(out.qty, 40);
@@ -159,7 +159,7 @@ describe("BSTB between Workstations", () => {
     const r = await send({ from_unit_id: ids.b, to_unit_id: ids.c, lines: [{ bucket_id: b.id, qty: 50 }] });
     assert.ok(r.ok, JSON.stringify(r));
     assert.equal(r.kind, "Bstb");
-    assert.equal(r.status, "Submitted");
+    assert.equal(r.status, "InTransit");
     assert.match(r.no, new RegExp(`^BST_${f.key("C")}_\\d{6}_\\d{5}$`), "numbered by the receiving Unit");
 
     const moving = (await inTransit(ids.b)).filter((x) => x.lotId === b.lotId);
@@ -175,7 +175,7 @@ describe("BSTB between Workstations", () => {
     assert.equal(arrived.qty, 50);
     assert.equal(arrived.partaiId, ids.partai);
     assert.equal((await inTransit(ids.b)).filter((x) => x.lotId === b.lotId).length, 0);
-    assert.equal((await getTransfer(r.id))!.status, "Posted");
+    assert.equal((await getTransfer(r.id))!.status, "Received");
     const again = await receiveTransfer(r.id, f.actor);
     assert.ok(!again.ok && /sudah berubah/.test(again.errors._form), "Terima once");
   });

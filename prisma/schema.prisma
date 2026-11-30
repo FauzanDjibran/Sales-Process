@@ -558,18 +558,15 @@ model RefUom {
   delivery_note_lines  LogDeliveryNoteLine[]
   sales_return_lines   SalReturnLine[]
   prd_balances         PrdBalance[]           @relation("PrdBalanceUom")
-  stock_issue_lines    LogStockIssueLine[]
 
-  purchase_request_lines       PurRequestLine[]              @relation("PurRequestLineUom")
-  purchase_order_lines         PurOrderLine[]                @relation("PurOrderLineUom")
-  receipt_note_lines           LogReceiptNoteLine[]          @relation("ReceiptNoteLineUom")
-  receipt_note_weightings      LogReceiptNoteWeighting[]
-  stock_ledger                 LogStockLedger[]              @relation("StockLedgerUom")
-  stock_balances               LogStockBalance[]             @relation("StockBalanceUom")
-  valuation_ledger             LogStockValuationLedger[]     @relation("StockValuationLedgerUom")
-  valuation_balances           LogStockValuationBalance[]    @relation("StockValuationBalanceUom")
-  stock_transfer_lines         LogStockTransferLine[]
-  stock_transfer_receipt_lines LogStockTransferReceiptLine[]
+  purchase_request_lines  PurRequestLine[]           @relation("PurRequestLineUom")
+  purchase_order_lines    PurOrderLine[]             @relation("PurOrderLineUom")
+  receipt_note_lines      LogReceiptNoteLine[]       @relation("ReceiptNoteLineUom")
+  receipt_note_weightings LogReceiptNoteWeighting[]
+  stock_ledger            LogStockLedger[]           @relation("StockLedgerUom")
+  stock_balances          LogStockBalance[]          @relation("StockBalanceUom")
+  valuation_ledger        LogStockValuationLedger[]  @relation("StockValuationLedgerUom")
+  valuation_balances      LogStockValuationBalance[] @relation("StockValuationBalanceUom")
 
   @@map("ref_uom")
 }
@@ -759,24 +756,24 @@ model RefWarehouse {
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  locations         RefWarehouseLocation[]
+  locations             RefWarehouseLocation[]
   /// The Delivery Orders that send goods out of this warehouse.
-  delivery_orders   SalDeliveryOrder[]
-  delivery_notes    LogDeliveryNote[]
-  stock_ledger      LogStockLedger[]
-  stock_balances    LogStockBalance[]
-  purchase_requests PurRequest[]
-  purchase_orders   PurOrder[]                @relation("PurOrderWarehouse")
-  receipt_notes     LogReceiptNote[]          @relation("ReceiptNoteWarehouse")
-  stock_issues      LogStockIssue[]
-  stock_receipts    LogStockReceipt[]
+  delivery_orders       SalDeliveryOrder[]
+  delivery_notes        LogDeliveryNote[]
+  stock_ledger          LogStockLedger[]
+  stock_balances        LogStockBalance[]
+  purchase_requests     PurRequest[]
+  purchase_orders       PurOrder[]                @relation("PurOrderWarehouse")
+  receipt_notes         LogReceiptNote[]          @relation("ReceiptNoteWarehouse")
+  stock_issues          LogStockIssue[]
+  stock_receipts        LogStockReceipt[]
   stock_receipt_inboxes LogStockReceiptInbox[]
   /// Who may work in it (P300 OD-9).
-  user_warehouses   LogUserWarehouse[]
-  transfers_from    LogStockTransfer[]        @relation("StockTransferFrom")
-  transfers_to      LogStockTransfer[]        @relation("StockTransferTo")
-  transfer_receipts LogStockTransferReceipt[]
-  stock_adjustments LogStockAdjustment[]
+  user_warehouses       LogUserWarehouse[]
+  transfers_from        LogStockTransfer[]        @relation("StockTransferFrom")
+  transfers_to          LogStockTransfer[]        @relation("StockTransferTo")
+  transfer_receipts     LogStockTransferReceipt[]
+  stock_adjustments     LogStockAdjustment[]
 
   @@map("ref_warehouse")
 }
@@ -945,28 +942,28 @@ model RefUnit {
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  workstation    RefWorkstation?      @relation(fields: [workstation_id], references: [id])
-  prd_balances   PrdBalance[]         @relation("PrdBalanceUnit")
-  gradings       PrdGrading[]
-  works          PrdWork[]
-  qc_checks      PrdQcCheck[]
-  stock_issues   LogStockIssue[]
-  stock_receipts LogStockReceipt[]
+  workstation           RefWorkstation?        @relation(fields: [workstation_id], references: [id])
+  prd_balances          PrdBalance[]           @relation("PrdBalanceUnit")
+  gradings              PrdGrading[]
+  works                 PrdWork[]
+  qc_checks             PrdQcCheck[]
+  stock_issues          LogStockIssue[]
+  stock_receipts        LogStockReceipt[]
   stock_receipt_inboxes LogStockReceiptInbox[]
-  prd_receipts   PrdReceipt[]
-  prd_issues     PrdIssue[]
-  prd_ledger     PrdLedger[]          @relation("PrdLedgerUnit")
-  routing_steps  PrdRoutingStep[]
-  user_units     PrdUserUnit[]
-  steps          RefUnitStep[]
-  transfers_out  PrdTransfer[]        @relation("PrdTransferFrom")
-  transfers_in   PrdTransfer[]        @relation("PrdTransferTo")
-  jobs           PrdJob[]
-  cost_entries   PrdCostEntry[]
-  rate_lines     PrdRateVersionLine[]
-  kerjas         PrdKerja[]
-  job_orders     PrdJobOrder[]
-  boxes          PrdBox[]
+  prd_receipts          PrdReceipt[]
+  prd_issues            PrdIssue[]
+  prd_ledger            PrdLedger[]            @relation("PrdLedgerUnit")
+  routing_steps         PrdRoutingStep[]
+  user_units            PrdUserUnit[]
+  steps                 RefUnitStep[]
+  transfers_out         PrdTransfer[]          @relation("PrdTransferFrom")
+  transfers_in          PrdTransfer[]          @relation("PrdTransferTo")
+  jobs                  PrdJob[]
+  cost_entries          PrdCostEntry[]
+  rate_lines            PrdRateVersionLine[]
+  kerjas                PrdKerja[]
+  job_orders            PrdJobOrder[]
+  boxes                 PrdBox[]
 
   @@index([workstation_id])
   @@map("ref_unit")
@@ -979,11 +976,6 @@ enum PrdTransferKind {
   Push
   Bstb
   BstbPartai
-}
-
-enum PrdTransferStatus {
-  Submitted
-  Posted
 }
 
 /// A step of a Unit (P274, T1): the ordered work done there. Goods received enter
@@ -2792,7 +2784,7 @@ model LogDeliveryNote {
   /// Σ of the lines' cost, set at Posting.
   base_cost_amount Decimal @default(0) @db.Decimal(18, 2)
   journal_id       Int?
-  cancel_reason    String?
+  status_reason    String?
 
   created_by Int
   updated_by Int?
@@ -2827,12 +2819,12 @@ model LogDeliveryNoteLine {
   uom_factor         Decimal @default(1) @db.Decimal(18, 4)
   qty                Decimal @db.Decimal(18, 4)
   /// qty × uom_factor; equals Σ its trackings' base_qty for a lot-tracked item.
-  base_qty           Decimal @default(0) @db.Decimal(18, 4)
+  base_qty           Decimal @default(0) @db.Decimal(18, 6)
   /// Σ its trackings' cost at Posting — a summary; the value is the stock's (P268).
   base_cost_amount   Decimal @default(0) @db.Decimal(18, 2)
   /// What posted Receipt Notes `sales_return` brought back of this line (P288),
   /// written through this module; the Invoice bills what is left.
-  returned_qty       Decimal @default(0) @db.Decimal(18, 4)
+  returned_qty       Decimal @default(0) @db.Decimal(18, 6)
   note               String?
 
   delivery_note LogDeliveryNote           @relation(fields: [delivery_note_id], references: [id])
@@ -2866,7 +2858,7 @@ model LogDeliveryNoteTracking {
   tracking_no           String
   expiry_date           DateTime? @db.Date
   /// In the item's base unit — the quantity the stock books move.
-  base_qty              Decimal   @db.Decimal(18, 4)
+  base_qty              Decimal   @db.Decimal(18, 6)
   /// What the stock released at Posting (round(V × q ÷ Q), P114).
   base_cost_amount      Decimal   @default(0) @db.Decimal(18, 2)
 
@@ -3509,10 +3501,10 @@ model FinCashBankTransfer {
   note              String?
 
   /// Written at posting: Σ base the source released and Σ selisih kurs.
-  base_from_amount     Decimal? @db.Decimal(18, 2)
-  fx_difference Decimal  @default(0) @db.Decimal(18, 2)
-  journal_id    Int?
-  cancel_reason String?
+  base_from_amount Decimal? @db.Decimal(18, 2)
+  fx_difference    Decimal  @default(0) @db.Decimal(18, 2)
+  journal_id       Int?
+  cancel_reason    String?
 
   created_by Int
   updated_by Int?
@@ -3536,18 +3528,18 @@ model FinCashBankTransferLine {
   to_cash_bank_id Int
 
   /// Typed, in the document currency.
-  amount        Decimal  @db.Decimal(18, 2)
+  amount          Decimal  @db.Decimal(18, 2)
   /// Document currency to rupiah: typed when the pair crosses, 1 otherwise.
-  exchange_rate Decimal  @db.Decimal(18, 6)
+  exchange_rate   Decimal  @db.Decimal(18, 6)
   /// What leaves the source in its currency, and what arrives in the
   /// destination's: the amount, or round(amount × rate) on the rupiah side.
-  out_amount    Decimal  @db.Decimal(18, 2)
-  in_amount     Decimal  @db.Decimal(18, 2)
+  out_amount      Decimal  @db.Decimal(18, 2)
+  in_amount       Decimal  @db.Decimal(18, 2)
   /// Written at posting: the base the source released for this line, the base
   /// the destination received, and their difference (Pencairan only).
-  base_out_amount      Decimal? @db.Decimal(18, 2)
-  base_in_amount       Decimal? @db.Decimal(18, 2)
-  fx_difference Decimal  @default(0) @db.Decimal(18, 2)
+  base_out_amount Decimal? @db.Decimal(18, 2)
+  base_in_amount  Decimal? @db.Decimal(18, 2)
+  fx_difference   Decimal  @default(0) @db.Decimal(18, 2)
 
   transfer     FinCashBankTransfer @relation(fields: [transfer_id], references: [id], onDelete: Cascade)
   to_cash_bank MCashBank           @relation("TransferTo", fields: [to_cash_bank_id], references: [id])
@@ -4246,7 +4238,7 @@ model LogReceiptNote {
   /// Σ of the lines' value, set at Posting.
   base_cost_amount Decimal @default(0) @db.Decimal(18, 2)
   journal_id       Int?
-  cancel_reason    String?
+  status_reason    String?
 
   created_by Int
   updated_by Int?
@@ -4276,7 +4268,7 @@ model LogReceiptNoteLine {
   uom_factor       Decimal @db.Decimal(18, 4)
   /// In the source line's unit: what is valued and billed (P320).
   qty              Decimal @db.Decimal(18, 6)
-  base_qty         Decimal @db.Decimal(18, 4)
+  base_qty         Decimal @db.Decimal(18, 6)
   /// Enters the stock books (Barang with Kelola Stok); otherwise an expense.
   is_stock         Boolean @default(false)
   /// The PO line DPP for this quantity, in the PO currency: what the Invoice Pembelian bills (MC7).
@@ -4299,31 +4291,31 @@ model LogReceiptNoteLine {
 
 /// The lots a stock line comes in as (B19): made here at Posting.
 model LogReceiptNoteTracking {
-  id                 Int       @id @default(autoincrement())
-  line_id            Int
-  tracking_seq       Int
+  id                   Int       @id @default(autoincrement())
+  receipt_note_line_id Int
+  seq                  Int
   /// Typed, or generated at Posting when left empty.
-  tracking_no        String?
-  expiry_date        DateTime? @db.Date
+  tracking_no          String?
+  expiry_date          DateTime? @db.Date
   /// In the line's unit, as typed (P338); a return's line is in base units.
-  qty                Decimal   @db.Decimal(18, 6)
+  qty                  Decimal   @db.Decimal(18, 6)
   /// What enters stock, derived from `qty` (P338).
-  base_qty           Decimal   @db.Decimal(18, 4)
-  base_cost_amount   Decimal   @default(0) @db.Decimal(18, 2)
+  base_qty             Decimal   @db.Decimal(18, 6)
+  base_cost_amount     Decimal   @default(0) @db.Decimal(18, 2)
   /// The stock lot it became, set at Posting (weak: the inventory's table).
-  tracking_id        Int?
+  tracking_id          Int?
   /// Where it is put, in a warehouse with Gunakan Lokasi (weak: a master the
   /// inventory checks at Posting).
-  location_id        Int?
-  /// The stock status it comes in under; null is Tersedia (a purchase).
-  stock_status_id    Int?
+  location_id          Int?
+  /// The stock status it comes in under; Tersedia for a purchase.
+  stock_status_id      Int
   /// For `sales_return` (P288): the Delivery Note tracking row the goods left on
   /// (weak), whose value they come back at (P114).
-  source_tracking_id Int?
+  source_tracking_id   Int?
 
-  line LogReceiptNoteLine @relation(fields: [line_id], references: [id], onDelete: Cascade)
+  line LogReceiptNoteLine @relation(fields: [receipt_note_line_id], references: [id], onDelete: Cascade)
 
-  @@unique([line_id, tracking_seq])
+  @@unique([receipt_note_line_id, seq])
   @@index([source_tracking_id])
   @@map("log_receipt_note_tracking")
 }
@@ -4763,7 +4755,7 @@ model PrdBomComponent {
   id         Int     @id @default(autoincrement())
   bom_id     Int
   item_id    Int
-  qty        Decimal @db.Decimal(18, 4)
+  base_qty   Decimal @db.Decimal(18, 6)
   sort_order Int     @default(0)
 
   bom  PrdBom @relation(fields: [bom_id], references: [id], onDelete: Cascade)
@@ -4778,26 +4770,26 @@ model PrdBomComponent {
 /// By, with no Job. `ASM_<unit>_<ddmmyy>_<NNNNN>`, posted at Tutup Kotak. Value = pieces + the
 /// Unit rate per gram of pieces + bahan penolong (CHECK).
 model PrdBox {
-  id           Int      @id @default(autoincrement())
-  box_doc_no   String   @unique
-  box_date     DateTime @db.Date
-  unit_id      Int
-  unit_step_id Int
-  bom_id       Int
-  item_id      Int
-  partai_id    Int?
-  tracking_id  Int
-  tracking_no  String   @unique
-  grams        Decimal  @db.Decimal(18, 6)
-  pieces       Int
-  base_piece_amount Decimal  @default(0) @db.Decimal(18, 2)
+  id                  Int      @id @default(autoincrement())
+  box_doc_no          String   @unique
+  box_date            DateTime @db.Date
+  unit_id             Int
+  unit_step_id        Int
+  bom_id              Int
+  item_id             Int
+  partai_id           Int?
+  tracking_id         Int
+  tracking_no         String   @unique
+  grams               Decimal  @db.Decimal(18, 6)
+  pieces              Int
+  base_piece_amount   Decimal  @default(0) @db.Decimal(18, 2)
   base_process_amount Decimal  @default(0) @db.Decimal(18, 2)
-  base_aux_amount Decimal  @default(0) @db.Decimal(18, 2)
-  base_cost_amount Decimal  @default(0) @db.Decimal(18, 2)
-  to_bucket_id Int
-  journal_id   Int?
-  created_by   Int
-  created_at   DateTime @default(now()) @db.Timestamptz(6)
+  base_aux_amount     Decimal  @default(0) @db.Decimal(18, 2)
+  base_cost_amount    Decimal  @default(0) @db.Decimal(18, 2)
+  to_bucket_id        Int
+  journal_id          Int?
+  created_by          Int
+  created_at          DateTime @default(now()) @db.Timestamptz(6)
 
   unit       RefUnit           @relation(fields: [unit_id], references: [id])
   step       RefUnitStep       @relation(fields: [unit_step_id], references: [id])
@@ -4812,17 +4804,17 @@ model PrdBox {
 }
 
 model PrdBoxPiece {
-  id          Int     @id @default(autoincrement())
-  box_id      Int
-  line_no     Int
-  bucket_id   Int
-  tracking_id Int
-  partai_id   Int?
-  grams       Decimal @db.Decimal(18, 6)
+  id               Int     @id @default(autoincrement())
+  box_id           Int
+  line_no          Int
+  bucket_id        Int
+  tracking_id      Int
+  partai_id        Int?
+  grams            Decimal @db.Decimal(18, 6)
   base_cost_amount Decimal @default(0) @db.Decimal(18, 2)
-  caiq        String  @unique
+  caiq             String  @unique
   /// Put in by a click rather than a scan (P249).
-  is_manual   Boolean @default(false)
+  is_manual        Boolean @default(false)
 
   box PrdBox @relation(fields: [box_id], references: [id], onDelete: Cascade)
 
@@ -4831,11 +4823,11 @@ model PrdBoxPiece {
 }
 
 model PrdBoxComponent {
-  id        Int     @id @default(autoincrement())
-  box_id    Int
-  item_id   Int
-  bucket_id Int
-  qty       Decimal @db.Decimal(18, 6)
+  id               Int     @id @default(autoincrement())
+  box_id           Int
+  item_id          Int
+  bucket_id        Int
+  base_qty         Decimal @db.Decimal(18, 6)
   base_cost_amount Decimal @default(0) @db.Decimal(18, 2)
 
   box PrdBox @relation(fields: [box_id], references: [id], onDelete: Cascade)
@@ -4883,17 +4875,17 @@ model PrdJobOrder {
 }
 
 model PrdJobOrderLine {
-  id             Int     @id @default(autoincrement())
-  job_order_id   Int
-  line_no        Int
-  target_item_id Int
-  job_order_no   String  @unique
-  grams          Decimal @db.Decimal(18, 6)
+  id               Int     @id @default(autoincrement())
+  job_order_id     Int
+  line_no          Int
+  target_item_id   Int
+  job_order_no     String  @unique
+  grams            Decimal @db.Decimal(18, 6)
   base_cost_amount Decimal @default(0) @db.Decimal(18, 2)
-  job_id         Int
-  tracking_id    Int
-  tracking_no    String
-  to_bucket_id   Int
+  job_id           Int
+  tracking_id      Int
+  tracking_no      String
+  to_bucket_id     Int
 
   job_order PrdJobOrder        @relation(fields: [job_order_id], references: [id], onDelete: Cascade)
   target    MItem              @relation(fields: [target_item_id], references: [id])
@@ -4909,9 +4901,9 @@ model PrdJobOrderInput {
   job_order_line_id Int
   bucket_id         Int
   tracking_id       Int
-  qty               Decimal @db.Decimal(18, 6)
+  base_qty          Decimal @db.Decimal(18, 6)
   grams             Decimal @db.Decimal(18, 6)
-  base_cost_amount Decimal @default(0) @db.Decimal(18, 2)
+  base_cost_amount  Decimal @default(0) @db.Decimal(18, 2)
 
   line PrdJobOrderLine @relation(fields: [job_order_line_id], references: [id], onDelete: Cascade)
 
@@ -4957,25 +4949,25 @@ model PrdKerja {
 /// One No. Stok taken whole into Kerja. `value` is what it carried in; `cost_amount`
 /// what Selesai charged; `journal_id` the journal of that Selesai.
 model PrdKerjaLine {
-  id             Int       @id @default(autoincrement())
-  kerja_id       Int
-  line_no        Int
-  from_bucket_id Int
-  work_bucket_id Int?
-  to_bucket_id   Int?
-  tracking_id    Int
-  job_id         Int?
-  employee_id    Int
-  qty            Decimal   @db.Decimal(18, 6)
-  grams          Decimal?  @db.Decimal(18, 6)
-  is_rework      Boolean   @default(false)
-  base_cost_amount Decimal   @default(0) @db.Decimal(18, 2)
+  id                  Int       @id @default(autoincrement())
+  kerja_id            Int
+  line_no             Int
+  from_bucket_id      Int
+  work_bucket_id      Int?
+  to_bucket_id        Int?
+  tracking_id         Int
+  job_id              Int?
+  employee_id         Int
+  base_qty            Decimal   @db.Decimal(18, 6)
+  grams               Decimal?  @db.Decimal(18, 6)
+  is_rework           Boolean   @default(false)
+  base_cost_amount    Decimal   @default(0) @db.Decimal(18, 2)
   base_process_amount Decimal   @default(0) @db.Decimal(18, 2)
-  journal_id     Int?
-  started_at     DateTime  @default(now()) @db.Timestamptz(6)
-  finished_at    DateTime? @db.Timestamptz(6)
-  cancelled_at   DateTime? @db.Timestamptz(6)
-  closed_by      Int?
+  journal_id          Int?
+  started_at          DateTime  @default(now()) @db.Timestamptz(6)
+  finished_at         DateTime? @db.Timestamptz(6)
+  cancelled_at        DateTime? @db.Timestamptz(6)
+  closed_by           Int?
 
   kerja    PrdKerja  @relation(fields: [kerja_id], references: [id], onDelete: Cascade)
   job      PrdJob?   @relation(fields: [job_id], references: [id])
@@ -5017,18 +5009,18 @@ model PrdReceipt {
 }
 
 model PrdReceiptLine {
-  id          Int     @id @default(autoincrement())
-  receipt_id  Int
-  line_no     Int
-  item_id     Int
-  tracking_id Int
+  id               Int     @id @default(autoincrement())
+  receipt_id       Int
+  line_no          Int
+  item_id          Int
+  tracking_id      Int
   /// In the item base unit.
-  qty         Decimal @db.Decimal(18, 6)
+  base_qty         Decimal @db.Decimal(18, 6)
   /// Whole rupiah, frozen by the sender; never shown on a Produksi screen (P275).
   base_cost_amount Decimal @default(0) @db.Decimal(18, 2)
   /// Born at Terima (W98).
-  job_id      Int?
-  bucket_id   Int?
+  job_id           Int?
+  bucket_id        Int?
 
   receipt PrdReceipt @relation(fields: [receipt_id], references: [id])
   item    MItem      @relation(fields: [item_id], references: [id])
@@ -5056,6 +5048,7 @@ model PrdIssue {
   issue_date     DateTime       @db.Date
   status         HandoverStatus @default(InTransit)
   received_at    DateTime?      @db.Date
+  received_by    Int?
   note           String?
 
   created_by Int
@@ -5078,10 +5071,10 @@ model PrdIssueLine {
   tracking_id       Int
   job_id            Int?
   partai_id         Int?
-  qty               Decimal  @db.Decimal(18, 6)
+  base_qty          Decimal  @db.Decimal(18, 6)
   grams             Decimal? @db.Decimal(18, 6)
   /// Whole rupiah, frozen at Kirim.
-  base_cost_amount Decimal  @default(0) @db.Decimal(18, 2)
+  base_cost_amount  Decimal  @default(0) @db.Decimal(18, 2)
   from_bucket_id    Int
   transit_bucket_id Int
 
@@ -5096,10 +5089,10 @@ model PrdIssueLine {
 /// `BST_<to>_…` for a BSTB. Made and posted or submitted in one step, never a Draft;
 /// a BSTB is received by the Unit it goes to. No journal: the value stays in WIP.
 model PrdTransfer {
-  id            Int               @id @default(autoincrement())
-  transfer_no   String            @unique
+  id            Int             @id @default(autoincrement())
+  transfer_no   String          @unique
   kind          PrdTransferKind
-  transfer_date DateTime          @db.Date
+  transfer_date DateTime        @db.Date
   from_unit_id  Int
   to_unit_id    Int
   /// The partai of the goods; empty before a partai exists, and born at Terima for a BSTB Partai.
@@ -5107,8 +5100,8 @@ model PrdTransfer {
   /// A BSTB Partai: the line, and the routing of it, the new partai follows.
   line_id       Int?
   routing_id    Int?
-  status        PrdTransferStatus
-  received_at   DateTime?         @db.Date
+  status        HandoverStatus
+  received_at   DateTime?       @db.Date
   received_by   Int?
   note          String?
 
@@ -5140,11 +5133,11 @@ model PrdTransferLine {
   job_id            Int?
   is_new_job        Boolean  @default(false)
   /// In the item base unit.
-  qty               Decimal  @db.Decimal(18, 6)
+  base_qty          Decimal  @db.Decimal(18, 6)
   /// Gram moved, when the item has a gram to read.
   grams             Decimal? @db.Decimal(18, 6)
   /// Whole rupiah the move carried; read in the ERP, never shown on a Produksi screen (P275).
-  base_cost_amount Decimal  @default(0) @db.Decimal(18, 2)
+  base_cost_amount  Decimal  @default(0) @db.Decimal(18, 2)
   /// The Dalam Perjalanan bucket of a BSTB.
   transit_bucket_id Int?
   /// The bucket the goods now sit in at the receiving Unit.
@@ -5213,8 +5206,8 @@ model PrdTrackingLink {
   from_bucket_id     Int
   from_tracking_id   Int
   to_tracking_id     Int
-  qty                Decimal  @db.Decimal(18, 6)
-  base_cost_amount Decimal  @db.Decimal(18, 2)
+  base_qty           Decimal  @db.Decimal(18, 6)
+  base_cost_amount   Decimal  @db.Decimal(18, 2)
   created_at         DateTime @default(now()) @db.Timestamptz(6)
 
   from_bucket   PrdBalance       @relation(fields: [from_bucket_id], references: [id])
@@ -5237,26 +5230,26 @@ enum PrdDocStatus {
 /// Dokumen Grading (W25): one pick from one bucket in Persiapan becomes new No.
 /// Stok. A bucket is the book's, named by id (§3.1). The figures are Posting's.
 model PrdGrading {
-  id            Int          @id @default(autoincrement())
+  id                  Int          @id @default(autoincrement())
   /// `NG_<unit>_<ddmmyy>_<NNNNN>` (W11).
-  grading_no    String       @unique
-  grading_date  DateTime     @db.Date
-  unit_id       Int
-  status        PrdDocStatus @default(Draft)
+  grading_no          String       @unique
+  grading_date        DateTime     @db.Date
+  unit_id             Int
+  status              PrdDocStatus @default(Draft)
   /// The Job taken whole (W97); empty for goods without one, one No. Stok
   /// taken in part (W96).
-  job_id        Int?
+  job_id              Int?
   /// Gram of the inputs, at Posting.
-  grams         Decimal      @default(0) @db.Decimal(18, 6)
-  rate          Decimal      @default(0) @db.Decimal(18, 6)
-  base_input_amount Decimal      @default(0) @db.Decimal(18, 2)
+  grams               Decimal      @default(0) @db.Decimal(18, 6)
+  rate                Decimal      @default(0) @db.Decimal(18, 6)
+  base_input_amount   Decimal      @default(0) @db.Decimal(18, 2)
   base_process_amount Decimal      @default(0) @db.Decimal(18, 2)
-  base_aux_amount Decimal      @default(0) @db.Decimal(18, 2)
+  base_aux_amount     Decimal      @default(0) @db.Decimal(18, 2)
   /// Value with no receiver, every output being BJL (W32).
-  base_scrap_amount Decimal      @default(0) @db.Decimal(18, 2)
-  journal_id    Int?
-  note          String?
-  status_reason String?
+  base_scrap_amount   Decimal      @default(0) @db.Decimal(18, 2)
+  journal_id          Int?
+  note                String?
+  status_reason       String?
 
   created_by Int
   updated_by Int?
@@ -5278,17 +5271,17 @@ model PrdGrading {
 /// What a No. Grading takes from Persiapan: every bucket of its Job, or one
 /// bucket without a Job. Value, gram and cost are written at Posting.
 model PrdGradingInput {
-  id          Int     @id @default(autoincrement())
-  grading_id  Int
-  line_no     Int
+  id                  Int     @id @default(autoincrement())
+  grading_id          Int
+  line_no             Int
   /// The Job of the document line this input belongs to (empty for a loose No. Stok).
-  job_id      Int?
+  job_id              Int?
   /// The line of the document: one Job taken whole, or one No. Stok taken in part (T6).
-  group_no    Int     @default(1)
-  bucket_id   Int
-  qty         Decimal @db.Decimal(18, 6)
-  grams       Decimal @default(0) @db.Decimal(18, 6)
-  base_cost_amount Decimal @default(0) @db.Decimal(18, 2)
+  group_no            Int     @default(1)
+  bucket_id           Int
+  base_qty            Decimal @db.Decimal(18, 6)
+  grams               Decimal @default(0) @db.Decimal(18, 6)
+  base_cost_amount    Decimal @default(0) @db.Decimal(18, 2)
   base_process_amount Decimal @default(0) @db.Decimal(18, 2)
 
   grading PrdGrading @relation(fields: [grading_id], references: [id], onDelete: Cascade)
@@ -5300,21 +5293,21 @@ model PrdGradingInput {
 }
 
 model PrdGradingOutput {
-  id           Int     @id @default(autoincrement())
-  grading_id   Int
-  line_no      Int
+  id               Int     @id @default(autoincrement())
+  grading_id       Int
+  line_no          Int
   /// The document line whose inputs it comes from (T6).
-  group_no     Int     @default(1)
-  item_id      Int
+  group_no         Int     @default(1)
+  item_id          Int
   /// In the item's base unit; gram for an item held in GR.
-  qty          Decimal @db.Decimal(18, 6)
-  grams        Decimal @db.Decimal(18, 6)
+  base_qty         Decimal @db.Decimal(18, 6)
+  grams            Decimal @db.Decimal(18, 6)
   /// Copied at Posting (W32).
-  is_bjl       Boolean @default(false)
-  tracking_id  Int?
-  tracking_no  String?
+  is_bjl           Boolean @default(false)
+  tracking_id      Int?
+  tracking_no      String?
   base_cost_amount Decimal @default(0) @db.Decimal(18, 2)
-  to_bucket_id Int?
+  to_bucket_id     Int?
 
   grading PrdGrading @relation(fields: [grading_id], references: [id], onDelete: Cascade)
   item    MItem      @relation(fields: [item_id], references: [id])
@@ -5327,21 +5320,21 @@ model PrdGradingOutput {
 /// Pengerjaan Unit (W74): No. Job picked from Persiapan at a Pass Through Unit.
 /// Goods and gram stay; only value is added.
 model PrdWork {
-  id            Int          @id @default(autoincrement())
+  id                  Int          @id @default(autoincrement())
   /// `KRJ_<unit>_<ddmmyy>_<NNNNN>` (W11).
-  work_no       String       @unique
-  work_date     DateTime     @db.Date
-  unit_id       Int
-  status        PrdDocStatus @default(Draft)
+  work_no             String       @unique
+  work_date           DateTime     @db.Date
+  unit_id             Int
+  status              PrdDocStatus @default(Draft)
   /// Pre Cleaning's note, read at Penyebaran (W42).
-  result_note   String?
-  rate          Decimal      @default(0) @db.Decimal(18, 6)
+  result_note         String?
+  rate                Decimal      @default(0) @db.Decimal(18, 6)
   base_process_amount Decimal      @default(0) @db.Decimal(18, 2)
-  base_aux_amount Decimal      @default(0) @db.Decimal(18, 2)
-  base_scrap_amount Decimal      @default(0) @db.Decimal(18, 2)
-  journal_id    Int?
-  note          String?
-  status_reason String?
+  base_aux_amount     Decimal      @default(0) @db.Decimal(18, 2)
+  base_scrap_amount   Decimal      @default(0) @db.Decimal(18, 2)
+  journal_id          Int?
+  note                String?
+  status_reason       String?
 
   created_by Int
   updated_by Int?
@@ -5357,21 +5350,21 @@ model PrdWork {
 }
 
 model PrdWorkLine {
-  id           Int     @id @default(autoincrement())
-  work_id      Int
-  line_no      Int
-  bucket_id    Int
+  id                  Int     @id @default(autoincrement())
+  work_id             Int
+  line_no             Int
+  bucket_id           Int
   /// The bucket's No. Job, kept so Penyebaran finds the note (W42).
-  job_id       Int?
+  job_id              Int?
   /// One per No. Job (W74); a record of the work, not of the Job (W26).
-  employee_id  Int
-  qty          Decimal @db.Decimal(18, 6)
-  grams        Decimal @default(0) @db.Decimal(18, 6)
-  base_input_amount Decimal @default(0) @db.Decimal(18, 2)
+  employee_id         Int
+  base_qty            Decimal @db.Decimal(18, 6)
+  grams               Decimal @default(0) @db.Decimal(18, 6)
+  base_input_amount   Decimal @default(0) @db.Decimal(18, 2)
   base_process_amount Decimal @default(0) @db.Decimal(18, 2)
-  base_aux_amount Decimal @default(0) @db.Decimal(18, 2)
-  base_cost_amount Decimal @default(0) @db.Decimal(18, 2)
-  to_bucket_id Int?
+  base_aux_amount     Decimal @default(0) @db.Decimal(18, 2)
+  base_cost_amount    Decimal @default(0) @db.Decimal(18, 2)
+  to_bucket_id        Int?
 
   work     PrdWork   @relation(fields: [work_id], references: [id], onDelete: Cascade)
   employee MEmployee @relation(fields: [employee_id], references: [id])
@@ -5385,14 +5378,14 @@ model PrdWorkLine {
 
 /// Bahan penolong used in an execution (W75): it adds value, not gram (W19).
 model PrdAuxUse {
-  id         Int     @id @default(autoincrement())
-  grading_id Int?
-  work_id    Int?
-  line_no    Int
-  bucket_id  Int
+  id               Int     @id @default(autoincrement())
+  grading_id       Int?
+  work_id          Int?
+  line_no          Int
+  bucket_id        Int
   /// On a Pengerjaan Unit, the No. Job it went into.
-  job_id     Int?
-  qty        Decimal @db.Decimal(18, 6)
+  job_id           Int?
+  base_qty         Decimal @db.Decimal(18, 6)
   base_cost_amount Decimal @default(0) @db.Decimal(18, 2)
 
   grading PrdGrading? @relation(fields: [grading_id], references: [id], onDelete: Cascade)
@@ -5433,17 +5426,17 @@ model PrdQcCheck {
 }
 
 model PrdQcCheckLine {
-  id           Int            @id @default(autoincrement())
-  qc_check_id  Int
-  line_no      Int
-  bucket_id    Int
+  id               Int            @id @default(autoincrement())
+  qc_check_id      Int
+  line_no          Int
+  bucket_id        Int
   /// The whole row as it stood; a change in it refuses Posting (W87).
-  qty          Decimal        @db.Decimal(18, 6)
+  base_qty         Decimal        @db.Decimal(18, 6)
   base_cost_amount Decimal        @default(0) @db.Decimal(18, 2)
   /// Empty on a Draft until QC decides.
-  decision     PrdQcDecision?
-  reason       String?
-  to_bucket_id Int?
+  decision         PrdQcDecision?
+  reason           String?
+  to_bucket_id     Int?
 
   qc_check PrdQcCheck @relation(fields: [qc_check_id], references: [id], onDelete: Cascade)
 
@@ -5505,7 +5498,8 @@ model LogStockIssue {
   journal_id       Int?
   /// The day the Unit said it took the goods in.
   received_at      DateTime? @db.Date
-  cancel_reason    String?
+  received_by      Int?
+  status_reason    String?
 
   created_by Int
   updated_by Int?
@@ -5526,17 +5520,12 @@ model LogStockIssueLine {
   stock_issue_id   Int
   line_no          Int
   item_id          Int
-  /// The item's base unit, factor 1 (as sales, P108).
-  uom_id           Int
-  uom_factor       Decimal @default(1) @db.Decimal(18, 4)
-  qty              Decimal @db.Decimal(18, 4)
-  base_qty         Decimal @default(0) @db.Decimal(18, 4)
+  base_qty         Decimal @default(0) @db.Decimal(18, 6)
   base_cost_amount Decimal @default(0) @db.Decimal(18, 2)
   note             String?
 
   stock_issue LogStockIssue           @relation(fields: [stock_issue_id], references: [id])
   item        MItem                   @relation(fields: [item_id], references: [id])
-  uom         RefUom                  @relation(fields: [uom_id], references: [id])
   trackings   LogStockIssueTracking[]
 
   @@unique([stock_issue_id, line_no])
@@ -5551,17 +5540,17 @@ model LogStockIssueTracking {
   pick_no             Int
   tracking_id         Int
   location_id         Int?
+  stock_status_id     Int
   tracking_no         String
   expiry_date         DateTime? @db.Date
-  qty                 Decimal   @db.Decimal(18, 4)
-  base_qty            Decimal   @default(0) @db.Decimal(18, 4)
+  base_qty            Decimal   @default(0) @db.Decimal(18, 6)
   base_cost_amount    Decimal   @default(0) @db.Decimal(18, 2)
 
   line LogStockIssueLine @relation(fields: [stock_issue_line_id], references: [id])
 
   @@unique([stock_issue_line_id, pick_no])
-  /// A pick is a lot in a location: NULLS NOT DISTINCT, added in the migration by hand.
-  @@unique([stock_issue_line_id, tracking_id, location_id], map: "log_stock_issue_tracking_pick_key")
+  /// A pick is a bucket: NULLS NOT DISTINCT, added in the migration by hand.
+  @@unique([stock_issue_line_id, tracking_id, location_id, stock_status_id], map: "log_stock_issue_tracking_pick_key")
   @@index([tracking_id])
   @@map("log_stock_issue_tracking")
 }
@@ -5594,8 +5583,6 @@ model LogStockReceipt {
   /// other_receipt: the reason, required.
   note                    String?
   status_reason           String?
-  received_at             DateTime?          @db.Date
-  received_by             Int?
   base_cost_amount        Decimal            @default(0) @db.Decimal(18, 2)
   /// From production: `carried` or `none`, chosen by the Unit at Kirim (P339).
   value_mode              String?
@@ -5608,9 +5595,9 @@ model LogStockReceipt {
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  from_unit RefUnit?               @relation(fields: [from_unit_id], references: [id])
-  warehouse RefWarehouse           @relation(fields: [warehouse_id], references: [id])
-  inbox     LogStockReceiptInbox?  @relation(fields: [inbox_id], references: [id])
+  from_unit RefUnit?              @relation(fields: [from_unit_id], references: [id])
+  warehouse RefWarehouse          @relation(fields: [warehouse_id], references: [id])
+  inbox     LogStockReceiptInbox? @relation(fields: [inbox_id], references: [id])
   lines     LogStockReceiptLine[]
 
   @@index([purpose, status])
@@ -5704,9 +5691,11 @@ model LogStockReceiptTracking {
   base_qty              Decimal   @db.Decimal(18, 6)
   grams                 Decimal?  @db.Decimal(18, 6)
   base_cost_amount      Decimal   @default(0) @db.Decimal(18, 2)
-  /// Chosen at Terima.
+  /// The stock lot it became, set at Terima (weak: the inventory's table).
+  tracking_id           Int?
+  /// Chosen on the Draft.
   location_id           Int?
-  stock_status_id       Int?
+  stock_status_id       Int
 
   line LogStockReceiptLine @relation(fields: [stock_receipt_line_id], references: [id])
 
@@ -5843,7 +5832,7 @@ model LogStockTransfer {
   vehicle_no           String?
   driver_name          String?
   note                 String?
-  cancel_reason        String?
+  status_reason        String?
 
   created_by Int
   updated_by Int?
@@ -5866,16 +5855,13 @@ model LogStockTransferLine {
   stock_transfer_id Int
   line_no           Int
   item_id           Int
-  /// The item's base unit: a transfer counts in it only.
-  uom_id            Int
-  base_qty          Decimal @db.Decimal(18, 4)
+  base_qty          Decimal @db.Decimal(18, 6)
   /// Σ posted Transfer Terima, written by its posting.
-  received_qty      Decimal @default(0) @db.Decimal(18, 4)
+  received_qty      Decimal @default(0) @db.Decimal(18, 6)
   note              String?
 
   stock_transfer LogStockTransfer              @relation(fields: [stock_transfer_id], references: [id])
   item           MItem                         @relation(fields: [item_id], references: [id])
-  uom            RefUom                        @relation(fields: [uom_id], references: [id])
   trackings      LogStockTransferTracking[]
   receipt_lines  LogStockTransferReceiptLine[]
 
@@ -5897,9 +5883,9 @@ model LogStockTransferTracking {
   stock_status_id        Int
   tracking_no            String
   expiry_date            DateTime? @db.Date
-  base_qty               Decimal   @db.Decimal(18, 4)
+  base_qty               Decimal   @db.Decimal(18, 6)
   /// Σ posted Transfer Terima of this row.
-  received_qty           Decimal   @default(0) @db.Decimal(18, 4)
+  received_qty           Decimal   @default(0) @db.Decimal(18, 6)
 
   line              LogStockTransferLine              @relation(fields: [stock_transfer_line_id], references: [id])
   receipt_trackings LogStockTransferReceiptTracking[]
@@ -5928,7 +5914,7 @@ model LogStockTransferReceipt {
   /// The Kirim's destination, copied.
   to_warehouse_id   Int
   note              String?
-  cancel_reason     String?
+  status_reason     String?
 
   created_by Int
   updated_by Int?
@@ -5945,23 +5931,21 @@ model LogStockTransferReceipt {
 }
 
 model LogStockTransferReceiptLine {
-  id                     Int     @id @default(autoincrement())
-  receipt_id             Int
-  line_no                Int
-  stock_transfer_line_id Int
-  item_id                Int
-  uom_id                 Int
-  base_qty               Decimal @db.Decimal(18, 4)
-  note                   String?
+  id                        Int     @id @default(autoincrement())
+  stock_transfer_receipt_id Int
+  line_no                   Int
+  stock_transfer_line_id    Int
+  item_id                   Int
+  base_qty                  Decimal @db.Decimal(18, 6)
+  note                      String?
 
-  receipt       LogStockTransferReceipt           @relation(fields: [receipt_id], references: [id])
+  receipt       LogStockTransferReceipt           @relation(fields: [stock_transfer_receipt_id], references: [id])
   transfer_line LogStockTransferLine              @relation(fields: [stock_transfer_line_id], references: [id])
   item          MItem                             @relation(fields: [item_id], references: [id])
-  uom           RefUom                            @relation(fields: [uom_id], references: [id])
   trackings     LogStockTransferReceiptTracking[]
 
-  @@unique([receipt_id, line_no])
-  @@unique([receipt_id, stock_transfer_line_id])
+  @@unique([stock_transfer_receipt_id, line_no])
+  @@unique([stock_transfer_receipt_id, stock_transfer_line_id])
   @@index([stock_transfer_line_id])
   @@map("log_stock_transfer_receipt_line")
 }
@@ -5969,24 +5953,24 @@ model LogStockTransferReceiptLine {
 /// One Kirim tracking row received into one destination location. Lot and
 /// status are the Kirim row's.
 model LogStockTransferReceiptTracking {
-  id                         Int       @id @default(autoincrement())
-  receipt_line_id            Int
-  pick_no                    Int
-  stock_transfer_tracking_id Int
-  tracking_id                Int
-  stock_status_id            Int
+  id                             Int       @id @default(autoincrement())
+  stock_transfer_receipt_line_id Int
+  seq                            Int
+  stock_transfer_tracking_id     Int
+  tracking_id                    Int
+  stock_status_id                Int
   /// The destination location; null in a warehouse without locations.
-  location_id                Int?
-  tracking_no                String
-  expiry_date                DateTime? @db.Date
-  base_qty                   Decimal   @db.Decimal(18, 4)
+  location_id                    Int?
+  tracking_no                    String
+  expiry_date                    DateTime? @db.Date
+  base_qty                       Decimal   @db.Decimal(18, 6)
 
-  line              LogStockTransferReceiptLine @relation(fields: [receipt_line_id], references: [id])
+  line              LogStockTransferReceiptLine @relation(fields: [stock_transfer_receipt_line_id], references: [id])
   transfer_tracking LogStockTransferTracking    @relation(fields: [stock_transfer_tracking_id], references: [id])
 
-  @@unique([receipt_line_id, pick_no])
+  @@unique([stock_transfer_receipt_line_id, seq])
   /// NULLS NOT DISTINCT, added in the migration by hand.
-  @@unique([receipt_line_id, stock_transfer_tracking_id, location_id], map: "log_stock_transfer_receipt_tracking_pick_key")
+  @@unique([stock_transfer_receipt_line_id, stock_transfer_tracking_id, location_id], map: "log_stock_transfer_receipt_tracking_pick_key")
   @@index([stock_transfer_tracking_id])
   @@map("log_stock_transfer_receipt_tracking")
 }
@@ -6013,7 +5997,7 @@ model MItemWeighting {
 /// What was weighed of a Receipt Note line (P321); it decides the line's quantity.
 model LogReceiptNoteWeighting {
   id                  Int             @id @default(autoincrement())
-  receipt_line_id     Int             @unique
+  receipt_note_line_id     Int             @unique
   /// The supplier's quantity, in the PO line's unit.
   qty_sj              Decimal         @db.Decimal(18, 6)
   uom_id              Int
@@ -6031,10 +6015,10 @@ model LogReceiptNoteWeighting {
   /// In the PO line's unit; the line's `qty`.
   qty_received        Decimal         @db.Decimal(18, 6)
   /// In base units; what its Stock Receipt brings in at 0.
-  qty_bonus           Decimal         @default(0) @db.Decimal(18, 4)
+  qty_bonus           Decimal         @default(0) @db.Decimal(18, 6)
   created_at          DateTime        @default(now()) @db.Timestamptz(6)
 
-  line LogReceiptNoteLine @relation(fields: [receipt_line_id], references: [id], onDelete: Cascade)
+  line LogReceiptNoteLine @relation(fields: [receipt_note_line_id], references: [id], onDelete: Cascade)
   uom  RefUom             @relation(fields: [uom_id], references: [id])
 
   @@map("log_receipt_note_weighting")

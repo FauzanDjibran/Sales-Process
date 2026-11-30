@@ -389,7 +389,7 @@ export async function routeMap(): Promise<RouteMap> {
 
 export async function bomCollections(bomId: number): Promise<{ components: BomComponentDraft[] }> {
   const rows = await prisma.prdBomComponent.findMany({ where: { bom_id: bomId }, orderBy: { sort_order: "asc" } });
-  return { components: rows.map((r) => ({ id: r.id, key: `c${r.id}`, item_id: r.item_id, qty: r.qty.toString() })) };
+  return { components: rows.map((r) => ({ id: r.id, key: `c${r.id}`, item_id: r.item_id, qty: r.base_qty.toString() })) };
 }
 
 export type BomCollections = { components: { item_id: number; qty: string }[] };
@@ -444,5 +444,5 @@ export async function checkBomCollections(values: Record<string, unknown>, bomId
 
 export async function writeBomCollections(tx: Prisma.TransactionClient, bomId: number, clean: BomCollections): Promise<void> {
   await tx.prdBomComponent.deleteMany({ where: { bom_id: bomId } });
-  if (clean.components.length) await tx.prdBomComponent.createMany({ data: clean.components.map((c, i) => ({ bom_id: bomId, item_id: c.item_id, qty: c.qty, sort_order: i })) });
+  if (clean.components.length) await tx.prdBomComponent.createMany({ data: clean.components.map((c, i) => ({ bom_id: bomId, item_id: c.item_id, base_qty: c.qty, sort_order: i })) });
 }

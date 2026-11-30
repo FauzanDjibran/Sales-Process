@@ -58,7 +58,7 @@ async function activeBoms(db: Db): Promise<BomView[]> {
     tolerance: b.tolerance_grams.toNumber(),
     minPieces: b.min_pieces,
     maxPieces: b.max_pieces,
-    components: b.components.map((c) => ({ itemId: c.item_id, itemLabel: c.item.item_label, itemName: c.item.item_name, qty: c.qty.toNumber() })),
+    components: b.components.map((c) => ({ itemId: c.item_id, itemLabel: c.item.item_label, itemName: c.item.item_name, qty: c.base_qty.toNumber() })),
   }));
 }
 
@@ -161,7 +161,7 @@ export async function closeBox(input: BoxInput, actorId: number): Promise<BoxRes
         const used = await consumeBucket(tx, { bucketId: a.bucket.id, baseQty: a.qty, ...common });
         auxValue += used.value;
         moves.push({ itemId: a.itemId, amount: -used.value });
-        await tx.prdBoxComponent.create({ data: { box_id: header.id, item_id: a.itemId, bucket_id: a.bucket.id, qty: a.qty, base_cost_amount: used.value } });
+        await tx.prdBoxComponent.create({ data: { box_id: header.id, item_id: a.itemId, bucket_id: a.bucket.id, base_qty: a.qty, base_cost_amount: used.value } });
       }
       const value = pieceValue + cost + auxValue;
       await recordTrackingInfo(tx, { lotId: made.id, grams, form: "Piece", rateVersionId: rate!.rateVersionId, routingId: rate!.routingId, actorId });
@@ -218,7 +218,7 @@ export async function getBox(id: number): Promise<BoxView | null> {
   const partai = partais;
   const item = new Map(items.map((i) => [i.id, i]));
   const byItem = new Map<number, number>();
-  for (const c of b.components) byItem.set(c.item_id, (byItem.get(c.item_id) ?? 0) + c.qty.toNumber());
+  for (const c of b.components) byItem.set(c.item_id, (byItem.get(c.item_id) ?? 0) + c.base_qty.toNumber());
   return {
     ...toRow(b),
     pieceList: b.pieceRows.map((p) => ({ lineNo: p.line_no, lotNo: lots.get(p.tracking_id)?.no ?? "", partaiNo: p.partai_id ? (partai.get(p.partai_id) ?? null) : null, grams: p.grams.toNumber(), caiq: p.caiq, manual: p.is_manual })),

@@ -249,7 +249,7 @@ async function send(from: string, to: string, batch: string): Promise<number | n
   const rows = (await at(from, "StandBy", batch)).filter((x) => !x.isBjl);
   const lineId = from === "UPY" ? (await prisma.prdLine.findFirstOrThrow({ where: { line_label: "REG" } })).id : null;
   const r = ok(await sendTransfer({ from_unit_id: a.id, to_unit_id: b.id, transfer_date: day(), line_id: lineId, note: "", lines: rows.map((x) => ({ bucket_id: x.id, qty: x.qty })) }, actor), `Kirim ${from} → ${to}`);
-  return r.status === "Submitted" ? r.id : null;
+  return r.status === "InTransit" ? r.id : null;
 }
 const take = async (id: number | null) => {
   if (id) ok(await receiveTransfer(id, actor), "Terima BSTB");

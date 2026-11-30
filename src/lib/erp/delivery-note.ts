@@ -619,7 +619,7 @@ export async function transitionDeliveryNote(
     await prisma.$transaction(async (tx) => {
       const done = await tx.logDeliveryNote.updateMany({
         where: { id, status: "Draft" },
-        data: { status: "Cancelled", cancel_reason: why, updated_by: actorId },
+        data: { status: "Cancelled", status_reason: why, updated_by: actorId },
       });
       if (done.count !== 1) throw new Error(moved);
       await audit(tx, id, "UPDATE", "cancel", actorId);
@@ -909,7 +909,7 @@ export async function getDeliveryNote(id: number): Promise<DeliveryNoteView | nu
     cost: n.base_cost_amount.toNumber(),
     journalId: n.journal_id,
     journalNo,
-    cancelReason: n.cancel_reason,
+    cancelReason: n.status_reason,
   };
 }
 

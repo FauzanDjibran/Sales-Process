@@ -142,7 +142,7 @@ export async function sendProductionIssue(input: ProductionIssueInput, actorId: 
             tracking_id: b.lotId,
             job_id: b.jobId,
             partai_id: b.partaiId,
-            qty: row.qty,
+            base_qty: row.qty,
             grams,
             base_cost_amount: moved.value,
             from_bucket_id: b.id,
@@ -194,7 +194,7 @@ export async function takeReceiptReceived(tx: Tx, m: Extract<HandoverMessage, { 
   const rows = new Map<number, { qty: Prisma.Decimal; value: Prisma.Decimal }>();
   for (const l of issue.lines) {
     const r = rows.get(l.transit_bucket_id);
-    rows.set(l.transit_bucket_id, r ? { qty: r.qty.add(l.qty), value: r.value.add(l.base_cost_amount) } : { qty: l.qty, value: l.base_cost_amount });
+    rows.set(l.transit_bucket_id, r ? { qty: r.qty.add(l.base_qty), value: r.value.add(l.base_cost_amount) } : { qty: l.base_qty, value: l.base_cost_amount });
   }
   try {
     for (const [bucketId, r] of [...rows].sort((a, b) => a[0] - b[0])) {
@@ -305,7 +305,7 @@ export async function getProductionIssue(id: number): Promise<ProductionIssueVie
         uomLabel: t?.uomLabel ?? "",
         jobNo: l.job_id ? (jobs.get(l.job_id)?.no ?? null) : null,
         partaiNo: l.partai_id ? (partai.get(l.partai_id) ?? null) : null,
-        qty: l.qty.toNumber(),
+        qty: l.base_qty.toNumber(),
         grams: l.grams?.toNumber() ?? null,
       };
     }),

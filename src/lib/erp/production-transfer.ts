@@ -195,7 +195,7 @@ export async function sendTransfer(input: TransferInput, actorId: number): Promi
           partai_id: c.partaiId,
           line_id: c.birth?.lineId ?? null,
           routing_id: c.birth?.routingId ?? null,
-          status: push ? "Posted" : "Submitted",
+          status: push ? "Received" : "InTransit",
           received_at: push ? c.date : null,
           received_by: push ? actorId : null,
           note: c.note,
@@ -221,7 +221,7 @@ export async function sendTransfer(input: TransferInput, actorId: number): Promi
             tracking_id: b.lotId,
             job_id: jobId,
             is_new_job: isNew,
-            qty: r.qty,
+            base_qty: r.qty,
             grams: b.gramsEach != null ? r.qty * b.gramsEach : null,
             base_cost_amount: moved.value,
             transit_bucket_id: push ? null : moved.toBucketId,
@@ -230,7 +230,7 @@ export async function sendTransfer(input: TransferInput, actorId: number): Promi
         });
       }
       await audit(tx, header.id, "TAMBAH", push ? "create" : "send", actorId);
-      return { ok: true as const, id: header.id, no, kind: c.kind, status: (push ? "Posted" : "Submitted") as TransferStatus };
+      return { ok: true as const, id: header.id, no, kind: c.kind, status: (push ? "Received" : "InTransit") as TransferStatus };
     });
   });
 }
@@ -239,12 +239,12 @@ export async function sendTransfer(input: TransferInput, actorId: number): Promi
 export async function receiveTransfer(id: number, actorId: number): Promise<{ ok: true; no: string } | { ok: false; errors: Record<string, string> }> {
   const t = await prisma.prdTransfer.findUnique({ where: { id }, include: { lines: { orderBy: { line_no: "asc" } } } });
   if (!t) return { ok: false, errors: { _form: "Dokumen tidak ditemukan." } };
-  if (t.status !== "Submitted") return { ok: false, errors: { _form: "Status dokumen sudah berubah. Muat ulang." } };
+  if (t.status !== "InTransit") return { ok: false, errors: { _form: "Status dokumen sudah berubah. Muat ulang." } };
   const today = new Date().toISOString().slice(0, 10);
   return refusable(async () =>
     prisma.$transaction(async (tx) => {
       await holdPostingPeriod(tx, today);
-      const done = await tx.prdTransfer.updateMany({ where: { id, status: "Submitted" }, data: { status: "Posted", received_at: asDate(today), received_by: actorId, updated_by: actorId } });
+      const done = await tx.prdTransfer.updateMany({ where: { id, status: "InTransit" }, data: { status: "Received", received_at: asDate(today), received_by: actorId, updated_by: actorId } });
       if (done.count !== 1) throw new Refused({ _form: "Status dokumen sudah berubah. Muat ulang." });
       const date = asDate(today);
       const source = { docTypeId: await docTypeId(tx, "prd_transfer"), docId: id, no: t.transfer_no };
@@ -255,7 +255,7 @@ export async function receiveTransfer(id: number, actorId: number): Promise<{ ok
         await tx.prdTransfer.update({ where: { id }, data: { partai_id: born.id } });
       }
       for (const l of t.lines) {
-        const moved = await transferBucket(tx, { bucketId: l.transit_bucket_id!, baseQty: l.qty, toUnitId: t.to_unit_id, fromStage: "InTransit", partaiId, jobId: l.job_id, date, source, actorId });
+        const moved = await transferBucket(tx, { bucketId: l.transit_bucket_id!, baseQty: l.base_qty, toUnitId: t.to_unit_id, fromStage: "InTransit", partaiId, jobId: l.job_id, date, source, actorId });
         await tx.prdTransferLine.update({ where: { id: l.id }, data: { to_bucket_id: moved.toBucketId } });
       }
       await audit(tx, id, "UPDATE", "receive", actorId);
@@ -323,7 +323,7 @@ export async function getTransfer(id: number): Promise<TransferView | null> {
     note: t.note,
     items: t.lines.map((l) => {
       const x = byId.get(l.tracking_id);
-      return { lineNo: l.line_no, lotNo: x?.no ?? "", itemLabel: x?.itemLabel ?? "", itemName: x?.itemName ?? "", jobNo: l.job?.job_no ?? null, newJob: l.is_new_job, qty: l.qty.toNumber(), uomLabel: x?.uomLabel ?? "", grams: l.grams?.toNumber() ?? null };
+      return { lineNo: l.line_no, lotNo: x?.no ?? "", itemLabel: x?.itemLabel ?? "", itemName: x?.itemName ?? "", jobNo: l.job?.job_no ?? null, newJob: l.is_new_job, qty: l.base_qty.toNumber(), uomLabel: x?.uomLabel ?? "", grams: l.grams?.toNumber() ?? null };
     }),
   };
 }
@@ -344,7 +344,7 @@ export type IncomingTransfer = { id: number; no: string; kind: TransferKind; dat
 /** The BSTB waiting for Terima: the Workspace's Penerimaan beside the BSTB Issue (W20). */
 export async function incomingTransfers(): Promise<IncomingTransfer[]> {
   const rows = await prisma.prdTransfer.findMany({
-    where: { status: "Submitted" },
+    where: { status: "InTransit" },
     orderBy: [{ transfer_date: "asc" }, { id: "asc" }],
     include: { from_unit: { select: { unit_label: true } }, lines: { orderBy: { line_no: "asc" }, include: { job: { select: { job_no: true } } } } },
   });
@@ -356,7 +356,7 @@ export async function incomingTransfers(): Promise<IncomingTransfer[]> {
     date: isoDay(r.transfer_date),
     fromLabel: r.from_unit.unit_label,
     toUnitId: r.to_unit_id,
-    lines: r.lines.map((l) => ({ lotNo: trackings.get(l.tracking_id)?.no ?? "", jobNo: l.job?.job_no ?? null, qty: l.qty.toNumber(), grams: l.grams?.toNumber() ?? null })),
+    lines: r.lines.map((l) => ({ lotNo: trackings.get(l.tracking_id)?.no ?? "", jobNo: l.job?.job_no ?? null, qty: l.base_qty.toNumber(), grams: l.grams?.toNumber() ?? null })),
   }));
 }
 

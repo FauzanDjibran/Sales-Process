@@ -20,7 +20,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   if (!doc) notFound();
   const own = await unitIdsOf(actor);
   if (own && !own.includes(doc.fromUnitId) && !own.includes(doc.toUnitId)) notFound();
-  const waiting = doc.status === "Submitted";
+  const waiting = doc.status === "InTransit";
   const mine = !own || own.includes(doc.toUnitId);
   const back = `/production/workspace/${encodeURIComponent(waiting ? doc.toLabel : doc.fromLabel)}`;
   return (

@@ -193,8 +193,8 @@ async function nextNo(tx: Prisma.TransactionClient, series: string) {
   return nextDailyNumber(series, row?.grading_no ?? null);
 }
 
-const inputRows = (groups: CheckedGroup[]) => groups.flatMap((g) => g.inputs.map((i) => ({ line_no: i.line_no, group_no: g.group_no, job_id: g.job_id, bucket_id: i.bucket_id, qty: i.qty })));
-const outputRows = (groups: CheckedGroup[]) => groups.flatMap((g) => g.outputs.map((o) => ({ line_no: o.line_no, group_no: g.group_no, item_id: o.item_id, qty: o.qty, grams: o.grams })));
+const inputRows = (groups: CheckedGroup[]) => groups.flatMap((g) => g.inputs.map((i) => ({ line_no: i.line_no, group_no: g.group_no, job_id: g.job_id, bucket_id: i.bucket_id, base_qty: i.qty })));
+const outputRows = (groups: CheckedGroup[]) => groups.flatMap((g) => g.outputs.map((o) => ({ line_no: o.line_no, group_no: g.group_no, item_id: o.item_id, base_qty: o.qty, grams: o.grams })));
 
 export async function createGrading(input: GradingInput, actorId: number): Promise<GradingResult> {
   const c = await check(prisma, input, false);
@@ -240,7 +240,7 @@ export async function updateGrading(id: number, input: GradingInput, actorId: nu
   return { ok: true, id, no };
 }
 
-const auxRows = (aux: { line_no: number; bucket_id: number; qty: number }[]) => aux.map(({ line_no, bucket_id, qty }) => ({ line_no, bucket_id, qty }));
+const auxRows = (aux: { line_no: number; bucket_id: number; qty: number }[]) => aux.map(({ line_no, bucket_id, qty }) => ({ line_no, bucket_id, base_qty: qty }));
 
 const asInput = (g: Prisma.PrdGradingGetPayload<{ include: { inputs: true; outputs: true; aux: true; employees: true } }>): GradingInput => {
   const groupNos = [...new Set(g.inputs.map((i) => i.group_no))].sort((x, y) => x - y);
@@ -254,11 +254,11 @@ const asInput = (g: Prisma.PrdGradingGetPayload<{ include: { inputs: true; outpu
       return {
         job_id: job,
         bucket_id: job ? null : ins[0].bucket_id,
-        qty: job ? "" : ins[0].qty.toString(),
+        qty: job ? "" : ins[0].base_qty.toString(),
         outputs: g.outputs.filter((o) => o.group_no === n).sort((x, y) => x.line_no - y.line_no).map((o) => ({ item_id: o.item_id, grams: o.grams.toString() })),
       };
     }),
-    aux: g.aux.sort((x, y) => x.line_no - y.line_no).map((a) => ({ bucket_id: a.bucket_id, qty: a.qty.toString() })),
+    aux: g.aux.sort((x, y) => x.line_no - y.line_no).map((a) => ({ bucket_id: a.bucket_id, qty: a.base_qty.toString() })),
     employee_ids: g.employees.map((e) => e.employee_id),
   };
 };
@@ -368,7 +368,7 @@ export async function transitionGrading(id: number, action: ProdDocAction, actor
         data: c.groups.flatMap((grp) =>
           grp.inputs.map((x, k) => {
             const t = takenBy.get(grp.group_no)![k];
-            return { grading_id: id, line_no: x.line_no, group_no: grp.group_no, job_id: grp.job_id, bucket_id: x.bucket_id, qty: x.qty, grams: t.grams, base_cost_amount: t.value, base_process_amount: t.cost };
+            return { grading_id: id, line_no: x.line_no, group_no: grp.group_no, job_id: grp.job_id, bucket_id: x.bucket_id, base_qty: x.qty, grams: t.grams, base_cost_amount: t.value, base_process_amount: t.cost };
           })
         ),
       });
@@ -505,7 +505,7 @@ export async function getGrading(id: number): Promise<GradingView | null> {
     jobId: g.job_id,
     jobNo: job?.no ?? null,
     jobNos: Object.fromEntries([...jobMap].map(([k, v]) => [k, v.no])),
-    inputs: g.inputs.map((i) => ({ bucketId: i.bucket_id, groupNo: i.group_no, jobId: i.job_id, qty: i.qty.toNumber(), grams: i.grams.toNumber(), value: i.base_cost_amount.toNumber(), cost: i.base_process_amount.toNumber() })),
+    inputs: g.inputs.map((i) => ({ bucketId: i.bucket_id, groupNo: i.group_no, jobId: i.job_id, qty: i.base_qty.toNumber(), grams: i.grams.toNumber(), value: i.base_cost_amount.toNumber(), cost: i.base_process_amount.toNumber() })),
     grams: g.grams.toNumber(),
     rate: g.rate.toNumber(),
     inputValue: g.base_input_amount.toNumber(),
@@ -517,8 +517,8 @@ export async function getGrading(id: number): Promise<GradingView | null> {
     employeeIds: g.employees.map((e) => e.employee_id),
     journalId: g.journal_id,
     journalNo,
-    outputs: g.outputs.map((o) => ({ groupNo: o.group_no, itemId: o.item_id, grams: o.grams.toNumber(), qty: o.qty.toNumber(), isBjl: o.is_bjl, trackingNo: o.tracking_no, value: o.base_cost_amount.toNumber() })),
-    aux: g.aux.map((a) => ({ bucketId: a.bucket_id, qty: a.qty.toNumber(), value: a.base_cost_amount.toNumber() })),
+    outputs: g.outputs.map((o) => ({ groupNo: o.group_no, itemId: o.item_id, grams: o.grams.toNumber(), qty: o.base_qty.toNumber(), isBjl: o.is_bjl, trackingNo: o.tracking_no, value: o.base_cost_amount.toNumber() })),
+    aux: g.aux.map((a) => ({ bucketId: a.bucket_id, qty: a.base_qty.toNumber(), value: a.base_cost_amount.toNumber() })),
   };
 }
 export type OutputItemOption = { id: number; label: string; name: string; uomLabel: string; isBjl: boolean };

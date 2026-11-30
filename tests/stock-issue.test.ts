@@ -134,7 +134,7 @@ describe("Kirim moves the goods and freezes their value (P317)", () => {
     const before = await prisma.prdLedger.count({ where: { tracking_id: f.lot } });
     await prisma.$transaction(async (tx) => {
       await deliver(tx, { type: "IssueReceived", no: issue.issueNo, date: today }, f.actor);
-      await deliver(tx, { type: "IssueSent", no: issue.issueNo, purpose: "auxiliary", date: today, unitLabel: "?", warehouseCode: "?", warehouseName: "?", note: null, lines: [] }, f.actor);
+      await deliver(tx, { type: "IssueSent", no: issue.issueNo, purpose: "auxiliary_issue", date: today, unitLabel: "?", warehouseCode: "?", warehouseName: "?", note: null, lines: [] }, f.actor);
     });
     assert.equal(await prisma.prdReceipt.count({ where: { receipt_no: issue.issueNo } }), 1);
     assert.equal(await prisma.prdLedger.count({ where: { tracking_id: f.lot } }), before);

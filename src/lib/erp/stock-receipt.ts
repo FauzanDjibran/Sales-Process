@@ -541,7 +541,7 @@ export async function receiveStockReceipt(
     prisma.$transaction(async (tx) => {
       await holdPostingPeriod(tx, date);
       const posted = asDate(date);
-      const done = await tx.logStockReceipt.updateMany({ where: { id, status: "Draft" }, data: { status: to, received_at: asDate(todayIso()), received_by: actorId, updated_by: actorId } });
+      const done = await tx.logStockReceipt.updateMany({ where: { id, status: "Draft" }, data: { status: to, updated_by: actorId } });
       if (done.count !== 1) throw new Refused({ _form: "Dokumen ini berubah saat diproses. Muat ulang." });
       const source = { docTypeId: await docTypeId(tx), docId: id, no: r.receipt_no };
       const journalLines: JournalLineInput[] = [];
@@ -554,7 +554,7 @@ export async function receiveStockReceipt(
           // Production's own No. Stok come back; a bonus and a typed receipt bring new ones (W10).
           if (!fromProduction && !made.has(t.tracking_no)) await assertNewTrackingNo(tx, t.tracking_no);
           made.add(t.tracking_no);
-          await receiveStock(tx, {
+          const got = await receiveStock(tx, {
             itemId: l.item_id,
             warehouseId: r.warehouse_id,
             locationId: t.location_id,
@@ -565,9 +565,10 @@ export async function receiveStockReceipt(
             date: posted,
             source,
             partnerId: bonus?.partnerId,
-            statusId: t.stock_status_id ?? undefined,
+            statusId: t.stock_status_id,
             actorId,
           });
+          await tx.logStockReceiptTracking.update({ where: { id: t.id }, data: { tracking_id: got.trackingId } });
           value += t.base_cost_amount.toNumber();
         }
         const acc = accounts.get(l.item_id);
@@ -695,7 +696,7 @@ export async function getStockReceipt(id: number): Promise<StockReceiptView | nu
     warehouseId: r.warehouse_id,
     sourceKey,
     valueMode: r.value_mode === "none" ? "none" : r.value_mode === "carried" ? "carried" : null,
-    receivedAt: r.received_at ? isoDay(r.received_at) : null,
+    receivedAt: r.status === "Received" || r.status === "Posted" ? isoDay(r.receipt_date) : null,
     note: r.note,
     statusReason: r.status_reason,
     writtenOff: r.base_written_off_amount.toNumber(),

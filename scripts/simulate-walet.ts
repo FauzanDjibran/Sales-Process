@@ -87,7 +87,7 @@ async function send(from: string, to: string, lineId: number | null = null) {
   const [a, b] = [await unit(from), await unit(to)];
   const rows = goods(await availableBuckets({ unitIds: [a.id], stage: "StandBy" }));
   const r = ok(await sendTransfer({ from_unit_id: a.id, to_unit_id: b.id, transfer_date: today, line_id: lineId, note: "", lines: rows.map((x) => ({ bucket_id: x.id, qty: x.qty })) }, actor), `Kirim ${from} → ${to}`);
-  if (r.status === "Submitted") ok(await receiveTransfer(r.id, actor), `Terima ${to}`);
+  if (r.status === "InTransit") ok(await receiveTransfer(r.id, actor), `Terima ${to}`);
 }
 
 async function main() {

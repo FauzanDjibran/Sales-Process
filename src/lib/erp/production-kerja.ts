@@ -114,7 +114,7 @@ export async function startKerja(input: KerjaInput, actorId: number): Promise<Ke
             tracking_id: r.bucket.lotId,
             job_id: r.bucket.jobId,
             employee_id: r.employeeId,
-            qty: moved.qty,
+            base_qty: moved.qty,
             grams: r.bucket.gramsEach != null ? moved.qty * r.bucket.gramsEach : null,
             is_rework: r.bucket.qcCheckId != null,
             base_cost_amount: moved.value,
@@ -176,7 +176,7 @@ export async function closeKerja(bucketIds: number[], how: "finish" | "cancel", 
           if (how === "finish") {
             for (const l of group) {
               const bucket = (await bucketsByIds([bucketId], tx)).get(bucketId)!;
-              const grams = await gramsOf(tx, { lotId: l.tracking_id, itemId: bucket.itemId, qty: l.qty });
+              const grams = await gramsOf(tx, { lotId: l.tracking_id, itemId: bucket.itemId, qty: l.base_qty });
               const locked = await lockRateVersion(tx, { lotId: l.tracking_id, partaiId: bucket.partaiId, actorId });
               const c = await chargeUnit(tx, { unitId: k.unit_id, stepId: k.unit_step_id, rateVersionId: locked.rateVersionId, lotId: l.tracking_id, partaiId: bucket.partaiId, grams, isRework: l.is_rework, date: on });
               costs.push(c.amount);
@@ -268,7 +268,7 @@ export async function getKerja(id: number): Promise<KerjaView | null> {
         itemName: x?.itemName ?? "",
         jobNo: l.job?.job_no ?? null,
         employee: l.employee.employee_name,
-        qty: l.qty.toNumber(),
+        qty: l.base_qty.toNumber(),
         uomLabel: x?.uomLabel ?? "",
         grams: l.grams?.toNumber() ?? null,
         startedAt: l.started_at.toISOString(),

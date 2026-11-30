@@ -6,10 +6,11 @@ export type HandoverStatus = "InTransit" | "Received";
 export const HANDOVER_STATUS_BADGE: Record<HandoverStatus, string> = { InTransit: "s-info", Received: "s-ok" };
 
 export const PRODUCTION_RECEIPT_PATH = "/production/receipt";
-export type ProductionReceiptPurpose = "material" | "auxiliary";
+/** The Stock Issue purpose it came from, the same key on both sides (P341 step 0). */
+export type ProductionReceiptPurpose = "production_issue" | "auxiliary_issue";
 export const PRODUCTION_RECEIPT_PURPOSES: Record<ProductionReceiptPurpose, string> = {
-  material: "BSTB Issue · Bahan",
-  auxiliary: "BSTB Issue · Bahan Penolong",
+  production_issue: "BSTB Issue · Bahan",
+  auxiliary_issue: "BSTB Issue · Bahan Penolong",
 };
 export const PRODUCTION_RECEIPT_STATUS_TEXT: Record<HandoverStatus, string> = { InTransit: "Dalam Perjalanan", Received: "Diterima" };
 

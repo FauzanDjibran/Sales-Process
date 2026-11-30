@@ -1204,19 +1204,19 @@ table cash_bank_ledger {
 // one row per resource; a foreign resource is valued at its moving average,
 // base_balance ÷ balance — no rate layers (P37)
 table cash_bank_period {
-  id              int [pk, increment]
-  cash_bank_id    int [not null, ref: > m_cash_bank.id]
-  period          date [not null]
-  opening         decimal(18,2) [not null, default: 0]
-  total_in        decimal(18,2) [not null, default: 0]
-  total_out       decimal(18,2) [not null, default: 0]
-  closing         decimal(18,2) [not null, default: 0]
-  min_balance     decimal(18,2) [not null, default: 0]
-  base_opening    decimal(18,2) [not null, default: 0]
-  base_total_in   decimal(18,2) [not null, default: 0]
-  base_total_out  decimal(18,2) [not null, default: 0]
-  base_closing    decimal(18,2) [not null, default: 0]
-  updated_at      timestamptz [not null, default: `now()`]
+  id                          int [pk, increment]
+  cash_bank_id                int [not null, ref: > m_cash_bank.id]
+  period                      date [not null]
+  opening                     decimal(18,2) [not null, default: 0]
+  total_in                    decimal(18,2) [not null, default: 0]
+  total_out                   decimal(18,2) [not null, default: 0]
+  closing                     decimal(18,2) [not null, default: 0]
+  min_balance                 decimal(18,2) [not null, default: 0]
+  base_opening                decimal(18,2) [not null, default: 0]
+  base_total_in               decimal(18,2) [not null, default: 0]
+  base_total_out              decimal(18,2) [not null, default: 0]
+  base_closing                decimal(18,2) [not null, default: 0]
+  updated_at                  timestamptz [not null, default: `now()`]
 
   indexes {
     (cash_bank_id, period) [unique]
@@ -1340,7 +1340,7 @@ table fin_cash_bank_transfer {
   reference                   varchar // the bank's reference
   note                        varchar
 
-  base_from_amount                   decimal(18,2) // posted: Σ base the source released
+  base_from_amount            decimal(18,2) // posted: Σ base the source released
   fx_difference               decimal(18,2) [not null, default: 0] // Σ lines' selisih kurs: + gain, − loss
   journal_id                  int [ref : > acc_journal.id]
   cancel_reason               varchar
@@ -1367,8 +1367,8 @@ table fin_cash_bank_transfer_line {
   exchange_rate               decimal(18,6) [not null, note: 'CHECK > 0'] // typed when crossing, else 1
   out_amount                  decimal(18,2) [not null] // source currency: amount, or round(amount × rate) on a purchase
   in_amount                   decimal(18,2) [not null] // destination currency: amount, or round(amount × rate) on a sale
-  base_out_amount                    decimal(18,2) // posted: what the source released
-  base_in_amount                     decimal(18,2) // posted: base_out_amount, or in_amount on a Pencairan
+  base_out_amount             decimal(18,2) // posted: what the source released
+  base_in_amount              decimal(18,2) // posted: base_out_amount, or in_amount on a Pencairan
   fx_difference               decimal(18,2) [not null, default: 0] // base_in_amount − base_out_amount, Pencairan only
 
   indexes {
@@ -2603,9 +2603,9 @@ table log_receipt_note {
   supplier_dn_no              varchar
   note                        varchar
 
-  base_cost_amount                decimal(18,2) [not null, default: 0] // Σ lines, set at Posting
+  base_cost_amount            decimal(18,2) [not null, default: 0] // Σ lines, set at Posting
   journal_id                  int // weak
-  cancel_reason               varchar
+  status_reason               varchar
 
   created_by                  int [not null]
   updated_by                  int
@@ -2632,10 +2632,10 @@ table log_receipt_note_line {
   uom_id                      int [not null, ref : > ref_uom.id]
   uom_factor                  decimal(18,4) [not null] // the PO line's
   qty                         decimal(18,6) [not null] // in uom_id: what is valued and billed (P320)
-  base_qty                    decimal(18,4) [not null] // what enters stock
+  base_qty                    decimal(18,6) [not null] // what enters stock
   is_stock                    boolean [not null, default: false] // Barang with Kelola Stok
-  cost_amount            decimal(18,2) [not null, default: 0] // the PO line DPP for this quantity, in the PO currency (MC7)
-  base_cost_amount                decimal(18,2) [not null, default: 0] // cumulative share of the PO line's base DPP (B20, MC7)
+  cost_amount                 decimal(18,2) [not null, default: 0] // the PO line DPP for this quantity, in the PO currency (MC7)
+  base_cost_amount            decimal(18,2) [not null, default: 0] // cumulative share of the PO line's base DPP (B20, MC7)
   note                        varchar
 
   indexes {
@@ -2649,7 +2649,7 @@ table log_receipt_note_line {
 table log_receipt_note_weighting {
   id                          int [pk, increment, not null]
 
-  receipt_line_id             int [not null, unique, ref : > log_receipt_note_line.id]
+  receipt_note_line_id        int [not null, unique, ref : > log_receipt_note_line.id]
   qty_sj                      decimal(18,6) [not null] // the supplier's, in uom_id
   uom_id                      int [not null, ref : > ref_uom.id] // the PO line's
   uom_factor                  decimal(18,4) [not null]
@@ -2661,7 +2661,7 @@ table log_receipt_note_weighting {
   qty_weighting               decimal(18,6) [not null] // Kg, what the scale said
   weighting_result            enum('Within', 'Above', 'Below') [not null]
   qty_received                decimal(18,6) [not null] // in uom_id; the line's qty
-  qty_bonus                   decimal(18,4) [not null, default: 0] // base units; its Stock Receipt at 0
+  qty_bonus                   decimal(18,6) [not null, default: 0] // base units; its Stock Receipt at 0
 
   created_at                  timestamptz [not null, default: `now()`]
 }
@@ -2670,20 +2670,20 @@ table log_receipt_note_weighting {
 table log_receipt_note_tracking {
   id                          int [pk, increment, not null]
 
-  line_id                     int [not null, ref : > log_receipt_note_line.id]
-  tracking_seq                     int [not null]
-  tracking_no                      varchar // typed, or generated at Posting
+  receipt_note_line_id        int [not null, ref : > log_receipt_note_line.id]
+  seq                         int [not null]
+  tracking_no                 varchar // typed, or generated at Posting
   expiry_date                 date
   qty                         decimal(18,6) [not null] // in the line's unit, as typed (P338)
-  base_qty                    decimal(18,4) [not null] // what enters stock: the line's base_qty shared cumulatively by qty (P338)
-  base_cost_amount                decimal(18,2) [not null, default: 0] // cumulative share of the line's value, by base_qty
+  base_qty                    decimal(18,6) [not null] // what enters stock: the line's base_qty shared cumulatively by qty (P338)
+  base_cost_amount            decimal(18,2) [not null, default: 0] // cumulative share of the line's value, by base_qty
   tracking_id                 int // weak: log_stock_tracking.id, set at Posting
   location_id                 int // weak: ref_warehouse_location.id — where it is put, in a warehouse that has locations
-  stock_status_id             int // weak: sys_stock_status.id the lot comes back under; null = Tersedia (purchase_receipt) (P289)
+  stock_status_id             int [not null] // sys_stock_status.id, no FK; Tersedia for a purchase
   source_tracking_id          int // weak: log_delivery_note_tracking.id it left on — purpose sales_return only (P289)
 
   indexes {
-    (line_id, tracking_seq) [unique]
+    (receipt_note_line_id, seq) [unique]
     source_tracking_id
   }
 }
@@ -2709,11 +2709,11 @@ table log_delivery_note {
   vehicle_no                  varchar
   driver_name                 varchar
   note                        varchar
-  base_cost_amount                 decimal(18,2) [not null, default: 0] // sum of the lines, set at Posting
+  base_cost_amount            decimal(18,2) [not null, default: 0] // sum of the lines, set at Posting
 
   journal_id                  int // Dr HPP / Cr Persediaan
 
-  cancel_reason               varchar
+  status_reason               varchar
 
   created_by                  int [not null]
   updated_by                  int
@@ -2742,9 +2742,9 @@ table log_delivery_note_line {
   uom_factor                  decimal(18,4) [not null, default: 1]
 
   qty                         decimal(18,4) [not null] // in uom_id
-  base_qty                    decimal(18,4) [not null, default: 0] // qty x uom_factor = Σ its tracking rows' base_qty
-  returned_qty                decimal(18,4) [not null, default: 0] // base qty brought back by posted Receipt Notes sales_return; CHECK 0 ≤ returned ≤ base_qty (P289)
-  base_cost_amount                 decimal(18,2) [not null, default: 0] // Σ its tracking rows' base_cost_amount
+  base_qty                    decimal(18,6) [not null, default: 0] // qty x uom_factor = Σ its tracking rows' base_qty
+  returned_qty                decimal(18,6) [not null, default: 0] // base qty brought back by posted Receipt Notes sales_return; CHECK 0 ≤ returned ≤ base_qty (P289)
+  base_cost_amount            decimal(18,2) [not null, default: 0] // Σ its tracking rows' base_cost_amount
 
   note                        varchar
 
@@ -2765,14 +2765,14 @@ table log_delivery_note_tracking {
 
   pick_no                     int [not null]
 
-  tracking_id                      int [not null] // the inventory's lot (log_stock_tracking); no FK
+  tracking_id                 int [not null] // the inventory's lot (log_stock_tracking); no FK
   location_id                 int // the location it is taken from, in a warehouse that has locations; no FK
   stock_status_id             int [not null, ref : > sys_stock_status.id] // the bucket's status (P268); a purpose says which it may take
 
-  tracking_no                      varchar [not null] // as printed on the note
+  tracking_no                 varchar [not null] // as printed on the note
   expiry_date                 date
-  base_qty                    decimal(18,4) [not null] // in the item's base unit — what the stock books move
-  base_cost_amount                 decimal(18,2) [not null, default: 0] // round(V × q ÷ Q) released at Posting (P114)
+  base_qty                    decimal(18,6) [not null] // in the item's base unit — what the stock books move
+  base_cost_amount            decimal(18,2) [not null, default: 0] // round(V × q ÷ Q) released at Posting (P114)
 
   indexes {
     (delivery_note_line_id, pick_no) [unique]
@@ -3108,13 +3108,14 @@ table log_stock_issue {
   status                      enum('Draft', 'InTransit', 'Received', 'Posted', 'Cancelled') [not null, default: 'Draft'] // Posted: a purpose without a Unit
   purpose                     varchar [not null] // production_issue | auxiliary_issue | disposal | sample
   warehouse_id                int [not null, ref : > ref_warehouse.id]
-  unit_id              int [ref : > ref_unit.id] // the production purposes only
+  unit_id                     int [ref : > ref_unit.id] // the production purposes only
   note                        varchar
 
-  base_cost_amount                 decimal(18,2) [not null, default: 0]
+  base_cost_amount            decimal(18,2) [not null, default: 0]
   journal_id                  int // no FK
   received_at                 date // the day Produksi took the goods in
-  cancel_reason               varchar
+  received_by                 int
+  status_reason               varchar
 
   created_by                  int [not null]
   updated_by                  int
@@ -3134,11 +3135,8 @@ table log_stock_issue_line {
   stock_issue_id              int [not null, ref : > log_stock_issue.id]
   line_no                     int [not null]
   item_id                     int [not null, ref : > m_item.id]
-  uom_id                      int [not null, ref : > ref_uom.id] // the base unit, factor 1
-  uom_factor                  decimal(18,4) [not null, default: 1]
-  qty                         decimal(18,4) [not null]
-  base_qty                    decimal(18,4) [not null, default: 0]
-  base_cost_amount                 decimal(18,2) [not null, default: 0]
+  base_qty                    decimal(18,6) [not null, default: 0]
+  base_cost_amount            decimal(18,2) [not null, default: 0]
   note                        varchar
 
   indexes {
@@ -3153,17 +3151,17 @@ table log_stock_issue_tracking {
 
   stock_issue_line_id         int [not null, ref : > log_stock_issue_line.id]
   pick_no                     int [not null]
-  tracking_id                      int [not null] // log_stock_tracking.id, no FK
+  tracking_id                 int [not null] // log_stock_tracking.id, no FK
   location_id                 int // ref_warehouse_location.id, no FK
-  tracking_no                      varchar [not null]
+  stock_status_id             int [not null] // sys_stock_status.id, no FK
+  tracking_no                 varchar [not null]
   expiry_date                 date
-  qty                         decimal(18,4) [not null]
-  base_qty                    decimal(18,4) [not null, default: 0]
-  base_cost_amount                 decimal(18,2) [not null, default: 0]
+  base_qty                    decimal(18,6) [not null, default: 0]
+  base_cost_amount            decimal(18,2) [not null, default: 0]
 
   indexes {
     (stock_issue_line_id, pick_no) [unique]
-    (stock_issue_line_id, tracking_id, location_id) [unique] // NULLS NOT DISTINCT
+    (stock_issue_line_id, tracking_id, location_id, stock_status_id) [unique] // NULLS NOT DISTINCT
     tracking_id
   }
 }
@@ -3191,11 +3189,9 @@ table log_stock_receipt {
   source_no                   varchar // the Receipt Note's, or the Production Issue's number
   note                        varchar // other_receipt: the reason, required
   status_reason               varchar // why it was cancelled
-  received_at                 date
-  received_by                 int
-  base_cost_amount                 decimal(18,2) [not null, default: 0] // Σ lines
+  base_cost_amount            decimal(18,2) [not null, default: 0] // Σ lines
   value_mode                  varchar // from production: carried | none, chosen by the Unit (P339)
-  base_written_off_amount          decimal(18,2) [not null, default: 0] // what `none` charged to Beban Pemusnahan Produksi
+  base_written_off_amount     decimal(18,2) [not null, default: 0] // what `none` charged to Beban Pemusnahan Produksi
   journal_id                  int // acc_journal.id, no FK
   created_by                  int [not null]
   updated_by                  int
@@ -3223,7 +3219,7 @@ table log_stock_receipt_inbox {
   warehouse_id                int [not null, ref : > ref_warehouse.id]
   value_mode                  varchar [not null, default: 'carried'] // carried | none, chosen by the Unit
   note                        varchar
-  base_cost_amount                 decimal(18,2) [not null, default: 0] // Σ lines, frozen by the sender
+  base_cost_amount            decimal(18,2) [not null, default: 0] // Σ lines, frozen by the sender
   created_by                  int [not null]
   created_at                  timestamptz [not null, default: `now()`]
 
@@ -3242,7 +3238,7 @@ table log_stock_receipt_inbox_line {
   job_no                      varchar // production's, as printed
   base_qty                    decimal(18,6) [not null] // CHECK > 0
   grams                       decimal(18,6)
-  base_cost_amount                decimal(18,2) [not null, default: 0] // frozen by the sender
+  base_cost_amount            decimal(18,2) [not null, default: 0] // frozen by the sender
 
   indexes {
     (inbox_id, seq) [unique]
@@ -3255,7 +3251,7 @@ table log_stock_receipt_line {
   line_no                     int [not null]
   item_id                     int [not null, ref : > m_item.id]
   base_qty                    decimal(18,6) [not null] // Σ its No. Stok
-  base_cost_amount                decimal(18,2) [not null, default: 0]
+  base_cost_amount            decimal(18,2) [not null, default: 0]
 
   indexes {
     (stock_receipt_id, line_no) [unique]
@@ -3268,13 +3264,14 @@ table log_stock_receipt_tracking {
   stock_receipt_line_id       int [not null, ref : > log_stock_receipt_line.id]
   seq                         int [not null]
   tracking_no                 varchar [not null] // production's own No. Stok, or a new one (bonus, Penerimaan Lain-lain, W10)
+  tracking_id                 int // log_stock_tracking.id, no FK; set at Terima
   expiry_date                 date
   job_no                      varchar // production's, as printed
   base_qty                    decimal(18,6) [not null] // CHECK > 0
   grams                       decimal(18,6)
-  base_cost_amount                decimal(18,2) [not null, default: 0] // frozen by the sender
+  base_cost_amount            decimal(18,2) [not null, default: 0] // frozen by the sender
   location_id                 int // ref_warehouse_location.id, no FK; chosen on the Draft
-  stock_status_id             int // sys_stock_status.id, no FK; chosen on the Draft
+  stock_status_id             int [not null] // sys_stock_status.id, no FK; chosen on the Draft
 
   indexes {
     (stock_receipt_line_id, seq) [unique]
@@ -3318,8 +3315,8 @@ table log_stock_adjustment {
   status                      enum('Draft', 'Submitted', 'Posted', 'Rejected', 'Cancelled') [not null, default: 'Draft']
   warehouse_id                int [not null, ref : > ref_warehouse.id]
   note                        varchar
-  base_short_amount                decimal(18,2) [not null, default: 0] // Σ that left, at Posting
-  base_over_amount                 decimal(18,2) [not null, default: 0] // Σ that came in
+  base_short_amount           decimal(18,2) [not null, default: 0] // Σ that left, at Posting
+  base_over_amount            decimal(18,2) [not null, default: 0] // Σ that came in
   journal_id                  int // acc_journal.id, no FK
   status_reason               varchar // why rejected or cancelled
   created_by                  int [not null]
@@ -3344,8 +3341,8 @@ table log_stock_adjustment_line {
   stock_status_id             int [not null] // sys_stock_status.id, no FK
   book_qty                    decimal(18,6) [not null] // when counted; CHECK >= 0
   counted_qty                 decimal(18,6) // null until counted; CHECK >= 0
-  base_typed_amount                 decimal(18,2) // for an excess with the pool empty
-  base_cost_amount                decimal(18,2) [not null, default: 0] // moved, signed, at Posting
+  base_typed_amount           decimal(18,2) // for an excess with the pool empty
+  base_cost_amount            decimal(18,2) [not null, default: 0] // moved, signed, at Posting
   note                        varchar
 
   indexes {
@@ -3367,7 +3364,7 @@ table log_stock_transfer {
   vehicle_no                  varchar
   driver_name                 varchar
   note                        varchar
-  cancel_reason               varchar
+  status_reason               varchar
 
   created_by                  int [not null]
   updated_by                  int
@@ -3386,9 +3383,8 @@ table log_stock_transfer_line {
   stock_transfer_id           int [not null, ref : > log_stock_transfer.id]
   line_no                     int [not null]
   item_id                     int [not null, ref : > m_item.id]
-  uom_id                      int [not null, ref : > ref_uom.id] // the base unit
-  base_qty                    decimal(18,4) [not null] // = sum of its tracking rows
-  received_qty                decimal(18,4) [not null, default: 0] // sum of posted Transfer Terima, <= base_qty
+  base_qty                    decimal(18,6) [not null] // = sum of its tracking rows
+  received_qty                decimal(18,6) [not null, default: 0] // sum of posted Transfer Terima, <= base_qty
   note                        varchar
 
   indexes {
@@ -3408,8 +3404,8 @@ table log_stock_transfer_tracking {
   stock_status_id             int [not null] // sys_stock_status.id, no FK
   tracking_no                 varchar [not null]
   expiry_date                 date
-  base_qty                    decimal(18,4) [not null]
-  received_qty                decimal(18,4) [not null, default: 0]
+  base_qty                    decimal(18,6) [not null]
+  received_qty                decimal(18,6) [not null, default: 0]
 
   indexes {
     (stock_transfer_line_id, pick_no) [unique]
@@ -3433,7 +3429,7 @@ table log_stock_transfer_receipt {
   stock_transfer_id           int [not null, ref : > log_stock_transfer.id]
   to_warehouse_id             int [not null, ref : > ref_warehouse.id] // the Kirim's, copied
   note                        varchar
-  cancel_reason               varchar
+  status_reason               varchar
 
   created_by                  int [not null]
   updated_by                  int
@@ -3448,17 +3444,16 @@ table log_stock_transfer_receipt {
 
 table log_stock_transfer_receipt_line {
   id                          int [pk, increment, not null]
-  receipt_id                  int [not null, ref : > log_stock_transfer_receipt.id]
+  stock_transfer_receipt_id   int [not null, ref : > log_stock_transfer_receipt.id]
   line_no                     int [not null]
   stock_transfer_line_id      int [not null, ref : > log_stock_transfer_line.id]
   item_id                     int [not null, ref : > m_item.id]
-  uom_id                      int [not null, ref : > ref_uom.id]
-  base_qty                    decimal(18,4) [not null]
+  base_qty                    decimal(18,6) [not null]
   note                        varchar
 
   indexes {
-    (receipt_id, line_no) [unique]
-    (receipt_id, stock_transfer_line_id) [unique]
+    (stock_transfer_receipt_id, line_no) [unique]
+    (stock_transfer_receipt_id, stock_transfer_line_id) [unique]
     stock_transfer_line_id
   }
 }
@@ -3466,19 +3461,19 @@ table log_stock_transfer_receipt_line {
 // One Kirim tracking row into one destination location; lot and status are the Kirim row's.
 table log_stock_transfer_receipt_tracking {
   id                          int [pk, increment, not null]
-  receipt_line_id             int [not null, ref : > log_stock_transfer_receipt_line.id]
-  pick_no                     int [not null]
+  stock_transfer_receipt_line_id int [not null, ref : > log_stock_transfer_receipt_line.id]
+  seq                         int [not null]
   stock_transfer_tracking_id  int [not null, ref : > log_stock_transfer_tracking.id]
   tracking_id                 int [not null] // no FK
   stock_status_id             int [not null] // no FK
   location_id                 int // destination location, no FK
   tracking_no                 varchar [not null]
   expiry_date                 date
-  base_qty                    decimal(18,4) [not null]
+  base_qty                    decimal(18,6) [not null]
 
   indexes {
-    (receipt_line_id, pick_no) [unique]
-    (receipt_line_id, stock_transfer_tracking_id, location_id) [unique] // NULLS NOT DISTINCT
+    (stock_transfer_receipt_line_id, seq) [unique]
+    (stock_transfer_receipt_line_id, stock_transfer_tracking_id, location_id) [unique] // NULLS NOT DISTINCT
     stock_transfer_tracking_id
   }
 }
@@ -3554,7 +3549,7 @@ table prd_bom_component {
 
   bom_id                      int [not null, ref : > prd_bom.id]
   item_id                     int [not null, ref : > m_item.id] // bahan penolong
-  qty                         decimal(18,4) [not null] // per kotak, base unit; CHECK > 0
+  base_qty                    decimal(18,6) [not null] // per kotak, base unit; CHECK > 0
   sort_order                  int [not null, default: 0]
 
   indexes {
@@ -3767,8 +3762,8 @@ table prd_tracking_info {
 table prd_balance {
   id                          int [pk, increment, not null]
 
-  tracking_id                      int [not null, ref : > log_stock_tracking.id] // lintas aplikasi → ERP · the one lot register (P120)
-  unit_id              int [not null, ref : > ref_unit.id] // lintas aplikasi → ERP
+  tracking_id                 int [not null, ref : > log_stock_tracking.id] // lintas aplikasi → ERP · the one lot register (P120)
+  unit_id                     int [not null, ref : > ref_unit.id] // lintas aplikasi → ERP
   stage                       enum('Preparation', 'Working', 'QcCheck', 'StandBy', 'InTransit') [not null, default: 'Preparation'] // Persiapan of a step, Sedang Dikerjakan (Kerja), QC Check (P281), Stand By, Dalam Perjalanan (T4)
   unit_step_id                int [ref : > ref_unit_step.id] // lintas aplikasi → ERP · the step goods wait at; set exactly when stage is Preparation or Working
   partai_id                   int [ref : > prd_partai.id]
@@ -3810,8 +3805,8 @@ table prd_ledger {
   source_no                   varchar [not null]
   movement                    enum('Issued', 'Consumed', 'Produced', 'TransferOut', 'TransferIn', 'Released') [not null]
   bucket_id                   int [not null, ref : > prd_balance.id]
-  tracking_id                      int [not null, ref : > log_stock_tracking.id] // lintas aplikasi → ERP
-  unit_id              int [not null, ref : > ref_unit.id] // lintas aplikasi → ERP
+  tracking_id                 int [not null, ref : > log_stock_tracking.id] // lintas aplikasi → ERP
+  unit_id                     int [not null, ref : > ref_unit.id] // lintas aplikasi → ERP
   stage                       enum('Preparation', 'Working', 'QcCheck', 'StandBy', 'InTransit') [not null]
   unit_step_id                int [ref : > ref_unit_step.id] // lintas aplikasi → ERP
   partai_id                   int [ref : > prd_partai.id]
@@ -3844,10 +3839,10 @@ table prd_tracking_link {
   source_doc_id               int [not null]
   source_no                   varchar [not null]
   from_bucket_id              int [not null, ref : > prd_balance.id]
-  from_tracking_id                 int [not null, ref : > log_stock_tracking.id] // lintas aplikasi → ERP
-  to_tracking_id                   int [not null, ref : > log_stock_tracking.id] // lintas aplikasi → ERP
-  qty                         decimal(18,6) [not null]
-  base_cost_amount                       decimal(18,2) [not null]
+  from_tracking_id            int [not null, ref : > log_stock_tracking.id] // lintas aplikasi → ERP
+  to_tracking_id              int [not null, ref : > log_stock_tracking.id] // lintas aplikasi → ERP
+  base_qty                    decimal(18,6) [not null]
+  base_cost_amount            decimal(18,2) [not null]
 
   created_at                  timestamptz [not null, default: `now()`]
 
@@ -3876,10 +3871,10 @@ table prd_grading {
   job_id                      int [ref: > prd_job.id] // the Job taken whole (W97); empty: one No. Stok without a Job, in part (W96)
   grams                       decimal(18,6) [not null, default: 0]
   rate                        decimal(18,6) [not null, default: 0]
-  base_input_amount                 decimal(18,2) [not null, default: 0]
-  base_process_amount                 decimal(18,2) [not null, default: 0]
-  base_aux_amount                   decimal(18,2) [not null, default: 0]
-  base_scrap_amount                decimal(18,2) [not null, default: 0]
+  base_input_amount           decimal(18,2) [not null, default: 0]
+  base_process_amount         decimal(18,2) [not null, default: 0]
+  base_aux_amount             decimal(18,2) [not null, default: 0]
+  base_scrap_amount           decimal(18,2) [not null, default: 0]
   journal_id                  int
   note                        text
   status_reason               text
@@ -3897,10 +3892,10 @@ table prd_grading_input {
   group_no                    int [not null, default: 1] // the document line: a Job whole or a loose No. Stok in part (T6)
   job_id                      int // the Job of that line
   bucket_id                   int [not null]
-  qty                         decimal(18,6) [not null]
+  base_qty                    decimal(18,6) [not null]
   grams                       decimal(18,6) [not null, default: 0]
-  base_cost_amount                       decimal(18,2) [not null, default: 0]
-  base_process_amount                 decimal(18,2) [not null, default: 0]
+  base_cost_amount            decimal(18,2) [not null, default: 0]
+  base_process_amount         decimal(18,2) [not null, default: 0]
 }
 
 table prd_grading_output {
@@ -3909,12 +3904,12 @@ table prd_grading_output {
   line_no                     int [not null]
   group_no                    int [not null, default: 1] // the document line whose inputs it comes from (T6)
   item_id                     int [not null, ref: > m_item.id]
-  qty                         decimal(18,6) [not null]
+  base_qty                    decimal(18,6) [not null]
   grams                       decimal(18,6) [not null]
   is_bjl                      boolean [not null, default: false]
   tracking_id                 int
   tracking_no                 text
-  base_cost_amount                       decimal(18,2) [not null, default: 0]
+  base_cost_amount            decimal(18,2) [not null, default: 0]
   to_bucket_id                int
 }
 
@@ -3938,9 +3933,9 @@ table prd_work {
   status                      enum('Draft', 'Posted', 'Cancelled') [not null, default: 'Draft']
   result_note                 text // read at Penyebaran (W42)
   rate                        decimal(18,6) [not null, default: 0]
-  base_process_amount                 decimal(18,2) [not null, default: 0]
-  base_aux_amount                   decimal(18,2) [not null, default: 0]
-  base_scrap_amount                decimal(18,2) [not null, default: 0]
+  base_process_amount         decimal(18,2) [not null, default: 0]
+  base_aux_amount             decimal(18,2) [not null, default: 0]
+  base_scrap_amount           decimal(18,2) [not null, default: 0]
   journal_id                  int
   note                        text
   status_reason               text
@@ -3957,12 +3952,12 @@ table prd_work_line {
   bucket_id                   int [not null]
   job_id                      int
   employee_id                 int [not null, ref: > m_employee.id]
-  qty                         decimal(18,6) [not null]
+  base_qty                    decimal(18,6) [not null]
   grams                       decimal(18,6) [not null, default: 0]
-  base_input_amount                 decimal(18,2) [not null, default: 0]
-  base_process_amount                 decimal(18,2) [not null, default: 0]
-  base_aux_amount                   decimal(18,2) [not null, default: 0]
-  base_cost_amount                       decimal(18,2) [not null, default: 0]
+  base_input_amount           decimal(18,2) [not null, default: 0]
+  base_process_amount         decimal(18,2) [not null, default: 0]
+  base_aux_amount             decimal(18,2) [not null, default: 0]
+  base_cost_amount            decimal(18,2) [not null, default: 0]
   to_bucket_id                int
 }
 
@@ -3973,8 +3968,8 @@ table prd_aux_use {
   line_no                     int [not null]
   bucket_id                   int [not null]
   job_id                      int
-  qty                         decimal(18,6) [not null]
-  base_cost_amount                       decimal(18,2) [not null, default: 0]
+  base_qty                    decimal(18,6) [not null]
+  base_cost_amount            decimal(18,2) [not null, default: 0]
 }
 
 table prd_qc_check {
@@ -3997,8 +3992,8 @@ table prd_qc_check_line {
   qc_check_id                 int [not null, ref: > prd_qc_check.id]
   line_no                     int [not null]
   bucket_id                   int [not null]
-  qty                         decimal(18,6) [not null]
-  base_cost_amount                       decimal(18,2) [not null, default: 0]
+  base_qty                    decimal(18,6) [not null]
+  base_cost_amount            decimal(18,2) [not null, default: 0]
   decision                    enum('Pass', 'Return')
   reason                      text
   to_bucket_id                int
@@ -4008,7 +4003,7 @@ table prd_qc_check_line {
 table prd_receipt {
   id                          int [pk, increment, not null]
   receipt_no                  varchar [not null, unique] // the Stock Issue's number
-  purpose                     varchar [not null] // material | auxiliary
+  purpose                     varchar [not null] // production_issue | auxiliary_issue, the Stock Issue's key
   unit_id                     int [not null, ref : > ref_unit.id] // lintas aplikasi → ERP
   warehouse_code              varchar [not null]
   warehouse_name              varchar [not null]
@@ -4033,8 +4028,8 @@ table prd_receipt_line {
   line_no                     int [not null]
   item_id                     int [not null, ref : > m_item.id] // lintas aplikasi → ERP
   tracking_id                 int [not null] // log_stock_tracking.id, no FK
-  qty                         decimal(18,6) [not null] // CHECK > 0
-  base_cost_amount                       decimal(18,2) [not null, default: 0] // frozen by the sender
+  base_qty                    decimal(18,6) [not null] // CHECK > 0
+  base_cost_amount            decimal(18,2) [not null, default: 0] // frozen by the sender
   job_id                      int // prd_job.id, no FK; born at Terima (W98)
   bucket_id                   int // prd_balance.id, no FK
 
@@ -4057,6 +4052,7 @@ table prd_issue {
   issue_date                  date [not null]
   status                      enum('InTransit', 'Received') [not null, default: 'InTransit']
   received_at                 date
+  received_by                 int
   note                        varchar
   created_by                  int [not null]
   updated_by                  int
@@ -4076,9 +4072,9 @@ table prd_issue_line {
   tracking_id                 int [not null] // log_stock_tracking.id, no FK
   job_id                      int // prd_job.id, no FK
   partai_id                   int // prd_partai.id, no FK
-  qty                         decimal(18,6) [not null] // CHECK > 0
+  base_qty                    decimal(18,6) [not null] // CHECK > 0
   grams                       decimal(18,6)
-  base_cost_amount                       decimal(18,2) [not null, default: 0] // frozen at Kirim
+  base_cost_amount            decimal(18,2) [not null, default: 0] // frozen at Kirim
   from_bucket_id              int [not null] // prd_balance.id, no FK
   transit_bucket_id           int [not null] // prd_balance.id, no FK; this document's own row
 
@@ -4100,7 +4096,7 @@ table prd_transfer {
   partai_id                   int [ref : > prd_partai.id] // born at Terima for BstbPartai
   line_id                     int [ref : > prd_line.id] // lintas aplikasi → ERP
   routing_id                  int // the routing of the line the new partai follows
-  status                      enum('Submitted', 'Posted') [not null]
+  status                      enum('InTransit', 'Received') [not null]
   received_at                 date
   received_by                 int
   note                        varchar
@@ -4124,9 +4120,9 @@ table prd_transfer_line {
   tracking_id                 int [not null] // weak
   job_id                      int [ref : > prd_job.id] // the Job sent, or the one this pickup made
   is_new_job                  boolean [not null, default: false]
-  qty                         decimal(18,6) [not null] // CHECK > 0
+  base_qty                    decimal(18,6) [not null] // CHECK > 0
   grams                       decimal(18,6)
-  base_cost_amount                       decimal(18,2) [not null, default: 0]
+  base_cost_amount            decimal(18,2) [not null, default: 0]
   transit_bucket_id           int
   to_bucket_id                int
 
@@ -4170,11 +4166,11 @@ table prd_kerja_line {
   tracking_id                 int [not null]
   job_id                      int [ref : > prd_job.id]
   employee_id                 int [not null, ref : > m_employee.id]
-  qty                         decimal(18,6) [not null] // CHECK > 0
+  base_qty                    decimal(18,6) [not null] // CHECK > 0
   grams                       decimal(18,6)
   is_rework                   boolean [not null, default: false] // a Balik QC row worked again
-  base_cost_amount                       decimal(18,2) [not null, default: 0] // carried in at Mulai
-  base_process_amount                 decimal(18,2) [not null, default: 0] // the Unit rate Selesai charged
+  base_cost_amount            decimal(18,2) [not null, default: 0] // carried in at Mulai
+  base_process_amount         decimal(18,2) [not null, default: 0] // the Unit rate Selesai charged
   journal_id                  int // the journal of that Selesai
   started_at                  timestamptz [not null, default: `now()`]
   finished_at                 timestamptz
@@ -4217,7 +4213,7 @@ table prd_job_order_line {
   target_item_id              int [not null, ref : > m_item.id] // lintas aplikasi → ERP · the jenis chosen
   job_order_no                varchar [not null, unique] // JO_<job no>
   grams                       decimal(18,6) [not null] // Σ inputs, no loss; CHECK > 0
-  base_cost_amount                       decimal(18,2) [not null, default: 0]
+  base_cost_amount            decimal(18,2) [not null, default: 0]
   job_id                      int [not null, ref : > prd_job.id]
   tracking_id                 int [not null] // the new No. Stok
   tracking_no                 varchar [not null]
@@ -4234,9 +4230,9 @@ table prd_job_order_input {
   job_order_line_id           int [not null, ref : > prd_job_order_line.id]
   bucket_id                   int [not null]
   tracking_id                 int [not null]
-  qty                         decimal(18,6) [not null] // what is taken; the rest stays. CHECK > 0
+  base_qty                    decimal(18,6) [not null] // what is taken; the rest stays. CHECK > 0
   grams                       decimal(18,6) [not null]
-  base_cost_amount                       decimal(18,2) [not null, default: 0]
+  base_cost_amount            decimal(18,2) [not null, default: 0]
 
   indexes {
     job_order_line_id
@@ -4260,10 +4256,10 @@ table prd_box {
   tracking_no                 varchar [not null, unique]
   grams                       decimal(18,6) [not null]
   pieces                      int [not null]
-  base_piece_amount                 decimal(18,2) [not null, default: 0]
-  base_process_amount                 decimal(18,2) [not null, default: 0]
-  base_aux_amount                   decimal(18,2) [not null, default: 0]
-  base_cost_amount                       decimal(18,2) [not null, default: 0]
+  base_piece_amount           decimal(18,2) [not null, default: 0]
+  base_process_amount         decimal(18,2) [not null, default: 0]
+  base_aux_amount             decimal(18,2) [not null, default: 0]
+  base_cost_amount            decimal(18,2) [not null, default: 0]
   to_bucket_id                int [not null]
   journal_id                  int
 
@@ -4284,7 +4280,7 @@ table prd_box_piece {
   tracking_id                 int [not null]
   partai_id                   int
   grams                       decimal(18,6) [not null]
-  base_cost_amount                       decimal(18,2) [not null, default: 0]
+  base_cost_amount            decimal(18,2) [not null, default: 0]
   caiq                        varchar [not null, unique]
   is_manual                   boolean [not null, default: false] // put in by a click, not a scan (P249)
 
@@ -4299,8 +4295,8 @@ table prd_box_component {
   box_id                      int [not null, ref : > prd_box.id]
   item_id                     int [not null]
   bucket_id                   int [not null] // the Unit's bahan penolong balance
-  qty                         decimal(18,6) [not null] // CHECK > 0
-  base_cost_amount                       decimal(18,2) [not null, default: 0]
+  base_qty                    decimal(18,6) [not null] // CHECK > 0
+  base_cost_amount            decimal(18,2) [not null, default: 0]
 
   indexes {
     box_id

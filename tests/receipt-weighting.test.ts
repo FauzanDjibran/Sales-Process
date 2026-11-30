@@ -178,7 +178,7 @@ describe("receiving by weight", () => {
     assert.ok(a.ok, JSON.stringify(a));
     assert.deepEqual(await transitionReceiptNote(a.id, "post", w.actor), { ok: true, closed: [] });
     assert.equal((await getReceiptNote(a.id))!.value, 41_666_667);
-    const split = await prisma.logReceiptNoteTracking.findMany({ where: { line: { receipt_note_id: a.id } }, orderBy: { tracking_seq: "asc" } });
+    const split = await prisma.logReceiptNoteTracking.findMany({ where: { line: { receipt_note_id: a.id } }, orderBy: { seq: "asc" } });
     assert.deepEqual(split.map((t) => [t.qty.toNumber(), t.base_qty.toNumber(), t.base_cost_amount.toNumber()]), [[10, 120, 10_000_000], [31.666667, 380, 31_666_667]]);
     const left = (await receiptNoteOptions()).orders.find((o) => o.id === po.id)!.lines[0];
     const rest = +(left.qty - left.held).toFixed(6);

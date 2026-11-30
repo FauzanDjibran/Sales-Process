@@ -163,8 +163,8 @@ export async function transferReceiptSources(
 
 // ------------------------------------------------------------- validation
 
-type CheckedPick = { pick_no: number; stock_transfer_tracking_id: number; tracking_id: number; stock_status_id: number; location_id: number | null; tracking_no: string; expiry_date: Date | null; base_qty: number };
-type CheckedLine = { line_no: number; stock_transfer_line_id: number; item_id: number; uom_id: number; base_qty: number; note: string | null; picks: CheckedPick[] };
+type CheckedPick = { seq: number; stock_transfer_tracking_id: number; tracking_id: number; stock_status_id: number; location_id: number | null; tracking_no: string; expiry_date: Date | null; base_qty: number };
+type CheckedLine = { line_no: number; stock_transfer_line_id: number; item_id: number; base_qty: number; note: string | null; picks: CheckedPick[] };
 type Checked = {
   data: { stock_transfer_id: number; to_warehouse_id: number; receipt_date: Date; note: string | null };
   source: ReceiptSource;
@@ -279,7 +279,7 @@ export async function checkTransferReceipt(
       taken.set(t.id, sum);
       total += units(pq);
       picks.push({
-        pick_no: picks.length + 1,
+        seq: picks.length + 1,
         stock_transfer_tracking_id: t.id,
         tracking_id: t.trackingId,
         stock_status_id: t.statusId,
@@ -295,7 +295,7 @@ export async function checkTransferReceipt(
       errors[lineKey(i, "picks")] = bad;
       continue;
     }
-    out.push({ line_no: out.length + 1, stock_transfer_line_id: line.id, item_id: line.itemId, uom_id: line.uomId, base_qty: fromUnits(units(qty)), note: text(l.note), picks });
+    out.push({ line_no: out.length + 1, stock_transfer_line_id: line.id, item_id: line.itemId, base_qty: fromUnits(units(qty)), note: text(l.note), picks });
   }
   if (!errors._lines && Object.keys(errors).some((k) => k.startsWith("lines."))) errors._lines = "Ada baris yang perlu diperbaiki.";
   if (Object.keys(errors).length) return { ok: false, errors };
@@ -350,16 +350,16 @@ export async function updateTransferReceipt(id: number, header: TransferReceiptH
       if (!r.ok) throw new Refused(r.errors);
       const done = await tx.logStockTransferReceipt.updateMany({ where: { id, status: "Draft" }, data: { receipt_date: r.c.data.receipt_date, note: r.c.data.note, updated_by: actorId } });
       if (done.count !== 1) throw new Refused({ _form: "Transfer Terima berubah saat diproses. Muat ulang halaman." });
-      await tx.logStockTransferReceiptTracking.deleteMany({ where: { line: { receipt_id: id } } });
-      await tx.logStockTransferReceiptLine.deleteMany({ where: { receipt_id: id } });
-      for (const l of r.c.lines) await tx.logStockTransferReceiptLine.create({ data: { ...rowData(l), receipt_id: id } });
+      await tx.logStockTransferReceiptTracking.deleteMany({ where: { line: { stock_transfer_receipt_id: id } } });
+      await tx.logStockTransferReceiptLine.deleteMany({ where: { stock_transfer_receipt_id: id } });
+      for (const l of r.c.lines) await tx.logStockTransferReceiptLine.create({ data: { ...rowData(l), stock_transfer_receipt_id: id } });
       await audit(tx, id, "UPDATE", "update", actorId);
     });
     return { ok: true as const, id, receiptNo: current.receipt_no };
   });
 }
 
-const WITH_PICKS = { lines: { include: { trackings: { orderBy: { pick_no: "asc" as const } } }, orderBy: { line_no: "asc" as const } } };
+const WITH_PICKS = { lines: { include: { trackings: { orderBy: { seq: "asc" as const } } }, orderBy: { line_no: "asc" as const } } };
 type StoredReceipt = Prisma.LogStockTransferReceiptGetPayload<{ include: typeof WITH_PICKS }>;
 
 function asInput(n: StoredReceipt): { header: TransferReceiptHeaderInput; lines: TransferReceiptLineInput[] } {
@@ -395,7 +395,7 @@ export async function transitionTransferReceipt(id: number, action: StockTransfe
     const why = String(reason ?? "").trim();
     if (!why) return { ok: false, errors: { reason: "Alasan wajib diisi." } };
     await prisma.$transaction(async (tx) => {
-      const done = await tx.logStockTransferReceipt.updateMany({ where: { id, status: "Draft" }, data: { status: "Cancelled", cancel_reason: why, updated_by: actorId } });
+      const done = await tx.logStockTransferReceipt.updateMany({ where: { id, status: "Draft" }, data: { status: "Cancelled", status_reason: why, updated_by: actorId } });
       if (done.count !== 1) throw new Error(moved);
       await audit(tx, id, "UPDATE", "cancel", actorId);
     });
@@ -542,7 +542,7 @@ export async function getTransferReceipt(id: number): Promise<TransferReceiptVie
         qty: p.base_qty.toNumber(),
       })),
     })),
-    cancelReason: n.cancel_reason,
+    cancelReason: n.status_reason,
   };
 }
 

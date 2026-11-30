@@ -155,7 +155,7 @@ export async function stockTransferOptions(
 // ------------------------------------------------------------- validation
 
 type CheckedPick = { pick_no: number; tracking_id: number; location_id: number | null; stock_status_id: number; tracking_no: string; expiry_date: Date | null; base_qty: number };
-type CheckedLine = { line_no: number; item_id: number; uom_id: number; base_qty: number; note: string | null; picks: CheckedPick[] };
+type CheckedLine = { line_no: number; item_id: number; base_qty: number; note: string | null; picks: CheckedPick[] };
 type Checked = {
   data: { transfer_date: Date; from_warehouse_id: number; to_warehouse_id: number; vehicle_no: string | null; driver_name: string | null; note: string | null };
   fromLabel: string;
@@ -262,7 +262,7 @@ export async function checkStockTransfer(
       errors[lineKey(i, "picks")] = picks.error;
       continue;
     }
-    out.push({ line_no: out.length + 1, item_id: item.id, uom_id: item.uomId, base_qty: fromUnits(units(qty)), note: text(l.note), picks: picks.picks });
+    out.push({ line_no: out.length + 1, item_id: item.id, base_qty: fromUnits(units(qty)), note: text(l.note), picks: picks.picks });
   }
   if (!errors._lines && Object.keys(errors).some((k) => k.startsWith("lines."))) errors._lines = "Ada baris yang perlu diperbaiki.";
 
@@ -434,7 +434,7 @@ export async function transitionStockTransfer(id: number, action: StockTransferA
     const why = String(reason ?? "").trim();
     if (!why) return { ok: false, errors: { reason: "Alasan wajib diisi." } };
     await prisma.$transaction(async (tx) => {
-      const done = await tx.logStockTransfer.updateMany({ where: { id, status: "Draft" }, data: { status: "Cancelled", cancel_reason: why, updated_by: actorId } });
+      const done = await tx.logStockTransfer.updateMany({ where: { id, status: "Draft" }, data: { status: "Cancelled", status_reason: why, updated_by: actorId } });
       if (done.count !== 1) throw new Error(moved);
       await audit(tx, id, "UPDATE", "cancel", actorId);
     });
@@ -598,7 +598,7 @@ export async function getStockTransfer(id: number): Promise<StockTransferView | 
         receivedQty: p.received_qty.toNumber(),
       })),
     })),
-    cancelReason: n.cancel_reason,
+    cancelReason: n.status_reason,
   };
 }
 
@@ -647,7 +647,6 @@ export type TransferForReceipt = {
     id: number;
     lineNo: number;
     itemId: number;
-    uomId: number;
     qty: number;
     receivedQty: number;
     trackings: { id: number; trackingId: number; trackingNo: string; expiry: string | null; statusId: number; qty: number; receivedQty: number }[];
@@ -691,7 +690,6 @@ export async function transfersForReceipt(
       id: l.id,
       lineNo: l.line_no,
       itemId: l.item_id,
-      uomId: l.uom_id,
       qty: l.base_qty.toNumber(),
       receivedQty: l.received_qty.toNumber(),
       trackings: l.trackings.map((t) => ({

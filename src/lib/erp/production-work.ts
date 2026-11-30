@@ -130,9 +130,9 @@ async function nextNo(tx: Prisma.TransactionClient, series: string) {
 }
 
 const lineRows = (lines: { line_no: number; bucket_id: number; job_id: number | null; employee_id: number; qty: number }[]) =>
-  lines.map(({ line_no, bucket_id, job_id, employee_id, qty }) => ({ line_no, bucket_id, job_id, employee_id, qty }));
+  lines.map(({ line_no, bucket_id, job_id, employee_id, qty }) => ({ line_no, bucket_id, job_id, employee_id, base_qty: qty }));
 
-const auxRows = (aux: { line_no: number; bucket_id: number; job_id: number | null; qty: number }[]) => aux.map(({ line_no, bucket_id, job_id, qty }) => ({ line_no, bucket_id, job_id, qty }));
+const auxRows = (aux: { line_no: number; bucket_id: number; job_id: number | null; qty: number }[]) => aux.map(({ line_no, bucket_id, job_id, qty }) => ({ line_no, bucket_id, job_id, base_qty: qty }));
 
 export async function createWork(input: WorkInput, actorId: number): Promise<WorkResult> {
   const c = await check(prisma, input, false);
@@ -176,8 +176,8 @@ const asInput = (w: Prisma.PrdWorkGetPayload<{ include: { lines: true; aux: true
   work_date: isoDay(w.work_date),
   result_note: w.result_note ?? "",
   note: w.note ?? "",
-  lines: w.lines.sort((a, b) => a.line_no - b.line_no).map((l) => ({ bucket_id: l.bucket_id, qty: l.qty.toString(), employee_id: l.employee_id })),
-  aux: w.aux.sort((a, b) => a.line_no - b.line_no).map((a) => ({ bucket_id: a.bucket_id, qty: a.qty.toString(), job_id: a.job_id })),
+  lines: w.lines.sort((a, b) => a.line_no - b.line_no).map((l) => ({ bucket_id: l.bucket_id, qty: l.base_qty.toString(), employee_id: l.employee_id })),
+  aux: w.aux.sort((a, b) => a.line_no - b.line_no).map((a) => ({ bucket_id: a.bucket_id, qty: a.base_qty.toString(), job_id: a.job_id })),
 });
 
 export async function transitionWork(id: number, action: ProdDocAction, actorId: number, reason?: string, options: { dryRun?: boolean } = {}) {
@@ -298,7 +298,7 @@ export async function listWorks(units: number[] | null = null): Promise<WorkList
   const rows = await prisma.prdWork.findMany({
     where: units ? { unit_id: { in: units } } : undefined,
     orderBy: [{ work_date: "desc" }, { id: "desc" }],
-    include: { unit: true, lines: { select: { bucket_id: true, job_id: true, qty: true, grams: true } } },
+    include: { unit: true, lines: { select: { bucket_id: true, job_id: true, base_qty: true, grams: true } } },
   });
   const buckets = await bucketsByIds(rows.flatMap((r) => r.lines.map((l) => l.bucket_id)));
   return rows.map((r) => {
@@ -313,7 +313,7 @@ export async function listWorks(units: number[] | null = null): Promise<WorkList
       partaiNo: held.find((x) => x.b?.partaiNo)?.b?.partaiNo ?? null,
       // A row is a Job, or a No. Stok without one (A5.1).
       lines: new Set(r.lines.map((l) => (l.job_id ? `j${l.job_id}` : `b${l.bucket_id}`))).size,
-      grams: held.reduce((a, { l, b }) => a + (r.status === "Posted" ? l.grams.toNumber() : l.qty.toNumber() * (b?.gramsEach ?? 0)), 0),
+      grams: held.reduce((a, { l, b }) => a + (r.status === "Posted" ? l.grams.toNumber() : l.base_qty.toNumber() * (b?.gramsEach ?? 0)), 0),
       value: r.base_process_amount.add(r.base_aux_amount).toNumber(),
     };
   });
@@ -362,8 +362,8 @@ export async function getWork(id: number): Promise<WorkView | null> {
     cost: w.base_process_amount.toNumber(),
     auxValue: w.base_aux_amount.toNumber(),
     scrap: w.base_scrap_amount.toNumber(),
-    lines: w.lines.map((l) => ({ bucketId: l.bucket_id, employeeId: l.employee_id, qty: l.qty.toNumber(), grams: l.grams.toNumber(), inputValue: l.base_input_amount.toNumber(), costAmount: l.base_process_amount.toNumber(), value: l.base_cost_amount.toNumber() })),
-    aux: w.aux.map((a) => ({ bucketId: a.bucket_id, jobId: a.job_id, qty: a.qty.toNumber(), value: a.base_cost_amount.toNumber() })),
+    lines: w.lines.map((l) => ({ bucketId: l.bucket_id, employeeId: l.employee_id, qty: l.base_qty.toNumber(), grams: l.grams.toNumber(), inputValue: l.base_input_amount.toNumber(), costAmount: l.base_process_amount.toNumber(), value: l.base_cost_amount.toNumber() })),
+    aux: w.aux.map((a) => ({ bucketId: a.bucket_id, jobId: a.job_id, qty: a.base_qty.toNumber(), value: a.base_cost_amount.toNumber() })),
   };
 }
 

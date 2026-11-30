@@ -12,8 +12,8 @@ import { formatDate, formatNumber } from "@/lib/format";
 
 /** The register of Push and BSTB: status tabs with their counts, newest first. No prices (P275). */
 const TABS: [TransferStatus | "", string][] = [
-  ["Submitted", TRANSFER_STATUS_TEXT.Submitted],
-  ["Posted", "Diterima / Diposting"],
+  ["InTransit", TRANSFER_STATUS_TEXT.InTransit],
+  ["Received", "Diterima / Diposting"],
   ["", "Semua"],
 ];
 
@@ -21,7 +21,7 @@ export function TransferList({ rows: all, canCreate }: { rows: TransferRow[]; ca
   const router = useRouter();
   const [query, setQuery] = useState("");
   // A queue opens on what still waits for Terima, when there is any.
-  const [status, setStatus] = useState<string>(() => (all.some((r) => r.status === "Submitted") ? "Submitted" : ""));
+  const [status, setStatus] = useState<string>(() => (all.some((r) => r.status === "InTransit") ? "InTransit" : ""));
   const q = query.trim().toLowerCase();
   const rows = useMemo(() => all.filter((r) => (!status || r.status === status) && (!q || [r.no, r.fromLabel, r.toLabel, TRANSFER_KIND_TEXT[r.kind]].some((s) => s.toLowerCase().includes(q)))), [all, q, status]);
   const paging = usePaging(rows, `${q}|${status}`);
@@ -85,7 +85,7 @@ export function TransferList({ rows: all, canCreate }: { rows: TransferRow[]; ca
                       </td>
                       <td>{TRANSFER_KIND_TEXT[r.kind]}</td>
                       <td>
-                        <span className={`bdg ${r.status === "Submitted" ? "s-warn" : "s-ok"}`}>{r.status === "Submitted" ? "Dalam Perjalanan" : r.kind === "Push" ? "Diposting" : "Diterima"}</span>
+                        <span className={`bdg ${r.status === "InTransit" ? "s-warn" : "s-ok"}`}>{r.status === "InTransit" ? "Dalam Perjalanan" : r.kind === "Push" ? "Diposting" : "Diterima"}</span>
                       </td>
                       <td>{formatDate(r.date)}</td>
                       <td>

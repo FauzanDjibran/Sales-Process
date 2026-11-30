@@ -94,8 +94,8 @@ before(async () => {
 });
 
 after(async () => {
-  await prisma.logStockTransferReceiptTracking.deleteMany({ where: { line: { receipt_id: { in: receiptIds } } } });
-  await prisma.logStockTransferReceiptLine.deleteMany({ where: { receipt_id: { in: receiptIds } } });
+  await prisma.logStockTransferReceiptTracking.deleteMany({ where: { line: { stock_transfer_receipt_id: { in: receiptIds } } } });
+  await prisma.logStockTransferReceiptLine.deleteMany({ where: { stock_transfer_receipt_id: { in: receiptIds } } });
   await prisma.logStockTransferReceipt.deleteMany({ where: { id: { in: receiptIds } } });
   await prisma.logStockTransferTracking.deleteMany({ where: { line: { stock_transfer_id: { in: transferIds } } } });
   await prisma.logStockTransferLine.deleteMany({ where: { stock_transfer_id: { in: transferIds } } });

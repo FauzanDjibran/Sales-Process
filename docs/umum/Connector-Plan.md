@@ -97,7 +97,7 @@ Dikerjakan **sebelum** konektor, karena kolom `connect_` menyalin nama sumber:
 
 ## 6. Langkah pembangunan
 
-0. **Kerapian nama** (§5) — satu migrasi rename/widen + perubahan kecil; `db:reconcile` dan tes lolos tanpa ubah logika.
+0. **Kerapian nama** (§5) — ✅ dibangun 30/11/2026 (P342): satu migrasi rename/widen + perubahan kecil; `db:reconcile` dan tes lolos tanpa ubah logika.
 1. **Salinan master** — tabel `connect_` master, diisi ulang dari sumber, ditulis setiap master disimpan (registry dan form master); FK produksi dipindah ke `connect_`; **menu Master ERP hanya-lihat di Produksi** (C-7, K8). Uji: setiap master yang disimpan punya salinan yang sama; entitas Produksi itu tidak punya aksi tulis.
 2. **Register No. Stok produksi** — `prd_tracking`, FK `tracking_id` produksi dipindah; reset data produksi (K7).
 3. **ERP → Produksi dokumen** — `connect_log_stock_issue(_line)`; Production Receipt *Buat* → pilih kiriman (Draft → Terima), bernomor sendiri dengan `source_no`; `connect_prd_receipt` balik ke ERP.

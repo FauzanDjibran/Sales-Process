@@ -552,7 +552,7 @@ export async function linkTracking(
       from_bucket_id: l.fromBucketId,
       from_tracking_id: l.fromLotId,
       to_tracking_id: l.toLotId,
-      qty: new D(l.qty),
+      base_qty: new D(l.qty),
       base_cost_amount: l.value,
     },
   });

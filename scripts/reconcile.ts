@@ -375,7 +375,7 @@ export const CHECKS: Check[] = [
     sql: `SELECT t.id AS delivery_tracking, t.base_qty AS sent, t.base_cost_amount AS sent_value, SUM(rt.base_qty) AS back, SUM(rt.base_cost_amount) AS back_value
           FROM log_delivery_note_tracking t
           JOIN log_receipt_note_tracking rt ON rt.source_tracking_id = t.id
-          JOIN log_receipt_note_line rl ON rl.id = rt.line_id
+          JOIN log_receipt_note_line rl ON rl.id = rt.receipt_note_line_id
           JOIN log_receipt_note r ON r.id = rl.receipt_note_id AND r.purpose = 'sales_return' AND r.status = 'Posted'
           GROUP BY t.id HAVING SUM(rt.base_qty) > t.base_qty OR SUM(rt.base_cost_amount) > t.base_cost_amount`,
   },
@@ -402,7 +402,7 @@ export const CHECKS: Check[] = [
     sql: `SELECT r.rn_no, r.base_cost_amount, lots.v AS lots, COALESCE(j.dr, 0) AS debit, COALESCE(j.cr, 0) AS credit
           FROM log_receipt_note r
           LEFT JOIN (SELECT rl.receipt_note_id, SUM(rt.base_cost_amount) AS v FROM log_receipt_note_line rl
-                     JOIN log_receipt_note_tracking rt ON rt.line_id = rl.id GROUP BY rl.receipt_note_id) lots ON lots.receipt_note_id = r.id
+                     JOIN log_receipt_note_tracking rt ON rt.receipt_note_line_id = rl.id GROUP BY rl.receipt_note_id) lots ON lots.receipt_note_id = r.id
           LEFT JOIN (SELECT journal_id, SUM(debit_amount) AS dr, SUM(kredit_amount) AS cr FROM acc_journal_line GROUP BY journal_id) j ON j.journal_id = r.journal_id
           WHERE r.purpose = 'sales_return' AND r.status = 'Posted'
             AND (r.base_cost_amount <> COALESCE(lots.v, 0)
@@ -765,12 +765,12 @@ export const CHECKS: Check[] = [
     area: "goods",
     name: "a weighed Receipt Note line received what its weighing says, and its bonus came in by at most one Stock Receipt at 0 with no journal (P321, P339)",
     sql: `SELECT n.rn_no, 'line' AS what, l.qty, w.qty_received AS expected FROM log_receipt_note_weighting w
-            JOIN log_receipt_note_line l ON l.id = w.receipt_line_id JOIN log_receipt_note n ON n.id = l.receipt_note_id
+            JOIN log_receipt_note_line l ON l.id = w.receipt_note_line_id JOIN log_receipt_note n ON n.id = l.receipt_note_id
            WHERE l.qty <> w.qty_received OR (w.weighting_result <> 'Below' AND w.qty_received <> w.qty_sj)
               OR (w.weighting_result <> 'Above' AND w.qty_bonus <> 0)
           UNION ALL
           SELECT n.rn_no, 'bonus', COALESCE(b.q, 0), COALESCE(w.q, 0) FROM log_receipt_note n
-            LEFT JOIN (SELECT l.receipt_note_id AS id, SUM(x.qty_bonus) AS q FROM log_receipt_note_weighting x JOIN log_receipt_note_line l ON l.id = x.receipt_line_id GROUP BY 1) w ON w.id = n.id
+            LEFT JOIN (SELECT l.receipt_note_id AS id, SUM(x.qty_bonus) AS q FROM log_receipt_note_weighting x JOIN log_receipt_note_line l ON l.id = x.receipt_note_line_id GROUP BY 1) w ON w.id = n.id
             LEFT JOIN (SELECT r.source_doc_id AS id, SUM(s.qty_change) AS q, SUM(s.value_change) AS v, COUNT(r.journal_id) AS j FROM log_stock_receipt r
                          JOIN log_stock_ledger s ON s.source_doc_type_id = ${docType("log_stock_receipt")} AND s.source_doc_id = r.id
                         WHERE r.purpose = 'purchase_bonus' AND r.status = 'Received' GROUP BY 1) b ON b.id = n.id
@@ -781,7 +781,7 @@ export const CHECKS: Check[] = [
     area: "goods",
     name: "a posted Receipt Note's stock line is exactly its lots, in its unit and in base units (P320, P338)",
     sql: `SELECT n.rn_no, l.line_no, l.qty, COALESCE(SUM(t.qty), 0) AS lot_qty, l.base_qty, COALESCE(SUM(t.base_qty), 0) AS lot_base FROM log_receipt_note_line l
-          JOIN log_receipt_note n ON n.id = l.receipt_note_id LEFT JOIN log_receipt_note_tracking t ON t.line_id = l.id
+          JOIN log_receipt_note n ON n.id = l.receipt_note_id LEFT JOIN log_receipt_note_tracking t ON t.receipt_note_line_id = l.id
           WHERE n.status = 'Posted' AND l.is_stock GROUP BY n.rn_no, l.id HAVING l.qty <> COALESCE(SUM(t.qty), 0) OR l.base_qty <> COALESCE(SUM(t.base_qty), 0)`,
   },
   {
@@ -1165,7 +1165,7 @@ export const CHECKS: Check[] = [
     area: "production",
     name: "every Sedang Dikerjakan bucket is held by open Kerja lines of exactly its quantity (P282)",
     sql: `SELECT b.id FROM prd_balance b
-          LEFT JOIN (SELECT work_bucket_id, SUM(qty) AS qty FROM prd_kerja_line WHERE finished_at IS NULL AND cancelled_at IS NULL GROUP BY 1) k ON k.work_bucket_id = b.id
+          LEFT JOIN (SELECT work_bucket_id, SUM(base_qty) AS qty FROM prd_kerja_line WHERE finished_at IS NULL AND cancelled_at IS NULL GROUP BY 1) k ON k.work_bucket_id = b.id
           WHERE b.stage = 'Working' AND b.qty_balance <> COALESCE(k.qty, 0)
           UNION ALL
           SELECT l.work_bucket_id FROM prd_kerja_line l JOIN prd_balance b ON b.id = l.work_bucket_id

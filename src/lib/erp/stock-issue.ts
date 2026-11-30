@@ -158,14 +158,11 @@ export async function stockIssueOptions(
 
 // ------------------------------------------------------------- validation
 
-type CheckedPick = { pick_no: number; tracking_id: number; location_id: number | null; tracking_no: string; expiry_date: Date | null; qty: number };
+type CheckedPick = { pick_no: number; tracking_id: number; location_id: number | null; stock_status_id: number; tracking_no: string; expiry_date: Date | null; base_qty: number };
 
 type CheckedLine = {
   line_no: number;
   item_id: number;
-  uom_id: number;
-  uom_factor: number;
-  qty: number;
   base_qty: number;
   note: string | null;
   picks: CheckedPick[];
@@ -284,9 +281,6 @@ export async function checkStockIssue(
     out.push({
       line_no: out.length + 1,
       item_id: item.id,
-      uom_id: item.uomId,
-      uom_factor: 1,
-      qty: fromUnits(units(qty)),
       base_qty: fromUnits(units(qty)),
       note: text(l.note),
       picks: picks.picks,
@@ -344,9 +338,10 @@ function checkPicks(
       pick_no: picks.length + 1,
       tracking_id: lot.id,
       location_id: lot.locationId,
+      stock_status_id: lot.statusId,
       tracking_no: lot.lotNo,
       expiry_date: lot.expiry ? asDate(lot.expiry) : null,
-      qty: fromUnits(units(qty)),
+      base_qty: fromUnits(units(qty)),
     });
   }
   if (total > units(lineQty)) {
@@ -459,9 +454,9 @@ function asInput(n: StoredIssue): { header: StockIssueHeaderInput; lines: StockI
     },
     lines: n.lines.map((l) => ({
       item_id: l.item_id,
-      qty: l.qty.toNumber(),
+      qty: l.base_qty.toNumber(),
       note: l.note ?? "",
-      picks: l.trackings.map((p) => ({ tracking_id: p.tracking_id, location_id: p.location_id, qty: p.qty.toNumber() })),
+      picks: l.trackings.map((p) => ({ tracking_id: p.tracking_id, location_id: p.location_id, qty: p.base_qty.toNumber() })),
     })),
   };
 }
@@ -514,7 +509,7 @@ export async function transitionStockIssue(
     const why = String(reason ?? "").trim();
     if (!why) return { ok: false, errors: { reason: "Alasan wajib diisi." } };
     await prisma.$transaction(async (tx) => {
-      const done = await tx.logStockIssue.updateMany({ where: { id, status: "Draft" }, data: { status: "Cancelled", cancel_reason: why, updated_by: actorId } });
+      const done = await tx.logStockIssue.updateMany({ where: { id, status: "Draft" }, data: { status: "Cancelled", status_reason: why, updated_by: actorId } });
       if (done.count !== 1) throw new Error(moved);
       await audit(tx, id, "UPDATE", "cancel", actorId);
     });
@@ -577,12 +572,13 @@ export async function transitionStockIssue(
         });
         let cost = 0;
         for (const p of line.picks) {
-          const baseQty = fromUnits(units(p.qty * line.uom_factor));
+          const baseQty = p.base_qty;
           const out = await issueStock(tx, {
             itemId: line.item_id,
             warehouseId: r.c.data.warehouse_id,
             locationId: p.location_id,
             lotId: p.tracking_id,
+            statusId: p.stock_status_id,
             baseQty,
             date,
             source,
@@ -598,7 +594,7 @@ export async function transitionStockIssue(
         await tx.logStockIssueLine.update({ where: { id: stored.id }, data: { base_qty: line.base_qty, base_cost_amount: cost } });
         total += cost;
         if (cost > 0) {
-          const what = `${r.c.itemLabels.get(line.item_id)?.label ?? ""} · ${qtyText(line.qty)} ${r.c.itemLabels.get(line.item_id)?.uomLabel ?? ""}`;
+          const what = `${r.c.itemLabels.get(line.item_id)?.label ?? ""} · ${qtyText(line.base_qty)} ${r.c.itemLabels.get(line.item_id)?.uomLabel ?? ""}`;
           const acc = lineAccounts.get(line.item_id)!;
           journalLines.push(
             { accountId: acc.debit, currencyId: baseCurrency.id, rate: 1, debit: cost, credit: 0, description: `${purpose.needsUnit ? `WIP ${r.c.unitLabel}` : purpose.name} · ${what}` },
@@ -625,7 +621,7 @@ export async function transitionStockIssue(
           {
             type: "IssueSent",
             no: issue.issue_no,
-            purpose: issue.purpose === "auxiliary_issue" ? "auxiliary" : "material",
+            purpose: issue.purpose === "auxiliary_issue" ? "auxiliary_issue" : "production_issue",
             date: isoDay(date),
             unitLabel: r.c.unitLabel,
             warehouseCode: warehouse.warehouse_code,
@@ -738,7 +734,7 @@ export async function getStockIssue(id: number): Promise<StockIssueView | null> 
         locationLabel: p.location_id ? (locations.get(p.location_id) ?? null) : null,
         lotNo: p.tracking_no,
         expiry: p.expiry_date ? isoDay(p.expiry_date) : null,
-        qty: p.qty.toNumber(),
+        qty: p.base_qty.toNumber(),
         cost: p.base_cost_amount.toNumber(),
       })),
     })),
@@ -746,7 +742,7 @@ export async function getStockIssue(id: number): Promise<StockIssueView | null> 
     journalId: n.journal_id,
     journalNo,
     receivedAt: isoDay(n.received_at) || null,
-    cancelReason: n.cancel_reason,
+    cancelReason: n.status_reason,
   };
 }
 

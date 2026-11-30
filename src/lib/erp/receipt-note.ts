@@ -9,7 +9,7 @@ import { checkTransactionDate, holdPostingPeriod, PeriodShut } from "./fiscal";
 import { PostingDryRun, describeJournalLines, journalNumbersByIds, postJournal, type JournalLineInput, type JournalPreviewResult } from "./journal";
 import { weigh, type Weighing, type WeighingResult, type WeighingRule } from "./receipt-weighting";
 import { lockPurchaseOrder, receiptNoteSources, recordPurchaseOrderReceived, type ReceiptNoteSource } from "./purchase-order";
-import { InventoryRefusal, assertNewTrackingNo, receiveStock, warehouseLocationOptions, type WarehouseLocationOption } from "./inventory";
+import { AVAILABLE_STATUS, InventoryRefusal, assertNewTrackingNo, receiveStock, warehouseLocationOptions, type WarehouseLocationOption } from "./inventory";
 import { fallbackAccounts, isTransitWarehouse, notTransitWarehouse, TRANSIT_WAREHOUSE_REFUSED } from "./system-settings";
 import { accountsForItems } from "./item-account";
 import { lockSalesReturn, recordSalesReturnReceived, returnReceiptSources, type ReturnReceiptSource } from "./sales-return";
@@ -171,7 +171,7 @@ export async function receiptNoteOptions(current: { id: number; sourceId: number
 // ------------------------------------------------------------- validation
 
 type CheckedLot = {
-  tracking_seq: number;
+  seq: number;
   tracking_no: string | null;
   expiry_date: Date | null;
   location_id: number | null;
@@ -179,7 +179,7 @@ type CheckedLot = {
   base_qty: number;
   tracking_id?: number;
   source_tracking_id?: number;
-  stock_status_id?: number;
+  stock_status_id: number;
 };
 
 /** Where a receipt's lots may be put: nothing to choose, or one of the warehouse's locations. */
@@ -226,6 +226,8 @@ export async function checkReceiptNote(
   forPosting = false
 ): Promise<{ ok: true; c: Checked } | { ok: false; errors: Record<string, string> }> {
   const errors: Record<string, string> = {};
+  // A purchase comes in as Tersedia (P341 step 0: every tracking row names its status).
+  const available = (await db.sysStockStatus.findUniqueOrThrow({ where: { status_label: AVAILABLE_STATUS }, select: { id: true } })).id;
   const poId = Number(header.source_doc_id) || null;
   const source = poId ? (await sourceOptions(db, { ids: [poId] }, selfId))[0] : undefined;
   if (!poId) errors.source_doc_id = "Pilih Purchase Order.";
@@ -319,7 +321,7 @@ export async function checkReceiptNote(
       errors[lineKey(i, "qty")] = "Qty terlalu kecil dalam satuan dasar.";
       continue;
     }
-    const lots = checkLots(l.lots, po, lineQty, baseQty, place, forPosting);
+    const lots = checkLots(l.lots, po, lineQty, baseQty, place, forPosting, available);
     if (!lots.ok) {
       errors[lineKey(i, "lots")] = lots.error;
       continue;
@@ -375,7 +377,8 @@ function checkLots(
   lineQty: number,
   lineBase: number,
   place: Place,
-  forPosting: boolean
+  forPosting: boolean,
+  statusId: number
 ): { ok: true; lots: CheckedLot[] } | { ok: false; error: string } {
   const list = Array.isArray(raw) ? raw : [];
   if (!line.isStock) return list.length ? { ok: false, error: `${line.itemLabel} tidak dikelola stok, jadi tidak memakai lot.` } : { ok: true, lots: [] };
@@ -401,7 +404,7 @@ function checkLots(
     if (expiry && !DAY.test(expiry)) return { ok: false, error: "Tanggal kadaluarsa tidak valid." };
     if (line.hasExpiry && !expiry && forPosting) return { ok: false, error: `${line.itemLabel} memiliki kadaluarsa: isi tanggal kadaluarsa setiap lot.` };
     total += fine(qty);
-    lots.push({ tracking_seq: lots.length + 1, tracking_no: lotNo, expiry_date: expiry ? asDate(expiry) : null, location_id: locationId, qty: fromFine(fine(qty)) });
+    lots.push({ seq: lots.length + 1, tracking_no: lotNo, expiry_date: expiry ? asDate(expiry) : null, location_id: locationId, stock_status_id: statusId, qty: fromFine(fine(qty)) });
   }
   if (total > fine(lineQty)) return { ok: false, error: `Jumlah lot (${qtyText(fromFine(total))}) melebihi yang diterima (${qtyText(lineQty)} ${line.uomLabel}).` };
   if (forPosting && total !== fine(lineQty)) {
@@ -510,7 +513,7 @@ export async function updateReceiptNote(id: number, header: ReceiptNoteHeaderInp
 }
 
 type StoredNote = Prisma.LogReceiptNoteGetPayload<{ include: { lines: { include: { trackings: true; weighting: true } } } }>;
-const WITH_LOTS = { lines: { include: { trackings: { orderBy: { tracking_seq: "asc" as const } }, weighting: true }, orderBy: { line_no: "asc" as const } } };
+const WITH_LOTS = { lines: { include: { trackings: { orderBy: { seq: "asc" as const } }, weighting: true }, orderBy: { line_no: "asc" as const } } };
 
 function asInput(n: StoredNote): { header: ReceiptNoteHeaderInput; lines: ReceiptNoteLineInput[] } {
   return {
@@ -594,7 +597,7 @@ export async function transitionReceiptNote(
     const why = String(reason ?? "").trim();
     if (!why) return { ok: false, errors: { reason: "Alasan wajib diisi." } };
     await prisma.$transaction(async (tx) => {
-      const done = await tx.logReceiptNote.updateMany({ where: { id, status: "Draft" }, data: { status: "Cancelled", cancel_reason: why, updated_by: actorId } });
+      const done = await tx.logReceiptNote.updateMany({ where: { id, status: "Draft" }, data: { status: "Cancelled", status_reason: why, updated_by: actorId } });
       if (done.count !== 1) throw new Error(moved);
       await audit(tx, id, "UPDATE", "cancel", actorId);
     });
@@ -654,7 +657,7 @@ export async function transitionReceiptNote(
           select: { id: true },
         });
         if (line.weighting) {
-          await tx.logReceiptNoteWeighting.update({ where: { receipt_line_id: stored.id }, data: weightingData(line.weighting) });
+          await tx.logReceiptNoteWeighting.update({ where: { receipt_note_line_id: stored.id }, data: weightingData(line.weighting) });
           // A bonus waits on the weighing until the warehouse receives it by a Stock Receipt (P339).
         }
         if (line.is_stock) {
@@ -663,7 +666,7 @@ export async function transitionReceiptNote(
             const baseQty = lot.base_qty;
             const lotValue = cumulativeShare(value, line.base_qty, before, baseQty);
             before += baseQty;
-            const lotNo = lot.tracking_no ?? `${note.rn_no.replace(/[^A-Z0-9]/gi, "")}-${line.line_no}-${lot.tracking_seq}`;
+            const lotNo = lot.tracking_no ?? `${note.rn_no.replace(/[^A-Z0-9]/gi, "")}-${line.line_no}-${lot.seq}`;
             // A receipt brings a new No. Stok (W10); only this posting's own lots may share one.
             if (!madeHere.has(lotNo)) await assertNewTrackingNo(tx, lotNo);
             madeHere.add(lotNo);
@@ -681,7 +684,7 @@ export async function transitionReceiptNote(
               actorId,
             });
             await tx.logReceiptNoteTracking.update({
-              where: { line_id_tracking_seq: { line_id: stored.id, tracking_seq: lot.tracking_seq } },
+              where: { receipt_note_line_id_seq: { receipt_note_line_id: stored.id, seq: lot.seq } },
               // The line's base may have moved since the save, and the lots' with it.
               data: { tracking_no: inn.trackingNo, base_qty: baseQty, base_cost_amount: lotValue, tracking_id: inn.trackingId },
             });
@@ -928,7 +931,7 @@ export async function checkReturnReceipt(
       taken.set(t.id, fromUnits(after));
       total += units(q);
       lots.push({
-        tracking_seq: lots.length + 1,
+        seq: lots.length + 1,
         tracking_no: t.trackingNo,
         expiry_date: t.expiryDate ? asDate(t.expiryDate) : null,
         location_id: locationId,
@@ -1060,7 +1063,7 @@ async function postReturnReceipt(note: StoredNote, actorId: number, options: { d
             actorId,
           });
           await tx.logReceiptNoteTracking.update({
-            where: { line_id_tracking_seq: { line_id: stored.id, tracking_seq: lot.tracking_seq } },
+            where: { receipt_note_line_id_seq: { receipt_note_line_id: stored.id, seq: lot.seq } },
             data: { base_cost_amount: lotValue },
           });
           value += lotValue;
@@ -1213,7 +1216,7 @@ export async function getReceiptNote(id: number): Promise<ReceiptNoteView | null
     value: n.base_cost_amount.toNumber(),
     journalId: n.journal_id,
     journalNo,
-    cancelReason: n.cancel_reason,
+    cancelReason: n.status_reason,
   };
 }
 
@@ -1260,7 +1263,7 @@ export async function postedBonuses(filter: { warehouseIds?: number[] | null; id
     orderBy: [{ rn_date: "asc" }, { id: "asc" }],
     include: {
       partner: { select: { partner_name: true } },
-      lines: { where: { weighting: { is: { qty_bonus: { gt: 0 } } } }, orderBy: { line_no: "asc" }, include: { weighting: true, trackings: { orderBy: { tracking_seq: "asc" }, take: 1 } } },
+      lines: { where: { weighting: { is: { qty_bonus: { gt: 0 } } } }, orderBy: { line_no: "asc" }, include: { weighting: true, trackings: { orderBy: { seq: "asc" }, take: 1 } } },
     },
   });
   return notes.map((n) => ({

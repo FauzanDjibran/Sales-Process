@@ -37,7 +37,7 @@ export async function takeIssueSent(tx: Tx, m: Extract<HandoverMessage, { type: 
     const itemId = items.get(l.itemCode);
     const tracking = await trackingByNo(tx, l.trackingNo);
     if (!itemId || !tracking || tracking.itemId !== itemId) throw new HandoverRefusal(`No. Stok ${l.trackingNo} tidak dikenal di Produksi.`);
-    lines.push({ line_no: i + 1, item_id: itemId, tracking_id: tracking.id, qty: l.qty, base_cost_amount: l.value });
+    lines.push({ line_no: i + 1, item_id: itemId, tracking_id: tracking.id, base_qty: l.qty, base_cost_amount: l.value });
   }
   const row = await tx.prdReceipt.create({
     data: {
@@ -69,10 +69,10 @@ export async function receiveProductionReceipt(id: number, actorId: number): Pro
       const done = await tx.prdReceipt.updateMany({ where: { id, status: "InTransit" }, data: { status: "Received", received_at: date, received_by: actorId, updated_by: actorId } });
       if (done.count !== 1) throw new Refused({ _form: "Dokumen ini berubah saat diproses. Muat ulang." });
       const source = { docTypeId: await docTypeId(tx, "prd_receipt"), docId: id, no: r.receipt_no };
-      const auxiliary = r.purpose === "auxiliary";
+      const auxiliary = r.purpose === "auxiliary_issue";
       for (const l of r.lines) {
         const job = auxiliary ? null : await issueJob(tx, { unitId: r.unit_id, lotId: l.tracking_id, date, source, actorId });
-        const entered = await enterProduction(tx, { jobId: job?.id ?? null, lotId: l.tracking_id, itemId: l.item_id, unitId: r.unit_id, baseQty: l.qty, value: l.base_cost_amount, auxiliary, date, source, actorId });
+        const entered = await enterProduction(tx, { jobId: job?.id ?? null, lotId: l.tracking_id, itemId: l.item_id, unitId: r.unit_id, baseQty: l.base_qty, value: l.base_cost_amount, auxiliary, date, source, actorId });
         await tx.prdReceiptLine.update({ where: { id: l.id }, data: { job_id: job?.id ?? null, bucket_id: entered.bucketId } });
       }
       await deliver(tx, { type: "IssueReceived", no: r.receipt_no, date: today }, actorId);
@@ -96,7 +96,7 @@ export type ProductionReceiptRow = {
   lines: number;
 };
 
-const purposeOf = (p: string): ProductionReceiptPurpose => (p === "auxiliary" ? "auxiliary" : "material");
+const purposeOf = (p: string): ProductionReceiptPurpose => (p === "auxiliary_issue" ? "auxiliary_issue" : "production_issue");
 
 /** `units`: the actor's (P260), or null for all. */
 export async function listProductionReceipts(units: number[] | null = null): Promise<ProductionReceiptRow[]> {
@@ -139,7 +139,7 @@ async function viewsOf(where: Prisma.PrdReceiptWhereInput): Promise<ProductionRe
         itemName: t?.itemName ?? "",
         uomLabel: t?.uomLabel ?? "",
         jobNo: l.job_id ? (jobs.get(l.job_id)?.no ?? null) : null,
-        qty: l.qty.toNumber(),
+        qty: l.base_qty.toNumber(),
       };
     }),
   }));

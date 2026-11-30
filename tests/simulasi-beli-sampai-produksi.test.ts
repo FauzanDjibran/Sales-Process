@@ -222,7 +222,7 @@ describe("dari beli sampai dikerjakan di produksi", () => {
     assert.ok(r.ok, JSON.stringify(r));
     docs.tr.push(r.id);
     assert.equal(r.kind, "Push");
-    assert.equal(r.status, "Posted");
+    assert.equal(r.status, "Received");
     const arrived = await at(upc.id, "Preparation");
     assert.equal(arrived.length, 3);
     assert.ok(arrived.every((b) => b.stepProcess === "Assign" && b.jobId), "tiap ambilan mendapat No. Job");

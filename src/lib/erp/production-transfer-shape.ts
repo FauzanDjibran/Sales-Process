@@ -4,6 +4,6 @@
  */
 export type TransferKind = "Push" | "Bstb" | "BstbPartai";
 export const TRANSFER_KIND_TEXT: Record<TransferKind, string> = { Push: "Dokumen Push", Bstb: "BSTB Transfer", BstbPartai: "BSTB Penyebaran" };
-export type TransferStatus = "Submitted" | "Posted";
-export const TRANSFER_STATUS_TEXT: Record<TransferStatus, string> = { Submitted: "Diajukan", Posted: "Diterima" };
+export type TransferStatus = "InTransit" | "Received";
+export const TRANSFER_STATUS_TEXT: Record<TransferStatus, string> = { InTransit: "Dalam Perjalanan", Received: "Diterima" };
 export const TRANSFER_PATH = "/production/transfer";
