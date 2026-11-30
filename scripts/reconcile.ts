@@ -971,7 +971,7 @@ export const CHECKS: Check[] = [
     sql: `SELECT held, issued, cost, released, scrap FROM (
             SELECT (SELECT COALESCE(SUM(value_balance), 0) FROM prd_balance) AS held,
                    (SELECT COALESCE(SUM(value_change), 0) FROM prd_ledger WHERE movement = 'Issued') AS issued,
-                   (SELECT COALESCE(SUM(amount), 0) FROM prd_cost_entry) AS cost,
+                   (SELECT COALESCE(SUM(base_process_amount), 0) FROM connect_prd_posting_cost) AS cost,
                    (SELECT COALESCE(-SUM(value_change), 0) FROM prd_ledger WHERE movement = 'Released') AS released,
                    (SELECT COALESCE(SUM(base_scrap_amount), 0) FROM prd_grading WHERE status = 'Posted')
                      + (SELECT COALESCE(SUM(base_scrap_amount), 0) FROM prd_work WHERE status = 'Posted') AS scrap) x
@@ -1139,9 +1139,9 @@ export const CHECKS: Check[] = [
     name: "the unit cost of each execution equals its cost entries (V1)",
     sql: `WITH d AS (SELECT ${docType("prd_grading")} AS t, id, grading_no AS no, base_process_amount FROM prd_grading WHERE status = 'Posted'
                      UNION ALL SELECT ${docType("prd_work")}, id, work_no, base_process_amount FROM prd_work WHERE status = 'Posted')
-          SELECT d.no, d.base_process_amount, COALESCE(SUM(e.amount), 0) AS entries
-          FROM d LEFT JOIN prd_cost_entry e ON e.source_doc_type_id = d.t AND e.source_doc_id = d.id
-          GROUP BY d.no, d.base_process_amount HAVING d.base_process_amount <> COALESCE(SUM(e.amount), 0)`,
+          SELECT d.no, d.base_process_amount, COALESCE(SUM(e.base_process_amount), 0) AS entries
+          FROM d LEFT JOIN (SELECT c.*, p.source_doc_type_id, p.source_doc_id FROM connect_prd_posting_cost c JOIN connect_prd_posting p ON p.id = c.prd_posting_id) e ON e.source_doc_type_id = d.t AND e.source_doc_id = d.id
+          GROUP BY d.no, d.base_process_amount HAVING d.base_process_amount <> COALESCE(SUM(e.base_process_amount), 0)`,
   },
   {
     area: "production",
@@ -1155,7 +1155,7 @@ export const CHECKS: Check[] = [
     sql: `SELECT x.id FROM prd_box x JOIN prd_bom m ON m.id = x.bom_id
           LEFT JOIN (SELECT box_id, SUM(base_cost_amount) AS v, SUM(grams) AS g, COUNT(*) AS n FROM prd_box_piece GROUP BY 1) p ON p.box_id = x.id
           LEFT JOIN (SELECT box_id, SUM(base_cost_amount) AS v FROM prd_box_component GROUP BY 1) c ON c.box_id = x.id
-          LEFT JOIN (SELECT source_doc_id, SUM(amount) AS a FROM prd_cost_entry e JOIN sys_doc_type t ON t.id = e.source_doc_type_id AND t.doc_table = 'prd_box' GROUP BY 1) e ON e.source_doc_id = x.id
+          LEFT JOIN (SELECT source_doc_id, SUM(base_process_amount) AS a FROM (SELECT c.*, p.source_doc_type_id, p.source_doc_id FROM connect_prd_posting_cost c JOIN connect_prd_posting p ON p.id = c.prd_posting_id) e JOIN sys_doc_type t ON t.id = e.source_doc_type_id AND t.doc_table = 'prd_box' GROUP BY 1) e ON e.source_doc_id = x.id
           WHERE x.base_piece_amount <> COALESCE(p.v, 0) OR x.base_aux_amount <> COALESCE(c.v, 0) OR x.base_process_amount <> COALESCE(e.a, 0)
              OR x.grams <> COALESCE(p.g, 0) OR x.pieces <> COALESCE(p.n, 0)
              OR ABS(x.grams - m.target_grams) > m.tolerance_grams OR x.pieces NOT BETWEEN m.min_pieces AND m.max_pieces`,
@@ -1198,9 +1198,9 @@ export const CHECKS: Check[] = [
   {
     area: "production",
     name: "a standard cost entry is round(grams × rate), its rate that of its version (V1)",
-    sql: `SELECT e.id, e.amount FROM prd_cost_entry e
+    sql: `SELECT e.id, e.base_process_amount FROM connect_prd_posting_cost e
           LEFT JOIN prd_rate_version_line v ON v.version_id = e.rate_version_id AND v.unit_id = e.unit_id
-          WHERE e.rate <> COALESCE(v.rate, 0) OR e.amount <> ROUND(e.grams * e.rate)`,
+          WHERE e.rate <> COALESCE(v.rate, 0) OR e.base_process_amount <> ROUND(e.grams * e.rate)`,
   },
   {
     area: "production",
@@ -1312,6 +1312,16 @@ export const CHECKS: Check[] = [
     name: "the No. Stok register is the same in the ERP and in Produksi, id for id; the ERP numbers below 1.000.000.000 are the ERP's own (P341 step 2b)",
     sql: `(SELECT 'erp only' AS side, id, tracking_no FROM (SELECT id, tracking_no, item_id, expiry_date FROM log_stock_tracking EXCEPT SELECT id, tracking_no, item_id, expiry_date FROM prd_tracking) d)
           UNION ALL (SELECT 'produksi only', id, tracking_no FROM (SELECT id, tracking_no, item_id, expiry_date FROM prd_tracking EXCEPT SELECT id, tracking_no, item_id, expiry_date FROM log_stock_tracking) d)`,
+  },
+  {
+    area: "connect",
+    name: "each production posting balances: what WIP gained = the Unit costs charged less the value no output received (P318, P341 step 5)",
+    sql: `SELECT p.id, p.source_no, m.v AS moves, c.v AS costs, p.base_scrap_amount
+          FROM connect_prd_posting p
+          LEFT JOIN (SELECT prd_posting_id, SUM(base_amount) AS v FROM connect_prd_posting_move GROUP BY 1) m ON m.prd_posting_id = p.id
+          LEFT JOIN (SELECT prd_posting_id, SUM(base_process_amount) AS v FROM connect_prd_posting_cost GROUP BY 1) c ON c.prd_posting_id = p.id
+          WHERE EXISTS (SELECT 1 FROM connect_prd_posting_move x WHERE x.prd_posting_id = p.id)
+            AND COALESCE(m.v, 0) <> COALESCE(c.v, 0) - p.base_scrap_amount`,
   },
   {
     area: "connect",

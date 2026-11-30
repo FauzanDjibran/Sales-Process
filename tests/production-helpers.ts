@@ -93,7 +93,11 @@ export async function cleanupProduction(itemIds: number[]): Promise<void> {
   await prisma.prdTrackingLink.deleteMany({ where: { OR: [{ from_tracking_id: { in: lots } }, { to_tracking_id: { in: lots } }] } });
   await prisma.prdLedger.deleteMany({ where: { item_id: { in: itemIds } } });
   await prisma.prdBalance.deleteMany({ where: { item_id: { in: itemIds } } });
-  await prisma.prdCostEntry.deleteMany({ where: { tracking_no: { in: registered.map((l) => l.tracking_no) } } });
+  // What production told the ERP about these goods: the whole posting goes, its moves and costs with it.
+  const postings = (await prisma.connectPrdPosting.findMany({ where: { OR: [{ moves: { some: { item_id: { in: itemIds } } } }, { costs: { some: { tracking_no: { in: registered.map((l) => l.tracking_no) } } } }] }, select: { id: true } })).map((p) => p.id);
+  await prisma.connectPrdPostingMove.deleteMany({ where: { prd_posting_id: { in: postings } } });
+  await prisma.connectPrdPostingCost.deleteMany({ where: { prd_posting_id: { in: postings } } });
+  await prisma.connectPrdPosting.deleteMany({ where: { id: { in: postings } } });
   await prisma.prdTrackingInfo.deleteMany({ where: { tracking_id: { in: lots } } });
   await prisma.prdJob.deleteMany({ where: { tracking_id: { in: lots } } });
   await prisma.prdTracking.deleteMany({ where: { id: { in: lots } } });

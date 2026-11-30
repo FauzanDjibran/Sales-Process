@@ -93,7 +93,7 @@ after(async () => {
   await prisma.prdQcCheck.deleteMany({ where: { id: { in: docs.qc } } });
   await prisma.auditLog.deleteMany({ where: { entity_key: { in: ["prd_grading", "prd_work", "prd_qc_check", "prd_transfer", "log_stock_issue", "log_receipt_note"] }, row_id: { in: [...docs.ng, ...docs.kj, ...docs.qc, ...docs.tr, ...docs.si, ...docs.rn] } } });
   await cleanupProduction(items);
-  await prisma.prdCostEntry.deleteMany({ where: { rate_version_id: ids.version } });
+  await prisma.connectPrdPostingCost.deleteMany({ where: { rate_version_id: ids.version } });
   await prisma.prdRateVersionLine.deleteMany({ where: { version_id: ids.version } });
   await prisma.prdRateVersion.deleteMany({ where: { id: ids.version } });
   await prisma.prdRateVersion.updateMany({ where: { id: { in: activeBefore } }, data: { status: "Active" } });

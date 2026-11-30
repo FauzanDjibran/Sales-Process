@@ -108,7 +108,7 @@ Dikerjakan **sebelum** konektor, karena kolom `connect_` menyalin nama sumber:
 
 ## 7. Status per 30/11/2026 dan rencana sisa
 
-**Sudah dibangun, di-commit dan dimigrasi ke Neon:** langkah 0 (P342), 1 (P343), 2 (P344), 2b (P346: register No. Stok satu, dua salinan dengan id sama, sinkron dua arah), 3–4 (P345).
+**Sudah dibangun, di-commit dan dimigrasi ke Neon:** langkah 0 (P342), 1 (P343), 2 (P344), 2b (P346: register No. Stok satu, dua salinan dengan id sama, sinkron dua arah), 3–4 (P345), 5 (P347: `connect_prd_posting(_move, _cost)`, `prd_cost_entry` menjadi `connect_prd_posting_cost`).
 Data tidak direset: baris lama dibawa (K7 tidak perlu dijalankan). Tabel `connect_` yang ada:
 `connect_m_item`, `connect_ref_uom`, `connect_ref_warehouse`, `connect_ref_workstation`,
 `connect_ref_unit`, `connect_ref_unit_step`, `connect_prd_line`, `connect_prd_routing(_step)`,
@@ -118,7 +118,7 @@ Data tidak direset: baris lama dibawa (K7 tidak perlu dijalankan). Tabel `connec
 
 **Sisa, berurutan.** Tiap langkah: migrasi + DBML + `tests/module-boundaries.test.ts` + `db:reconcile` + tes + baris P di `Claude-ERP.md` §12, commit, push, `db:neon-migrate`.
 
-### Langkah 5 — `connect_prd_posting`
+### Langkah 5 — `connect_prd_posting` ✅ dibangun 01/12/2026 (P347)
 - Tabel di ERP: `connect_prd_posting` (id, `doc_no` unik per dokumen produksi + `doc_table`, `posting_date`, `description`, `base_scrap_amount`), `connect_prd_posting_move` (`item_id` → `m_item`, `base_amount`), `connect_prd_posting_cost` (No. Stok, Unit, versi rate, partai, line, gram, rate, `base_amount`, `is_rework`) — isi pesan `ProductionPosted` hari ini, satu baris per posting.
 - `postToErp` (production-doc.ts) menulisnya; `production-posting.ts` membacanya, menjurnal, menulis `prd_cost_entry` dan mengisi `journal_id` di baris konektor. Masih satu transaksi (K3).
 - Kolom `prd_cost_entry` yang hanya menyalin isi konektor (sumber, tanggal) ditinjau: idealnya entri biaya menunjuk `connect_prd_posting_cost`.

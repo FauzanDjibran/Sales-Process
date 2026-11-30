@@ -3567,15 +3567,39 @@ table prd_bom_component {
   }
 }
 
-// Standard cost absorbed (P227, V1): grams × rate at one Unit, append-only
-table prd_cost_entry {
+// What a production posting told the ERP (P318, P341 step 5): written by its ProductionPosted, never
+// changed here; the ERP journals from it. A document that posts more than once (a Kerja) has a row each time.
+table connect_prd_posting {
   id                          int [pk, increment, not null]
-
-  posting_date                date [not null]
-  source_doc_type_id          int [not null]
+  source_doc_type_id          int [not null] // sys_doc_type.id, no FK: the production document
   source_doc_id               int [not null]
   source_no                   varchar [not null]
+  posting_date                date [not null]
+  description                 varchar [not null]
+  base_scrap_amount           decimal(18,2) [not null, default: 0] // value no output received: Beban Pemusnahan Produksi (W32)
 
+  indexes {
+    (source_doc_type_id, source_doc_id)
+    posting_date
+  }
+}
+
+// What one item's WIP gained (+) or lost (−) in the posting
+table connect_prd_posting_move {
+  id                          int [pk, increment, not null]
+  prd_posting_id              int [not null, ref : > connect_prd_posting.id]
+  item_id                     int [not null, ref : > m_item.id]
+  base_amount                 decimal(18,2) [not null]
+
+  indexes {
+    prd_posting_id
+  }
+}
+
+// Standard cost absorbed (P227, V1): grams × rate at one Unit — the old prd_cost_entry
+table connect_prd_posting_cost {
+  id                          int [pk, increment, not null]
+  prd_posting_id              int [not null, ref : > connect_prd_posting.id]
   unit_id                     int [not null, ref : > ref_unit.id]
   rate_version_id             int [not null, ref : > prd_rate_version.id]
   tracking_no                 varchar [not null] // production's No. Stok, as printed (P341)
@@ -3583,11 +3607,13 @@ table prd_cost_entry {
   line_id                     int [ref : > prd_line.id]
   grams                       decimal(18,6) [not null]
   rate                        decimal(18,6) [not null]
-  amount                      decimal(18,2) [not null]
+  base_process_amount         decimal(18,2) [not null]
   is_rework                   boolean [not null, default: false] // W66
 
-  created_by                  int [not null]
-  created_at                  timestamptz [not null, default: `now()`]
+  indexes {
+    prd_posting_id
+    tracking_no
+  }
 }
 
 // Jenis Biaya (R9): a Tagihan Biaya line's cost and the expense account it books to;

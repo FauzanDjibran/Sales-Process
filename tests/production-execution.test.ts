@@ -117,7 +117,7 @@ after(async () => {
   await prisma.prdPartai.deleteMany({ where: { line_id: ids.line } });
   await prisma.prdRouting.deleteMany({ where: { id: { in: ownSegment ? [ids.routing, ids.segment] : [ids.routing] } } });
   await prisma.prdLine.deleteMany({ where: { id: ids.line } });
-  await prisma.prdCostEntry.deleteMany({ where: { rate_version_id: ids.version } });
+  await prisma.connectPrdPostingCost.deleteMany({ where: { rate_version_id: ids.version } });
   await prisma.prdRateVersionLine.deleteMany({ where: { version_id: ids.version } });
   await prisma.prdRateVersion.deleteMany({ where: { id: ids.version } });
   await prisma.prdRateVersion.updateMany({ where: { id: { in: activeBefore } }, data: { status: "Active" } });
@@ -175,7 +175,7 @@ describe("Dokumen Grading", () => {
     const preview = await gradingPreview(r.id, f.actor);
     assert.ok(preview.ok, JSON.stringify(preview));
     assert.equal(preview.lines.reduce((a, l) => a + l.debit, 0), 60_000, "the preview is the journal Posting writes");
-    assert.equal(await prisma.prdCostEntry.count({ where: { source_no: r.no } }), 0, "the dry run wrote nothing");
+    assert.equal(await prisma.connectPrdPostingCost.count({ where: { prd_posting: { source_no: r.no } } }), 0, "the dry run wrote nothing");
     const p = await transitionGrading(r.id, "post", f.actor);
     assert.ok(p.ok, JSON.stringify(p));
 
@@ -274,9 +274,9 @@ describe("QC Check", () => {
     const r = await grade({ bucket_id: back.id, qty: back.qty, outputs: [{ item_id: f.product, grams: back.qty }] });
     assert.ok(r.ok);
     assert.ok((await transitionGrading(r.id, "post", f.actor)).ok);
-    const entry = await prisma.prdCostEntry.findFirstOrThrow({ where: { source_no: r.no } });
+    const entry = await prisma.connectPrdPostingCost.findFirstOrThrow({ where: { prd_posting: { source_no: r.no } } });
     assert.equal(entry.is_rework, true);
-    assert.equal(entry.amount.toNumber(), back.qty * 100);
+    assert.equal(entry.base_process_amount.toNumber(), back.qty * 100);
   });
 });
 

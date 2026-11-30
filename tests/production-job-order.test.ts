@@ -75,7 +75,7 @@ describe("Job Order", () => {
     assert.equal(made.itemId, f.product);
     assert.ok(made.jobId);
     assert.equal((await prep(ids.m)).find((x) => x.id === a.id)?.qty, 150, "the rest of A stays");
-    assert.equal(await prisma.prdCostEntry.count({ where: { source_no: r.no } }), 0, "no Unit rate at Job Order");
+    assert.equal(await prisma.connectPrdPostingCost.count({ where: { prd_posting: { source_no: r.no } } }), 0, "no Unit rate at Job Order");
     assert.equal(await prisma.prdTrackingLink.count({ where: { source_no: r.no } }), 2);
   });
 

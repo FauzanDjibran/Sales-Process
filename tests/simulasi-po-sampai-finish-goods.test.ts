@@ -191,7 +191,7 @@ after(async () => {
   });
   await cleanupProduction(items);
   await prisma.prdPartai.deleteMany({ where: { id: { in: [...partais] } } });
-  await prisma.prdCostEntry.deleteMany({ where: { rate_version_id: ids.version } });
+  await prisma.connectPrdPostingCost.deleteMany({ where: { rate_version_id: ids.version } });
   await prisma.prdRateVersionLine.deleteMany({ where: { version_id: ids.version } });
   await prisma.prdRateVersion.deleteMany({ where: { id: ids.version } });
   await prisma.prdRateVersion.updateMany({ where: { id: { in: activeBefore } }, data: { status: "Active" } });
@@ -291,7 +291,7 @@ describe("simulasi 7.8: dari PO sampai Gudang Finish Goods", () => {
     const leftInProduction = (await prisma.prdBalance.aggregate({ _sum: { value_balance: true, qty_balance: true }, where: { item_id: { in: items } } }))._sum;
     assert.equal(leftInProduction.qty_balance?.toNumber() ?? 0, 0, "semua barang sudah keluar produksi");
     const stock = (await prisma.logStockValuationBalance.aggregate({ _sum: { value_balance: true }, where: { item_id: { in: items } } }))._sum.value_balance?.toNumber() ?? 0;
-    const cost = (await prisma.prdCostEntry.aggregate({ _sum: { amount: true }, where: { rate_version_id: ids.version } }))._sum.amount?.toNumber() ?? 0;
+    const cost = (await prisma.connectPrdPostingCost.aggregate({ _sum: { base_process_amount: true }, where: { rate_version_id: ids.version } }))._sum.base_process_amount?.toNumber() ?? 0;
     const beban = (await prisma.accJournalLine.aggregate({ _sum: { debit_amount: true }, where: { account_id: ids.scrap } }))._sum.debit_amount?.toNumber() ?? 0;
     const absorbed = (await prisma.accJournalLine.aggregate({ _sum: { kredit_amount: true }, where: { account_id: ids.absorbed } }))._sum.kredit_amount?.toNumber() ?? 0;
     assert.ok(cost > 0, "biaya Unit dibebankan di sepanjang routing");

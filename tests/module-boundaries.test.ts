@@ -180,7 +180,9 @@ const TABLE_OWNERS: Record<string, string[]> = {
   prdJob: ["src/lib/erp/production-ledger.ts"],
   prdTrackingInfo: ["src/lib/erp/production-ledger.ts"],
   // Production charges a Unit cost; the ERP records it (P318).
-  prdCostEntry: ["src/lib/erp/production-posting.ts"],
+  connectPrdPosting: ["src/lib/erp/production-posting.ts"],
+  connectPrdPostingMove: ["src/lib/erp/production-posting.ts"],
+  connectPrdPostingCost: ["src/lib/erp/production-posting.ts"],
   // The month-end close (R10–R15, R25): its record, named only by its module; the lock only by the kernel.
   accFiscalPeriodLock: ["src/lib/erp/period-lock.ts"],
   // Billing documents: Finance owns them since P107; Sales holds only orders.

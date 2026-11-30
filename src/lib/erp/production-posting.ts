@@ -11,8 +11,9 @@ import { fallbackAccounts } from "./system-settings";
  * The one door production's money comes through (P318, `Goods-Movement-Plan.md`
  * step 10): a production document never writes a journal or a Unit cost. It says
  * in `ProductionPosted` how much value each item gained or lost and which Unit
- * costs were charged; here the ERP chooses the accounts, writes the journal and
- * the `prd_cost_entry` rows, which nothing else names.
+ * costs were charged. The message is kept as it came, in `connect_prd_posting` with its
+ * moves and costs (P341 step 5), which nothing else writes; the ERP chooses the accounts
+ * and journals from those rows. The cost rows are the standard cost absorbed (V1).
  *
  * The journal is net per account, because WIP moves only where the accounts
  * differ (§7): each item's WIP is its Kategori Item's, with no fallback (R16);
@@ -64,8 +65,10 @@ async function journalLines(tx: Tx, m: Posted): Promise<JournalLineInput[]> {
   return lines.map(([accountId, amount]) => ({ accountId, currencyId: currency.id, rate: 1, debit: Math.max(amount, 0), credit: Math.max(-amount, 0), description: m.description }));
 }
 
-async function writeCosts(tx: Tx, m: Posted, docTypeId: number, actorId: number) {
-  if (!m.costs.length) return;
+/** The message, as it came: one posting row with its moves and Unit costs. */
+async function keep(tx: Tx, m: Posted, docTypeId: number): Promise<void> {
+  const items = new Map((await tx.mItem.findMany({ where: { item_code: { in: [...new Set(m.moves.map((x) => x.itemCode))] } }, select: { id: true, item_code: true } })).map((i) => [i.item_code, i.id]));
+  for (const x of m.moves) if (!items.has(x.itemCode)) throw new HandoverRefusal(`Item ${x.itemCode} tidak dikenal di ERP.`);
   const [units, versions, lines] = await Promise.all([
     tx.refUnit.findMany({ where: { unit_label: { in: m.costs.map((c) => c.unitLabel) } }, select: { id: true, unit_label: true } }),
     tx.prdRateVersion.findMany({ where: { rate_code: { in: m.costs.map((c) => c.rateVersionCode) } }, select: { id: true, rate_code: true } }),
@@ -74,16 +77,20 @@ async function writeCosts(tx: Tx, m: Posted, docTypeId: number, actorId: number)
   const unit = new Map(units.map((u) => [u.unit_label, u.id]));
   const version = new Map(versions.map((v) => [v.rate_code, v.id]));
   const line = new Map(lines.map((l) => [l.line_code, l.id]));
-  await tx.prdCostEntry.createMany({
-    data: m.costs.map((c) => {
+  await tx.connectPrdPosting.create({
+    data: {
+      source_doc_type_id: docTypeId,
+      source_doc_id: m.docId,
+      source_no: m.no,
+      posting_date: asDate(m.date),
+      description: m.description,
+      base_scrap_amount: m.scrap,
+      moves: { create: m.moves.map((x) => ({ item_id: items.get(x.itemCode)!, base_amount: x.amount })) },
+      costs: { create: m.costs.map((c) => {
       const unit_id = unit.get(c.unitLabel);
       const rate_version_id = version.get(c.rateVersionCode);
       if (!unit_id || !rate_version_id) throw new HandoverRefusal(`Biaya Unit ${c.unitLabel} untuk No. Stok ${c.trackingNo} tidak dikenal di ERP.`);
       return {
-        posting_date: asDate(m.date),
-        source_doc_type_id: docTypeId,
-        source_doc_id: m.docId,
-        source_no: m.no,
         unit_id,
         rate_version_id,
         tracking_no: c.trackingNo,
@@ -91,18 +98,18 @@ async function writeCosts(tx: Tx, m: Posted, docTypeId: number, actorId: number)
         line_id: c.lineCode ? (line.get(c.lineCode) ?? null) : null,
         grams: c.grams,
         rate: c.rate,
-        amount: c.amount,
+        base_process_amount: c.amount,
         is_rework: c.isRework,
-        created_by: actorId,
       };
-    }),
+    }) },
+    },
   });
 }
 
 export async function takeProductionPosted(tx: Tx, m: Posted, actorId: number): Promise<PostedReply> {
   const type = await tx.sysDocType.findFirst({ where: { doc_table: m.docTable }, select: { id: true } });
   if (!type) throw new HandoverRefusal(`Jenis dokumen ${m.docTable} belum terdaftar. Jalankan db:seed.`);
-  await writeCosts(tx, m, type.id, actorId);
+  await keep(tx, m, type.id);
   const lines = await journalLines(tx, m);
   const journal = lines.length
     ? await postJournal(tx, { description: m.description, sourceDocTypeId: type.id, sourceDocId: m.docId, postingDate: asDate(m.date), actorId, lines })

@@ -9,7 +9,7 @@
  *
  * WHAT IT DELETES
  *   prd_qc_check(_line), prd_work(_line), prd_grading(_input, _output), prd_aux_use
- *   prd_tracking_link, prd_cost_entry, prd_ledger, prd_balance,
+ *   prd_tracking_link, connect_prd_posting(_move, _cost), prd_ledger, prd_balance,
  *   prd_tracking_info, prd_job, prd_partai,         the production books
  *   prd_tracking                                  and its No. Stok register (P341)
  *   log_stock_issue, log_stock_receipt (_line, _tracking), prd_receipt, prd_issue (_line)
@@ -99,7 +99,9 @@ async function main() {
       await tx.prdGradingOutput.deleteMany({});
       await tx.prdGrading.deleteMany({});
       await tx.prdTrackingLink.deleteMany({});
-      await tx.prdCostEntry.deleteMany({});
+      await tx.connectPrdPostingMove.deleteMany({});
+      await tx.connectPrdPostingCost.deleteMany({});
+      await tx.connectPrdPosting.deleteMany({});
       await tx.prdLedger.deleteMany({});
       await tx.prdBalance.deleteMany({});
       await tx.prdTrackingInfo.deleteMany({});

@@ -92,7 +92,7 @@ describe("Kerja: Mulai, Selesai, Batal Mulai", () => {
     assert.equal(working.value, 1_000, "value carried in, nothing added");
     assert.equal(working.jobId, b.jobId);
     assert.equal((await at(ids.k, "Preparation")).filter((x) => x.lotId === b.lotId).length, 0);
-    assert.equal(await prisma.prdCostEntry.count({ where: { source_no: r.no } }), 0);
+    assert.equal(await prisma.connectPrdPostingCost.count({ where: { prd_posting: { source_no: r.no } } }), 0);
   });
 
   test("a line needs a karyawan, and goods only from Persiapan Kerja", async () => {

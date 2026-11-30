@@ -680,6 +680,8 @@ model MItem {
   stock_transfer_receipt_lines LogStockTransferReceiptLine[]
   stock_adjustment_lines       LogStockAdjustmentLine[]
 
+  posting_moves ConnectPrdPostingMove[]
+
   @@index([category_id])
   @@index([base_uom_id])
   @@map("m_item")
@@ -934,13 +936,13 @@ model RefUnit {
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  workstation        RefWorkstation?      @relation(fields: [workstation_id], references: [id])
+  workstation        RefWorkstation?         @relation(fields: [workstation_id], references: [id])
   stock_issues       LogStockIssue[]
   stock_receipts     LogStockReceipt[]
   connect_prd_issues ConnectPrdIssue[]
   routing_steps      PrdRoutingStep[]
   steps              RefUnitStep[]
-  cost_entries       PrdCostEntry[]
+  posting_costs      ConnectPrdPostingCost[]
   rate_lines         PrdRateVersionLine[]
 
   @@index([workstation_id])
@@ -989,9 +991,9 @@ model PrdLine {
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  variance_account AccAccount?    @relation("PrdLineVariance", fields: [variance_account_id], references: [id])
+  variance_account AccAccount?             @relation("PrdLineVariance", fields: [variance_account_id], references: [id])
   routings         PrdRouting[]
-  cost_entries     PrdCostEntry[]
+  posting_costs    ConnectPrdPostingCost[]
 
   @@map("prd_line")
 }
@@ -1058,8 +1060,8 @@ model PrdRateVersion {
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  lines        PrdRateVersionLine[]
-  cost_entries PrdCostEntry[]
+  lines         PrdRateVersionLine[]
+  posting_costs ConnectPrdPostingCost[]
 
   @@map("prd_rate_version")
 }
@@ -1174,39 +1176,67 @@ model PrdTrackingInfo {
   @@map("prd_tracking_info")
 }
 
-/// Standard cost absorbed: gram × rate at one Unit (V1). Append-only; Σ per
-/// period is the credit of Biaya Produksi Dibebankan the close compares with
-/// actual cost. The rate is copied, so the entry reads as it was posted.
-model PrdCostEntry {
+/// What a production posting told the ERP (P318, P341 step 5): written by its `ProductionPosted`,
+/// never changed here. The ERP journals from it; a document that posts more than once (a Kerja)
+/// has a row each time.
+model ConnectPrdPosting {
   id                 Int      @id @default(autoincrement())
-  posting_date       DateTime @db.Date
   source_doc_type_id Int
   source_doc_id      Int
   source_no          String
-  unit_id            Int
-  rate_version_id    Int
-  /// Production's No. Stok, as printed (P341: its register is Produksi's).
-  tracking_no        String
-  /// Production's No. Partai, as printed.
-  partai_no          String?
-  line_id            Int?
-  grams              Decimal  @db.Decimal(18, 6)
-  rate               Decimal  @db.Decimal(18, 6)
-  /// Whole rupiah.
-  amount             Decimal  @db.Decimal(18, 2)
-  /// Goods QC turned back, worked again: the cost charged a second time (W66).
-  is_rework          Boolean  @default(false)
-  created_by         Int
-  created_at         DateTime @default(now()) @db.Timestamptz(6)
+  posting_date       DateTime @db.Date
+  description        String
+  /// Value no output received: Beban Pemusnahan Produksi (W32).
+  base_scrap_amount  Decimal  @default(0) @db.Decimal(18, 2)
 
-  unit         RefUnit        @relation(fields: [unit_id], references: [id])
-  rate_version PrdRateVersion @relation(fields: [rate_version_id], references: [id])
-  line         PrdLine?       @relation(fields: [line_id], references: [id])
+  moves ConnectPrdPostingMove[]
+  costs ConnectPrdPostingCost[]
 
-  @@index([posting_date])
-  @@index([tracking_no])
   @@index([source_doc_type_id, source_doc_id])
-  @@map("prd_cost_entry")
+  @@index([posting_date])
+  @@map("connect_prd_posting")
+}
+
+/// What one item's WIP gained (+) or lost (−) in the posting.
+model ConnectPrdPostingMove {
+  id             Int     @id @default(autoincrement())
+  prd_posting_id Int
+  item_id        Int
+  base_amount    Decimal @db.Decimal(18, 2)
+
+  prd_posting ConnectPrdPosting @relation(fields: [prd_posting_id], references: [id])
+  item        MItem             @relation(fields: [item_id], references: [id])
+
+  @@index([prd_posting_id])
+  @@map("connect_prd_posting_move")
+}
+
+/// Standard cost absorbed: gram × rate at one Unit (V1), the old `prd_cost_entry`. Σ per period
+/// is the credit of Biaya Produksi Dibebankan the close compares with actual cost. The rate is
+/// copied, so the row reads as it was posted.
+model ConnectPrdPostingCost {
+  id                  Int     @id @default(autoincrement())
+  prd_posting_id      Int
+  unit_id             Int
+  rate_version_id     Int
+  /// Production's No. Stok and No. Partai, as printed.
+  tracking_no         String
+  partai_no           String?
+  line_id             Int?
+  grams               Decimal @db.Decimal(18, 6)
+  rate                Decimal @db.Decimal(18, 6)
+  base_process_amount Decimal @db.Decimal(18, 2)
+  /// Goods QC turned back, worked again: the cost charged a second time (W66).
+  is_rework           Boolean @default(false)
+
+  prd_posting  ConnectPrdPosting @relation(fields: [prd_posting_id], references: [id])
+  unit         RefUnit           @relation(fields: [unit_id], references: [id])
+  rate_version PrdRateVersion    @relation(fields: [rate_version_id], references: [id])
+  line         PrdLine?          @relation(fields: [line_id], references: [id])
+
+  @@index([prd_posting_id])
+  @@index([tracking_no])
+  @@map("connect_prd_posting_cost")
 }
 
 /// A worker whose work a Pass Through Unit records against a No. Job (W26).
