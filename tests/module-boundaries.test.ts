@@ -324,7 +324,7 @@ const PRODUCTION_TABLES = [
   "connect_ref_uom", "connect_m_item", "connect_ref_warehouse", "connect_ref_workstation", "connect_ref_unit", "connect_ref_unit_step",
   "connect_prd_line", "connect_prd_routing", "connect_prd_routing_step", "connect_prd_rate_version", "connect_prd_rate_version_line",
   "connect_prd_bom", "connect_prd_bom_component",
-  "m_employee", "prd_user_unit",
+  "prd_tracking", "m_employee", "prd_user_unit",
   "prd_partai", "prd_job", "prd_tracking_info",
   "prd_balance", "prd_ledger", "prd_tracking_link",
   "prd_grading", "prd_grading_input", "prd_grading_output", "prd_grading_employee", "prd_work", "prd_work_line", "prd_aux_use",

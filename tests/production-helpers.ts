@@ -55,7 +55,7 @@ export async function makeProductionFixture(tag: string): Promise<ProductionFixt
     (await prisma.refUnit.create({ data: { unit_code: `test.${key(label)}`, unit_label: key(label), unit_name: label, created_by: actor, steps: { create: [{ seq: 1, process: "Assign" }] } } })).id;
   const wsA = await ws("WSA");
   const wsB = await ws("WSB");
-  const lot = await stockIn(material, warehouse, key("L1"), 1_000, 1_000_000);
+  const lot = await inProduction(await stockIn(material, warehouse, key("L1"), 1_000, 1_000_000));
   const items = [material, product, byproduct];
 
   return {
@@ -88,13 +88,29 @@ export async function makeProductionFixture(tag: string): Promise<ProductionFixt
 /** Removes every production book row of fixture items — a test's own teardown. */
 export async function cleanupProduction(itemIds: number[]): Promise<void> {
   await cleanupHandovers(itemIds);
-  const lots = (await prisma.logStockTracking.findMany({ where: { item_id: { in: itemIds } }, select: { id: true } })).map((l) => l.id);
+  const registered = await prisma.prdTracking.findMany({ where: { item_id: { in: itemIds } }, select: { id: true, tracking_no: true } });
+  const lots = registered.map((l) => l.id);
   await prisma.prdTrackingLink.deleteMany({ where: { OR: [{ from_tracking_id: { in: lots } }, { to_tracking_id: { in: lots } }] } });
   await prisma.prdLedger.deleteMany({ where: { item_id: { in: itemIds } } });
   await prisma.prdBalance.deleteMany({ where: { item_id: { in: itemIds } } });
-  await prisma.prdCostEntry.deleteMany({ where: { tracking_id: { in: lots } } });
+  await prisma.prdCostEntry.deleteMany({ where: { tracking_no: { in: registered.map((l) => l.tracking_no) } } });
   await prisma.prdTrackingInfo.deleteMany({ where: { tracking_id: { in: lots } } });
   await prisma.prdJob.deleteMany({ where: { tracking_id: { in: lots } } });
+  await prisma.prdTracking.deleteMany({ where: { id: { in: lots } } });
+}
+
+/**
+ * A stock lot a test places in production directly, registered in Produksi's No. Stok
+ * register under the id it has in the ERP (P341 C-5), the way the migration carried them.
+ */
+export async function inProduction(lotId: number): Promise<number> {
+  const t = await prisma.logStockTracking.findUniqueOrThrow({ where: { id: lotId } });
+  await prisma.prdTracking.upsert({
+    where: { id: lotId },
+    update: {},
+    create: { id: t.id, tracking_no: t.tracking_no, item_id: t.item_id, expiry_date: t.expiry_date, tracking_date: t.tracking_date, source_no: t.source_no, created_by: t.created_by },
+  });
+  return lotId;
 }
 
 /** Terima by the Unit of the Production Receipt a Stock Issue made (P317). */
@@ -143,4 +159,9 @@ async function cleanupHandovers(itemIds: number[]): Promise<void> {
 export async function sourceOf(table: string, no: string, docId = 900_000_000 + (Date.now() % 1_000_000)) {
   const t = await prisma.sysDocType.findFirstOrThrow({ where: { doc_table: table }, select: { id: true } });
   return { docTypeId: t.id, docId, no };
+}
+
+/** A No. Stok's number in Produksi's register, how the ERP names it on a Unit charge (P341). */
+export async function lotNoOf(lotId: number): Promise<string> {
+  return (await prisma.prdTracking.findUniqueOrThrow({ where: { id: lotId }, select: { tracking_no: true } })).tracking_no;
 }

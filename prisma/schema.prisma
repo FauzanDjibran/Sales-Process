@@ -1133,7 +1133,7 @@ model PrdJob {
   created_at         DateTime @default(now()) @db.Timestamptz(6)
 
   unit            ConnectRefUnit    @relation(fields: [unit_id], references: [id])
-  tracking        LogStockTracking? @relation(fields: [tracking_id], references: [id], onDelete: Restrict)
+  tracking        PrdTracking?      @relation(fields: [tracking_id], references: [id], onDelete: Restrict)
   partai          PrdPartai?        @relation(fields: [partai_id], references: [id])
   balances        PrdBalance[]
   ledger          PrdLedger[]
@@ -1166,7 +1166,7 @@ model PrdTrackingInfo {
   created_by      Int
   created_at      DateTime     @default(now()) @db.Timestamptz(6)
 
-  tracking     LogStockTracking      @relation(fields: [tracking_id], references: [id])
+  tracking     PrdTracking           @relation(fields: [tracking_id], references: [id])
   rate_version ConnectPrdRateVersion @relation(fields: [rate_version_id], references: [id])
   routing      ConnectPrdRouting?    @relation(fields: [routing_id], references: [id])
 
@@ -1185,7 +1185,8 @@ model PrdCostEntry {
   source_no          String
   unit_id            Int
   rate_version_id    Int
-  tracking_id        Int
+  /// Production's No. Stok, as printed (P341: its register is Produksi's).
+  tracking_no        String
   /// Production's No. Partai, as printed.
   partai_no          String?
   line_id            Int?
@@ -1198,12 +1199,12 @@ model PrdCostEntry {
   created_by         Int
   created_at         DateTime @default(now()) @db.Timestamptz(6)
 
-  unit         RefUnit          @relation(fields: [unit_id], references: [id])
-  rate_version PrdRateVersion   @relation(fields: [rate_version_id], references: [id])
-  tracking     LogStockTracking @relation(fields: [tracking_id], references: [id])
-  line         PrdLine?         @relation(fields: [line_id], references: [id])
+  unit         RefUnit        @relation(fields: [unit_id], references: [id])
+  rate_version PrdRateVersion @relation(fields: [rate_version_id], references: [id])
+  line         PrdLine?       @relation(fields: [line_id], references: [id])
 
   @@index([posting_date])
+  @@index([tracking_no])
   @@index([source_doc_type_id, source_doc_id])
   @@map("prd_cost_entry")
 }
@@ -3063,14 +3064,6 @@ model LogStockTracking {
   ledger   LogStockLedger[]
   balances LogStockBalance[]
 
-  prd_balances PrdBalance[]
-  prd_ledger   PrdLedger[]
-  prd_info     PrdTrackingInfo?
-  prd_jobs     PrdJob[]
-  cost_entries PrdCostEntry[]
-  links_from   PrdTrackingLink[] @relation("LinkFrom")
-  links_to     PrdTrackingLink[] @relation("LinkTo")
-
   /// One No. Stok is one stock in the whole system (W10).
   @@unique([tracking_no])
   @@index([source_doc_type_id, source_doc_id])
@@ -4666,7 +4659,7 @@ model PrdBalance {
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  tracking   LogStockTracking    @relation(fields: [tracking_id], references: [id])
+  tracking   PrdTracking         @relation(fields: [tracking_id], references: [id])
   unit       ConnectRefUnit      @relation("PrdBalanceUnit", fields: [unit_id], references: [id])
   step       ConnectRefUnitStep? @relation("PrdBalanceStep", fields: [unit_step_id], references: [id])
   item       ConnectMItem        @relation("PrdBalanceItem", fields: [item_id], references: [id])
@@ -5144,12 +5137,12 @@ model PrdLedger {
   created_by         Int
   created_at         DateTime    @default(now()) @db.Timestamptz(6)
 
-  bucket   PrdBalance       @relation(fields: [bucket_id], references: [id])
-  tracking LogStockTracking @relation(fields: [tracking_id], references: [id])
-  unit     ConnectRefUnit   @relation("PrdLedgerUnit", fields: [unit_id], references: [id])
-  item     ConnectMItem     @relation("PrdLedgerItem", fields: [item_id], references: [id])
-  partai   PrdPartai?       @relation(fields: [partai_id], references: [id])
-  job      PrdJob?          @relation(fields: [job_id], references: [id])
+  bucket   PrdBalance     @relation(fields: [bucket_id], references: [id])
+  tracking PrdTracking    @relation(fields: [tracking_id], references: [id])
+  unit     ConnectRefUnit @relation("PrdLedgerUnit", fields: [unit_id], references: [id])
+  item     ConnectMItem   @relation("PrdLedgerItem", fields: [item_id], references: [id])
+  partai   PrdPartai?     @relation(fields: [partai_id], references: [id])
+  job      PrdJob?        @relation(fields: [job_id], references: [id])
 
   @@unique([ledger_no, line_no])
   @@index([partai_id])
@@ -5177,9 +5170,9 @@ model PrdTrackingLink {
   base_cost_amount   Decimal  @db.Decimal(18, 2)
   created_at         DateTime @default(now()) @db.Timestamptz(6)
 
-  from_bucket   PrdBalance       @relation(fields: [from_bucket_id], references: [id])
-  from_tracking LogStockTracking @relation("LinkFrom", fields: [from_tracking_id], references: [id])
-  to_tracking   LogStockTracking @relation("LinkTo", fields: [to_tracking_id], references: [id])
+  from_bucket   PrdBalance  @relation(fields: [from_bucket_id], references: [id])
+  from_tracking PrdTracking @relation("LinkFrom", fields: [from_tracking_id], references: [id])
+  to_tracking   PrdTracking @relation("LinkTo", fields: [to_tracking_id], references: [id])
 
   @@index([source_doc_type_id, source_doc_id])
   @@index([from_tracking_id])
@@ -5997,6 +5990,33 @@ enum WeightingResult {
   Below
 }
 
+/// Produksi's own No. Stok register (P341 C-5): one row per No. Stok production holds or made.
+/// A No. Stok taken in from the ERP keeps the ERP's id (C-3); one production makes is numbered
+/// from 1.000.000.000, so the two never meet while there is one database.
+model PrdTracking {
+  id            Int       @id @default(autoincrement())
+  tracking_no   String    @unique
+  item_id       Int
+  expiry_date   DateTime? @db.Date
+  /// The day production first registered it.
+  tracking_date DateTime  @db.Date
+  /// What registered it: the Production Receipt that took it in, or the document that made it.
+  source_no     String
+  created_by    Int
+  created_at    DateTime  @default(now()) @db.Timestamptz(6)
+
+  item         ConnectMItem      @relation(fields: [item_id], references: [id])
+  prd_balances PrdBalance[]
+  prd_ledger   PrdLedger[]
+  prd_info     PrdTrackingInfo?
+  prd_jobs     PrdJob[]
+  links_from   PrdTrackingLink[] @relation("LinkFrom")
+  links_to     PrdTrackingLink[] @relation("LinkTo")
+
+  @@index([item_id])
+  @@map("prd_tracking")
+}
+
 // ------------------------------------------------------------- connect_ (P341)
 //
 // Copies of the ERP masters Produksi works with. Same id as the source, written by a
@@ -6039,6 +6059,7 @@ model ConnectMItem {
   boxes             PrdBox[]                 @relation("PrdBoxItem")
   boms              ConnectPrdBom[]          @relation("ConnectPrdBom_item_id")
   bom_components    ConnectPrdBomComponent[] @relation("ConnectPrdBomComponent_item_id")
+  prd_trackings     PrdTracking[]
 
   @@index([base_uom_id])
   @@map("connect_m_item")

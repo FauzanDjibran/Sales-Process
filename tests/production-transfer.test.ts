@@ -31,8 +31,8 @@ async function send(over: Partial<TransferInput>) {
 
 /** Puts `qty` of the material at a Unit in Stand By, in the partai (or none). */
 async function stand(unit: number, qty: number, partaiId: number | null) {
-  const lot = await prisma.logStockTracking.create({
-    data: { tracking_no: f.key(`L${Math.random().toString(36).slice(2, 6)}`), tracking_date: date, item_id: f.material, source_doc_type_id: s.docTypeId, source_doc_id: s.docId, source_no: s.no, created_by: f.actor },
+  const lot = await prisma.prdTracking.create({
+    data: { tracking_no: f.key(`L${Math.random().toString(36).slice(2, 6)}`), tracking_date: date, item_id: f.material, source_no: s.no, created_by: f.actor },
   });
   await tx(async (t) => {
     const e = await enterProduction(t, { lotId: lot.id, itemId: f.material, unitId: unit, baseQty: qty, value: qty * 1000, date, source: s, actorId: f.actor });
@@ -207,7 +207,7 @@ describe("a checkpoint sends the whole partai at once (T5)", () => {
       ids.cp = partai.id;
       const here = await stand(ids.b, 20, partai.id);
       const behind = await tx(async (t) => {
-        const lot = await prisma.logStockTracking.create({ data: { tracking_no: f.key("LCP"), tracking_date: date, item_id: f.material, source_doc_type_id: s.docTypeId, source_doc_id: s.docId, source_no: s.no, created_by: f.actor } });
+        const lot = await prisma.prdTracking.create({ data: { tracking_no: f.key("LCP"), tracking_date: date, item_id: f.material, source_no: s.no, created_by: f.actor } });
         const e = await enterProduction(t, { lotId: lot.id, itemId: f.material, unitId: ids.a, baseQty: 5, value: 5_000, date, source: s, actorId: f.actor });
         await t.prdBalance.update({ where: { id: e.bucketId }, data: { partai_id: partai.id } });
         return e.bucketId;

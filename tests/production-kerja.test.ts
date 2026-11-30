@@ -26,8 +26,8 @@ const at = (unit: number, stage: "Preparation" | "Working" | "QcCheck" | "StandB
 
 /** A Job of `qty` grams at the unit's first step, worth Rp 10 a gram. */
 async function job(unit: number, qty: number) {
-  const lot = await prisma.logStockTracking.create({
-    data: { tracking_no: f.key(`K${Math.random().toString(36).slice(2, 6)}`), tracking_date: date, item_id: f.material, source_doc_type_id: s.docTypeId, source_doc_id: s.docId, source_no: s.no, created_by: f.actor },
+  const lot = await prisma.prdTracking.create({
+    data: { tracking_no: f.key(`K${Math.random().toString(36).slice(2, 6)}`), tracking_date: date, item_id: f.material, source_no: s.no, created_by: f.actor },
   });
   await prisma.$transaction(async (t) => {
     const j = await issueJob(t, { unitId: unit, lotId: lot.id, date, source: s, actorId: f.actor });

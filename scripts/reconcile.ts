@@ -1003,10 +1003,10 @@ export const CHECKS: Check[] = [
   {
     area: "production",
     name: "every lot in production is a lot of its item; a lot an execution made names it as its source (R3, R17)",
-    sql: `SELECT 'item' AS what, b.id AS ref FROM prd_balance b JOIN log_stock_tracking t ON t.id = b.tracking_id WHERE t.item_id <> b.item_id
+    sql: `SELECT 'item' AS what, b.id AS ref FROM prd_balance b JOIN prd_tracking t ON t.id = b.tracking_id WHERE t.item_id <> b.item_id
           UNION ALL
-          SELECT 'source', k.to_tracking_id FROM prd_tracking_link k JOIN log_stock_tracking t ON t.id = k.to_tracking_id
-           WHERE t.source_doc_type_id <> k.source_doc_type_id OR t.source_doc_id <> k.source_doc_id`,
+          SELECT 'source', k.to_tracking_id FROM prd_tracking_link k JOIN prd_tracking t ON t.id = k.to_tracking_id
+           WHERE t.source_no <> k.source_no`,
   },
   {
     area: "stock",

@@ -10,7 +10,8 @@
  * WHAT IT DELETES
  *   prd_qc_check(_line), prd_work(_line), prd_grading(_input, _output), prd_aux_use
  *   prd_tracking_link, prd_cost_entry, prd_ledger, prd_balance,
- *   prd_tracking_info, prd_job, prd_partai          the production books
+ *   prd_tracking_info, prd_job, prd_partai,         the production books
+ *   prd_tracking                                  and its No. Stok register (P341)
  *   log_stock_issue, log_stock_receipt (_line, _tracking), prd_receipt, prd_issue (_line)
  *   the stock and valuation ledger rows, journals and audit rows those wrote,
  *   and the No. Stok production registered (outputs of a grading)
@@ -54,6 +55,7 @@ async function main() {
     "valuation ledger rows": await prisma.logStockValuationLedger.count({ where: bySource }),
     "journals": await prisma.accJournal.count({ where: bySource }),
     "No. Stok made in production": await prisma.logStockTracking.count({ where: bySource }),
+    "prd_tracking": await prisma.prdTracking.count(),
   };
   console.table(counts);
   if (!apply) {
@@ -102,6 +104,7 @@ async function main() {
       await tx.prdBalance.deleteMany({});
       await tx.prdTrackingInfo.deleteMany({});
       await tx.prdJob.deleteMany({});
+      await tx.prdTracking.deleteMany({});
       await tx.prdPartai.deleteMany({});
       await tx.prdReceiptLine.deleteMany({});
       await tx.prdReceipt.deleteMany({});

@@ -3568,7 +3568,7 @@ table prd_cost_entry {
 
   unit_id                     int [not null, ref : > ref_unit.id]
   rate_version_id             int [not null, ref : > prd_rate_version.id]
-  tracking_id                 int [not null, ref : > log_stock_tracking.id]
+  tracking_no                 varchar [not null] // production's No. Stok, as printed (P341)
   partai_no                   varchar // production's No. Partai, as printed (P318)
   line_id                     int [ref : > prd_line.id]
   grams                       decimal(18,6) [not null]
@@ -3629,6 +3629,7 @@ table prd_cost_bill {
   updated_at                  timestamptz [not null, default: `now()`]
 
   indexes {
+    tracking_no
     status
     partner_id
   }
@@ -3876,6 +3877,24 @@ table prd_user_unit {
 //
 /////////////////////////////////
 
+// Produksi's own No. Stok register (P341 C-5): one row per No. Stok production holds or made.
+// Rows carried over keep the id they had in the ERP; new ones are numbered from 1.000.000.000.
+table prd_tracking {
+  id                          int [pk, increment, not null]
+  tracking_no                 varchar [not null, unique]
+  item_id                     int [not null, ref : > connect_m_item.id]
+  expiry_date                 date
+  tracking_date               date [not null] // the day production first registered it
+  source_no                   varchar [not null] // the Production Receipt that took it in, or the document that made it
+
+  created_by                  int [not null]
+  created_at                  timestamptz [not null, default: `now()`]
+
+  indexes {
+    item_id
+  }
+}
+
 // A partai (P227): names its line, the routing it follows and the Standard Cost it started on
 table prd_partai {
   id                          int [pk, increment, not null]
@@ -3901,7 +3920,7 @@ table prd_job {
   job_no                      varchar [not null, unique] // <kode unit>_<ddmmyy>_<NNNNN> (W11)
   job_date                    date [not null]
   unit_id                     int [not null, ref : > connect_ref_unit.id] // the Unit that issued it
-  tracking_id                 int [ref : > log_stock_tracking.id] // lintas aplikasi → ERP · the No. Stok picked up from; empty for a Job of several (W103, P262)
+  tracking_id                 int [ref : > prd_tracking.id] // the No. Stok picked up from; empty for a Job of several (W103, P262)
   partai_id                   int [ref : > prd_partai.id]
 
   source_doc_type_id          int [not null]
@@ -3916,7 +3935,7 @@ table prd_job {
 table prd_tracking_info {
   id                          int [pk, increment, not null]
 
-  tracking_id                 int [not null, unique, ref : > log_stock_tracking.id] // lintas aplikasi → ERP
+  tracking_id                 int [not null, unique, ref : > prd_tracking.id]
   rate_version_id             int [not null, ref : > connect_prd_rate_version.id]
   routing_id                  int [ref : > connect_prd_routing.id]
   grams                       decimal(18,6)
@@ -3935,7 +3954,7 @@ table prd_tracking_info {
 table prd_balance {
   id                          int [pk, increment, not null]
 
-  tracking_id                 int [not null, ref : > log_stock_tracking.id] // lintas aplikasi → ERP · the one lot register (P120)
+  tracking_id                 int [not null, ref : > prd_tracking.id] // Produksi's register
   unit_id                     int [not null, ref : > connect_ref_unit.id]
   stage                       enum('Preparation', 'Working', 'QcCheck', 'StandBy', 'InTransit') [not null, default: 'Preparation'] // Persiapan of a step, Sedang Dikerjakan (Kerja), QC Check (P281), Stand By, Dalam Perjalanan (T4)
   unit_step_id                int [ref : > connect_ref_unit_step.id] // the step goods wait at; set exactly when stage is Preparation or Working
@@ -3978,7 +3997,7 @@ table prd_ledger {
   source_no                   varchar [not null]
   movement                    enum('Issued', 'Consumed', 'Produced', 'TransferOut', 'TransferIn', 'Released') [not null]
   bucket_id                   int [not null, ref : > prd_balance.id]
-  tracking_id                 int [not null, ref : > log_stock_tracking.id] // lintas aplikasi → ERP
+  tracking_id                 int [not null, ref : > prd_tracking.id]
   unit_id                     int [not null, ref : > connect_ref_unit.id]
   stage                       enum('Preparation', 'Working', 'QcCheck', 'StandBy', 'InTransit') [not null]
   unit_step_id                int [ref : > connect_ref_unit_step.id]
@@ -4012,8 +4031,8 @@ table prd_tracking_link {
   source_doc_id               int [not null]
   source_no                   varchar [not null]
   from_bucket_id              int [not null, ref : > prd_balance.id]
-  from_tracking_id            int [not null, ref : > log_stock_tracking.id] // lintas aplikasi → ERP
-  to_tracking_id              int [not null, ref : > log_stock_tracking.id] // lintas aplikasi → ERP
+  from_tracking_id            int [not null, ref : > prd_tracking.id]
+  to_tracking_id              int [not null, ref : > prd_tracking.id]
   base_qty                    decimal(18,6) [not null]
   base_cost_amount            decimal(18,2) [not null]
 

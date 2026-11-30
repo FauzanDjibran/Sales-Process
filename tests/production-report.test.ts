@@ -137,12 +137,14 @@ describe("Kartu Produksi reads moves off the stage columns", () => {
   test("susut: what a document consumed and did not produce, on its last row, whatever page it falls on", async () => {
     const bucket = await prisma.prdBalance.findFirstOrThrow({ where: { tracking_id: f.lot, unit_id: f.wsB, stage: "Preparation" } });
     const work = await sourceOf("prd_work", "KRJ-RP-2", 900_500_000);
-    const child = await prisma.logStockTracking.create({
+    const child = await prisma.prdTracking.create({
       data: {
-        ...Object.fromEntries(Object.entries(await prisma.logStockTracking.findUniqueOrThrow({ where: { id: f.lot } })).filter(([k]) => k !== "id")),
         tracking_no: f.key("ANAK"),
         item_id: f.product,
-      } as Parameters<typeof prisma.logStockTracking.create>[0]["data"],
+        tracking_date: new Date(),
+        source_no: "KRJ-RP-2",
+        created_by: f.actor,
+      },
     });
     await prisma.$transaction(async (tx) => {
       const taken = await consumeBucket(tx, { bucketId: bucket.id, baseQty: 100, date, source: work, actorId: f.actor });

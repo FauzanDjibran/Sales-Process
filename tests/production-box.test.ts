@@ -23,8 +23,8 @@ let activeBefore: number[] = [];
 let savedAbsorbed: string | undefined;
 
 async function piece(grams: number, value: number) {
-  const lot = await prisma.logStockTracking.create({
-    data: { tracking_no: f.key(`P${Math.random().toString(36).slice(2, 7)}`), tracking_date: date, item_id: f.material, source_doc_type_id: s.docTypeId, source_doc_id: s.docId, source_no: s.no, created_by: f.actor },
+  const lot = await prisma.prdTracking.create({
+    data: { tracking_no: f.key(`P${Math.random().toString(36).slice(2, 7)}`), tracking_date: date, item_id: f.material, source_no: s.no, created_by: f.actor },
   });
   await prisma.$transaction((t) => enterProduction(t, { lotId: lot.id, itemId: f.material, unitId: ids.p, baseQty: grams, value, date, source: s, actorId: f.actor }));
   return (await availableBuckets({ unitIds: [ids.p], stage: "Preparation" })).find((b) => b.lotId === lot.id)!;
@@ -51,7 +51,7 @@ before(async () => {
     })
   ).id;
   // Bahan penolong held by the Unit: 3 stickers worth Rp 300.
-  const auxLot = await prisma.logStockTracking.create({ data: { tracking_no: f.key("AUXL"), tracking_date: date, item_id: ids.aux, source_doc_type_id: s.docTypeId, source_doc_id: s.docId, source_no: s.no, created_by: a } });
+  const auxLot = await prisma.prdTracking.create({ data: { tracking_no: f.key("AUXL"), tracking_date: date, item_id: ids.aux, source_no: s.no, created_by: a } });
   await prisma.$transaction((t) => enterProduction(t, { lotId: auxLot.id, itemId: ids.aux, unitId: ids.p, baseQty: 3, value: 300, auxiliary: true, date, source: s, actorId: a }));
   ids.absorbed = await makeAccount({ subcategoryLabel: "5.1.1" });
   savedAbsorbed = (await prisma.sysSetting.findUnique({ where: { setting_key: ABSORBED } }))?.setting_value ?? undefined;

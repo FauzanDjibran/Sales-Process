@@ -277,7 +277,7 @@ describe("simulasi 7.8: dari PO sampai Gudang Finish Goods", () => {
     assert.ok(fg.ok, JSON.stringify(fg));
     const fgReceipt = await stockReceiptOf(fg.no, w.actor);
     assert.ok((await receiveStockReceipt(fgReceipt, w.actor)).ok);
-    const inStock = await prisma.logStockBalance.findFirstOrThrow({ where: { warehouse_id: w.f.warehouse, tracking_id: kotak.lotId } });
+    const inStock = await prisma.logStockBalance.findFirstOrThrow({ where: { warehouse_id: w.f.warehouse, tracking: { tracking_no: kotak.lotNo } } });
     assert.equal(inStock.qty_balance.toNumber(), 1, "kotak masuk gudang dengan No. Stok yang sama");
 
     const [left] = await at(up5.id, "Preparation");

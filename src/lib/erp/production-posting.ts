@@ -4,7 +4,6 @@ import type { Prisma } from "@/generated/prisma/client";
 import { BASE_CURRENCY_LABEL } from "./currency";
 import { HandoverRefusal, type HandoverMessage, type PostedReply } from "./handover";
 import { accountsForItems } from "./item-account";
-import { trackingsByNo } from "./inventory";
 import { postJournal, type JournalLineInput } from "./journal";
 import { fallbackAccounts } from "./system-settings";
 
@@ -67,11 +66,10 @@ async function journalLines(tx: Tx, m: Posted): Promise<JournalLineInput[]> {
 
 async function writeCosts(tx: Tx, m: Posted, docTypeId: number, actorId: number) {
   if (!m.costs.length) return;
-  const [units, versions, lines, trackings] = await Promise.all([
+  const [units, versions, lines] = await Promise.all([
     tx.refUnit.findMany({ where: { unit_label: { in: m.costs.map((c) => c.unitLabel) } }, select: { id: true, unit_label: true } }),
     tx.prdRateVersion.findMany({ where: { rate_code: { in: m.costs.map((c) => c.rateVersionCode) } }, select: { id: true, rate_code: true } }),
     tx.prdLine.findMany({ where: { line_code: { in: m.costs.flatMap((c) => (c.lineCode ? [c.lineCode] : [])) } }, select: { id: true, line_code: true } }),
-    trackingsByNo(tx, m.costs.map((c) => c.trackingNo)),
   ]);
   const unit = new Map(units.map((u) => [u.unit_label, u.id]));
   const version = new Map(versions.map((v) => [v.rate_code, v.id]));
@@ -80,8 +78,7 @@ async function writeCosts(tx: Tx, m: Posted, docTypeId: number, actorId: number)
     data: m.costs.map((c) => {
       const unit_id = unit.get(c.unitLabel);
       const rate_version_id = version.get(c.rateVersionCode);
-      const tracking_id = trackings.get(c.trackingNo)?.id;
-      if (!unit_id || !rate_version_id || !tracking_id) throw new HandoverRefusal(`Biaya Unit ${c.unitLabel} untuk No. Stok ${c.trackingNo} tidak dikenal di ERP.`);
+      if (!unit_id || !rate_version_id) throw new HandoverRefusal(`Biaya Unit ${c.unitLabel} untuk No. Stok ${c.trackingNo} tidak dikenal di ERP.`);
       return {
         posting_date: asDate(m.date),
         source_doc_type_id: docTypeId,
@@ -89,7 +86,7 @@ async function writeCosts(tx: Tx, m: Posted, docTypeId: number, actorId: number)
         source_no: m.no,
         unit_id,
         rate_version_id,
-        tracking_id,
+        tracking_no: c.trackingNo,
         partai_no: c.partaiNo,
         line_id: c.lineCode ? (line.get(c.lineCode) ?? null) : null,
         grams: c.grams,

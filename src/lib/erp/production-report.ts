@@ -339,15 +339,16 @@ export async function productionCardReport(
     kind === "unit" ? prisma.refUnit.findMany({ where: { id: { in: ids } }, select: UNIT_SELECT }) : [],
     kind === "item" ? prisma.mItem.findMany({ where: { id: { in: ids } }, select: ITEM_SELECT, orderBy: { item_label: "asc" } }) : [],
     kind === "lot"
-      ? prisma.logStockTracking.findMany({
+      ? prisma.prdTracking.findMany({
           where: { id: { in: ids } },
           orderBy: { tracking_no: "asc" },
           take: CARD_LIMIT,
-          include: { source_partner: { select: { partner_label: true, partner_name: true } }, item: { select: ITEM_SELECT } },
+          include: { item: { select: ITEM_SELECT } },
         })
       : [],
     unitOrder(),
   ]);
+  const suppliers = await suppliersOfNos(lots.map((l) => l.tracking_no));
   const held = lots.length
     ? await prisma.prdBalance.findMany({
         where: { tracking_id: { in: lots.map((l) => l.id) }, qty_balance: { gt: 0 } },
@@ -371,7 +372,7 @@ export async function productionCardReport(
         : lots.map((l) =>
             card(l.id, l.tracking_no, `${l.item.item_label} ${l.item.item_name}`, {
               sourceNo: l.source_no,
-              supplier: l.source_partner ? `${l.source_partner.partner_label} · ${l.source_partner.partner_name}` : null,
+              supplier: suppliers.get(l.tracking_no)?.supplier ?? null,
               expiry: l.expiry_date ? iso(l.expiry_date) : null,
               now: held
                 .filter((h) => h.tracking_id === l.id)
@@ -451,7 +452,7 @@ export async function productionCardEntriesPage(
     prisma.refUnitStep.findMany({ select: { id: true, process: true } }),
     prisma.refUnit.findMany({ select: { id: true, unit_label: true } }),
     prisma.mItem.findMany({ where: { id: { in: [...new Set(page.map((x) => x.item_id))] } }, select: ITEM_SELECT }),
-    prisma.logStockTracking.findMany({ where: { id: { in: trackingIds } }, select: { id: true, tracking_no: true } }),
+    prisma.prdTracking.findMany({ where: { id: { in: trackingIds } }, select: { id: true, tracking_no: true } }),
     partaiNosByIds(page.flatMap((x) => x.partai_id ?? [])),
     jobsByIds(page.flatMap((x) => x.job_id ?? [])),
     // The other Unit of a move, which a Unit's own rows do not hold.
@@ -496,10 +497,30 @@ export async function productionCardEntriesPage(
   return { entries, next: rows.length > ENTRY_PAGE_SIZE && last ? { date: iso(last.posting_date), id: last.id } : null };
 }
 
+/**
+ * What the ERP's register says of production's No. Stok, by number: its id there, the document
+ * that first received it and the supplier.
+ * shortcut: reads the ERP register while there is one database; when Produksi has its own, the
+ * Stock Issue connector carries the supplier (P341 step 6).
+ */
+async function suppliersOfNos(nos: string[]): Promise<Map<string, { id: number; sourceNo: string; typeId: number; docId: number; supplier: string | null }>> {
+  if (!nos.length) return new Map();
+  const rows = await prisma.logStockTracking.findMany({
+    where: { tracking_no: { in: [...new Set(nos)] } },
+    select: { id: true, tracking_no: true, source_no: true, source_doc_type_id: true, source_doc_id: true, source_partner: { select: { partner_label: true, partner_name: true } } },
+  });
+  return new Map(
+    rows.map((t) => [
+      t.tracking_no,
+      { id: t.id, sourceNo: t.source_no, typeId: t.source_doc_type_id, docId: t.source_doc_id, supplier: t.source_partner ? `${t.source_partner.partner_label} · ${t.source_partner.partner_name}` : null },
+    ])
+  );
+}
+
 /** The No. Stok behind typed numbers (any case), with the day each first moved in production (null: never). */
 export async function productionLots(nos: string[]): Promise<{ id: number; no: string; first: string | null }[]> {
   if (!nos.length) return [];
-  const lots = await prisma.logStockTracking.findMany({
+  const lots = await prisma.prdTracking.findMany({
     where: { OR: nos.map((no) => ({ tracking_no: { equals: no, mode: "insensitive" as const } })) },
     select: { id: true, tracking_no: true },
   });
@@ -542,7 +563,7 @@ const TRACE_DEPTH_CAP = 20;
  * starts the walk (a lot is unique per item, P120).
  */
 export async function traceReport(lotNo: string): Promise<TraceReport | null> {
-  const startIds = (await prisma.logStockTracking.findMany({ where: { tracking_no: { equals: lotNo.trim(), mode: "insensitive" } }, select: { id: true } })).map((l) => l.id);
+  const startIds = (await prisma.prdTracking.findMany({ where: { tracking_no: { equals: lotNo.trim(), mode: "insensitive" } }, select: { id: true } })).map((l) => l.id);
   if (!startIds.length) return null;
 
   const tables = new Map((await prisma.sysDocType.findMany({ select: { id: true, doc_table: true } })).map((t) => [t.id, t.doc_table]));
@@ -588,18 +609,26 @@ export async function traceReport(lotNo: string): Promise<TraceReport | null> {
   const [back, fwd] = await Promise.all([walk("back"), walk("fwd")]);
 
   const allIds = [...new Set([...startIds, ...back.order, ...fwd.order])];
-  const lots = await prisma.logStockTracking.findMany({
+  const lots = await prisma.prdTracking.findMany({
     where: { id: { in: allIds } },
-    include: { item: { select: { item_label: true, item_name: true, base_uom: { select: { uom_label: true } } } }, source_partner: { select: { partner_label: true, partner_name: true } } },
+    include: { item: { select: { item_label: true, item_name: true, base_uom: { select: { uom_label: true } } } } },
   });
   const lotBy = new Map(lots.map((l) => [l.id, l]));
+  // The ERP knows a No. Stok by its own id: where it came from and where it is in stock.
+  const erp = await suppliersOfNos(lots.map((l) => l.tracking_no));
+  const erpIdOf = (id: number) => erp.get(lotBy.get(id)?.tracking_no ?? "")?.id;
   const made = new Set((await prisma.prdTrackingLink.findMany({ where: { to_tracking_id: { in: allIds } }, distinct: ["to_tracking_id"], select: { to_tracking_id: true } })).map((x) => x.to_tracking_id));
   const nowIds = [...new Set([...startIds, ...fwd.order])];
   const [held, stock, delivered] = await Promise.all([
     prisma.prdBalance.findMany({ where: { tracking_id: { in: nowIds }, qty_balance: { gt: 0 } }, include: { unit: { select: { unit_label: true } }, step: { select: { process: true } } } }),
-    lotStockPositions(nowIds),
-    deliveriesOfLots(nowIds),
+    lotStockPositions(nowIds.flatMap((id) => erpIdOf(id) ?? [])),
+    deliveriesOfLots(nowIds.flatMap((id) => erpIdOf(id) ?? [])),
   ]);
+  // Where the ERP first received it — the Receipt Note and its supplier — else what took it into production.
+  const originOf = (no: string, sourceNo: string) => {
+    const e = erp.get(no);
+    return e ? { sourceNo: e.sourceNo, href: hrefOf(e.typeId, e.docId), supplier: e.supplier } : { sourceNo, href: null, supplier: null };
+  };
   const node = (id: number, dir: "back" | "fwd" | "start"): TraceNode => {
     const l = lotBy.get(id)!;
     return {
@@ -610,14 +639,14 @@ export async function traceReport(lotNo: string): Promise<TraceReport | null> {
       uom: l.item.base_uom.uom_label,
       depth: dir === "start" ? 0 : (depths[dir].get(id) ?? 1),
       via: dir === "start" ? [] : [...(edgesOf[dir].get(id)?.values() ?? [])],
-      origin: dir !== "fwd" && !made.has(id) ? { sourceNo: l.source_no, href: hrefOf(l.source_doc_type_id, l.source_doc_id), supplier: l.source_partner ? `${l.source_partner.partner_label} · ${l.source_partner.partner_name}` : null } : null,
+      origin: dir !== "fwd" && !made.has(id) ? originOf(l.tracking_no, l.source_no) : null,
       now:
         dir === "back"
           ? null
           : {
               production: held.filter((h) => h.tracking_id === id).map((h) => ({ stationLabel: h.unit.unit_label, stage: stageText(h.stage, h.step?.process), qty: num(h.qty_balance) })),
-              stock: stock.filter((s) => s.lotId === id).map((s) => ({ where: s.locationLabel ? `${s.warehouseLabel} · ${s.locationLabel}` : s.warehouseLabel, qty: s.qty })),
-              delivered: delivered.filter((d) => d.lotId === id).map((d) => ({ noteNo: d.noteNo, date: d.date, to: `${d.partnerLabel} · ${d.partnerName}`, qty: d.baseQty })),
+              stock: stock.filter((s) => s.lotId === erpIdOf(id)).map((s) => ({ where: s.locationLabel ? `${s.warehouseLabel} · ${s.locationLabel}` : s.warehouseLabel, qty: s.qty })),
+              delivered: delivered.filter((d) => d.lotId === erpIdOf(id)).map((d) => ({ noteNo: d.noteNo, date: d.date, to: `${d.partnerLabel} · ${d.partnerName}`, qty: d.baseQty })),
             },
     };
   };

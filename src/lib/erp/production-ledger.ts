@@ -13,7 +13,7 @@ import type { HandoverCost } from "./handover";
  * A **bucket** (`prd_balance`) is one No. Stok · Unit · stage · Partai · Job
  * (P227; Partai and Job optional), holding quantity Q in the item's base unit
  * and value V in whole rupiah; Σ V is WIP. No. Stok is the stock register
- * (`log_stock_tracking`, one number one stock, W10): stock issued in keeps its
+ * (`prd_tracking`, Produksi's own, P341 C-5): stock issued in keeps its
  * number. A Unit holds goods in Persiapan until an execution moves them to
  * Stand By (W29). Every movement is a row of `prd_ledger`, written
  * in the same transaction as the bucket it changes, with the balances after
@@ -291,7 +291,7 @@ async function takeLocked(tx: Tx, b: Bucket, qty: Dec, movement: Movement, date:
   if (!qty.gt(0)) throw new ProductionRefusal("Jumlah yang diambil harus lebih dari 0.");
   if (qty.decimalPlaces() > 6) throw new ProductionRefusal("Jumlah paling banyak 6 angka desimal.");
   if (b.qty.lt(qty)) {
-    const lot = await tx.logStockTracking.findUnique({ where: { id: b.lotId }, select: { tracking_no: true, item: { select: { item_label: true } } } });
+    const lot = await tx.prdTracking.findUnique({ where: { id: b.lotId }, select: { tracking_no: true, item: { select: { item_label: true } } } });
     const ws = await tx.refUnit.findUnique({ where: { id: b.unitId }, select: { unit_label: true } });
     throw new ProductionRefusal(
       `Saldo produksi ${lot?.item.item_label ?? ""} No. Stok ${lot?.tracking_no ?? ""} di ${ws?.unit_label ?? ""} tidak cukup: tersedia ${qtyText(b.qty)}, diminta ${qtyText(qty)}.`
@@ -305,7 +305,7 @@ async function takeLocked(tx: Tx, b: Bucket, qty: Dec, movement: Movement, date:
 // --------------------------------------------------------------- entering
 
 export type ProductionEntry = {
-  /** A stock lot (`log_stock_tracking`) of the item, kept in production. */
+  /** A No. Stok of the item in Produksi's register (`prd_tracking`). */
   lotId: number;
   itemId: number;
   unitId: number;
@@ -331,7 +331,7 @@ export async function enterProduction(tx: Tx, e: ProductionEntry): Promise<{ buc
   if (value.lt(0) || !value.isInteger()) throw new ProductionRefusal("Nilai harus rupiah utuh, tidak negatif.");
   const item = await productionItem(tx, e.itemId);
   await activeUnit(tx, e.unitId);
-  const lot = await tx.logStockTracking.findFirst({ where: { id: e.lotId, item_id: e.itemId }, select: { id: true } });
+  const lot = await tx.prdTracking.findFirst({ where: { id: e.lotId, item_id: e.itemId }, select: { id: true } });
   if (!lot) throw new ProductionRefusal(`No. Stok ${item.item_label} tidak ditemukan.`);
   const first = await firstStep(tx, e.unitId);
   const bucket = await openBucket(
@@ -376,7 +376,7 @@ export async function takeFromBucket(tx: Tx, t: ProductionTake): Promise<TakenFr
   const b = await lockBucketById(tx, t.bucketId);
   if (!b) throw new ProductionRefusal("Saldo produksi tidak ditemukan. Pilih ulang.");
   const value = await takeLocked(tx, b, new D(t.baseQty), "Released", t.date, t.source, t.actorId);
-  const lot = await tx.logStockTracking.findUniqueOrThrow({ where: { id: b.lotId }, select: { tracking_no: true, expiry_date: true } });
+  const lot = await tx.prdTracking.findUniqueOrThrow({ where: { id: b.lotId }, select: { tracking_no: true, expiry_date: true } });
   return { value: value.toNumber(), lotId: b.lotId, lotNo: lot.tracking_no, itemId: b.itemId, unitId: b.unitId, expiry: lot.expiry_date };
 }
 
@@ -433,7 +433,7 @@ export async function consumeBucket(tx: Tx, t: ProductionTake): Promise<TakenInp
   if (!b) throw new ProductionRefusal("Saldo produksi tidak ditemukan. Pilih ulang.");
   if (b.stage !== "Preparation") throw new ProductionRefusal("Hanya barang di Persiapan yang dapat dikerjakan.");
   const value = await takeLocked(tx, b, new D(t.baseQty), "Consumed", t.date, t.source, t.actorId);
-  const lot = await tx.logStockTracking.findUniqueOrThrow({ where: { id: b.lotId }, select: { expiry_date: true } });
+  const lot = await tx.prdTracking.findUniqueOrThrow({ where: { id: b.lotId }, select: { expiry_date: true } });
   return { value: value.toNumber(), stepId: b.stepId, lotId: b.lotId, itemId: b.itemId, unitId: b.unitId, partaiId: b.partaiId, jobId: b.jobId, qcCheckId: b.qcCheckId, expiry: lot.expiry_date };
 }
 
@@ -495,22 +495,20 @@ export async function registerDerivedStock(
   r: { parentLotId: number; itemId: number; date: Date; source: ProductionSource; actorId: number }
 ): Promise<{ id: number; no: string }> {
   await productionItem(tx, r.itemId);
-  const parent = await tx.logStockTracking.findUniqueOrThrow({ where: { id: r.parentLotId }, select: { tracking_no: true, expiry_date: true } });
+  const parent = await tx.prdTracking.findUniqueOrThrow({ where: { id: r.parentLotId }, select: { tracking_no: true, expiry_date: true } });
   const stem = `${parent.tracking_no}-`;
   await lockSeries(tx, stem);
-  const siblings = await tx.logStockTracking.findMany({ where: { tracking_no: { startsWith: stem } }, select: { tracking_no: true } });
+  const siblings = await tx.prdTracking.findMany({ where: { tracking_no: { startsWith: stem } }, select: { tracking_no: true } });
   const n = siblings.reduce((max, s) => {
     const rest = s.tracking_no.slice(stem.length);
     return /^\d+$/.test(rest) ? Math.max(max, Number(rest)) : max;
   }, 0);
   const no = `${stem}${n + 1}`;
-  const row = await tx.logStockTracking.create({
+  const row = await tx.prdTracking.create({
     data: {
       tracking_no: no,
       tracking_date: r.date,
       item_id: r.itemId,
-      source_doc_type_id: r.source.docTypeId,
-      source_doc_id: r.source.docId,
       source_no: r.source.no,
       expiry_date: parent.expiry_date,
       created_by: r.actorId,
@@ -531,10 +529,10 @@ export async function registerAssembledStock(
   const d = r.date.toISOString();
   const stem = `${r.prefix}-${d.slice(8, 10)}${d.slice(5, 7)}${d.slice(2, 4)}-`;
   await lockSeries(tx, stem);
-  const last = await tx.logStockTracking.findFirst({ where: { tracking_no: { startsWith: stem } }, orderBy: { tracking_no: "desc" }, select: { tracking_no: true } });
+  const last = await tx.prdTracking.findFirst({ where: { tracking_no: { startsWith: stem } }, orderBy: { tracking_no: "desc" }, select: { tracking_no: true } });
   const no = `${stem}${String((Number(last?.tracking_no.slice(stem.length)) || 0) + 1).padStart(3, "0")}`;
-  const row = await tx.logStockTracking.create({
-    data: { tracking_no: no, tracking_date: r.date, item_id: r.itemId, source_doc_type_id: r.source.docTypeId, source_doc_id: r.source.docId, source_no: r.source.no, created_by: r.actorId },
+  const row = await tx.prdTracking.create({
+    data: { tracking_no: no, tracking_date: r.date, item_id: r.itemId, source_no: r.source.no, created_by: r.actorId },
   });
   return { id: row.id, no };
 }
@@ -788,7 +786,7 @@ export async function describeCharges(tx: Tx, charges: CostCharge[]): Promise<Ha
   const [units, versions, trackings, partais] = await Promise.all([
     tx.refUnit.findMany({ where: { id: { in: ids("unitId") } }, select: { id: true, unit_label: true } }),
     tx.prdRateVersion.findMany({ where: { id: { in: ids("rateVersionId") } }, select: { id: true, rate_code: true } }),
-    tx.logStockTracking.findMany({ where: { id: { in: ids("lotId") } }, select: { id: true, tracking_no: true } }),
+    tx.prdTracking.findMany({ where: { id: { in: ids("lotId") } }, select: { id: true, tracking_no: true } }),
     tx.prdPartai.findMany({ where: { id: { in: ids("partaiId").filter(Boolean) } }, select: { id: true, partai_no: true, line: { select: { line_code: true } } } }),
   ]);
   const unit = new Map(units.map((u) => [u.id, u.unit_label]));
@@ -1048,15 +1046,36 @@ export async function itemUsedInProduction(itemId: number): Promise<boolean> {
 }
 
 /** The No. Stok by id with their item, for documents that name goods by id only. */
+/**
+ * Takes a No. Stok the ERP sent into Produksi's register (P341 C-5): the same number, item and
+ * expiry, named by the document that took it in. One already known is used again, if it is the
+ * same item; goods may come back to production under the number they left with.
+ */
+export async function registerReceivedStock(
+  tx: Tx,
+  r: { trackingNo: string; itemId: number; expiry: Date | null; date: Date; sourceNo: string; actorId: number }
+): Promise<{ id: number }> {
+  const known = await tx.prdTracking.findUnique({ where: { tracking_no: r.trackingNo }, select: { id: true, item_id: true } });
+  if (known) {
+    if (known.item_id !== r.itemId) throw new ProductionRefusal(`No. Stok ${r.trackingNo} sudah dipakai barang lain di Produksi.`);
+    return { id: known.id };
+  }
+  const row = await tx.prdTracking.create({
+    data: { tracking_no: r.trackingNo, item_id: r.itemId, expiry_date: r.expiry, tracking_date: r.date, source_no: r.sourceNo, created_by: r.actorId },
+    select: { id: true },
+  });
+  return row;
+}
+
 /** A No. Stok by its number: how a message from the ERP names goods (P317). */
 export async function trackingByNo(db: Db, no: string): Promise<{ id: number; itemId: number } | null> {
-  const t = await db.logStockTracking.findUnique({ where: { tracking_no: no }, select: { id: true, item_id: true } });
+  const t = await db.prdTracking.findUnique({ where: { tracking_no: no }, select: { id: true, item_id: true } });
   return t ? { id: t.id, itemId: t.item_id } : null;
 }
 
 export async function trackingsByIds(ids: number[], db: Db = prisma): Promise<Map<number, { no: string; itemLabel: string; itemName: string; uomLabel: string }>> {
   if (!ids.length) return new Map();
-  const rows = await db.logStockTracking.findMany({
+  const rows = await db.prdTracking.findMany({
     where: { id: { in: [...new Set(ids)] } },
     select: { id: true, tracking_no: true, item: { select: { item_label: true, item_name: true, base_uom: { select: { uom_label: true } } } } },
   });

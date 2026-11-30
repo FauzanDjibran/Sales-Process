@@ -5,7 +5,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { holdPostingPeriod } from "./fiscal";
 import { HandoverRefusal, deliver, type HandoverMessage } from "./handover";
 import { Refused, asDate, docTypeId, isoDay, refusable } from "./production-doc";
-import { enterProduction, issueJob, jobsByIds, trackingByNo, trackingsByIds } from "./production-ledger";
+import { enterProduction, issueJob, jobsByIds, registerReceivedStock, trackingsByIds } from "./production-ledger";
 import type { HandoverStatus, ProductionReceiptPurpose } from "./production-handover-shape";
 
 /**
@@ -29,14 +29,14 @@ async function audit(tx: Tx, id: number, action: "TAMBAH" | "UPDATE", event: str
 /** The ERP sent goods to a Unit. Said twice, it makes nothing new. */
 export async function takeIssueSent(tx: Tx, m: Extract<HandoverMessage, { type: "IssueSent" }>, actorId: number): Promise<void> {
   if (await tx.prdReceipt.findUnique({ where: { receipt_no: m.no }, select: { id: true } })) return;
-  const unit = await tx.refUnit.findFirst({ where: { unit_label: m.unitLabel }, select: { id: true } });
+  const unit = await tx.connectRefUnit.findFirst({ where: { unit_label: m.unitLabel }, select: { id: true } });
   if (!unit) throw new HandoverRefusal(`Unit ${m.unitLabel} tidak dikenal di Produksi.`);
-  const items = new Map((await tx.mItem.findMany({ where: { item_code: { in: m.lines.map((l) => l.itemCode) } }, select: { id: true, item_code: true } })).map((i) => [i.item_code, i.id]));
+  const items = new Map((await tx.connectMItem.findMany({ where: { item_code: { in: m.lines.map((l) => l.itemCode) } }, select: { id: true, item_code: true } })).map((i) => [i.item_code, i.id]));
   const lines = [];
   for (const [i, l] of m.lines.entries()) {
     const itemId = items.get(l.itemCode);
-    const tracking = await trackingByNo(tx, l.trackingNo);
-    if (!itemId || !tracking || tracking.itemId !== itemId) throw new HandoverRefusal(`No. Stok ${l.trackingNo} tidak dikenal di Produksi.`);
+    if (!itemId) throw new HandoverRefusal(`Barang No. Stok ${l.trackingNo} tidak dikenal di Produksi.`);
+    const tracking = await registerReceivedStock(tx, { trackingNo: l.trackingNo, itemId, expiry: l.expiry ? asDate(l.expiry) : null, date: asDate(m.date), sourceNo: m.no, actorId });
     lines.push({ line_no: i + 1, item_id: itemId, tracking_id: tracking.id, base_qty: l.qty, base_cost_amount: l.value });
   }
   const row = await tx.prdReceipt.create({

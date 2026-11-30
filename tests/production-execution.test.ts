@@ -371,8 +371,8 @@ describe("Pengerjaan Unit", () => {
 
 describe("No. Grading per Job (W97)", () => {
   test("a Job is taken whole, its outputs numbered from its origin and linked to every input", async () => {
-    const second = await prisma.logStockTracking.create({
-      data: { tracking_no: f.key("JOB2"), tracking_date: date, item_id: f.material, source_doc_type_id: s.docTypeId, source_doc_id: s.docId, source_no: s.no, created_by: f.actor },
+    const second = await prisma.prdTracking.create({
+      data: { tracking_no: f.key("JOB2"), tracking_date: date, item_id: f.material, source_no: s.no, created_by: f.actor },
     });
     const job = await tx(async (t) => {
       const j = await issueJob(t, { unitId: f.wsA, lotId: f.lot, date, source: s, actorId: f.actor });
@@ -410,8 +410,8 @@ describe("No. Grading per Job (W97)", () => {
 
   test("one No. Grading holds many Jobs, each with its own results from its own inputs (T6)", async () => {
     const mk = async (tag: string, qty: number) => {
-      const lot = await prisma.logStockTracking.create({
-        data: { tracking_no: f.key(tag), tracking_date: date, item_id: f.material, source_doc_type_id: s.docTypeId, source_doc_id: s.docId, source_no: s.no, created_by: f.actor },
+      const lot = await prisma.prdTracking.create({
+        data: { tracking_no: f.key(tag), tracking_date: date, item_id: f.material, source_no: s.no, created_by: f.actor },
       });
       const job = await tx(async (t) => {
         const j = await issueJob(t, { unitId: f.wsA, lotId: lot.id, date, source: s, actorId: f.actor });

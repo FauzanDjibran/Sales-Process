@@ -26,8 +26,8 @@ const extra: number[] = [];
 
 /** `qty` of the product at a Unit, in Persiapan (or Stand By when `ready`). */
 async function stand(unit: number, qty: number, value: number, ready = true) {
-  const lot = await prisma.logStockTracking.create({
-    data: { tracking_no: f.key(`F${Math.random().toString(36).slice(2, 6)}`), tracking_date: date, item_id: f.product, source_doc_type_id: s.docTypeId, source_doc_id: s.docId, source_no: s.no, created_by: f.actor },
+  const lot = await prisma.prdTracking.create({
+    data: { tracking_no: f.key(`F${Math.random().toString(36).slice(2, 6)}`), tracking_date: date, item_id: f.product, source_no: s.no, created_by: f.actor },
   });
   await prisma.$transaction(async (t) => {
     const e = await enterProduction(t, { lotId: lot.id, itemId: f.product, unitId: unit, baseQty: qty, value, date, source: s, actorId: f.actor });
@@ -112,7 +112,7 @@ describe("BSTB ke Finish Goods (P303)", () => {
     assert.equal(view?.rows[0].value, 5000);
     assert.equal(view?.rows[0].trackingNo, b.lotNo);
     assert.equal((await availableBuckets({ unitIds: [f.wsB], stage: "InTransit" })).some((x) => x.lotId === b.lotId), false);
-    const stock = await prisma.logStockBalance.findFirst({ where: { warehouse_id: f.warehouse, tracking_id: b.lotId } });
+    const stock = await prisma.logStockBalance.findFirst({ where: { warehouse_id: f.warehouse, tracking: { tracking_no: b.lotNo } } });
     assert.equal(stock?.qty_balance.toNumber(), 5);
     const lines = await prisma.accJournalLine.findMany({ where: { journal_id: view!.journalId! }, orderBy: { id: "asc" } });
     assert.deepEqual(
@@ -157,7 +157,7 @@ describe("BSTB Pengeluaran (P304)", () => {
     assert.equal(view?.cost, 400);
     assert.equal(view?.writtenOff, 400);
     assert.equal(view?.valueMode, "none");
-    const stock = await prisma.logStockBalance.findFirst({ where: { warehouse_id: f.warehouse, tracking_id: a.lotId } });
+    const stock = await prisma.logStockBalance.findFirst({ where: { warehouse_id: f.warehouse, tracking: { tracking_no: a.lotNo } } });
     assert.equal(stock?.qty_balance.toNumber(), 4);
     const valued = await prisma.logStockValuationLedger.findMany({ where: { source_doc_id: sent.id, item_id: f.product } });
     assert.equal(valued.reduce((x, v) => x + v.value_change.toNumber(), 0), 0);

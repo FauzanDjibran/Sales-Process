@@ -22,8 +22,8 @@ const docs: number[] = [];
 const prep = (unit: number) => availableBuckets({ unitIds: [unit], stage: "Preparation" });
 
 async function lotAt(unit: number, qty: number, value: number) {
-  const lot = await prisma.logStockTracking.create({
-    data: { tracking_no: f.key(`J${Math.random().toString(36).slice(2, 6)}`), tracking_date: date, item_id: f.material, source_doc_type_id: s.docTypeId, source_doc_id: s.docId, source_no: s.no, created_by: f.actor },
+  const lot = await prisma.prdTracking.create({
+    data: { tracking_no: f.key(`J${Math.random().toString(36).slice(2, 6)}`), tracking_date: date, item_id: f.material, source_no: s.no, created_by: f.actor },
   });
   await prisma.$transaction((t) => enterProduction(t, { lotId: lot.id, itemId: f.material, unitId: unit, baseQty: qty, value, date, source: s, actorId: f.actor }));
   return (await prep(unit)).find((b) => b.lotId === lot.id)!;
