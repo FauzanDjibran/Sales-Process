@@ -108,7 +108,7 @@ Dikerjakan **sebelum** konektor, karena kolom `connect_` menyalin nama sumber:
 
 ## 7. Status per 30/11/2026 dan rencana sisa
 
-**Sudah dibangun, di-commit dan dimigrasi ke Neon:** langkah 0 (P342), 1 (P343), 2 (P344), 3–4 (P345).
+**Sudah dibangun, di-commit dan dimigrasi ke Neon:** langkah 0 (P342), 1 (P343), 2 (P344), 2b (P346: register No. Stok satu, dua salinan dengan id sama, sinkron dua arah), 3–4 (P345).
 Data tidak direset: baris lama dibawa (K7 tidak perlu dijalankan). Tabel `connect_` yang ada:
 `connect_m_item`, `connect_ref_uom`, `connect_ref_warehouse`, `connect_ref_workstation`,
 `connect_ref_unit`, `connect_ref_unit_step`, `connect_prd_line`, `connect_prd_routing(_step)`,
@@ -138,7 +138,7 @@ Data tidak direset: baris lama dibawa (K7 tidak perlu dijalankan). Tabel `connec
 - Pemeriksaan layar: Workspace › Penerimaan → Buat Production Receipt → Terima; ERP Stock Receipt dari kiriman produksi; menu Master ERP.
 
 ### Catatan dan *shortcut* yang tercatat di kode
-- `inventory.ts assertNewTrackingNo` juga menanyai `prd_tracking` selama satu database.
-- No. Stok baru di produksi bernomor id ≥ 1.000.000.000; baris lama membawa id ERP-nya.
+- No. Stok: id < 1.000.000.000 milik ERP, ≥ 1.000.000.000 milik Produksi; kedua register sama baris per baris (P346). Saat database dipisah, trigger menjadi outbox.
+- User mengizinkan database direset selama pekerjaan ini (30/11/2026).
 - Izin membuat dan membatalkan Production Receipt memakai `PRODUCTION_RECEIPT_RECEIVE` (belum ada `_CREATE` / `_CANCEL` tersendiri).
 - Menu Standard Cost di Produksi menampilkan rate per gram (K8), meski layar Produksi tanpa harga (P275) — konfirmasi saat review.

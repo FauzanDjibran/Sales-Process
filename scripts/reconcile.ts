@@ -1309,6 +1309,12 @@ export const CHECKS: Check[] = [
   },
   {
     area: "connect",
+    name: "the No. Stok register is the same in the ERP and in Produksi, id for id; the ERP numbers below 1.000.000.000 are the ERP's own (P341 step 2b)",
+    sql: `(SELECT 'erp only' AS side, id, tracking_no FROM (SELECT id, tracking_no, item_id, expiry_date FROM log_stock_tracking EXCEPT SELECT id, tracking_no, item_id, expiry_date FROM prd_tracking) d)
+          UNION ALL (SELECT 'produksi only', id, tracking_no FROM (SELECT id, tracking_no, item_id, expiry_date FROM prd_tracking EXCEPT SELECT id, tracking_no, item_id, expiry_date FROM log_stock_tracking) d)`,
+  },
+  {
+    area: "connect",
     name: "every connect_ copy equals its ERP master, row for row (P341)",
     sql: `(SELECT 'ref_uom' AS master, id FROM ((SELECT "id", "uom_code", "uom_label", "uom_name", "status" FROM ref_uom EXCEPT SELECT "id", "uom_code", "uom_label", "uom_name", "status" FROM connect_ref_uom)
                  UNION ALL (SELECT "id", "uom_code", "uom_label", "uom_name", "status" FROM connect_ref_uom EXCEPT SELECT "id", "uom_code", "uom_label", "uom_name", "status" FROM ref_uom)) d)

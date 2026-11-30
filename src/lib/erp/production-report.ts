@@ -503,7 +503,7 @@ export async function productionCardEntriesPage(
  * shortcut: reads the ERP register while there is one database; when Produksi has its own, the
  * Stock Issue connector carries the supplier (P341 step 6).
  */
-async function suppliersOfNos(nos: string[]): Promise<Map<string, { id: number; sourceNo: string; typeId: number; docId: number; supplier: string | null }>> {
+async function suppliersOfNos(nos: string[]): Promise<Map<string, { id: number; sourceNo: string; typeId: number | null; docId: number | null; supplier: string | null }>> {
   if (!nos.length) return new Map();
   const rows = await prisma.logStockTracking.findMany({
     where: { tracking_no: { in: [...new Set(nos)] } },
@@ -627,7 +627,7 @@ export async function traceReport(lotNo: string): Promise<TraceReport | null> {
   // Where the ERP first received it — the Receipt Note and its supplier — else what took it into production.
   const originOf = (no: string, sourceNo: string) => {
     const e = erp.get(no);
-    return e ? { sourceNo: e.sourceNo, href: hrefOf(e.typeId, e.docId), supplier: e.supplier } : { sourceNo, href: null, supplier: null };
+    return e ? { sourceNo: e.sourceNo, href: e.typeId && e.docId ? hrefOf(e.typeId, e.docId) : null, supplier: e.supplier } : { sourceNo, href: null, supplier: null };
   };
   const node = (id: number, dir: "back" | "fwd" | "start"): TraceNode => {
     const l = lotBy.get(id)!;

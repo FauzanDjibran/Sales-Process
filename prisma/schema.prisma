@@ -3033,7 +3033,9 @@ model SysStockStatus {
 }
 
 /// A lot (P120): one tracking per item and number, made by the receipt that
-/// first brings it in. Every item with Kelola Stok is held by lot; an item
+/// first brings it in. **One register in two copies (P341 step 2b)**: every No. Stok is here and in
+/// `prd_tracking` under the same id — the ERP's own below 1.000.000.000, Produksi's from it — each
+/// side writing its own and a trigger copying it to the other. Every item with Kelola Stok is held by lot; an item
 /// without it never enters the stock books. Unique per item, not globally, so
 /// two suppliers' "B001" may coexist; a later receipt of the same number adds
 /// to the same lot. Named only by `lib/erp/inventory.ts`.
@@ -3043,9 +3045,9 @@ model LogStockTracking {
   /// The day it was first received.
   tracking_date      DateTime  @db.Date
   item_id            Int
-  /// The document that first received it, weak (§3.1).
-  source_doc_type_id Int
-  source_doc_id      Int
+  /// The document that first received it, weak (§3.1); empty on a No. Stok Produksi made (P341), which names it by number only.
+  source_doc_type_id Int?
+  source_doc_id      Int?
   source_no          String
   /// Who supplied it, when the receipt names one.
   source_partner_id  Int?
@@ -3057,9 +3059,9 @@ model LogStockTracking {
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  item            MItem      @relation(fields: [item_id], references: [id])
-  source_doc_type SysDocType @relation("StockTrackingSource", fields: [source_doc_type_id], references: [id])
-  source_partner  MPartner?  @relation(fields: [source_partner_id], references: [id])
+  item            MItem       @relation(fields: [item_id], references: [id])
+  source_doc_type SysDocType? @relation("StockTrackingSource", fields: [source_doc_type_id], references: [id])
+  source_partner  MPartner?   @relation(fields: [source_partner_id], references: [id])
 
   ledger   LogStockLedger[]
   balances LogStockBalance[]
@@ -6000,9 +6002,9 @@ enum WeightingResult {
   Below
 }
 
-/// Produksi's own No. Stok register (P341 C-5): one row per No. Stok production holds or made.
-/// A No. Stok taken in from the ERP keeps the ERP's id (C-3); one production makes is numbered
-/// from 1.000.000.000, so the two never meet while there is one database.
+/// Produksi's copy of the one No. Stok register (P341 step 2b): every No. Stok, under the id it has in
+/// `log_stock_tracking`. Produksi writes the ones it makes (from 1.000.000.000); a trigger copies each
+/// side's own rows to the other, in the same transaction.
 model PrdTracking {
   id            Int       @id @default(autoincrement())
   tracking_no   String    @unique

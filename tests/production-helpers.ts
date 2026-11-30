@@ -55,7 +55,7 @@ export async function makeProductionFixture(tag: string): Promise<ProductionFixt
     (await prisma.refUnit.create({ data: { unit_code: `test.${key(label)}`, unit_label: key(label), unit_name: label, created_by: actor, steps: { create: [{ seq: 1, process: "Assign" }] } } })).id;
   const wsA = await ws("WSA");
   const wsB = await ws("WSB");
-  const lot = await inProduction(await stockIn(material, warehouse, key("L1"), 1_000, 1_000_000));
+  const lot = await stockIn(material, warehouse, key("L1"), 1_000, 1_000_000);
   const items = [material, product, byproduct];
 
   return {
@@ -97,20 +97,6 @@ export async function cleanupProduction(itemIds: number[]): Promise<void> {
   await prisma.prdTrackingInfo.deleteMany({ where: { tracking_id: { in: lots } } });
   await prisma.prdJob.deleteMany({ where: { tracking_id: { in: lots } } });
   await prisma.prdTracking.deleteMany({ where: { id: { in: lots } } });
-}
-
-/**
- * A stock lot a test places in production directly, registered in Produksi's No. Stok
- * register under the id it has in the ERP (P341 C-5), the way the migration carried them.
- */
-export async function inProduction(lotId: number): Promise<number> {
-  const t = await prisma.logStockTracking.findUniqueOrThrow({ where: { id: lotId } });
-  await prisma.prdTracking.upsert({
-    where: { id: lotId },
-    update: {},
-    create: { id: t.id, tracking_no: t.tracking_no, item_id: t.item_id, expiry_date: t.expiry_date, tracking_date: t.tracking_date, source_no: t.source_no, created_by: t.created_by },
-  });
-  return lotId;
 }
 
 /** The Unit makes a Production Receipt from what a Stock Issue sent, and receives it (P341). */

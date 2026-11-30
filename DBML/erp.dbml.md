@@ -2808,6 +2808,8 @@ table sys_stock_status {
 
 // a lot (No. Stok): one number, one stock in the whole system (W10), made by the receipt that first brings it in
 // only items with Kelola Stok are in the books, and always by lot
+// one register in two copies (P341 step 2b): the same rows, id for id, in prd_tracking; the ERP numbers its own
+// below 1.000.000.000, Produksi its own from it; a trigger on each copies its own rows to the other
 table log_stock_tracking {
   id                          int [pk, increment, not null]
 
@@ -2817,8 +2819,8 @@ table log_stock_tracking {
 
   item_id                     int [not null, ref : > m_item.id]
 
-  source_doc_type_id          int [not null, ref : > sys_doc_type.id] // lintas aplikasi → Bersama · the receipt that made it, weak
-  source_doc_id               int [not null]
+  source_doc_type_id          int [ref : > sys_doc_type.id] // lintas aplikasi → Bersama · the receipt that made it, weak; empty on a copy from Produksi
+  source_doc_id               int
   source_no                   varchar [not null]
 
   source_partner_id           int [ref : > m_partner.id] // the supplier, when named
@@ -3928,8 +3930,8 @@ table prd_user_unit {
 //
 /////////////////////////////////
 
-// Produksi's own No. Stok register (P341 C-5): one row per No. Stok production holds or made.
-// Rows carried over keep the id they had in the ERP; new ones are numbered from 1.000.000.000.
+// Produksi's copy of the one No. Stok register (P341 step 2b): every No. Stok, id for id with log_stock_tracking.
+// Produksi writes the ones it makes (from 1.000.000.000); a trigger on each side copies its own rows to the other.
 table prd_tracking {
   id                          int [pk, increment, not null]
   tracking_no                 varchar [not null, unique]

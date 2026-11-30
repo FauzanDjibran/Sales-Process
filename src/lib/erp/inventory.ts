@@ -629,9 +629,8 @@ export type InjectionRow = {
 
 /** A receipt brings a new No. Stok (W10): refuses a number the system already holds. */
 export async function assertNewTrackingNo(tx: Tx, trackingNo: string): Promise<void> {
-  // shortcut: also asks Produksi's register while there is one database, so a typed number never
-  // repeats one production made (P341 C-5); two registers need a number shape each when split.
-  const taken = (await tx.logStockTracking.findUnique({ where: { tracking_no: trackingNo }, select: { id: true } })) ?? (await tx.prdTracking.findUnique({ where: { tracking_no: trackingNo }, select: { id: true } }));
+  // The register holds Produksi's numbers too (P341 step 2b), so this sees every No. Stok.
+  const taken = await tx.logStockTracking.findUnique({ where: { tracking_no: trackingNo }, select: { id: true } });
   if (taken) throw new InventoryRefusal(`Lot ${trackingNo} sudah ada. Setiap penerimaan memakai nomor baru.`);
 }
 

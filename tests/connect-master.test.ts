@@ -61,3 +61,38 @@ describe("a master and its copy move together", () => {
     assert.equal(await prisma.connectRefUom.count({ where: { id: uom.id } }), 0);
   });
 });
+
+describe("one No. Stok register in two copies (P341 step 2b)", () => {
+  test("a number either side makes is in both under one id, and a removal follows", async () => {
+    const by = await systemUserId();
+    const tag = `${FIXTURE_PREFIX}${Date.now() % 1_000_000}`;
+    const uom = await prisma.refUom.create({ data: { uom_code: `${tag}.u2`, uom_label: `${tag}U2`, uom_name: "Uji", created_by: by } });
+    const category = await prisma.sysItemCategory.findFirstOrThrow({ where: { item_type: "Barang" } });
+    const item = await prisma.mItem.create({ data: { item_code: `${tag}.i2`, item_label: `${tag}I2`, item_name: "Uji", item_type: "Barang", category_id: category.id, base_uom_id: uom.id, track_stock: true, created_by: by } });
+    const source = await prisma.sysDocType.findFirstOrThrow({ where: { doc_table: "log_stock_receipt" } });
+    const day = new Date("2026-11-30T00:00:00Z");
+    try {
+      const erp = await prisma.logStockTracking.create({ data: { tracking_no: `${tag}-E`, tracking_date: day, item_id: item.id, source_doc_type_id: source.id, source_doc_id: 1, source_no: "SRC/UJI", created_by: by } });
+      assert.ok(erp.id < 1_000_000_000, "the ERP numbers its own below 1.000.000.000");
+      assert.equal((await prisma.prdTracking.findUniqueOrThrow({ where: { id: erp.id } })).tracking_no, erp.tracking_no);
+
+      const made = await prisma.prdTracking.create({ data: { tracking_no: `${tag}-P`, tracking_date: day, item_id: item.id, source_no: "NG_UJI", created_by: by } });
+      assert.ok(made.id >= 1_000_000_000, "Produksi numbers its own from 1.000.000.000");
+      const copy = await prisma.logStockTracking.findUniqueOrThrow({ where: { id: made.id } });
+      assert.deepEqual([copy.tracking_no, copy.source_no, copy.source_doc_type_id], [made.tracking_no, "NG_UJI", null]);
+
+      // The same number from the other side is refused, as one No. Stok is one stock (W10).
+      await assert.rejects(prisma.logStockTracking.create({ data: { tracking_no: made.tracking_no, tracking_date: day, item_id: item.id, source_no: "X", created_by: by } }));
+
+      await prisma.prdTracking.delete({ where: { id: made.id } });
+      await prisma.logStockTracking.delete({ where: { id: erp.id } });
+      assert.equal(await prisma.logStockTracking.count({ where: { id: made.id } }), 0);
+      assert.equal(await prisma.prdTracking.count({ where: { id: erp.id } }), 0);
+    } finally {
+      await prisma.prdTracking.deleteMany({ where: { item_id: item.id } });
+      await prisma.logStockTracking.deleteMany({ where: { item_id: item.id } });
+      await prisma.mItem.delete({ where: { id: item.id } });
+      await prisma.refUom.delete({ where: { id: uom.id } });
+    }
+  });
+});
