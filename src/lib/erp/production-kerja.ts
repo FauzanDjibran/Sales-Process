@@ -197,7 +197,7 @@ export async function closeKerja(bucketIds: number[], how: "finish" | "cancel", 
           }
           docCost += added;
         }
-        const posted = await postToErp(tx, { source, docTable: "prd_kerja", date: on, description: `${k.kerja_no} · Kerja ${k.unit.unit_label}`, moves, costs: charges, actorId });
+        await postToErp(tx, { source, docTable: "prd_kerja", date: on, description: `${k.kerja_no} · Kerja ${k.unit.unit_label}`, moves, costs: charges, actorId });
         cost += docCost;
         await audit(tx, k.id, "UPDATE", how === "finish" ? "finish" : "cancel_start", actorId);
       }
