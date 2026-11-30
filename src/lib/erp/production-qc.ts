@@ -2,7 +2,7 @@ import "server-only";
 
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
-import { holdPostingPeriod } from "./fiscal";
+import { holdProductionPeriod } from "./production-period";
 import { DAY, Refused, asDate, docTypeId, firstError, fromUnits, isoDay, nextDailyNumber, refusable, text, unitSeries, units } from "./production-doc";
 import { availableBuckets, bucketsByIds, decideQcBucket, type BucketView } from "./production-ledger";
 import { QC_CHECK_WORKFLOW, type QcDecision } from "./production-execution-workflow";
@@ -28,7 +28,7 @@ export type QcResult = { ok: true; id: number; no: string } | { ok: false; error
 async function check(db: Db, input: QcInput, strict: boolean) {
   const errors: Record<string, string> = {};
   const unitId = Number(input.unit_id) || null;
-  const unit = unitId ? await db.refUnit.findUnique({ where: { id: unitId } }) : null;
+  const unit = unitId ? await db.connectRefUnit.findUnique({ where: { id: unitId } }) : null;
   if (!unit) errors.unit_id = "Pilih Unit.";
   else if (!unit.has_qc) errors.unit_id = `${unit.unit_label} tidak punya QC.`;
   if (!DAY.test(input.qc_date)) errors.qc_date = "Isi tanggal.";
@@ -128,7 +128,7 @@ export async function transitionQcCheck(id: number, action: ProdDocAction, actor
 
   return refusable(async () => {
     await prisma.$transaction(async (tx) => {
-      await holdPostingPeriod(tx, isoDay(q.qc_date));
+      await holdProductionPeriod(tx, isoDay(q.qc_date));
       const c = await check(
         tx,
         {
@@ -255,7 +255,7 @@ const row = (b: BucketView): QcRow => ({
 });
 
 export async function qcOptions(keep: number[] = []): Promise<QcOptions> {
-  const units = await prisma.refUnit.findMany({ where: { has_qc: true, status: "Active" }, orderBy: { unit_label: "asc" } });
+  const units = await prisma.connectRefUnit.findMany({ where: { has_qc: true, status: "Active" }, orderBy: { unit_label: "asc" } });
   const buckets = await availableBuckets({ unitIds: units.map((u) => u.id), stage: "QcCheck", withIds: keep });
   return {
     units: units.map((u) => ({ id: u.id, label: u.unit_label, name: u.unit_name, waiting: buckets.filter((b) => b.unitId === u.id && b.stage === "QcCheck").length })),

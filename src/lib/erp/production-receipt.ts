@@ -2,7 +2,7 @@ import "server-only";
 
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
-import { holdPostingPeriod } from "./fiscal";
+import { holdProductionPeriod } from "./production-period";
 import { HandoverRefusal, deliver, type HandoverMessage } from "./handover";
 import { Refused, asDate, docTypeId, isoDay, nextDailyNumber, refusable, unitSeries } from "./production-doc";
 import { enterProduction, issueJob, jobsByIds, registerReceivedStock } from "./production-ledger";
@@ -108,7 +108,7 @@ export async function receiveProductionReceipt(id: number, actorId: number): Pro
   if (day > today()) return { ok: false, errors: { _form: "Tanggal terima di masa depan: Terima pada hari itu atau sesudahnya." } };
   return refusable(() =>
     prisma.$transaction(async (tx) => {
-      await holdPostingPeriod(tx, day);
+      await holdProductionPeriod(tx, day);
       const date = r.receipt_date;
       const done = await tx.prdReceipt.updateMany({ where: { id, status: "Draft" }, data: { status: "Received", updated_by: actorId } });
       if (done.count !== 1) throw new Refused({ _form: "Dokumen ini berubah saat diproses. Muat ulang." });

@@ -6180,6 +6180,8 @@ model ConnectRefUnitStep {
   job_orders PrdJobOrder[]
   boxes      PrdBox[]
 
+  @@unique([unit_id, seq])
+  @@unique([unit_id, process])
   @@index([unit_id])
   @@map("connect_ref_unit_step")
 }
@@ -6229,6 +6231,8 @@ model ConnectPrdRoutingStep {
   routing ConnectPrdRouting @relation("ConnectPrdRoutingStep_routing_id", fields: [routing_id], references: [id], onDelete: Cascade)
   unit    ConnectRefUnit    @relation("ConnectPrdRoutingStep_unit_id", fields: [unit_id], references: [id])
 
+  @@unique([routing_id, seq])
+  @@unique([routing_id, unit_id])
   @@index([routing_id])
   @@index([unit_id])
   @@map("connect_prd_routing_step")
@@ -6259,6 +6263,7 @@ model ConnectPrdRateVersionLine {
   version ConnectPrdRateVersion @relation("ConnectPrdRateVersionLine_version_id", fields: [version_id], references: [id], onDelete: Cascade)
   unit    ConnectRefUnit        @relation("ConnectPrdRateVersionLine_unit_id", fields: [unit_id], references: [id])
 
+  @@unique([version_id, unit_id])
   @@index([unit_id])
   @@index([version_id])
   @@map("connect_prd_rate_version_line")
@@ -6296,6 +6301,7 @@ model ConnectPrdBomComponent {
   bom  ConnectPrdBom @relation("ConnectPrdBomComponent_bom_id", fields: [bom_id], references: [id], onDelete: Cascade)
   item ConnectMItem  @relation("ConnectPrdBomComponent_item_id", fields: [item_id], references: [id])
 
+  @@unique([bom_id, item_id])
   @@index([bom_id])
   @@index([item_id])
   @@map("connect_prd_bom_component")
@@ -6350,4 +6356,21 @@ model ConnectLogStockReceipt {
 
   @@index([issue_no])
   @@map("connect_log_stock_receipt")
+}
+
+/// Copy of `acc_fiscal_period` for Produksi (P341 step 6): what a production posting may be dated in.
+/// Same id; written by triggers on the period and its year, never changed here.
+model ConnectAccFiscalPeriod {
+  id                   Int                @id
+  fiscal_year_id       Int
+  period_name          String
+  start_date           DateTime           @db.Date
+  end_date             DateTime           @db.Date
+  status               FiscalPeriodStatus
+  /// The year is Open: neither Draft nor Closed.
+  year_open            Boolean
+  production_costed_at DateTime?          @db.Timestamptz(6)
+
+  @@index([start_date, end_date])
+  @@map("connect_acc_fiscal_period")
 }

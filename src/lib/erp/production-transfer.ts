@@ -2,7 +2,7 @@ import "server-only";
 
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
-import { holdPostingPeriod } from "./fiscal";
+import { holdProductionPeriod } from "./production-period";
 import { DAY, Refused, asDate, docTypeId, fourDecimals, fromUnits, isoDay, nextDailyNumber, parseQty, refusable, text, unitSeries, units as scaled } from "./production-doc";
 import { availableBuckets, bucketsByIds, formPartai, issueJob, partaiHoldings, sendInTransit, transferBucket, trackingsByIds, unitStepsOf, type BucketView } from "./production-ledger";
 import { routeMap, type RouteMap } from "./production-master";
@@ -59,8 +59,8 @@ async function check(db: Db, input: TransferInput) {
   const fromId = Number(input.from_unit_id) || null;
   const toId = Number(input.to_unit_id) || null;
   const [from, to] = await Promise.all([
-    fromId ? db.refUnit.findUnique({ where: { id: fromId } }) : null,
-    toId ? db.refUnit.findUnique({ where: { id: toId } }) : null,
+    fromId ? db.connectRefUnit.findUnique({ where: { id: fromId } }) : null,
+    toId ? db.connectRefUnit.findUnique({ where: { id: toId } }) : null,
   ]);
   if (!from) errors.from_unit_id = "Pilih Unit asal.";
   else if (from.status !== "Active") errors.from_unit_id = `Unit ${from.unit_label} nonaktif.`;
@@ -180,7 +180,7 @@ export async function sendTransfer(input: TransferInput, actorId: number): Promi
   if (!first.ok) return first;
   return refusable(async () => {
     return prisma.$transaction(async (tx) => {
-      await holdPostingPeriod(tx, input.transfer_date);
+      await holdProductionPeriod(tx, input.transfer_date);
       const c = await check(tx, input);
       if (!c.ok) throw new Refused(c.errors);
       const push = c.kind === "Push";
@@ -243,7 +243,7 @@ export async function receiveTransfer(id: number, actorId: number): Promise<{ ok
   const today = new Date().toISOString().slice(0, 10);
   return refusable(async () =>
     prisma.$transaction(async (tx) => {
-      await holdPostingPeriod(tx, today);
+      await holdProductionPeriod(tx, today);
       const done = await tx.prdTransfer.updateMany({ where: { id, status: "InTransit" }, data: { status: "Received", received_at: asDate(today), received_by: actorId, updated_by: actorId } });
       if (done.count !== 1) throw new Refused({ _form: "Status dokumen sudah berubah. Muat ulang." });
       const date = asDate(today);
@@ -365,12 +365,12 @@ export type TransferOptions = { unit: { id: number; label: string; name: string 
 
 /** What a Unit has in Stand By, and where each routing sends it: the form of a Push or BSTB. */
 export async function transferOptions(unitId: number): Promise<TransferOptions | null> {
-  const unit = await prisma.refUnit.findUnique({ where: { id: unitId }, select: { id: true, unit_label: true, unit_name: true, workstation_id: true } });
+  const unit = await prisma.connectRefUnit.findUnique({ where: { id: unitId }, select: { id: true, unit_label: true, unit_name: true, workstation_id: true } });
   if (!unit) return null;
   const [buckets, map] = await Promise.all([availableBuckets({ unitIds: [unitId], stage: "StandBy" }), routeMap()]);
   const goods = buckets.filter((b) => !b.auxiliary && b.qty > 0);
   const routes: TransferRoute[] = [];
-  const labels = new Map((await prisma.refUnit.findMany({ select: { id: true, unit_label: true, workstation_id: true } })).map((u) => [u.id, u]));
+  const labels = new Map((await prisma.connectRefUnit.findMany({ select: { id: true, unit_label: true, workstation_id: true } })).map((u) => [u.id, u]));
   const lines = new Map(map.lines.map((l) => [l.id, l]));
   for (const routingId of new Set(goods.map((b) => b.partaiRoutingId))) {
     const here = placeOn(map, unitId, routingId);

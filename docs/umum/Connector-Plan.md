@@ -124,7 +124,11 @@ Data tidak direset: baris lama dibawa (K7 tidak perlu dijalankan). Tabel `connec
 - Kolom `prd_cost_entry` yang hanya menyalin isi konektor (sumber, tanggal) ditinjau: idealnya entri biaya menunjuk `connect_prd_posting_cost`.
 - Reconcile: Σ biaya konektor = Σ `prd_cost_entry` = jurnal Biaya Produksi Dibebankan; satu posting satu baris.
 
-### Langkah 6 — penanda pakai, periode, dan putus bacaan silang
+### Langkah 6 — penanda pakai, periode, dan putus bacaan silang (sebagian ✅ P348)
+
+**Sudah (P348):** modul produksi membaca salinan master; `connect_acc_fiscal_period` dan `production-period.ts`.
+**Sisa:** `routeMap` / `endsLine` / `nextStep` (production-master.ts) membaca salinan routing; `is_transit` di `connect_ref_warehouse` (production-issue berhenti memakai system-settings); `connect_prd_usage`; tipe preview jurnal di dokumen produksi (production-doc, grading, work mengimpor `journal.ts`); Telusur berhenti membaca `stock-report` / `delivery-note`; uji batas modul diperketat.
+
 - **Produksi → ERP `connect_prd_usage`** (tabel master, id, tanggal pertama dipakai; plus periode yang punya aktivitas produksi). Ditulis oleh buku produksi saat baris ledger pertama untuk item / routing / unit / periode itu. Menggantikan bacaan ERP ke `prd_*`: `itemInUse` (item.ts, *shortcut* saat ini lewat `connect_m_item`), `itemUsedInProduction`, `routingInUse`, `unitOnRouting`, `hasProductionMovement` (guard tutup tahun), Satuan Dasar dan BJL terkunci.
 - **ERP → Produksi `connect_acc_fiscal_period`** (bulan, status, `production_costed_at`), salinan lewat trigger seperti master; `holdPostingPeriod` / `period-lock` di modul produksi membaca salinan ini.
 - **Gudang Transit** di salinan gudang: kolom `is_transit` di `connect_ref_warehouse`, dijaga saat System Default diubah; `production-issue.ts` berhenti membaca `system-settings`.

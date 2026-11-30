@@ -2,7 +2,7 @@ import "server-only";
 
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
-import { holdPostingPeriod } from "./fiscal";
+import { holdProductionPeriod } from "./production-period";
 import { PostingDryRun, journalNumbersByIds, type JournalLineInput, type JournalPreviewResult } from "./journal";
 import { shareWork } from "./production-execution";
 import {
@@ -53,7 +53,7 @@ export type WorkResult = { ok: true; id: number; no: string } | { ok: false; err
 async function check(db: Db, input: WorkInput, strict: boolean) {
   const errors: Record<string, string> = {};
   const unitId = Number(input.unit_id) || null;
-  const unit = unitId ? await db.refUnit.findUnique({ where: { id: unitId } }) : null;
+  const unit = unitId ? await db.connectRefUnit.findUnique({ where: { id: unitId } }) : null;
   const step = unit ? (await unitStepsOf(db, unit.id)).find((x) => x.process === "Assign") : null;
   if (!unit) errors.unit_id = "Pilih Unit.";
   else if (!step) errors.unit_id = `${unit.unit_label} tidak punya proses Assign.`;
@@ -197,7 +197,7 @@ export async function transitionWork(id: number, action: ProdDocAction, actorId:
 
   return refusable(async () => {
     await prisma.$transaction(async (tx) => {
-      await holdPostingPeriod(tx, isoDay(w.work_date));
+      await holdProductionPeriod(tx, isoDay(w.work_date));
       const c = await check(tx, asInput(w), true);
       if (!c.ok) throw new Refused({ _form: `Belum bisa diposting: ${firstError(c.errors)}` });
       const done = await tx.prdWork.updateMany({ where: { id, status: "Draft" }, data: { status: "Posted", updated_by: actorId } });
@@ -375,7 +375,7 @@ export type WorkOptions = {
 };
 
 export async function workOptions(keep: number[] = []): Promise<WorkOptions> {
-  const units = await prisma.refUnit.findMany({ where: { steps: { some: { process: "Assign" } }, status: "Active" }, orderBy: { unit_label: "asc" } });
+  const units = await prisma.connectRefUnit.findMany({ where: { steps: { some: { process: "Assign" } }, status: "Active" }, orderBy: { unit_label: "asc" } });
   const ids = units.map((u) => u.id);
   const [inputs, aux, employees, noted] = await Promise.all([
     persiapanOptions(ids, keep, prisma, "Assign"),

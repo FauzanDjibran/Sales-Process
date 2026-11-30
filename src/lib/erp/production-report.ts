@@ -28,7 +28,7 @@ const num = (d: Prisma.Decimal | null | undefined) => (d ? d.toNumber() : 0);
 const round6 = (n: number) => Math.round(n * 1e6) / 1e6;
 
 export async function stationOptions(): Promise<RefOption[]> {
-  const rows = await prisma.refUnit.findMany({ orderBy: { unit_label: "asc" }, select: { id: true, unit_label: true, unit_name: true, status: true } });
+  const rows = await prisma.connectRefUnit.findMany({ orderBy: { unit_label: "asc" }, select: { id: true, unit_label: true, unit_name: true, status: true } });
   return rows.map((w) => ({ id: w.id, label: w.unit_label, name: w.unit_name, active: w.status === "Active" }));
 }
 
@@ -130,7 +130,7 @@ export async function wipBalanceReport(asOf: string, f: WipFilter): Promise<WipR
   const docType = new Map((await prisma.sysDocType.findMany({ where: { doc_table: { in: ["prd_transfer", "prd_issue"] } }, select: { id: true, doc_table: true } })).map((d) => [d.id, d.doc_table]));
   const transit = (table: string) => buckets.flatMap((b) => (b.transit_doc_id && docType.get(b.transit_doc_type_id ?? 0) === table ? [b.transit_doc_id] : []));
   const [order, toUnit, toWarehouse] = await Promise.all([unitOrder(), transferDestinations(transit("prd_transfer")), issueWarehouses(transit("prd_issue"))]);
-  const unitBy = new Map((await prisma.refUnit.findMany({ where: { id: { in: [...toUnit.values()] } }, select: { id: true, unit_label: true } })).map((u) => [u.id, u.unit_label]));
+  const unitBy = new Map((await prisma.connectRefUnit.findMany({ where: { id: { in: [...toUnit.values()] } }, select: { id: true, unit_label: true } })).map((u) => [u.id, u.unit_label]));
   const destination = (b: (typeof buckets)[number]) => {
     if (!b.transit_doc_id) return null;
     return docType.get(b.transit_doc_type_id ?? 0) === "prd_issue" ? (toWarehouse.get(b.transit_doc_id) ?? null) : (unitBy.get(toUnit.get(b.transit_doc_id) ?? 0) ?? null);
@@ -335,9 +335,9 @@ export async function productionCardReport(
   for (const id of countOf.keys()) if (!acc.has(id)) acc.set(id, new Map());
   const ids = [...acc.keys()].filter((id) => countOf.get(id) || [...acc.get(id)!.values()].some((x) => PRODUCTION_STAGES.some((st) => x.stageOpening[st])));
   const [uoms, units, items, lots, order] = await Promise.all([
-    prisma.refUom.findMany({ select: { id: true, uom_label: true } }),
-    kind === "unit" ? prisma.refUnit.findMany({ where: { id: { in: ids } }, select: UNIT_SELECT }) : [],
-    kind === "item" ? prisma.mItem.findMany({ where: { id: { in: ids } }, select: ITEM_SELECT, orderBy: { item_label: "asc" } }) : [],
+    prisma.connectRefUom.findMany({ select: { id: true, uom_label: true } }),
+    kind === "unit" ? prisma.connectRefUnit.findMany({ where: { id: { in: ids } }, select: UNIT_SELECT }) : [],
+    kind === "item" ? prisma.connectMItem.findMany({ where: { id: { in: ids } }, select: ITEM_SELECT, orderBy: { item_label: "asc" } }) : [],
     kind === "lot"
       ? prisma.prdTracking.findMany({
           where: { id: { in: ids } },
@@ -449,9 +449,9 @@ export async function productionCardEntriesPage(
   const trackingIds = [...new Set(page.map((x) => x.tracking_id))];
   const [docs, steps, units, items, lots, partaiBy, jobBy, transfers] = await Promise.all([
     prisma.sysDocType.findMany({ where: { id: { in: [...new Set(page.map((x) => x.source_doc_type_id))] } }, select: { id: true, doc_table: true, doc_name: true } }),
-    prisma.refUnitStep.findMany({ select: { id: true, process: true } }),
-    prisma.refUnit.findMany({ select: { id: true, unit_label: true } }),
-    prisma.mItem.findMany({ where: { id: { in: [...new Set(page.map((x) => x.item_id))] } }, select: ITEM_SELECT }),
+    prisma.connectRefUnitStep.findMany({ select: { id: true, process: true } }),
+    prisma.connectRefUnit.findMany({ select: { id: true, unit_label: true } }),
+    prisma.connectMItem.findMany({ where: { id: { in: [...new Set(page.map((x) => x.item_id))] } }, select: ITEM_SELECT }),
     prisma.prdTracking.findMany({ where: { id: { in: trackingIds } }, select: { id: true, tracking_no: true } }),
     partaiNosByIds(page.flatMap((x) => x.partai_id ?? [])),
     jobsByIds(page.flatMap((x) => x.job_id ?? [])),

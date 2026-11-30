@@ -67,7 +67,7 @@ export type AssignableUnit = { id: number; label: string; name: string; workstat
 
 /** Every Unit, for the User form's Unit tab: active first, by code. */
 export async function assignableUnits(): Promise<AssignableUnit[]> {
-  const units = await prisma.refUnit.findMany({
+  const units = await prisma.connectRefUnit.findMany({
     orderBy: [{ status: "asc" }, { unit_code: "asc" }],
     include: { workstation: true },
   });
@@ -100,7 +100,7 @@ export async function setUserUnits(actor: Actor, userId: number, unitIds: number
   if (!user) return { ok: false, errors: { _form: "User tidak ditemukan." } };
 
   const wanted = [...new Set(unitIds.filter((n) => Number.isInteger(n) && n > 0))];
-  const known = await prisma.refUnit.count({ where: { id: { in: wanted } } });
+  const known = await prisma.connectRefUnit.count({ where: { id: { in: wanted } } });
   if (known !== wanted.length) return { ok: false, errors: { unitIds: "Unit tidak dikenal." } };
 
   const current = await unitIdsOfUser(userId);

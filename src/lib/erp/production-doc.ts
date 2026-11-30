@@ -3,8 +3,7 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
 import { InventoryRefusal } from "./inventory";
-import { PeriodLockRefusal } from "./period-lock";
-import { PeriodShut } from "./fiscal";
+import { ProductionPeriodShut } from "./production-period";
 import { HandoverRefusal, deliverPosted, type PostedReply } from "./handover";
 import { PostingDryRun, describeJournalLines, type JournalLineInput, type JournalPreviewResult } from "./journal";
 import { ProductionRefusal, availableBuckets, bucketsByIds, describeCharges, ratesOfBuckets, type BucketView, type CostCharge, type ProductionSource } from "./production-ledger";
@@ -47,7 +46,7 @@ export async function docTypeId(db: Db, table: string): Promise<number> {
 
 /** Active units, and the ones a stored document names whatever their status. */
 export async function unitOptions(keep: number[] = [], db: Db = prisma): Promise<Place[]> {
-  const rows = await db.refUnit.findMany({
+  const rows = await db.connectRefUnit.findMany({
     where: { OR: [{ status: "Active" }, ...(keep.length ? [{ id: { in: keep } }] : [])] },
     orderBy: { unit_label: "asc" },
   });
@@ -203,7 +202,7 @@ export async function postToErp(
   for (const m of p.moves) perItem.set(m.itemId, (perItem.get(m.itemId) ?? 0) + m.amount);
   // An item whose value did not change still needs its WIP account (R16).
   if (!perItem.size && !charged.length && !p.scrap) return { journalId: null, lines: [] };
-  const codes = new Map((await tx.mItem.findMany({ where: { id: { in: [...perItem.keys()] } }, select: { id: true, item_code: true } })).map((i) => [i.id, i.item_code]));
+  const codes = new Map((await tx.connectMItem.findMany({ where: { id: { in: [...perItem.keys()] } }, select: { id: true, item_code: true } })).map((i) => [i.id, i.item_code]));
   return deliverPosted(
     tx,
     {
@@ -236,7 +235,7 @@ export async function refusable<T>(run: () => Promise<T>): Promise<T | { ok: fal
     return await run();
   } catch (e) {
     if (e instanceof Refused) return { ok: false, errors: e.errors };
-    if (e instanceof PeriodLockRefusal || e instanceof PeriodShut) return { ok: false, errors: { _form: e.message } };
+    if (e instanceof ProductionPeriodShut) return { ok: false, errors: { _form: e.message } };
     if (e instanceof InventoryRefusal || e instanceof ProductionRefusal || e instanceof HandoverRefusal) return { ok: false, errors: { _form: `Belum bisa diposting: ${e.message}` } };
     // A dry run reached the end of the posting: its journal, with every write rolled back (P103).
     if (e instanceof PostingDryRun) return { ok: true, journal: e.lines } as T;

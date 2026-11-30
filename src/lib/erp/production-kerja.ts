@@ -2,7 +2,7 @@ import "server-only";
 
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
-import { holdPostingPeriod } from "./fiscal";
+import { holdProductionPeriod } from "./production-period";
 import { DAY, Refused, asDate, docTypeId, isoDay, postToErp, nextDailyNumber, refusable, text, unitSeries, type ValueMove } from "./production-doc";
 import { type CostCharge, availableBuckets, bucketsByIds, gramsOf, lockRateVersion, moveKerja, chargeUnit, trackingsByIds, unitStepsOf, type BucketView } from "./production-ledger";
 
@@ -29,7 +29,7 @@ type CloseResult = { ok: true; lines: number; cost: number } | { ok: false; erro
 async function check(db: Db, input: KerjaInput) {
   const errors: Record<string, string> = {};
   const unitId = Number(input.unit_id) || null;
-  const unit = unitId ? await db.refUnit.findUnique({ where: { id: unitId } }) : null;
+  const unit = unitId ? await db.connectRefUnit.findUnique({ where: { id: unitId } }) : null;
   const step = unit ? (await unitStepsOf(db, unit.id)).find((s) => s.process === "Kerja") : undefined;
   if (!unit) errors.unit_id = "Pilih Unit.";
   else if (!step) errors.unit_id = `${unit.unit_label} tidak punya proses Kerja.`;
@@ -95,7 +95,7 @@ export async function startKerja(input: KerjaInput, actorId: number): Promise<Ke
   if (!first.ok) return first;
   return refusable(async () =>
     prisma.$transaction(async (tx) => {
-      await holdPostingPeriod(tx, input.kerja_date);
+      await holdProductionPeriod(tx, input.kerja_date);
       const c = await check(tx, input);
       if (!c.ok) throw new Refused(c.errors);
       const no = await nextNo(tx, unitSeries("KJ", c.unit.unit_label, c.date));
@@ -154,7 +154,7 @@ export async function closeKerja(bucketIds: number[], how: "finish" | "cancel", 
   if (!DAY.test(date)) return { ok: false, errors: { _form: "Isi tanggal." } };
   return refusable(async () =>
     prisma.$transaction(async (tx) => {
-      await holdPostingPeriod(tx, date);
+      await holdProductionPeriod(tx, date);
       const lines = await openLines(tx, bucketIds);
       const found = new Set(lines.map((l) => l.work_bucket_id));
       if (bucketIds.some((id) => !found.has(id))) throw new Refused({ _form: "Sebagian Job tidak lagi Sedang Dikerjakan. Muat ulang." });
@@ -303,7 +303,7 @@ export type KerjaOptions = { unit: { id: number; label: string; name: string }; 
 
 /** What waits at a Unit's Kerja step, and who may work it: the Mulai form. */
 export async function kerjaOptions(unitId: number): Promise<KerjaOptions | null> {
-  const unit = await prisma.refUnit.findUnique({ where: { id: unitId }, select: { id: true, unit_label: true, unit_name: true } });
+  const unit = await prisma.connectRefUnit.findUnique({ where: { id: unitId }, select: { id: true, unit_label: true, unit_name: true } });
   if (!unit) return null;
   const step = (await unitStepsOf(prisma, unitId)).find((s) => s.process === "Kerja");
   if (!step) return null;

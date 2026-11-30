@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { Prisma } from "@/generated/prisma/client";
 import { dailySeries, nextDailyNumber } from "./document-number";
 import { claimDocumentNumber } from "./number-counter";
-import { costedPeriodRefusal } from "./period-lock";
+import { productionCostedRefusal } from "./production-period";
 import type { HandoverCost } from "./handover";
 
 /**
@@ -62,7 +62,7 @@ const iso = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 // ------------------------------------------------------------- masters
 
 async function productionItem(tx: Tx, itemId: number) {
-  const item = await tx.mItem.findUnique({
+  const item = await tx.connectMItem.findUnique({
     where: { id: itemId },
     select: { item_label: true, item_type: true, track_stock: true, has_expiry: true, base_uom_id: true },
   });
@@ -74,7 +74,7 @@ async function productionItem(tx: Tx, itemId: number) {
 }
 
 async function activeUnit(tx: Tx, id: number) {
-  const ws = await tx.refUnit.findUnique({ where: { id }, select: { unit_label: true, status: true } });
+  const ws = await tx.connectRefUnit.findUnique({ where: { id }, select: { unit_label: true, status: true } });
   if (!ws) throw new ProductionRefusal("Unit tidak ditemukan.");
   if (ws.status !== "Active") throw new ProductionRefusal(`Unit ${ws.unit_label} nonaktif.`);
   return ws;
@@ -93,7 +93,7 @@ export async function unitStepsOf(db: Db, unitId: number): Promise<UnitStep[]> {
   if (!byUnit) stepCache.set(db, (byUnit = new Map()));
   let steps = byUnit.get(unitId);
   if (!steps) {
-    steps = await db.refUnitStep.findMany({ where: { unit_id: unitId }, orderBy: { seq: "asc" }, select: { id: true, seq: true, process: true } });
+    steps = await db.connectRefUnitStep.findMany({ where: { unit_id: unitId }, orderBy: { seq: "asc" }, select: { id: true, seq: true, process: true } });
     byUnit.set(unitId, steps);
   }
   return steps;
@@ -103,7 +103,7 @@ export async function unitStepsOf(db: Db, unitId: number): Promise<UnitStep[]> {
 export async function stepOfProcess(db: Db, unitId: number, process: UnitStep["process"]): Promise<UnitStep> {
   const step = (await unitStepsOf(db, unitId)).find((s) => s.process === process);
   if (!step) {
-    const unit = await db.refUnit.findUnique({ where: { id: unitId }, select: { unit_label: true } });
+    const unit = await db.connectRefUnit.findUnique({ where: { id: unitId }, select: { unit_label: true } });
     throw new ProductionRefusal(`Unit ${unit?.unit_label ?? ""} tidak punya proses ${process}.`);
   }
   return step;
@@ -112,7 +112,7 @@ export async function stepOfProcess(db: Db, unitId: number, process: UnitStep["p
 async function firstStep(tx: Tx, unitId: number): Promise<UnitStep> {
   const first = (await unitStepsOf(tx, unitId))[0];
   if (!first) {
-    const unit = await tx.refUnit.findUnique({ where: { id: unitId }, select: { unit_label: true } });
+    const unit = await tx.connectRefUnit.findUnique({ where: { id: unitId }, select: { unit_label: true } });
     throw new ProductionRefusal(`Unit ${unit?.unit_label ?? ""} belum punya proses. Isi tab Proses di Master › Unit.`);
   }
   return first;
@@ -120,7 +120,7 @@ async function firstStep(tx: Tx, unitId: number): Promise<UnitStep> {
 
 /** Where goods go when a step is done: the next Persiapan, or after the last QC Check where the Unit has QC, else Stand By (T4, P281). */
 export async function destinationAfter(tx: Tx, stepId: number): Promise<{ stage: "Preparation" | "QcCheck" | "StandBy"; stepId: number | null }> {
-  const step = await tx.refUnitStep.findUniqueOrThrow({ where: { id: stepId }, select: { unit_id: true, seq: true, unit: { select: { has_qc: true } } } });
+  const step = await tx.connectRefUnitStep.findUniqueOrThrow({ where: { id: stepId }, select: { unit_id: true, seq: true, unit: { select: { has_qc: true } } } });
   const next = (await unitStepsOf(tx, step.unit_id)).find((s) => s.seq > step.seq);
   if (next) return { stage: "Preparation", stepId: next.id };
   return { stage: step.unit.has_qc ? "QcCheck" : "StandBy", stepId: null };
@@ -128,7 +128,7 @@ export async function destinationAfter(tx: Tx, stepId: number): Promise<{ stage:
 
 /** Whether a step is its Unit’s last: the one that charges the Unit rate (P281). */
 export async function isLastStep(db: Db, stepId: number): Promise<boolean> {
-  const step = await db.refUnitStep.findUniqueOrThrow({ where: { id: stepId }, select: { unit_id: true, seq: true } });
+  const step = await db.connectRefUnitStep.findUniqueOrThrow({ where: { id: stepId }, select: { unit_id: true, seq: true } });
   return !(await unitStepsOf(db, step.unit_id)).some((s) => s.seq > step.seq);
 }
 
@@ -239,7 +239,7 @@ function postingOf(tx: Tx) {
 function costedRefusal(tx: Tx, date: Date): Promise<string | null> {
   const periods = postingOf(tx).periods;
   const key = date.toISOString().slice(0, 10);
-  if (!periods.has(key)) periods.set(key, costedPeriodRefusal(date, tx));
+  if (!periods.has(key)) periods.set(key, productionCostedRefusal(tx, date));
   return periods.get(key)!;
 }
 
@@ -292,7 +292,7 @@ async function takeLocked(tx: Tx, b: Bucket, qty: Dec, movement: Movement, date:
   if (qty.decimalPlaces() > 6) throw new ProductionRefusal("Jumlah paling banyak 6 angka desimal.");
   if (b.qty.lt(qty)) {
     const lot = await tx.prdTracking.findUnique({ where: { id: b.lotId }, select: { tracking_no: true, item: { select: { item_label: true } } } });
-    const ws = await tx.refUnit.findUnique({ where: { id: b.unitId }, select: { unit_label: true } });
+    const ws = await tx.connectRefUnit.findUnique({ where: { id: b.unitId }, select: { unit_label: true } });
     throw new ProductionRefusal(
       `Saldo produksi ${lot?.item.item_label ?? ""} No. Stok ${lot?.tracking_no ?? ""} di ${ws?.unit_label ?? ""} tidak cukup: tersedia ${qtyText(b.qty)}, diminta ${qtyText(qty)}.`
     );
@@ -562,7 +562,7 @@ export async function linkTracking(
  * an item with neither is refused rather than costed as 0.
  */
 export async function gramsOf(tx: Tx, b: { lotId: number; itemId: number; qty: number | string | Dec }): Promise<Dec> {
-  const item = await tx.mItem.findUniqueOrThrow({ where: { id: b.itemId }, select: { item_label: true, base_uom: { select: { uom_label: true } } } });
+  const item = await tx.connectMItem.findUniqueOrThrow({ where: { id: b.itemId }, select: { item_label: true, base_uom: { select: { uom_label: true } } } });
   if (item.base_uom.uom_label === GRAM_UOM) return new D(b.qty);
   const info = await tx.prdTrackingInfo.findUnique({ where: { tracking_id: b.lotId }, select: { grams: true } });
   if (!info?.grams) throw new ProductionRefusal(`${item.item_label} tidak bersatuan ${GRAM_UOM} dan No. Stok-nya tidak punya gram.`);
@@ -652,7 +652,7 @@ export async function sendInTransit(
 
 /** The one active Standard Cost version, or a refusal: production needs a version to lock (W36). */
 async function activeRateVersion(tx: Tx): Promise<number> {
-  const v = await tx.prdRateVersion.findFirst({ where: { status: "Active" }, select: { id: true } });
+  const v = await tx.connectPrdRateVersion.findFirst({ where: { status: "Active" }, select: { id: true } });
   if (!v) throw new ProductionRefusal("Belum ada Standard Cost aktif. Buat dulu di Master.");
   return v.id;
 }
@@ -670,10 +670,10 @@ export async function formPartai(
   tx: Tx,
   p: { lineId: number; routingId: number; date: Date; source: ProductionSource; actorId: number }
 ): Promise<{ id: number; no: string; rateVersionId: number }> {
-  const line = await tx.prdLine.findUnique({ where: { id: p.lineId }, select: { line_label: true, status: true } });
+  const line = await tx.connectPrdLine.findUnique({ where: { id: p.lineId }, select: { line_label: true, status: true } });
   if (!line) throw new ProductionRefusal("Line tidak ditemukan.");
   if (line.status !== "Active") throw new ProductionRefusal(`Line ${line.line_label} nonaktif.`);
-  const routing = await tx.prdRouting.findUnique({ where: { id: p.routingId }, select: { routing_label: true, line_id: true, status: true } });
+  const routing = await tx.connectPrdRouting.findUnique({ where: { id: p.routingId }, select: { routing_label: true, line_id: true, status: true } });
   if (!routing) throw new ProductionRefusal("Routing tidak ditemukan.");
   if (routing.line_id !== p.lineId) throw new ProductionRefusal(`Routing ${routing.routing_label} bukan milik line ${line.line_label}.`);
   if (routing.status !== "Active") throw new ProductionRefusal(`Routing ${routing.routing_label} nonaktif.`);
@@ -739,7 +739,7 @@ export async function recordTrackingInfo(
   const rateVersionId = i.rateVersionId ?? (await activeRateVersion(tx));
   let routingId = i.routingId;
   if (routingId === undefined) {
-    const segment = await tx.prdRouting.findFirst({ where: { line_id: null, status: "Active" }, select: { id: true } });
+    const segment = await tx.connectPrdRouting.findFirst({ where: { line_id: null, status: "Active" }, select: { id: true } });
     if (!segment) throw new ProductionRefusal("Belum ada routing sebelum partai. Buat dulu di Master.");
     routingId = segment.id;
   }
@@ -773,7 +773,7 @@ export async function chargeUnit(
   const grams = new D(c.grams);
   if (!grams.gt(0)) throw new ProductionRefusal("Gram harus lebih dari 0.");
   if (!(await isLastStep(tx, c.stepId))) return { amount: 0, rate: 0, charge: null };
-  const line = await tx.prdRateVersionLine.findUnique({ where: { version_id_unit_id: { version_id: c.rateVersionId, unit_id: c.unitId } }, select: { rate: true } });
+  const line = await tx.connectPrdRateVersionLine.findUnique({ where: { version_id_unit_id: { version_id: c.rateVersionId, unit_id: c.unitId } }, select: { rate: true } });
   const rate = line ? new D(line.rate) : new D(0);
   const amount = grams.mul(rate).toDecimalPlaces(0, D.ROUND_HALF_UP).toNumber();
   return { amount, rate: rate.toNumber(), charge: { unitId: c.unitId, rateVersionId: c.rateVersionId, lotId: c.lotId, partaiId: c.partaiId ?? null, grams, rate, amount, isRework: c.isRework ?? false } };
@@ -784,8 +784,8 @@ export async function describeCharges(tx: Tx, charges: CostCharge[]): Promise<Ha
   if (!charges.length) return [];
   const ids = <K extends keyof CostCharge>(k: K) => [...new Set(charges.map((c) => c[k]))] as number[];
   const [units, versions, trackings, partais] = await Promise.all([
-    tx.refUnit.findMany({ where: { id: { in: ids("unitId") } }, select: { id: true, unit_label: true } }),
-    tx.prdRateVersion.findMany({ where: { id: { in: ids("rateVersionId") } }, select: { id: true, rate_code: true } }),
+    tx.connectRefUnit.findMany({ where: { id: { in: ids("unitId") } }, select: { id: true, unit_label: true } }),
+    tx.connectPrdRateVersion.findMany({ where: { id: { in: ids("rateVersionId") } }, select: { id: true, rate_code: true } }),
     tx.prdTracking.findMany({ where: { id: { in: ids("lotId") } }, select: { id: true, tracking_no: true } }),
     tx.prdPartai.findMany({ where: { id: { in: ids("partaiId").filter(Boolean) } }, select: { id: true, partai_no: true, line: { select: { line_code: true } } } }),
   ]);
@@ -938,15 +938,15 @@ export async function ratesOfBuckets(rows: { id: number; lotId: number; unitId: 
   const [partais, infos, active] = await Promise.all([
     db.prdPartai.findMany({ where: { id: { in: rows.flatMap((r) => (r.partaiId ? [r.partaiId] : [])) } }, select: { id: true, rate_version_id: true } }),
     db.prdTrackingInfo.findMany({ where: { tracking_id: { in: rows.map((r) => r.lotId) } }, select: { tracking_id: true, rate_version_id: true } }),
-    db.prdRateVersion.findFirst({ where: { status: "Active" }, select: { id: true } }),
+    db.connectPrdRateVersion.findFirst({ where: { status: "Active" }, select: { id: true } }),
   ]);
   const byPartai = new Map(partais.map((p) => [p.id, p.rate_version_id]));
   const byLot = new Map(infos.map((i) => [i.tracking_id, i.rate_version_id]));
   const versionOf = (r: (typeof rows)[number]) => (r.partaiId ? byPartai.get(r.partaiId) : (byLot.get(r.lotId) ?? active?.id)) ?? null;
   const versions = [...new Set(rows.flatMap((r) => versionOf(r) ?? []))];
   const [lines, steps] = await Promise.all([
-    db.prdRateVersionLine.findMany({ where: { version_id: { in: versions } }, select: { version_id: true, unit_id: true, rate: true } }),
-    db.refUnitStep.findMany({ where: { unit_id: { in: [...new Set(rows.map((r) => r.unitId))] } }, select: { id: true, unit_id: true, seq: true } }),
+    db.connectPrdRateVersionLine.findMany({ where: { version_id: { in: versions } }, select: { version_id: true, unit_id: true, rate: true } }),
+    db.connectRefUnitStep.findMany({ where: { unit_id: { in: [...new Set(rows.map((r) => r.unitId))] } }, select: { id: true, unit_id: true, seq: true } }),
   ]);
   const lastSeq = new Map<number, number>();
   for (const s of steps) lastSeq.set(s.unit_id, Math.max(lastSeq.get(s.unit_id) ?? 0, s.seq));
@@ -997,7 +997,7 @@ export async function hasProductionMovement(from: Date, to: Date, db: Db = prism
 
 /** The Pass Through Units before the partai: they carry a result note to Penyebaran (W42). */
 export async function preparationNoteUnits(db: Db = prisma): Promise<Set<number>> {
-  const steps = await db.prdRoutingStep.findMany({
+  const steps = await db.connectPrdRoutingStep.findMany({
     where: { routing: { line_id: null, status: "Active" }, unit: { steps: { some: { process: "Assign" } } } },
     select: { unit_id: true },
   });

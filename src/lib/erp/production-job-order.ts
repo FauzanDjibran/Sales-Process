@@ -2,7 +2,7 @@ import "server-only";
 
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
-import { holdPostingPeriod } from "./fiscal";
+import { holdProductionPeriod } from "./production-period";
 import { DAY, Refused, asDate, docTypeId, fourDecimals, fromUnits, isoDay, postToErp, nextDailyNumber, parseQty, refusable, text, unitSeries, units as scaled, type ValueMove } from "./production-doc";
 import {
   availableBuckets,
@@ -40,7 +40,7 @@ export type JobOrderResult = { ok: true; id: number; no: string } | { ok: false;
 async function check(db: Db, input: JobOrderInput) {
   const errors: Record<string, string> = {};
   const unitId = Number(input.unit_id) || null;
-  const unit = unitId ? await db.refUnit.findUnique({ where: { id: unitId } }) : null;
+  const unit = unitId ? await db.connectRefUnit.findUnique({ where: { id: unitId } }) : null;
   const step = unit ? (await unitStepsOf(db, unit.id)).find((s) => s.process === "JobOrder") : undefined;
   if (!unit) errors.unit_id = "Pilih Unit.";
   else if (!step) errors.unit_id = `${unit.unit_label} tidak punya proses Job Order.`;
@@ -52,7 +52,7 @@ async function check(db: Db, input: JobOrderInput) {
   const buckets = await bucketsByIds(bucketIds, db);
   const targets = new Map(
     (
-      await db.mItem.findMany({
+      await db.connectMItem.findMany({
         where: { id: { in: raw.flatMap((l) => (l.target_item_id ? [Number(l.target_item_id)] : [])) } },
         select: { id: true, item_type: true, status: true, item_label: true, base_uom: { select: { uom_label: true } } },
       })
@@ -107,7 +107,7 @@ export async function postJobOrder(input: JobOrderInput, actorId: number): Promi
   if (!first.ok) return first;
   return refusable(async () =>
     prisma.$transaction(async (tx) => {
-      await holdPostingPeriod(tx, input.doc_date);
+      await holdProductionPeriod(tx, input.doc_date);
       const c = await check(tx, input);
       if (!c.ok) throw new Refused(c.errors);
       const no = await nextNo(tx, unitSeries("JOD", c.unit.unit_label, c.date));
@@ -228,13 +228,13 @@ export type JobOrderOptions = { unit: { id: number; label: string; name: string 
 
 /** What waits at a Unit's Job Order step, and the jenis it may become: the form. */
 export async function jobOrderOptions(unitId: number): Promise<JobOrderOptions | null> {
-  const unit = await prisma.refUnit.findUnique({ where: { id: unitId }, select: { id: true, unit_label: true, unit_name: true } });
+  const unit = await prisma.connectRefUnit.findUnique({ where: { id: unitId }, select: { id: true, unit_label: true, unit_name: true } });
   if (!unit) return null;
   const step = (await unitStepsOf(prisma, unitId)).find((s) => s.process === "JobOrder");
   if (!step) return null;
   const [buckets, targets] = await Promise.all([
     availableBuckets({ unitIds: [unitId], stage: "Preparation" }),
-    prisma.mItem.findMany({ where: { status: "Active", item_type: "Barang", track_stock: true, is_bjl: false, base_uom: { uom_label: GRAM } }, orderBy: { item_label: "asc" }, select: { id: true, item_label: true, item_name: true } }),
+    prisma.connectMItem.findMany({ where: { status: "Active", item_type: "Barang", track_stock: true, is_bjl: false, base_uom: { uom_label: GRAM } }, orderBy: { item_label: "asc" }, select: { id: true, item_label: true, item_name: true } }),
   ]);
   return {
     unit: { id: unit.id, label: unit.unit_label, name: unit.unit_name },

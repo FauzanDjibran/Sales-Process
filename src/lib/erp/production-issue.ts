@@ -2,7 +2,7 @@ import "server-only";
 
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
-import { holdPostingPeriod } from "./fiscal";
+import { holdProductionPeriod } from "./production-period";
 import { HandoverRefusal, deliver, type HandoverMessage } from "./handover";
 import { DAY, Refused, asDate, docTypeId, fourDecimals, fromUnits, isoDay, nextDailyNumber, parseQty, refusable, text, unitSeries, units as scaled } from "./production-doc";
 import { ProductionRefusal, availableBuckets, bucketsByIds, jobsByIds, partaiNosByIds, sendInTransit, takeFromBucket, trackingsByIds, type BucketView } from "./production-ledger";
@@ -48,7 +48,7 @@ type Warehouse = { id: number; code: string; label: string; name: string };
 
 /** Warehouses that take goods from production: active, not the Gudang Transit. */
 async function receivingWarehouses(db: Db): Promise<Warehouse[]> {
-  const rows = await db.refWarehouse.findMany({ where: { status: "Active" }, orderBy: { warehouse_code: "asc" }, select: { id: true, warehouse_code: true, warehouse_label: true, warehouse_name: true } });
+  const rows = await db.connectRefWarehouse.findMany({ where: { status: "Active" }, orderBy: { warehouse_code: "asc" }, select: { id: true, warehouse_code: true, warehouse_label: true, warehouse_name: true } });
   const out: Warehouse[] = [];
   for (const w of rows) if (!(await isTransitWarehouse(w.id, db))) out.push({ id: w.id, code: w.warehouse_code, label: w.warehouse_label, name: w.warehouse_name });
   return out;
@@ -63,7 +63,7 @@ async function check(db: Db, input: ProductionIssueInput) {
   const purpose = issuePurposeOf(input.purpose ?? "finish_goods");
   const errors: Record<string, string> = {};
   const unitId = Number(input.from_unit_id) || null;
-  const unit = unitId ? await db.refUnit.findUnique({ where: { id: unitId } }) : null;
+  const unit = unitId ? await db.connectRefUnit.findUnique({ where: { id: unitId } }) : null;
   if (!unit) errors.from_unit_id = "Pilih Unit asal.";
   else if (unit.status !== "Active") errors.from_unit_id = `Unit ${unit.unit_label} nonaktif.`;
   else if (purpose === "finish_goods" && !endsLine(await routeMap(), unit.id)) errors.from_unit_id = `${unit.unit_label} bukan Unit terakhir routing: kirim lewat Push atau BSTB.`;
@@ -118,7 +118,7 @@ export async function sendProductionIssue(input: ProductionIssueInput, actorId: 
   if (!first.ok) return first;
   return refusable(() =>
     prisma.$transaction(async (tx) => {
-      await holdPostingPeriod(tx, input.issue_date);
+      await holdProductionPeriod(tx, input.issue_date);
       const c = await check(tx, input);
       if (!c.ok) throw new Refused(c.errors);
       const s = unitSeries(PRODUCTION_ISSUE_PURPOSES[c.purpose].prefix, c.unit.unit_label, c.date);
@@ -151,7 +151,7 @@ export async function sendProductionIssue(input: ProductionIssueInput, actorId: 
         });
         made.push({ row, value: moved.value, grams });
       }
-      const codes = new Map((await tx.mItem.findMany({ where: { id: { in: made.map((m) => m.row.bucket.itemId) } }, select: { id: true, item_code: true } })).map((i) => [i.id, i.item_code]));
+      const codes = new Map((await tx.connectMItem.findMany({ where: { id: { in: made.map((m) => m.row.bucket.itemId) } }, select: { id: true, item_code: true } })).map((i) => [i.id, i.item_code]));
       await deliver(
         tx,
         {
@@ -222,7 +222,7 @@ export type ProductionIssueOptions = {
 
 /** The Kirim form: what the Unit may send for this purpose, and the warehouses that take it. */
 export async function productionIssueOptions(unitId: number, purpose: ProductionIssuePurpose = "finish_goods"): Promise<ProductionIssueOptions | null> {
-  const unit = await prisma.refUnit.findUnique({ where: { id: unitId }, select: { id: true, unit_label: true, unit_name: true } });
+  const unit = await prisma.connectRefUnit.findUnique({ where: { id: unitId }, select: { id: true, unit_label: true, unit_name: true } });
   if (!unit) return null;
   const [buckets, map, warehouses] = await Promise.all([availableBuckets({ unitIds: [unitId] }), routeMap(), receivingWarehouses(prisma)]);
   return {

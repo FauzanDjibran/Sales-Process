@@ -3770,6 +3770,8 @@ table connect_ref_unit_step {
   process                     enum('Grading', 'JobOrder', 'Assign', 'Kerja', 'Assembly') [not null]
 
   indexes {
+    (unit_id, seq) [unique]
+    (unit_id, process) [unique]
     unit_id
   }
 }
@@ -3807,6 +3809,8 @@ table connect_prd_routing_step {
   is_skippable                boolean [not null]
 
   indexes {
+    (routing_id, seq) [unique]
+    (routing_id, unit_id) [unique]
     routing_id
     unit_id
   }
@@ -3829,6 +3833,7 @@ table connect_prd_rate_version_line {
   rate                        decimal(18,6) [not null] // per gram
 
   indexes {
+    (version_id, unit_id) [unique]
     version_id
     unit_id
   }
@@ -3861,10 +3866,27 @@ table connect_prd_bom_component {
   sort_order                  int [not null]
 
   indexes {
+    (bom_id, item_id) [unique]
     bom_id
     item_id
   }
 }
+// Fiscal period: copy of acc_fiscal_period, what a production posting may be dated in (P341 step 6)
+table connect_acc_fiscal_period {
+  id                          int [pk, not null] // = acc_fiscal_period.id
+  fiscal_year_id              int [not null] // acc_fiscal_year.id, no FK
+  period_name                 varchar [not null]
+  start_date                  date [not null]
+  end_date                    date [not null]
+  status                      enum('Open', 'Locked', 'Closed') [not null]
+  year_open                   boolean [not null] // the year is Open: neither Draft nor Closed
+  production_costed_at        timestamptz // Penutupan Biaya Produksi (R15)
+
+  indexes {
+    (start_date, end_date)
+  }
+}
+
 // A Stock Issue waiting in Produksi (P341): written by its Kirim, never changed here. A Production
 // Receipt is made from it, whole.
 table connect_log_stock_issue {

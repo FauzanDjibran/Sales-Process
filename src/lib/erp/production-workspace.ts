@@ -69,7 +69,7 @@ export type WorkspaceCards = { units: CardUnit[]; lines: RouteMap["lines"]; tota
 /** Active Units, where each sits, and what each holds per stage and line. `only`: the actor's Units, or null for all (P260). */
 export async function unitCards(only: number[] | null = null): Promise<WorkspaceCards> {
   const [units, totals, map] = await Promise.all([
-    prisma.refUnit.findMany({ where: { status: "Active", ...(only ? { id: { in: only } } : {}) }, orderBy: { unit_code: "asc" }, include: { workstation: true, steps: true } }),
+    prisma.connectRefUnit.findMany({ where: { status: "Active", ...(only ? { id: { in: only } } : {}) }, orderBy: { unit_code: "asc" }, include: { workstation: true, steps: true } }),
     unitStageTotals(),
     routeMap(),
   ]);
@@ -85,7 +85,7 @@ export async function unitCards(only: number[] | null = null): Promise<Workspace
 }
 
 export async function unitByLabel(label: string): Promise<(WorkspaceUnit & ReturnType<typeof placesOf> & { lines: RouteMap["lines"] }) | null> {
-  const u = await prisma.refUnit.findFirst({ where: { unit_label: label }, include: { workstation: true, steps: true } });
+  const u = await prisma.connectRefUnit.findFirst({ where: { unit_label: label }, include: { workstation: true, steps: true } });
   if (!u) return null;
   const map = await routeMap();
   const places = placesOf(map, u.id);
@@ -136,7 +136,7 @@ export async function unitBoard(unitId: number): Promise<BoardRow[]> {
     const s = steps.get(key);
     if (s) nextIds.add(s.unitId);
   }
-  const labels = new Map((await prisma.refUnit.findMany({ where: { id: { in: [...nextIds] } }, select: { id: true, unit_label: true } })).map((u) => [u.id, u.unit_label]));
+  const labels = new Map((await prisma.connectRefUnit.findMany({ where: { id: { in: [...nextIds] } }, select: { id: true, unit_label: true } })).map((u) => [u.id, u.unit_label]));
   const toStock = endsLine(map, unitId);
   return goods.map((b) => {
     const s = steps.get(b.partaiRoutingId ?? 0);

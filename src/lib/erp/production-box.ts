@@ -2,7 +2,7 @@ import "server-only";
 
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
-import { holdPostingPeriod } from "./fiscal";
+import { holdProductionPeriod } from "./production-period";
 import { DAY, Refused, asDate, docTypeId, isoDay, postToErp, nextDailyNumber, refusable, unitSeries, type ValueMove } from "./production-doc";
 import { boxRuleErrors, type BoxRule } from "./production-box-shape";
 import {
@@ -43,7 +43,7 @@ export type BoxResult = { ok: true; id: number; no: string; trackingNo: string }
 export type BomView = BoxRule & { id: number; label: string; itemId: number; itemLabel: string; itemName: string; components: { itemId: number; itemLabel: string; itemName: string; qty: number }[] };
 
 async function activeBoms(db: Db): Promise<BomView[]> {
-  const rows = await db.prdBom.findMany({
+  const rows = await db.connectPrdBom.findMany({
     where: { status: "Active", item: { status: "Active" } },
     orderBy: { bom_label: "asc" },
     include: { item: { select: { item_label: true, item_name: true } }, components: { orderBy: { sort_order: "asc" }, include: { item: { select: { item_label: true, item_name: true } } } } },
@@ -65,7 +65,7 @@ async function activeBoms(db: Db): Promise<BomView[]> {
 async function check(db: Db, input: BoxInput) {
   const errors: Record<string, string> = {};
   const unitId = Number(input.unit_id) || null;
-  const unit = unitId ? await db.refUnit.findUnique({ where: { id: unitId } }) : null;
+  const unit = unitId ? await db.connectRefUnit.findUnique({ where: { id: unitId } }) : null;
   const step = unit ? (await unitStepsOf(db, unit.id)).find((s) => s.process === "Assembly") : undefined;
   if (!unit) errors.unit_id = "Pilih Unit.";
   else if (!step) errors.unit_id = `${unit.unit_label} tidak merakit kotak.`;
@@ -125,7 +125,7 @@ export async function closeBox(input: BoxInput, actorId: number): Promise<BoxRes
   if (!first.ok) return first;
   return refusable(async () =>
     prisma.$transaction(async (tx) => {
-      await holdPostingPeriod(tx, input.box_date);
+      await holdProductionPeriod(tx, input.box_date);
       const c = await check(tx, input);
       if (!c.ok) throw new Refused(c.errors);
       const no = await nextNo(tx, unitSeries("ASM", c.unit.unit_label, c.date));
@@ -213,7 +213,7 @@ export async function getBox(id: number): Promise<BoxView | null> {
   const [lots, partais, items] = await Promise.all([
     trackingsByIds(b.pieceRows.map((p) => p.tracking_id)),
     partaiNosByIds(b.pieceRows.flatMap((p) => (p.partai_id ? [p.partai_id] : []))),
-    prisma.mItem.findMany({ where: { id: { in: b.components.map((c) => c.item_id) } }, select: { id: true, item_label: true, item_name: true } }),
+    prisma.connectMItem.findMany({ where: { id: { in: b.components.map((c) => c.item_id) } }, select: { id: true, item_label: true, item_name: true } }),
   ]);
   const partai = partais;
   const item = new Map(items.map((i) => [i.id, i]));
@@ -240,7 +240,7 @@ export type BoxOptions = {
 
 /** What the Kotak form works from: the Unit's pieces in Persiapan, the active BoMs and the bahan penolong held. */
 export async function boxOptions(unitId: number): Promise<BoxOptions | null> {
-  const unit = await prisma.refUnit.findUnique({ where: { id: unitId }, select: { id: true, unit_label: true, unit_name: true } });
+  const unit = await prisma.connectRefUnit.findUnique({ where: { id: unitId }, select: { id: true, unit_label: true, unit_name: true } });
   if (!unit) return null;
   const step = (await unitStepsOf(prisma, unitId)).find((s) => s.process === "Assembly");
   if (!step) return null;

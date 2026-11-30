@@ -1325,6 +1325,15 @@ export const CHECKS: Check[] = [
   },
   {
     area: "connect",
+    name: "Produksi's copy of the fiscal periods equals the ERP's, the year's state included (P341 step 6)",
+    sql: `(SELECT p.id FROM acc_fiscal_period p JOIN acc_fiscal_year y ON y.id = p.fiscal_year_id
+           LEFT JOIN connect_acc_fiscal_period c ON c.id = p.id
+           WHERE c.id IS NULL OR c.status <> p.status OR c.start_date <> p.start_date OR c.end_date <> p.end_date
+              OR c.year_open <> (y.status = 'Open') OR c.production_costed_at IS DISTINCT FROM p.production_costed_at)
+          UNION ALL (SELECT c.id FROM connect_acc_fiscal_period c WHERE NOT EXISTS (SELECT 1 FROM acc_fiscal_period p WHERE p.id = c.id))`,
+  },
+  {
+    area: "connect",
     name: "every connect_ copy equals its ERP master, row for row (P341)",
     sql: `(SELECT 'ref_uom' AS master, id FROM ((SELECT "id", "uom_code", "uom_label", "uom_name", "status" FROM ref_uom EXCEPT SELECT "id", "uom_code", "uom_label", "uom_name", "status" FROM connect_ref_uom)
                  UNION ALL (SELECT "id", "uom_code", "uom_label", "uom_name", "status" FROM connect_ref_uom EXCEPT SELECT "id", "uom_code", "uom_label", "uom_name", "status" FROM ref_uom)) d)
