@@ -23,6 +23,8 @@ Dua draf yang belum di-commit juga sudah dipindah dan belum didaftar: `penjualan
 | [UI-UX-Evaluasi-ERP.md](umum/UI-UX-Evaluasi-ERP.md) | Temuan evaluasi UI/UX |
 | [Database-Viewer-Plan.md](umum/Database-Viewer-Plan.md) | Aplikasi Database |
 | [Value-Naming-Plan.md](umum/Value-Naming-Plan.md) | Penyeragaman nama kolom nilai |
+| [Connector-Plan.md](umum/Connector-Plan.md) | Tabel `connect_` ERP ↔ Produksi (P341) |
+| [DB-Consistency-Review.md](umum/DB-Consistency-Review.md) | Review konsistensi nama dan struktur DB |
 
 ## Penjualan
 
