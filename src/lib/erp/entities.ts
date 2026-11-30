@@ -345,6 +345,31 @@ export const YEAR_OPTIONS: string[] = Array.from({ length: 11 }, (_, i) =>
   String(new Date().getUTCFullYear() - 5 + i)
 );
 
+/** A view-only copy in Produksi of an ERP master (P341 C-7): label and name first, then its own fields, then status. */
+function connectMaster(e: {
+  key: string; slug: string; name: string; icon: IconName; code: string;
+  label: [string, string]; title: [string, string]; fields?: Field[]; columns?: Column[];
+}): Entity {
+  return {
+    key: e.key, slug: e.slug, module: "production", name: e.name, icon: e.icon,
+    desc: `Salinan ${e.name} dari ERP, hanya untuk dilihat. Dikelola di ERP.`,
+    codeField: e.code, codePrefix: e.code.replace(/_code$/, ""), labelField: e.label[0], nameField: e.title[0],
+    statusModel: { ...ACTIVE_STATUS, toggle: false },
+    fields: [
+      { name: e.label[0], label: e.label[1], type: "text", ident: true },
+      { name: e.title[0], label: e.title[1], type: "text" },
+      ...(e.fields ?? []),
+      STATUS_FIELD,
+    ],
+    columns: [
+      { field: e.label[0], label: e.label[1], isLabel: true, width: "130px", filter: "text" },
+      { field: e.title[0], label: e.title[1], primary: true, filter: "text" },
+      ...(e.columns ?? []),
+      { field: "status", label: "Status", isStatus: true, width: "120px", filter: "enum" },
+    ],
+  };
+}
+
 export const ENTITIES: Entity[] = [
   {
     key: "m_partner",
@@ -1917,10 +1942,61 @@ export const ENTITIES: Entity[] = [
       { field: "status", label: "Status", isStatus: true, width: "118px", filter: "enum" },
     ],
   },
+  // ---------------------------------------------------------------- Master ERP in Produksi (P341 C-7)
+  // The connect_ copies of the ERP masters: shown, never saved here. Each is kept by
+  // its ERP menu; the permission rows give view only, so no form offers Buat or Ubah.
+  connectMaster({
+    key: "connect_m_item", slug: "item", name: "Item", icon: "box", code: "item_code", label: ["item_label", "Label"], title: ["item_name", "Nama Item"],
+    fields: [
+      { name: "item_type", label: "Tipe Item", type: "select", options: ["Barang", "Jasa"] },
+      { name: "base_uom_id", label: "Satuan Dasar", type: "ref", ref: "connect_ref_uom" },
+      { name: "track_stock", label: "Kelola Stok", type: "bool", span: 4, caption: "Kelola Stok" },
+      { name: "has_expiry", label: "Kadaluarsa", type: "bool", span: 4, caption: "Memiliki Kadaluarsa" },
+      { name: "is_bjl", label: "BJL", type: "bool", span: 4, caption: "BJL", captionDetail: "selalu bernilai 0, tetap dihitung gram dan jumlahnya" },
+    ],
+    columns: [
+      { field: "item_type", label: "Tipe", width: "100px", filter: "enum" },
+      { field: "base_uom_id", label: "Satuan", isRef: true, width: "110px" },
+    ],
+  }),
+  connectMaster({ key: "connect_ref_uom", slug: "uom", name: "Satuan", icon: "tags", code: "uom_code", label: ["uom_label", "Label"], title: ["uom_name", "Nama Satuan"] }),
+  connectMaster({ key: "connect_ref_warehouse", slug: "warehouse", name: "Gudang", icon: "layers", code: "warehouse_code", label: ["warehouse_label", "Label"], title: ["warehouse_name", "Nama Gudang"] }),
+  connectMaster({ key: "connect_ref_workstation", slug: "workstation", name: "Workstation", icon: "layers", code: "workstation_code", label: ["workstation_label", "Label"], title: ["workstation_name", "Nama Workstation"] }),
+  connectMaster({
+    key: "connect_ref_unit", slug: "unit", name: "Unit", icon: "gear", code: "unit_code", label: ["unit_label", "Kode Unit"], title: ["unit_name", "Nama Unit"],
+    fields: [
+      { name: "workstation_id", label: "Workstation", type: "ref", ref: "connect_ref_workstation", span: 4 },
+      { name: "allow_reproses", label: "Reproses", type: "bool", span: 4, caption: "Boleh Reproses" },
+      { name: "has_qc", label: "QC", type: "bool", span: 4, caption: "Ada QC Check" },
+    ],
+    columns: [{ field: "workstation_id", label: "Workstation", isRef: true, width: "200px", filter: "ref", toolbarFilter: true }],
+  }),
+  connectMaster({ key: "connect_prd_line", slug: "line", name: "Line Produksi", icon: "tree", code: "line_code", label: ["line_label", "Label"], title: ["line_name", "Nama Line"] }),
+  connectMaster({
+    key: "connect_prd_routing", slug: "routing", name: "Routing", icon: "tree", code: "routing_code", label: ["routing_label", "Label"], title: ["routing_name", "Nama Routing"],
+    fields: [{ name: "line_id", label: "Line Produksi", type: "ref", ref: "connect_prd_line", help: "kosong = segmen sebelum partai" }],
+    columns: [{ field: "line_id", label: "Line", isRef: true, width: "200px", filter: "ref", toolbarFilter: true }],
+  }),
+  connectMaster({ key: "connect_prd_rate_version", slug: "standard-cost", name: "Standard Cost", icon: "calc", code: "rate_code", label: ["rate_label", "Label"], title: ["rate_name", "Nama Versi"] }),
+  connectMaster({
+    key: "connect_prd_bom", slug: "bom-packing", name: "BoM Packing", icon: "box", code: "bom_code", label: ["bom_label", "Label"], title: ["bom_name", "Nama Versi"],
+    fields: [
+      { name: "item_id", label: "Nama Jual", type: "ref", ref: "connect_m_item", span: 6 },
+      { name: "target_grams", label: "Gram per Kotak", type: "number", span: 3 },
+      { name: "tolerance_grams", label: "Toleransi", type: "number", span: 3, help: "± gram" },
+      { name: "min_pieces", label: "Keping Minimal", type: "number", span: 3 },
+      { name: "max_pieces", label: "Keping Maksimal", type: "number", span: 3 },
+    ],
+    columns: [
+      { field: "item_id", label: "Nama Jual", isRef: true, width: "240px" },
+      { field: "target_grams", label: "Gram", numeric: true, width: "90px" },
+    ],
+  }),
 ];
 
-export function entityBySlug(slug: string): Entity | undefined {
-  return ENTITIES.find((e) => e.slug === slug);
+/** A slug is unique within a module; Master ERP in Produksi repeats the ERP masters' (P341). Without a module, the ERP's own comes first. */
+export function entityBySlug(slug: string, module?: string): Entity | undefined {
+  return ENTITIES.find((e) => e.slug === slug && (!module || e.module === module));
 }
 
 export function entityByKey(key: string): Entity | undefined {

@@ -7,7 +7,7 @@ import { compareCodes } from "./account-code";
 import { isBaseCurrency } from "./currency";
 import { cashBankBalanceMap } from "./cash-bank";
 import { journalLineCountForAccount } from "./journal";
-import { type Entity, type Field, entityBySlug } from "./entities";
+import { type Entity, type Field, entityByKey, entityBySlug } from "./entities";
 import { routingFacts, unitCountsByWorkstation, unitRoutingOrder } from "./production-master";
 import { STEP_PROCESS_LABEL } from "./production-master-shape";
 
@@ -45,6 +45,15 @@ const DELEGATES = {
   acc_account: (db: Client) => db.accAccount,
   acc_account_subcategory: (db: Client) => db.accAccountSubcategory,
   acc_fiscal_year: (db: Client) => db.accFiscalYear,
+  connect_m_item: (db: Client) => db.connectMItem,
+  connect_ref_uom: (db: Client) => db.connectRefUom,
+  connect_ref_warehouse: (db: Client) => db.connectRefWarehouse,
+  connect_ref_workstation: (db: Client) => db.connectRefWorkstation,
+  connect_ref_unit: (db: Client) => db.connectRefUnit,
+  connect_prd_line: (db: Client) => db.connectPrdLine,
+  connect_prd_routing: (db: Client) => db.connectPrdRouting,
+  connect_prd_rate_version: (db: Client) => db.connectPrdRateVersion,
+  connect_prd_bom: (db: Client) => db.connectPrdBom,
 } as const;
 
 export type EntityKey = keyof typeof DELEGATES;
@@ -268,8 +277,13 @@ export async function optionsFor(
       const rows = await prisma.mItem.findMany({ where: { item_type: "Barang", track_stock: true }, orderBy: { item_label: "asc" } });
       return rows.map((r) => ({ id: r.id, label: r.item_label, name: r.item_name, active: r.status === "Active" }));
     }
-    default:
-      return [];
+    default: {
+      // A Master ERP copy (P341) names its options as its entity does.
+      const e = entityByKey(target);
+      if (!e?.key.startsWith("connect_") || !e.labelField || !e.nameField) return [];
+      const rows: Row[] = await delegate(target).findMany({ orderBy: { [e.labelField]: "asc" } });
+      return rows.map((r) => ({ id: r.id, label: String(r[e.labelField!]), name: String(r[e.nameField!]), active: r.status === "Active" }));
+    }
   }
 }
 

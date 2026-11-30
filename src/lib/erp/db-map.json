@@ -81,6 +81,11 @@
    "app": "erp"
   },
   {
+   "key": "production-konektor-dari-erp",
+   "name": "Konektor dari ERP",
+   "app": "production"
+  },
+  {
    "key": "production-master",
    "name": "Master",
    "app": "production"
@@ -236,6 +241,19 @@
   "acc_cost_type": "erp-costing-produksi",
   "prd_cost_bill": "erp-costing-produksi",
   "prd_cost_bill_line": "erp-costing-produksi",
+  "connect_ref_uom": "production-konektor-dari-erp",
+  "connect_m_item": "production-konektor-dari-erp",
+  "connect_ref_warehouse": "production-konektor-dari-erp",
+  "connect_ref_workstation": "production-konektor-dari-erp",
+  "connect_ref_unit": "production-konektor-dari-erp",
+  "connect_ref_unit_step": "production-konektor-dari-erp",
+  "connect_prd_line": "production-konektor-dari-erp",
+  "connect_prd_routing": "production-konektor-dari-erp",
+  "connect_prd_routing_step": "production-konektor-dari-erp",
+  "connect_prd_rate_version": "production-konektor-dari-erp",
+  "connect_prd_rate_version_line": "production-konektor-dari-erp",
+  "connect_prd_bom": "production-konektor-dari-erp",
+  "connect_prd_bom_component": "production-konektor-dari-erp",
   "m_employee": "production-master",
   "prd_user_unit": "production-master",
   "prd_partai": "production-identitas",
@@ -580,6 +598,10 @@
     "acc_fiscal_period_lock",
     "acc_fiscal_year",
     "acc_item_category_account",
+    "connect_prd_line",
+    "connect_ref_unit",
+    "connect_ref_unit_step",
+    "connect_ref_uom",
     "log_stock_tracking",
     "m_employee",
     "m_item",
@@ -634,6 +656,8 @@
     "acc_fiscal_period_lock",
     "acc_fiscal_year",
     "acc_item_category_account",
+    "connect_prd_line",
+    "connect_ref_unit",
     "m_employee",
     "m_item",
     "prd_job",
@@ -678,6 +702,8 @@
     "acc_fiscal_period_lock",
     "acc_fiscal_year",
     "acc_item_category_account",
+    "connect_prd_line",
+    "connect_ref_unit",
     "log_stock_tracking",
     "m_employee",
     "m_item",
@@ -724,6 +750,9 @@
     "acc_fiscal_period_lock",
     "acc_fiscal_year",
     "acc_item_category_account",
+    "connect_m_item",
+    "connect_prd_line",
+    "connect_ref_unit",
     "m_item",
     "prd_line",
     "prd_partai",
@@ -765,6 +794,7 @@
     "acc_fiscal_period_lock",
     "acc_fiscal_year",
     "acc_item_category_account",
+    "connect_prd_line",
     "m_item",
     "prd_bom",
     "prd_bom_component",
@@ -799,6 +829,7 @@
     "acc_fiscal_closing",
     "acc_fiscal_period",
     "acc_fiscal_year",
+    "connect_ref_unit",
     "log_stock_tracking",
     "m_employee",
     "m_item",
@@ -825,6 +856,7 @@
     "acc_fiscal_closing",
     "acc_fiscal_period",
     "acc_fiscal_year",
+    "connect_ref_unit",
     "log_stock_tracking",
     "m_item",
     "prd_user_unit",
@@ -852,6 +884,7 @@
     "acc_fiscal_closing",
     "acc_fiscal_period",
     "acc_fiscal_year",
+    "connect_ref_unit",
     "log_stock_tracking",
     "m_item",
     "prd_issue_line",
@@ -879,6 +912,8 @@
     "acc_fiscal_closing",
     "acc_fiscal_period",
     "acc_fiscal_year",
+    "connect_prd_line",
+    "connect_ref_unit",
     "log_stock_tracking",
     "m_item",
     "prd_line",
@@ -911,6 +946,7 @@
     "acc_fiscal_closing",
     "acc_fiscal_period",
     "acc_fiscal_year",
+    "connect_ref_unit",
     "log_stock_tracking",
     "m_item",
     "prd_job",
@@ -930,8 +966,10 @@
    "main": null,
    "w": [],
    "r": [
+    "connect_m_item",
+    "connect_ref_unit",
+    "connect_ref_unit_step",
     "log_stock_tracking",
-    "m_item",
     "prd_balance",
     "prd_issue",
     "prd_job",
@@ -942,7 +980,6 @@
     "prd_routing_step",
     "prd_transfer",
     "ref_unit",
-    "ref_unit_step",
     "sys_doc_type"
    ]
   },
@@ -950,6 +987,8 @@
    "main": null,
    "w": [],
    "r": [
+    "connect_ref_unit",
+    "connect_ref_unit_step",
     "log_stock_tracking",
     "m_item",
     "m_partner",
@@ -970,6 +1009,8 @@
    "main": null,
    "w": [],
    "r": [
+    "connect_ref_unit",
+    "connect_ref_unit_step",
     "log_delivery_note",
     "log_delivery_note_line",
     "log_delivery_note_tracking",
@@ -979,8 +1020,6 @@
     "m_partner",
     "prd_balance",
     "prd_tracking_link",
-    "ref_unit",
-    "ref_unit_step",
     "ref_uom",
     "ref_warehouse",
     "ref_warehouse_location",
@@ -994,6 +1033,90 @@
     "m_employee"
    ],
    "r": []
+  },
+  "connect_m_item": {
+   "main": "connect_m_item",
+   "w": [
+    "audit_log",
+    "connect_m_item"
+   ],
+   "r": [
+    "connect_ref_uom"
+   ]
+  },
+  "connect_ref_uom": {
+   "main": "connect_ref_uom",
+   "w": [
+    "audit_log",
+    "connect_ref_uom"
+   ],
+   "r": []
+  },
+  "connect_ref_warehouse": {
+   "main": "connect_ref_warehouse",
+   "w": [
+    "audit_log",
+    "connect_ref_warehouse"
+   ],
+   "r": []
+  },
+  "connect_ref_workstation": {
+   "main": "connect_ref_workstation",
+   "w": [
+    "audit_log",
+    "connect_ref_workstation"
+   ],
+   "r": []
+  },
+  "connect_ref_unit": {
+   "main": "connect_ref_unit",
+   "w": [
+    "audit_log",
+    "connect_ref_unit",
+    "connect_ref_unit_step"
+   ],
+   "r": [
+    "connect_ref_workstation"
+   ]
+  },
+  "connect_prd_line": {
+   "main": "connect_prd_line",
+   "w": [
+    "audit_log",
+    "connect_prd_line"
+   ],
+   "r": []
+  },
+  "connect_prd_routing": {
+   "main": "connect_prd_routing",
+   "w": [
+    "audit_log",
+    "connect_prd_routing",
+    "connect_prd_routing_step"
+   ],
+   "r": [
+    "connect_prd_line"
+   ]
+  },
+  "connect_prd_rate_version": {
+   "main": "connect_prd_rate_version",
+   "w": [
+    "audit_log",
+    "connect_prd_rate_version",
+    "connect_prd_rate_version_line"
+   ],
+   "r": []
+  },
+  "connect_prd_bom": {
+   "main": "connect_prd_bom",
+   "w": [
+    "audit_log",
+    "connect_prd_bom",
+    "connect_prd_bom_component"
+   ],
+   "r": [
+    "connect_m_item"
+   ]
   },
   "log_receipt_note": {
    "main": "log_receipt_note",

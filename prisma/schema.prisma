@@ -557,7 +557,6 @@ model RefUom {
   customer_order_lines SalCustomerOrderLine[]
   delivery_note_lines  LogDeliveryNoteLine[]
   sales_return_lines   SalReturnLine[]
-  prd_balances         PrdBalance[]           @relation("PrdBalanceUom")
 
   purchase_request_lines  PurRequestLine[]           @relation("PurRequestLineUom")
   purchase_order_lines    PurOrderLine[]             @relation("PurOrderLineUom")
@@ -672,18 +671,11 @@ model MItem {
   delivery_note_lines          LogDeliveryNoteLine[]
   credit_note_lines            FinArCreditNoteLine[]         @relation("CreditNoteLineItem")
   sales_return_lines           SalReturnLine[]
-  prd_balances                 PrdBalance[]                  @relation("PrdBalanceItem")
   stock_issue_lines            LogStockIssueLine[]
   stock_receipt_lines          LogStockReceiptLine[]
   stock_receipt_inbox_lines    LogStockReceiptInboxLine[]
-  prd_receipt_lines            PrdReceiptLine[]
-  prd_issue_lines              PrdIssueLine[]
-  prd_ledger                   PrdLedger[]                   @relation("PrdLedgerItem")
-  grading_outputs              PrdGradingOutput[]
-  job_order_targets            PrdJobOrderLine[]
   boms                         PrdBom[]                      @relation("PrdBomItem")
   bom_components               PrdBomComponent[]             @relation("PrdBomComponentItem")
-  boxes                        PrdBox[]                      @relation("PrdBoxItem")
   stock_transfer_lines         LogStockTransferLine[]
   stock_transfer_receipt_lines LogStockTransferReceiptLine[]
   stock_adjustment_lines       LogStockAdjustmentLine[]
@@ -943,27 +935,13 @@ model RefUnit {
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
   workstation           RefWorkstation?        @relation(fields: [workstation_id], references: [id])
-  prd_balances          PrdBalance[]           @relation("PrdBalanceUnit")
-  gradings              PrdGrading[]
-  works                 PrdWork[]
-  qc_checks             PrdQcCheck[]
   stock_issues          LogStockIssue[]
   stock_receipts        LogStockReceipt[]
   stock_receipt_inboxes LogStockReceiptInbox[]
-  prd_receipts          PrdReceipt[]
-  prd_issues            PrdIssue[]
-  prd_ledger            PrdLedger[]            @relation("PrdLedgerUnit")
   routing_steps         PrdRoutingStep[]
-  user_units            PrdUserUnit[]
   steps                 RefUnitStep[]
-  transfers_out         PrdTransfer[]          @relation("PrdTransferFrom")
-  transfers_in          PrdTransfer[]          @relation("PrdTransferTo")
-  jobs                  PrdJob[]
   cost_entries          PrdCostEntry[]
   rate_lines            PrdRateVersionLine[]
-  kerjas                PrdKerja[]
-  job_orders            PrdJobOrder[]
-  boxes                 PrdBox[]
 
   @@index([workstation_id])
   @@map("ref_unit")
@@ -988,11 +966,7 @@ model RefUnitStep {
   seq     Int
   process PrdStepProcess
 
-  unit       RefUnit       @relation(fields: [unit_id], references: [id], onDelete: Cascade)
-  balances   PrdBalance[]  @relation("PrdBalanceStep")
-  kerjas     PrdKerja[]
-  job_orders PrdJobOrder[]
-  boxes      PrdBox[]
+  unit RefUnit @relation(fields: [unit_id], references: [id], onDelete: Cascade)
 
   @@unique([unit_id, seq])
   @@unique([unit_id, process])
@@ -1017,8 +991,6 @@ model PrdLine {
 
   variance_account AccAccount?    @relation("PrdLineVariance", fields: [variance_account_id], references: [id])
   routings         PrdRouting[]
-  partais          PrdPartai[]
-  transfers        PrdTransfer[]
   cost_entries     PrdCostEntry[]
 
   @@map("prd_line")
@@ -1042,10 +1014,8 @@ model PrdRouting {
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  line           PrdLine?          @relation(fields: [line_id], references: [id])
-  steps          PrdRoutingStep[]
-  partais        PrdPartai[]
-  tracking_infos PrdTrackingInfo[]
+  line  PrdLine?         @relation(fields: [line_id], references: [id])
+  steps PrdRoutingStep[]
 
   @@index([line_id])
   @@map("prd_routing")
@@ -1088,10 +1058,8 @@ model PrdRateVersion {
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  lines          PrdRateVersionLine[]
-  partais        PrdPartai[]
-  tracking_infos PrdTrackingInfo[]
-  cost_entries   PrdCostEntry[]
+  lines        PrdRateVersionLine[]
+  cost_entries PrdCostEntry[]
 
   @@map("prd_rate_version")
 }
@@ -1129,9 +1097,9 @@ model PrdPartai {
   created_by         Int
   created_at         DateTime @default(now()) @db.Timestamptz(6)
 
-  line         PrdLine        @relation(fields: [line_id], references: [id])
-  routing      PrdRouting     @relation(fields: [routing_id], references: [id])
-  rate_version PrdRateVersion @relation(fields: [rate_version_id], references: [id])
+  line         ConnectPrdLine        @relation(fields: [line_id], references: [id])
+  routing      ConnectPrdRouting     @relation(fields: [routing_id], references: [id])
+  rate_version ConnectPrdRateVersion @relation(fields: [rate_version_id], references: [id])
   jobs         PrdJob[]
   transfers    PrdTransfer[]
   kerjas       PrdKerja[]
@@ -1164,7 +1132,7 @@ model PrdJob {
   created_by         Int
   created_at         DateTime @default(now()) @db.Timestamptz(6)
 
-  unit            RefUnit           @relation(fields: [unit_id], references: [id])
+  unit            ConnectRefUnit    @relation(fields: [unit_id], references: [id])
   tracking        LogStockTracking? @relation(fields: [tracking_id], references: [id], onDelete: Restrict)
   partai          PrdPartai?        @relation(fields: [partai_id], references: [id])
   balances        PrdBalance[]
@@ -1198,9 +1166,9 @@ model PrdTrackingInfo {
   created_by      Int
   created_at      DateTime     @default(now()) @db.Timestamptz(6)
 
-  tracking     LogStockTracking @relation(fields: [tracking_id], references: [id])
-  rate_version PrdRateVersion   @relation(fields: [rate_version_id], references: [id])
-  routing      PrdRouting?      @relation(fields: [routing_id], references: [id])
+  tracking     LogStockTracking      @relation(fields: [tracking_id], references: [id])
+  rate_version ConnectPrdRateVersion @relation(fields: [rate_version_id], references: [id])
+  routing      ConnectPrdRouting?    @relation(fields: [routing_id], references: [id])
 
   @@index([routing_id])
   @@map("prd_tracking_info")
@@ -4698,13 +4666,13 @@ model PrdBalance {
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  tracking   LogStockTracking  @relation(fields: [tracking_id], references: [id])
-  unit       RefUnit           @relation("PrdBalanceUnit", fields: [unit_id], references: [id])
-  step       RefUnitStep?      @relation("PrdBalanceStep", fields: [unit_step_id], references: [id])
-  item       MItem             @relation("PrdBalanceItem", fields: [item_id], references: [id])
-  uom        RefUom            @relation("PrdBalanceUom", fields: [uom_id], references: [id])
-  partai     PrdPartai?        @relation(fields: [partai_id], references: [id])
-  job        PrdJob?           @relation(fields: [job_id], references: [id])
+  tracking   LogStockTracking    @relation(fields: [tracking_id], references: [id])
+  unit       ConnectRefUnit      @relation("PrdBalanceUnit", fields: [unit_id], references: [id])
+  step       ConnectRefUnitStep? @relation("PrdBalanceStep", fields: [unit_step_id], references: [id])
+  item       ConnectMItem        @relation("PrdBalanceItem", fields: [item_id], references: [id])
+  uom        ConnectRefUom       @relation("PrdBalanceUom", fields: [uom_id], references: [id])
+  partai     PrdPartai?          @relation(fields: [partai_id], references: [id])
+  job        PrdJob?             @relation(fields: [job_id], references: [id])
   ledger     PrdLedger[]
   links_from PrdTrackingLink[]
 
@@ -4745,7 +4713,6 @@ model PrdBom {
 
   item       MItem             @relation("PrdBomItem", fields: [item_id], references: [id])
   components PrdBomComponent[]
-  boxes      PrdBox[]
 
   @@index([item_id])
   @@map("prd_bom")
@@ -4791,11 +4758,11 @@ model PrdBox {
   created_by          Int
   created_at          DateTime @default(now()) @db.Timestamptz(6)
 
-  unit       RefUnit           @relation(fields: [unit_id], references: [id])
-  step       RefUnitStep       @relation(fields: [unit_step_id], references: [id])
-  bom        PrdBom            @relation(fields: [bom_id], references: [id])
-  item       MItem             @relation("PrdBoxItem", fields: [item_id], references: [id])
-  partai     PrdPartai?        @relation(fields: [partai_id], references: [id])
+  unit       ConnectRefUnit     @relation(fields: [unit_id], references: [id])
+  step       ConnectRefUnitStep @relation(fields: [unit_step_id], references: [id])
+  bom        ConnectPrdBom      @relation(fields: [bom_id], references: [id])
+  item       ConnectMItem       @relation("PrdBoxItem", fields: [item_id], references: [id])
+  partai     PrdPartai?         @relation(fields: [partai_id], references: [id])
   pieceRows  PrdBoxPiece[]
   components PrdBoxComponent[]
 
@@ -4865,9 +4832,9 @@ model PrdJobOrder {
   created_by       Int
   created_at       DateTime @default(now()) @db.Timestamptz(6)
 
-  unit   RefUnit           @relation(fields: [unit_id], references: [id])
-  step   RefUnitStep       @relation(fields: [unit_step_id], references: [id])
-  partai PrdPartai?        @relation(fields: [partai_id], references: [id])
+  unit   ConnectRefUnit     @relation(fields: [unit_id], references: [id])
+  step   ConnectRefUnitStep @relation(fields: [unit_step_id], references: [id])
+  partai PrdPartai?         @relation(fields: [partai_id], references: [id])
   lines  PrdJobOrderLine[]
 
   @@index([unit_id])
@@ -4888,7 +4855,7 @@ model PrdJobOrderLine {
   to_bucket_id     Int
 
   job_order PrdJobOrder        @relation(fields: [job_order_id], references: [id], onDelete: Cascade)
-  target    MItem              @relation(fields: [target_item_id], references: [id])
+  target    ConnectMItem       @relation(fields: [target_item_id], references: [id])
   job       PrdJob             @relation(fields: [job_id], references: [id])
   inputs    PrdJobOrderInput[]
 
@@ -4937,9 +4904,9 @@ model PrdKerja {
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  unit   RefUnit        @relation(fields: [unit_id], references: [id])
-  step   RefUnitStep    @relation(fields: [unit_step_id], references: [id])
-  partai PrdPartai?     @relation(fields: [partai_id], references: [id])
+  unit   ConnectRefUnit     @relation(fields: [unit_id], references: [id])
+  step   ConnectRefUnitStep @relation(fields: [unit_step_id], references: [id])
+  partai PrdPartai?         @relation(fields: [partai_id], references: [id])
   lines  PrdKerjaLine[]
 
   @@index([unit_id])
@@ -5001,7 +4968,7 @@ model PrdReceipt {
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  unit  RefUnit          @relation(fields: [unit_id], references: [id])
+  unit  ConnectRefUnit   @relation(fields: [unit_id], references: [id])
   lines PrdReceiptLine[]
 
   @@index([unit_id, status])
@@ -5022,8 +4989,8 @@ model PrdReceiptLine {
   job_id           Int?
   bucket_id        Int?
 
-  receipt PrdReceipt @relation(fields: [receipt_id], references: [id])
-  item    MItem      @relation(fields: [item_id], references: [id])
+  receipt PrdReceipt   @relation(fields: [receipt_id], references: [id])
+  item    ConnectMItem @relation(fields: [item_id], references: [id])
 
   @@unique([receipt_id, line_no])
   @@index([tracking_id])
@@ -5056,7 +5023,7 @@ model PrdIssue {
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  unit  RefUnit        @relation(fields: [unit_id], references: [id])
+  unit  ConnectRefUnit @relation(fields: [unit_id], references: [id])
   lines PrdIssueLine[]
 
   @@index([unit_id, status])
@@ -5078,8 +5045,8 @@ model PrdIssueLine {
   from_bucket_id    Int
   transit_bucket_id Int
 
-  issue PrdIssue @relation(fields: [issue_id], references: [id])
-  item  MItem    @relation(fields: [item_id], references: [id])
+  issue PrdIssue     @relation(fields: [issue_id], references: [id])
+  item  ConnectMItem @relation(fields: [item_id], references: [id])
 
   @@unique([issue_id, line_no])
   @@index([tracking_id])
@@ -5110,10 +5077,10 @@ model PrdTransfer {
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  from_unit RefUnit           @relation("PrdTransferFrom", fields: [from_unit_id], references: [id])
-  to_unit   RefUnit           @relation("PrdTransferTo", fields: [to_unit_id], references: [id])
+  from_unit ConnectRefUnit    @relation("PrdTransferFrom", fields: [from_unit_id], references: [id])
+  to_unit   ConnectRefUnit    @relation("PrdTransferTo", fields: [to_unit_id], references: [id])
   partai    PrdPartai?        @relation(fields: [partai_id], references: [id])
-  line      PrdLine?          @relation(fields: [line_id], references: [id])
+  line      ConnectPrdLine?   @relation(fields: [line_id], references: [id])
   lines     PrdTransferLine[]
 
   @@index([from_unit_id])
@@ -5179,8 +5146,8 @@ model PrdLedger {
 
   bucket   PrdBalance       @relation(fields: [bucket_id], references: [id])
   tracking LogStockTracking @relation(fields: [tracking_id], references: [id])
-  unit     RefUnit          @relation("PrdLedgerUnit", fields: [unit_id], references: [id])
-  item     MItem            @relation("PrdLedgerItem", fields: [item_id], references: [id])
+  unit     ConnectRefUnit   @relation("PrdLedgerUnit", fields: [unit_id], references: [id])
+  item     ConnectMItem     @relation("PrdLedgerItem", fields: [item_id], references: [id])
   partai   PrdPartai?       @relation(fields: [partai_id], references: [id])
   job      PrdJob?          @relation(fields: [job_id], references: [id])
 
@@ -5256,7 +5223,7 @@ model PrdGrading {
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  unit      RefUnit              @relation(fields: [unit_id], references: [id])
+  unit      ConnectRefUnit       @relation(fields: [unit_id], references: [id])
   job       PrdJob?              @relation(fields: [job_id], references: [id], onDelete: Restrict)
   employees PrdGradingEmployee[]
   inputs    PrdGradingInput[]
@@ -5309,8 +5276,8 @@ model PrdGradingOutput {
   base_cost_amount Decimal @default(0) @db.Decimal(18, 2)
   to_bucket_id     Int?
 
-  grading PrdGrading @relation(fields: [grading_id], references: [id], onDelete: Cascade)
-  item    MItem      @relation(fields: [item_id], references: [id])
+  grading PrdGrading   @relation(fields: [grading_id], references: [id], onDelete: Cascade)
+  item    ConnectMItem @relation(fields: [item_id], references: [id])
 
   @@unique([grading_id, line_no])
   @@index([item_id])
@@ -5341,7 +5308,7 @@ model PrdWork {
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  unit  RefUnit       @relation(fields: [unit_id], references: [id])
+  unit  ConnectRefUnit @relation(fields: [unit_id], references: [id])
   lines PrdWorkLine[]
   aux   PrdAuxUse[]
 
@@ -5418,7 +5385,7 @@ model PrdQcCheck {
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  unit  RefUnit          @relation(fields: [unit_id], references: [id])
+  unit  ConnectRefUnit   @relation(fields: [unit_id], references: [id])
   lines PrdQcCheckLine[]
 
   @@index([unit_id])
@@ -5450,12 +5417,12 @@ model PrdQcCheckLine {
 /// holding PRODUCTION_UNIT_ALL needs no row. `user_id` has no foreign key, as
 /// `created_by` has none, so no shared table points into Produksi.
 model PrdUserUnit {
-  id         Int      @id @default(autoincrement())
+  id         Int            @id @default(autoincrement())
   user_id    Int
   unit_id    Int
-  unit       RefUnit  @relation(fields: [unit_id], references: [id])
+  unit       ConnectRefUnit @relation(fields: [unit_id], references: [id])
   created_by Int
-  created_at DateTime @default(now()) @db.Timestamptz(6)
+  created_at DateTime       @default(now()) @db.Timestamptz(6)
 
   @@unique([user_id, unit_id])
   @@index([unit_id])
@@ -5996,27 +5963,27 @@ model MItemWeighting {
 
 /// What was weighed of a Receipt Note line (P321); it decides the line's quantity.
 model LogReceiptNoteWeighting {
-  id                  Int             @id @default(autoincrement())
-  receipt_note_line_id     Int             @unique
+  id                   Int             @id @default(autoincrement())
+  receipt_note_line_id Int             @unique
   /// The supplier's quantity, in the PO line's unit.
-  qty_sj              Decimal         @db.Decimal(18, 6)
-  uom_id              Int
-  uom_factor          Decimal         @db.Decimal(18, 4)
+  qty_sj               Decimal         @db.Decimal(18, 6)
+  uom_id               Int
+  uom_factor           Decimal         @db.Decimal(18, 4)
   /// The item's setting as it stood, in Kg per base unit and percent.
-  item_weight         Decimal         @db.Decimal(18, 6)
+  item_weight          Decimal         @db.Decimal(18, 6)
   /// What the SJ should weigh, in Kg.
-  qty_calculated      Decimal         @db.Decimal(18, 6)
-  receiving_tolerance Decimal         @default(0) @db.Decimal(18, 6)
-  lower_tolerance     Decimal         @db.Decimal(18, 6)
-  upper_tolerance     Decimal         @db.Decimal(18, 6)
+  qty_calculated       Decimal         @db.Decimal(18, 6)
+  receiving_tolerance  Decimal         @default(0) @db.Decimal(18, 6)
+  lower_tolerance      Decimal         @db.Decimal(18, 6)
+  upper_tolerance      Decimal         @db.Decimal(18, 6)
   /// What the scale said, in Kg.
-  qty_weighting       Decimal         @db.Decimal(18, 6)
-  weighting_result    WeightingResult
+  qty_weighting        Decimal         @db.Decimal(18, 6)
+  weighting_result     WeightingResult
   /// In the PO line's unit; the line's `qty`.
-  qty_received        Decimal         @db.Decimal(18, 6)
+  qty_received         Decimal         @db.Decimal(18, 6)
   /// In base units; what its Stock Receipt brings in at 0.
-  qty_bonus           Decimal         @default(0) @db.Decimal(18, 6)
-  created_at          DateTime        @default(now()) @db.Timestamptz(6)
+  qty_bonus            Decimal         @default(0) @db.Decimal(18, 6)
+  created_at           DateTime        @default(now()) @db.Timestamptz(6)
 
   line LogReceiptNoteLine @relation(fields: [receipt_note_line_id], references: [id], onDelete: Cascade)
   uom  RefUom             @relation(fields: [uom_id], references: [id])
@@ -6028,4 +5995,243 @@ enum WeightingResult {
   Within
   Above
   Below
+}
+
+// ------------------------------------------------------------- connect_ (P341)
+//
+// Copies of the ERP masters Produksi works with. Same id as the source, written by a
+// trigger on the source in its own transaction; Produksi reads them and nothing else.
+
+/// Copy of `ref_uom` for Produksi (P341): same id, written by a trigger on the source, never changed here.
+model ConnectRefUom {
+  id        Int          @id
+  uom_code  String       @unique
+  uom_label String
+  uom_name  String
+  status    ActiveStatus
+
+  prd_balances PrdBalance[]   @relation("PrdBalanceUom")
+  items        ConnectMItem[] @relation("ConnectMItem_base_uom_id")
+
+  @@map("connect_ref_uom")
+}
+
+/// Copy of `m_item` for Produksi (P341): same id, written by a trigger on the source, never changed here.
+model ConnectMItem {
+  id          Int          @id
+  item_code   String       @unique
+  item_label  String
+  item_name   String
+  item_type   ItemType
+  base_uom_id Int
+  track_stock Boolean
+  has_expiry  Boolean
+  is_bjl      Boolean
+  status      ActiveStatus
+
+  base_uom          ConnectRefUom            @relation("ConnectMItem_base_uom_id", fields: [base_uom_id], references: [id])
+  prd_balances      PrdBalance[]             @relation("PrdBalanceItem")
+  prd_receipt_lines PrdReceiptLine[]
+  prd_issue_lines   PrdIssueLine[]
+  prd_ledger        PrdLedger[]              @relation("PrdLedgerItem")
+  grading_outputs   PrdGradingOutput[]
+  job_order_targets PrdJobOrderLine[]
+  boxes             PrdBox[]                 @relation("PrdBoxItem")
+  boms              ConnectPrdBom[]          @relation("ConnectPrdBom_item_id")
+  bom_components    ConnectPrdBomComponent[] @relation("ConnectPrdBomComponent_item_id")
+
+  @@index([base_uom_id])
+  @@map("connect_m_item")
+}
+
+/// Copy of `ref_warehouse` for Produksi (P341): same id, written by a trigger on the source, never changed here.
+model ConnectRefWarehouse {
+  id              Int          @id
+  warehouse_code  String       @unique
+  warehouse_label String
+  warehouse_name  String
+  status          ActiveStatus
+
+  @@map("connect_ref_warehouse")
+}
+
+/// Copy of `ref_workstation` for Produksi (P341): same id, written by a trigger on the source, never changed here.
+model ConnectRefWorkstation {
+  id                Int          @id
+  workstation_code  String       @unique
+  workstation_label String
+  workstation_name  String
+  status            ActiveStatus
+
+  units ConnectRefUnit[] @relation("ConnectRefUnit_workstation_id")
+
+  @@map("connect_ref_workstation")
+}
+
+/// Copy of `ref_unit` for Produksi (P341): same id, written by a trigger on the source, never changed here.
+model ConnectRefUnit {
+  id             Int          @id
+  unit_code      String       @unique
+  unit_label     String
+  unit_name      String
+  workstation_id Int?
+  allow_reproses Boolean
+  has_qc         Boolean
+  status         ActiveStatus
+
+  workstation   ConnectRefWorkstation?      @relation("ConnectRefUnit_workstation_id", fields: [workstation_id], references: [id])
+  prd_balances  PrdBalance[]                @relation("PrdBalanceUnit")
+  gradings      PrdGrading[]
+  works         PrdWork[]
+  qc_checks     PrdQcCheck[]
+  prd_receipts  PrdReceipt[]
+  prd_issues    PrdIssue[]
+  prd_ledger    PrdLedger[]                 @relation("PrdLedgerUnit")
+  user_units    PrdUserUnit[]
+  transfers_out PrdTransfer[]               @relation("PrdTransferFrom")
+  transfers_in  PrdTransfer[]               @relation("PrdTransferTo")
+  jobs          PrdJob[]
+  kerjas        PrdKerja[]
+  job_orders    PrdJobOrder[]
+  boxes         PrdBox[]
+  steps         ConnectRefUnitStep[]        @relation("ConnectRefUnitStep_unit_id")
+  routing_steps ConnectPrdRoutingStep[]     @relation("ConnectPrdRoutingStep_unit_id")
+  rate_lines    ConnectPrdRateVersionLine[] @relation("ConnectPrdRateVersionLine_unit_id")
+
+  @@index([workstation_id])
+  @@map("connect_ref_unit")
+}
+
+/// Copy of `ref_unit_step` for Produksi (P341): same id, written by a trigger on the source, never changed here.
+model ConnectRefUnitStep {
+  id      Int            @id
+  unit_id Int
+  seq     Int
+  process PrdStepProcess
+
+  unit       ConnectRefUnit @relation("ConnectRefUnitStep_unit_id", fields: [unit_id], references: [id], onDelete: Cascade)
+  balances   PrdBalance[]   @relation("PrdBalanceStep")
+  kerjas     PrdKerja[]
+  job_orders PrdJobOrder[]
+  boxes      PrdBox[]
+
+  @@index([unit_id])
+  @@map("connect_ref_unit_step")
+}
+
+/// Copy of `prd_line` for Produksi (P341): same id, written by a trigger on the source, never changed here.
+model ConnectPrdLine {
+  id         Int          @id
+  line_code  String       @unique
+  line_label String
+  line_name  String
+  status     ActiveStatus
+
+  partais   PrdPartai[]
+  transfers PrdTransfer[]
+  routings  ConnectPrdRouting[] @relation("ConnectPrdRouting_line_id")
+
+  @@map("connect_prd_line")
+}
+
+/// Copy of `prd_routing` for Produksi (P341): same id, written by a trigger on the source, never changed here.
+model ConnectPrdRouting {
+  id            Int          @id
+  routing_code  String       @unique
+  routing_label String
+  routing_name  String
+  line_id       Int?
+  status        ActiveStatus
+
+  line           ConnectPrdLine?         @relation("ConnectPrdRouting_line_id", fields: [line_id], references: [id])
+  partais        PrdPartai[]
+  tracking_infos PrdTrackingInfo[]
+  steps          ConnectPrdRoutingStep[] @relation("ConnectPrdRoutingStep_routing_id")
+
+  @@index([line_id])
+  @@map("connect_prd_routing")
+}
+
+/// Copy of `prd_routing_step` for Produksi (P341): same id, written by a trigger on the source, never changed here.
+model ConnectPrdRoutingStep {
+  id            Int     @id
+  routing_id    Int
+  seq           Int
+  unit_id       Int
+  is_checkpoint Boolean
+  is_skippable  Boolean
+
+  routing ConnectPrdRouting @relation("ConnectPrdRoutingStep_routing_id", fields: [routing_id], references: [id], onDelete: Cascade)
+  unit    ConnectRefUnit    @relation("ConnectPrdRoutingStep_unit_id", fields: [unit_id], references: [id])
+
+  @@index([routing_id])
+  @@index([unit_id])
+  @@map("connect_prd_routing_step")
+}
+
+/// Copy of `prd_rate_version` for Produksi (P341): same id, written by a trigger on the source, never changed here.
+model ConnectPrdRateVersion {
+  id         Int          @id
+  rate_code  String       @unique
+  rate_label String
+  rate_name  String
+  status     ActiveStatus
+
+  partais        PrdPartai[]
+  tracking_infos PrdTrackingInfo[]
+  lines          ConnectPrdRateVersionLine[] @relation("ConnectPrdRateVersionLine_version_id")
+
+  @@map("connect_prd_rate_version")
+}
+
+/// Copy of `prd_rate_version_line` for Produksi (P341): same id, written by a trigger on the source, never changed here.
+model ConnectPrdRateVersionLine {
+  id         Int     @id
+  version_id Int
+  unit_id    Int
+  rate       Decimal @db.Decimal(18, 6)
+
+  version ConnectPrdRateVersion @relation("ConnectPrdRateVersionLine_version_id", fields: [version_id], references: [id], onDelete: Cascade)
+  unit    ConnectRefUnit        @relation("ConnectPrdRateVersionLine_unit_id", fields: [unit_id], references: [id])
+
+  @@index([unit_id])
+  @@index([version_id])
+  @@map("connect_prd_rate_version_line")
+}
+
+/// Copy of `prd_bom` for Produksi (P341): same id, written by a trigger on the source, never changed here.
+model ConnectPrdBom {
+  id              Int          @id
+  bom_code        String       @unique
+  bom_label       String
+  bom_name        String
+  item_id         Int
+  target_grams    Decimal      @db.Decimal(18, 6)
+  tolerance_grams Decimal      @db.Decimal(18, 6)
+  min_pieces      Int
+  max_pieces      Int
+  status          ActiveStatus
+
+  item       ConnectMItem             @relation("ConnectPrdBom_item_id", fields: [item_id], references: [id])
+  boxes      PrdBox[]
+  components ConnectPrdBomComponent[] @relation("ConnectPrdBomComponent_bom_id")
+
+  @@index([item_id])
+  @@map("connect_prd_bom")
+}
+
+/// Copy of `prd_bom_component` for Produksi (P341): same id, written by a trigger on the source, never changed here.
+model ConnectPrdBomComponent {
+  id         Int     @id
+  bom_id     Int
+  item_id    Int
+  base_qty   Decimal @db.Decimal(18, 6)
+  sort_order Int
+
+  bom  ConnectPrdBom @relation("ConnectPrdBomComponent_bom_id", fields: [bom_id], references: [id], onDelete: Cascade)
+  item ConnectMItem  @relation("ConnectPrdBomComponent_item_id", fields: [item_id], references: [id])
+
+  @@index([bom_id])
+  @@index([item_id])
+  @@map("connect_prd_bom_component")
 }

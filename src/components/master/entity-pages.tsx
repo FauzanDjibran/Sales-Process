@@ -40,6 +40,7 @@ import {
 import { itemUsedInProduction, routingInUse } from "@/lib/erp/production-ledger";
 import { activeRateVersion } from "@/lib/erp/production-master";
 import { RelatedRecordsCard } from "@/components/master/related-records-card";
+import { connectParts } from "@/lib/erp/connect-master";
 import { fiscalYearPeriods } from "@/lib/erp/fiscal";
 import { fiscalPeriodAbilities } from "@/lib/erp/fiscal-workflow";
 import { baseCurrencyId } from "@/lib/erp/system-settings";
@@ -95,8 +96,8 @@ async function collectionsOf(
 }
 
 function resolve(moduleKey: string, slug: string): Entity {
-  const entity = entityBySlug(slug);
-  if (!entity || entity.module !== moduleKey) notFound();
+  const entity = entityBySlug(slug, moduleKey);
+  if (!entity) notFound();
   return entity;
 }
 
@@ -279,13 +280,19 @@ export async function EntityDetailPage({
   return (
     <>
       {form(await relatedTabs(entity.key, row, refs))}
-      <RecordHistoryCard entityKey={entity.key} rowId={row.id} />
+      {/* A copy keeps the id of its ERP master, so its history is the master's (P341). */}
+      <RecordHistoryCard entityKey={entity.key.replace(/^connect_/, "")} rowId={row.id} />
     </>
   );
 }
 
 /** What other records or a book say about this one, as tabs beside the registry's own (P308). */
 async function relatedTabs(key: string, row: Row, refs: Record<string, RefOption[]>): Promise<FormTab[]> {
+  const parts = await connectParts(key, row.id);
+  if (parts) {
+    const t = CONNECT_PARTS[key];
+    return [{ key: "parts", label: t.label, icon: t.icon, count: parts.length, content: <RelatedRecordsCard title={t.label} icon={t.icon} desc={t.desc} href={t.href} empty={t.empty} rows={parts} /> }];
+  }
   switch (key) {
     case "ref_workstation": {
       const rows = await unitsOfWorkstation(row.id);
@@ -359,6 +366,14 @@ async function relatedTabs(key: string, row: Row, refs: Record<string, RefOption
       return [];
   }
 }
+
+/** What a Master ERP copy shows under it, and where a part opens (P341 C-7). */
+const CONNECT_PARTS: Record<string, { label: string; icon: "tree" | "calc" | "box"; desc: string; empty: string; href?: (id: number) => string }> = {
+  connect_ref_unit: { label: "Proses", icon: "tree", desc: "Pekerjaan di unit ini, berurutan.", empty: "Unit ini belum punya proses." },
+  connect_prd_routing: { label: "Langkah", icon: "tree", desc: "Urutan unit yang diikuti partai.", empty: "Routing ini belum punya langkah.", href: (id) => `/production/unit/${id}` },
+  connect_prd_rate_version: { label: "Rate per Unit", icon: "calc", desc: "Biaya per gram, dibebankan di proses terakhir unit.", empty: "Versi ini belum punya rate.", href: (id) => `/production/unit/${id}` },
+  connect_prd_bom: { label: "Bahan Penolong", icon: "box", desc: "Bahan penolong per kotak, dipakai saat Tutup Kotak.", empty: "BoM ini tanpa bahan penolong.", href: (id) => `/production/item/${id}` },
+};
 
 export async function EntityEditPage({
   module: moduleKey,

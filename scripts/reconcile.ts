@@ -1301,6 +1301,36 @@ export const CHECKS: Check[] = [
           SELECT i.invoice_no, d.fx_difference FROM fin_ap_invoice_advance_deduction d JOIN fin_ap_invoice i ON i.id = d.invoice_id
             JOIN ref_currency c ON c.id = i.currency_id WHERE c.currency_label = 'IDR' AND d.fx_difference <> 0`,
   },
+  {
+    area: "connect",
+    name: "every connect_ copy equals its ERP master, row for row (P341)",
+    sql: `(SELECT 'ref_uom' AS master, id FROM ((SELECT "id", "uom_code", "uom_label", "uom_name", "status" FROM ref_uom EXCEPT SELECT "id", "uom_code", "uom_label", "uom_name", "status" FROM connect_ref_uom)
+                 UNION ALL (SELECT "id", "uom_code", "uom_label", "uom_name", "status" FROM connect_ref_uom EXCEPT SELECT "id", "uom_code", "uom_label", "uom_name", "status" FROM ref_uom)) d)
+          UNION ALL (SELECT 'm_item' AS master, id FROM ((SELECT "id", "item_code", "item_label", "item_name", "item_type", "base_uom_id", "track_stock", "has_expiry", "is_bjl", "status" FROM m_item EXCEPT SELECT "id", "item_code", "item_label", "item_name", "item_type", "base_uom_id", "track_stock", "has_expiry", "is_bjl", "status" FROM connect_m_item)
+                 UNION ALL (SELECT "id", "item_code", "item_label", "item_name", "item_type", "base_uom_id", "track_stock", "has_expiry", "is_bjl", "status" FROM connect_m_item EXCEPT SELECT "id", "item_code", "item_label", "item_name", "item_type", "base_uom_id", "track_stock", "has_expiry", "is_bjl", "status" FROM m_item)) d)
+          UNION ALL (SELECT 'ref_warehouse' AS master, id FROM ((SELECT "id", "warehouse_code", "warehouse_label", "warehouse_name", "status" FROM ref_warehouse EXCEPT SELECT "id", "warehouse_code", "warehouse_label", "warehouse_name", "status" FROM connect_ref_warehouse)
+                 UNION ALL (SELECT "id", "warehouse_code", "warehouse_label", "warehouse_name", "status" FROM connect_ref_warehouse EXCEPT SELECT "id", "warehouse_code", "warehouse_label", "warehouse_name", "status" FROM ref_warehouse)) d)
+          UNION ALL (SELECT 'ref_workstation' AS master, id FROM ((SELECT "id", "workstation_code", "workstation_label", "workstation_name", "status" FROM ref_workstation EXCEPT SELECT "id", "workstation_code", "workstation_label", "workstation_name", "status" FROM connect_ref_workstation)
+                 UNION ALL (SELECT "id", "workstation_code", "workstation_label", "workstation_name", "status" FROM connect_ref_workstation EXCEPT SELECT "id", "workstation_code", "workstation_label", "workstation_name", "status" FROM ref_workstation)) d)
+          UNION ALL (SELECT 'ref_unit' AS master, id FROM ((SELECT "id", "unit_code", "unit_label", "unit_name", "workstation_id", "allow_reproses", "has_qc", "status" FROM ref_unit EXCEPT SELECT "id", "unit_code", "unit_label", "unit_name", "workstation_id", "allow_reproses", "has_qc", "status" FROM connect_ref_unit)
+                 UNION ALL (SELECT "id", "unit_code", "unit_label", "unit_name", "workstation_id", "allow_reproses", "has_qc", "status" FROM connect_ref_unit EXCEPT SELECT "id", "unit_code", "unit_label", "unit_name", "workstation_id", "allow_reproses", "has_qc", "status" FROM ref_unit)) d)
+          UNION ALL (SELECT 'ref_unit_step' AS master, id FROM ((SELECT "id", "unit_id", "seq", "process" FROM ref_unit_step EXCEPT SELECT "id", "unit_id", "seq", "process" FROM connect_ref_unit_step)
+                 UNION ALL (SELECT "id", "unit_id", "seq", "process" FROM connect_ref_unit_step EXCEPT SELECT "id", "unit_id", "seq", "process" FROM ref_unit_step)) d)
+          UNION ALL (SELECT 'prd_line' AS master, id FROM ((SELECT "id", "line_code", "line_label", "line_name", "status" FROM prd_line EXCEPT SELECT "id", "line_code", "line_label", "line_name", "status" FROM connect_prd_line)
+                 UNION ALL (SELECT "id", "line_code", "line_label", "line_name", "status" FROM connect_prd_line EXCEPT SELECT "id", "line_code", "line_label", "line_name", "status" FROM prd_line)) d)
+          UNION ALL (SELECT 'prd_routing' AS master, id FROM ((SELECT "id", "routing_code", "routing_label", "routing_name", "line_id", "status" FROM prd_routing EXCEPT SELECT "id", "routing_code", "routing_label", "routing_name", "line_id", "status" FROM connect_prd_routing)
+                 UNION ALL (SELECT "id", "routing_code", "routing_label", "routing_name", "line_id", "status" FROM connect_prd_routing EXCEPT SELECT "id", "routing_code", "routing_label", "routing_name", "line_id", "status" FROM prd_routing)) d)
+          UNION ALL (SELECT 'prd_routing_step' AS master, id FROM ((SELECT "id", "routing_id", "seq", "unit_id", "is_checkpoint", "is_skippable" FROM prd_routing_step EXCEPT SELECT "id", "routing_id", "seq", "unit_id", "is_checkpoint", "is_skippable" FROM connect_prd_routing_step)
+                 UNION ALL (SELECT "id", "routing_id", "seq", "unit_id", "is_checkpoint", "is_skippable" FROM connect_prd_routing_step EXCEPT SELECT "id", "routing_id", "seq", "unit_id", "is_checkpoint", "is_skippable" FROM prd_routing_step)) d)
+          UNION ALL (SELECT 'prd_rate_version' AS master, id FROM ((SELECT "id", "rate_code", "rate_label", "rate_name", "status" FROM prd_rate_version EXCEPT SELECT "id", "rate_code", "rate_label", "rate_name", "status" FROM connect_prd_rate_version)
+                 UNION ALL (SELECT "id", "rate_code", "rate_label", "rate_name", "status" FROM connect_prd_rate_version EXCEPT SELECT "id", "rate_code", "rate_label", "rate_name", "status" FROM prd_rate_version)) d)
+          UNION ALL (SELECT 'prd_rate_version_line' AS master, id FROM ((SELECT "id", "version_id", "unit_id", "rate" FROM prd_rate_version_line EXCEPT SELECT "id", "version_id", "unit_id", "rate" FROM connect_prd_rate_version_line)
+                 UNION ALL (SELECT "id", "version_id", "unit_id", "rate" FROM connect_prd_rate_version_line EXCEPT SELECT "id", "version_id", "unit_id", "rate" FROM prd_rate_version_line)) d)
+          UNION ALL (SELECT 'prd_bom' AS master, id FROM ((SELECT "id", "bom_code", "bom_label", "bom_name", "item_id", "target_grams", "tolerance_grams", "min_pieces", "max_pieces", "status" FROM prd_bom EXCEPT SELECT "id", "bom_code", "bom_label", "bom_name", "item_id", "target_grams", "tolerance_grams", "min_pieces", "max_pieces", "status" FROM connect_prd_bom)
+                 UNION ALL (SELECT "id", "bom_code", "bom_label", "bom_name", "item_id", "target_grams", "tolerance_grams", "min_pieces", "max_pieces", "status" FROM connect_prd_bom EXCEPT SELECT "id", "bom_code", "bom_label", "bom_name", "item_id", "target_grams", "tolerance_grams", "min_pieces", "max_pieces", "status" FROM prd_bom)) d)
+          UNION ALL (SELECT 'prd_bom_component' AS master, id FROM ((SELECT "id", "bom_id", "item_id", "base_qty", "sort_order" FROM prd_bom_component EXCEPT SELECT "id", "bom_id", "item_id", "base_qty", "sort_order" FROM connect_prd_bom_component)
+                 UNION ALL (SELECT "id", "bom_id", "item_id", "base_qty", "sort_order" FROM connect_prd_bom_component EXCEPT SELECT "id", "bom_id", "item_id", "base_qty", "sort_order" FROM prd_bom_component)) d)`,
+  },
 ];
 
 export type CheckResult = { area: string; name: string; rows: Record<string, unknown>[] };

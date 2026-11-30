@@ -14,7 +14,8 @@ export function RelatedRecordsCard({
   desc: string;
   icon: IconName;
   rows: { id: number; label: string; name: string }[];
-  href: (id: number) => string;
+  /** Absent when the rows are parts of this record, with no page of their own. */
+  href?: (id: number) => string;
   empty: string;
 }) {
   return (
@@ -41,9 +42,13 @@ export function RelatedRecordsCard({
                   {rows.map((r) => (
                     <tr key={r.id}>
                       <td style={{ width: 170 }}>
-                        <Link href={href(r.id)}>
+                        {href ? (
+                          <Link href={href(r.id)}>
+                            <span className="lab">{r.label}</span>
+                          </Link>
+                        ) : (
                           <span className="lab">{r.label}</span>
-                        </Link>
+                        )}
                       </td>
                       <td>{r.name}</td>
                     </tr>

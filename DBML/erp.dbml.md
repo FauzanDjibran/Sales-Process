@@ -3657,6 +3657,179 @@ table prd_cost_bill_line {
 
 //////////////////////////////////
 //
+// Konektor dari ERP (P341)
+//
+/////////////////////////////////
+
+// Copies of the ERP masters Produksi works with: same id as the source, written by a trigger
+// on the source in its own transaction, never changed here. Shown read-only under Master ERP.
+
+// Satuan: copy of ref_uom
+table connect_ref_uom {
+  id                          int [pk, not null] // = ref_uom.id
+  uom_code                    varchar [not null, unique]
+  uom_label                   varchar [not null]
+  uom_name                    varchar [not null]
+  status                      enum('Active', 'Inactive') [not null]
+}
+
+// Item: copy of m_item
+table connect_m_item {
+  id                          int [pk, not null] // = m_item.id
+  item_code                   varchar [not null, unique]
+  item_label                  varchar [not null]
+  item_name                   varchar [not null]
+  item_type                   enum('Barang', 'Jasa') [not null]
+  base_uom_id                 int [not null, ref : > connect_ref_uom.id]
+  track_stock                 boolean [not null]
+  has_expiry                  boolean [not null]
+  is_bjl                      boolean [not null]
+  status                      enum('Active', 'Inactive') [not null]
+
+  indexes {
+    base_uom_id
+  }
+}
+
+// Gudang: copy of ref_warehouse
+table connect_ref_warehouse {
+  id                          int [pk, not null] // = ref_warehouse.id
+  warehouse_code              varchar [not null, unique]
+  warehouse_label             varchar [not null]
+  warehouse_name              varchar [not null]
+  status                      enum('Active', 'Inactive') [not null]
+}
+
+// Workstation: copy of ref_workstation
+table connect_ref_workstation {
+  id                          int [pk, not null] // = ref_workstation.id
+  workstation_code            varchar [not null, unique]
+  workstation_label           varchar [not null]
+  workstation_name            varchar [not null]
+  status                      enum('Active', 'Inactive') [not null]
+}
+
+// Unit: copy of ref_unit
+table connect_ref_unit {
+  id                          int [pk, not null] // = ref_unit.id
+  unit_code                   varchar [not null, unique]
+  unit_label                  varchar [not null]
+  unit_name                   varchar [not null]
+  workstation_id              int [ref : > connect_ref_workstation.id]
+  allow_reproses              boolean [not null]
+  has_qc                      boolean [not null]
+  status                      enum('Active', 'Inactive') [not null]
+
+  indexes {
+    workstation_id
+  }
+}
+
+// proses Unit: copy of ref_unit_step
+table connect_ref_unit_step {
+  id                          int [pk, not null] // = ref_unit_step.id
+  unit_id                     int [not null, ref : > connect_ref_unit.id] // cascade
+  seq                         int [not null]
+  process                     enum('Grading', 'JobOrder', 'Assign', 'Kerja', 'Assembly') [not null]
+
+  indexes {
+    unit_id
+  }
+}
+
+// Line Produksi: copy of prd_line
+table connect_prd_line {
+  id                          int [pk, not null] // = prd_line.id
+  line_code                   varchar [not null, unique]
+  line_label                  varchar [not null]
+  line_name                   varchar [not null]
+  status                      enum('Active', 'Inactive') [not null]
+}
+
+// Routing: copy of prd_routing
+table connect_prd_routing {
+  id                          int [pk, not null] // = prd_routing.id
+  routing_code                varchar [not null, unique]
+  routing_label               varchar [not null]
+  routing_name                varchar [not null]
+  line_id                     int [ref : > connect_prd_line.id] // empty = the segment before the partai
+  status                      enum('Active', 'Inactive') [not null]
+
+  indexes {
+    line_id
+  }
+}
+
+// langkah Routing: copy of prd_routing_step
+table connect_prd_routing_step {
+  id                          int [pk, not null] // = prd_routing_step.id
+  routing_id                  int [not null, ref : > connect_prd_routing.id] // cascade
+  seq                         int [not null]
+  unit_id                     int [not null, ref : > connect_ref_unit.id]
+  is_checkpoint               boolean [not null]
+  is_skippable                boolean [not null]
+
+  indexes {
+    routing_id
+    unit_id
+  }
+}
+
+// Standard Cost: copy of prd_rate_version
+table connect_prd_rate_version {
+  id                          int [pk, not null] // = prd_rate_version.id
+  rate_code                   varchar [not null, unique]
+  rate_label                  varchar [not null]
+  rate_name                   varchar [not null]
+  status                      enum('Active', 'Inactive') [not null]
+}
+
+// rate Standard Cost: copy of prd_rate_version_line
+table connect_prd_rate_version_line {
+  id                          int [pk, not null] // = prd_rate_version_line.id
+  version_id                  int [not null, ref : > connect_prd_rate_version.id] // cascade
+  unit_id                     int [not null, ref : > connect_ref_unit.id]
+  rate                        decimal(18,6) [not null] // per gram
+
+  indexes {
+    version_id
+    unit_id
+  }
+}
+
+// BoM Packing: copy of prd_bom
+table connect_prd_bom {
+  id                          int [pk, not null] // = prd_bom.id
+  bom_code                    varchar [not null, unique]
+  bom_label                   varchar [not null]
+  bom_name                    varchar [not null]
+  item_id                     int [not null, ref : > connect_m_item.id] // the Nama Jual
+  target_grams                decimal(18,6) [not null]
+  tolerance_grams             decimal(18,6) [not null]
+  min_pieces                  int [not null]
+  max_pieces                  int [not null]
+  status                      enum('Active', 'Inactive') [not null]
+
+  indexes {
+    item_id
+  }
+}
+
+// bahan penolong BoM: copy of prd_bom_component
+table connect_prd_bom_component {
+  id                          int [pk, not null] // = prd_bom_component.id
+  bom_id                      int [not null, ref : > connect_prd_bom.id] // cascade
+  item_id                     int [not null, ref : > connect_m_item.id]
+  base_qty                    decimal(18,6) [not null] // per kotak
+  sort_order                  int [not null]
+
+  indexes {
+    bom_id
+    item_id
+  }
+}
+//////////////////////////////////
+//
 // Master
 //
 /////////////////////////////////
@@ -3686,7 +3859,7 @@ table m_employee {
 table prd_user_unit {
   id                          int [pk, increment, not null]
   user_id                     int [not null] // sys_user.id, no foreign key
-  unit_id                     int [not null, ref : > ref_unit.id] // lintas aplikasi → ERP
+  unit_id                     int [not null, ref : > connect_ref_unit.id]
 
   created_by                  int [not null]
   created_at                  timestamptz [not null, default: `now()`]
@@ -3709,9 +3882,9 @@ table prd_partai {
 
   partai_no                   varchar [not null, unique] // P_<ddmmyy>_<NNNNN> (W11)
   partai_date                 date [not null]
-  line_id                     int [not null, ref : > prd_line.id] // lintas aplikasi → ERP
-  routing_id                  int [not null, ref : > prd_routing.id] // lintas aplikasi → ERP
-  rate_version_id             int [not null, ref : > prd_rate_version.id] // lintas aplikasi → ERP
+  line_id                     int [not null, ref : > connect_prd_line.id]
+  routing_id                  int [not null, ref : > connect_prd_routing.id]
+  rate_version_id             int [not null, ref : > connect_prd_rate_version.id]
 
   source_doc_type_id          int [not null] // the document that formed it, weak
   source_doc_id               int [not null]
@@ -3727,7 +3900,7 @@ table prd_job {
 
   job_no                      varchar [not null, unique] // <kode unit>_<ddmmyy>_<NNNNN> (W11)
   job_date                    date [not null]
-  unit_id                     int [not null, ref : > ref_unit.id] // lintas aplikasi → ERP · the Unit that issued it
+  unit_id                     int [not null, ref : > connect_ref_unit.id] // the Unit that issued it
   tracking_id                 int [ref : > log_stock_tracking.id] // lintas aplikasi → ERP · the No. Stok picked up from; empty for a Job of several (W103, P262)
   partai_id                   int [ref : > prd_partai.id]
 
@@ -3744,8 +3917,8 @@ table prd_tracking_info {
   id                          int [pk, increment, not null]
 
   tracking_id                 int [not null, unique, ref : > log_stock_tracking.id] // lintas aplikasi → ERP
-  rate_version_id             int [not null, ref : > prd_rate_version.id] // lintas aplikasi → ERP
-  routing_id                  int [ref : > prd_routing.id] // lintas aplikasi → ERP
+  rate_version_id             int [not null, ref : > connect_prd_rate_version.id]
+  routing_id                  int [ref : > connect_prd_routing.id]
   grams                       decimal(18,6)
   form                        enum('Bulk', 'Piece', 'Box') [not null, default: 'Bulk']
 
@@ -3763,13 +3936,13 @@ table prd_balance {
   id                          int [pk, increment, not null]
 
   tracking_id                 int [not null, ref : > log_stock_tracking.id] // lintas aplikasi → ERP · the one lot register (P120)
-  unit_id                     int [not null, ref : > ref_unit.id] // lintas aplikasi → ERP
+  unit_id                     int [not null, ref : > connect_ref_unit.id]
   stage                       enum('Preparation', 'Working', 'QcCheck', 'StandBy', 'InTransit') [not null, default: 'Preparation'] // Persiapan of a step, Sedang Dikerjakan (Kerja), QC Check (P281), Stand By, Dalam Perjalanan (T4)
-  unit_step_id                int [ref : > ref_unit_step.id] // lintas aplikasi → ERP · the step goods wait at; set exactly when stage is Preparation or Working
+  unit_step_id                int [ref : > connect_ref_unit_step.id] // the step goods wait at; set exactly when stage is Preparation or Working
   partai_id                   int [ref : > prd_partai.id]
   job_id                      int [ref : > prd_job.id]
-  item_id                     int [not null, ref : > m_item.id] // lintas aplikasi → ERP
-  uom_id                      int [not null, ref : > ref_uom.id] // lintas aplikasi → ERP · the item's base unit
+  item_id                     int [not null, ref : > connect_m_item.id]
+  uom_id                      int [not null, ref : > connect_ref_uom.id] // the item's base unit
 
   qty_balance                 decimal(18,6) [not null, default: 0]
   value_balance               decimal(18,2) [not null, default: 0] // CHECK ≥ 0; 0 when the bucket is empty
@@ -3806,12 +3979,12 @@ table prd_ledger {
   movement                    enum('Issued', 'Consumed', 'Produced', 'TransferOut', 'TransferIn', 'Released') [not null]
   bucket_id                   int [not null, ref : > prd_balance.id]
   tracking_id                 int [not null, ref : > log_stock_tracking.id] // lintas aplikasi → ERP
-  unit_id                     int [not null, ref : > ref_unit.id] // lintas aplikasi → ERP
+  unit_id                     int [not null, ref : > connect_ref_unit.id]
   stage                       enum('Preparation', 'Working', 'QcCheck', 'StandBy', 'InTransit') [not null]
-  unit_step_id                int [ref : > ref_unit_step.id] // lintas aplikasi → ERP
+  unit_step_id                int [ref : > connect_ref_unit_step.id]
   partai_id                   int [ref : > prd_partai.id]
   job_id                      int [ref : > prd_job.id]
-  item_id                     int [not null, ref : > m_item.id] // lintas aplikasi → ERP
+  item_id                     int [not null, ref : > connect_m_item.id]
 
   qty_change                  decimal(18,6) [not null]
   qty_balance                 decimal(18,6) [not null]
@@ -4004,7 +4177,7 @@ table prd_receipt {
   id                          int [pk, increment, not null]
   receipt_no                  varchar [not null, unique] // the Stock Issue's number
   purpose                     varchar [not null] // production_issue | auxiliary_issue, the Stock Issue's key
-  unit_id                     int [not null, ref : > ref_unit.id] // lintas aplikasi → ERP
+  unit_id                     int [not null, ref : > connect_ref_unit.id]
   warehouse_code              varchar [not null]
   warehouse_name              varchar [not null]
   sent_date                   date [not null]
@@ -4026,7 +4199,7 @@ table prd_receipt_line {
   id                          int [pk, increment, not null]
   receipt_id                  int [not null, ref : > prd_receipt.id]
   line_no                     int [not null]
-  item_id                     int [not null, ref : > m_item.id] // lintas aplikasi → ERP
+  item_id                     int [not null, ref : > connect_m_item.id]
   tracking_id                 int [not null] // log_stock_tracking.id, no FK
   base_qty                    decimal(18,6) [not null] // CHECK > 0
   base_cost_amount            decimal(18,2) [not null, default: 0] // frozen by the sender
@@ -4046,7 +4219,7 @@ table prd_issue {
   purpose                     varchar [not null] // finish_goods | return
   reason                      varchar // of a return, for reading only
   value_mode                  varchar [not null, default: 'carried'] // carried | none, chosen by the Unit (P339)
-  unit_id                     int [not null, ref : > ref_unit.id] // lintas aplikasi → ERP
+  unit_id                     int [not null, ref : > connect_ref_unit.id]
   warehouse_code              varchar [not null]
   warehouse_name              varchar [not null]
   issue_date                  date [not null]
@@ -4068,7 +4241,7 @@ table prd_issue_line {
   id                          int [pk, increment, not null]
   issue_id                    int [not null, ref : > prd_issue.id]
   line_no                     int [not null]
-  item_id                     int [not null, ref : > m_item.id] // lintas aplikasi → ERP
+  item_id                     int [not null, ref : > connect_m_item.id]
   tracking_id                 int [not null] // log_stock_tracking.id, no FK
   job_id                      int // prd_job.id, no FK
   partai_id                   int // prd_partai.id, no FK
@@ -4091,10 +4264,10 @@ table prd_transfer {
   transfer_no                 varchar [not null, unique] // PSH_<from>_ddmmyy_NNNNN, BST_<to>_ddmmyy_NNNNN
   kind                        enum('Push', 'Bstb', 'BstbPartai') [not null]
   transfer_date               date [not null]
-  from_unit_id                int [not null, ref : > ref_unit.id] // lintas aplikasi → ERP · CHECK differs from to_unit_id
-  to_unit_id                  int [not null, ref : > ref_unit.id] // lintas aplikasi → ERP
+  from_unit_id                int [not null, ref : > connect_ref_unit.id] // CHECK differs from to_unit_id
+  to_unit_id                  int [not null, ref : > connect_ref_unit.id]
   partai_id                   int [ref : > prd_partai.id] // born at Terima for BstbPartai
-  line_id                     int [ref : > prd_line.id] // lintas aplikasi → ERP
+  line_id                     int [ref : > connect_prd_line.id]
   routing_id                  int // the routing of the line the new partai follows
   status                      enum('InTransit', 'Received') [not null]
   received_at                 date
@@ -4139,8 +4312,8 @@ table prd_kerja {
 
   kerja_no                    varchar [not null, unique]
   kerja_date                  date [not null]
-  unit_id                     int [not null, ref : > ref_unit.id] // lintas aplikasi → ERP
-  unit_step_id                int [not null, ref : > ref_unit_step.id] // lintas aplikasi → ERP · its Kerja step
+  unit_id                     int [not null, ref : > connect_ref_unit.id]
+  unit_step_id                int [not null, ref : > connect_ref_unit_step.id] // its Kerja step
   partai_id                   int [ref : > prd_partai.id]
   status                      enum('Running', 'Finished', 'Cancelled') [not null, default: 'Running']
   note                        varchar
@@ -4191,8 +4364,8 @@ table prd_job_order {
 
   job_order_doc_no            varchar [not null, unique]
   doc_date                    date [not null]
-  unit_id                     int [not null, ref : > ref_unit.id] // lintas aplikasi → ERP
-  unit_step_id                int [not null, ref : > ref_unit_step.id] // lintas aplikasi → ERP · its Job Order step
+  unit_id                     int [not null, ref : > connect_ref_unit.id]
+  unit_step_id                int [not null, ref : > connect_ref_unit_step.id] // its Job Order step
   partai_id                   int [ref : > prd_partai.id]
   journal_id                  int
   note                        varchar
@@ -4210,7 +4383,7 @@ table prd_job_order_line {
 
   job_order_id                int [not null, ref : > prd_job_order.id]
   line_no                     int [not null]
-  target_item_id              int [not null, ref : > m_item.id] // lintas aplikasi → ERP · the jenis chosen
+  target_item_id              int [not null, ref : > connect_m_item.id] // the jenis chosen
   job_order_no                varchar [not null, unique] // JO_<job no>
   grams                       decimal(18,6) [not null] // Σ inputs, no loss; CHECK > 0
   base_cost_amount            decimal(18,2) [not null, default: 0]
@@ -4247,10 +4420,10 @@ table prd_box {
 
   box_doc_no                  varchar [not null, unique]
   box_date                    date [not null]
-  unit_id                     int [not null, ref : > ref_unit.id] // lintas aplikasi → ERP
-  unit_step_id                int [not null, ref : > ref_unit_step.id] // lintas aplikasi → ERP · its Assembly step
-  bom_id                      int [not null, ref : > prd_bom.id] // lintas aplikasi → ERP
-  item_id                     int [not null, ref : > m_item.id] // lintas aplikasi → ERP · the Nama Jual
+  unit_id                     int [not null, ref : > connect_ref_unit.id]
+  unit_step_id                int [not null, ref : > connect_ref_unit_step.id] // its Assembly step
+  bom_id                      int [not null, ref : > connect_prd_bom.id]
+  item_id                     int [not null, ref : > connect_m_item.id] // the Nama Jual
   partai_id                   int [ref : > prd_partai.id] // when every piece is of one partai
   tracking_id                 int [not null] // the kotak's No. Stok
   tracking_no                 varchar [not null, unique]

@@ -176,6 +176,16 @@ const ENTITY_PERMISSIONS: Record<string, EntityPermissions> = {
     create: "FISCAL_YEAR_CREATE",
     edit: "FISCAL_YEAR_EDIT",
   },
+  // Master ERP in Produksi (P341 C-7): view only, kept by its ERP menu.
+  connect_m_item: { view: "PRD_ITEM_VIEW" },
+  connect_ref_uom: { view: "PRD_UOM_VIEW" },
+  connect_ref_warehouse: { view: "PRD_WAREHOUSE_VIEW" },
+  connect_ref_workstation: { view: "PRD_WORKSTATION_VIEW" },
+  connect_ref_unit: { view: "PRD_UNIT_VIEW" },
+  connect_prd_line: { view: "PRD_LINE_VIEW" },
+  connect_prd_routing: { view: "PRD_ROUTING_VIEW" },
+  connect_prd_rate_version: { view: "PRD_RATE_VERSION_VIEW" },
+  connect_prd_bom: { view: "PRD_BOM_VIEW" },
 };
 
 /**

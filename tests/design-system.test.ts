@@ -935,7 +935,7 @@ describe("a menu destination always renders", () => {
     for (const group of mod.groups ?? []) {
       for (const entry of group.entities) {
         test(`/${mod.key}/${entry.slug} answers`, () => {
-          const entity = entityBySlug(entry.slug);
+          const entity = entityBySlug(entry.slug, modulePath(mod)) ?? entityBySlug(entry.slug);
           if (entity) {
             // Served by the registry. Its module has to agree, or `resolve`
             // in entity-pages.tsx calls notFound().

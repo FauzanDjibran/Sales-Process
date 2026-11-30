@@ -340,6 +340,21 @@ export const MODULES: NavModule[] = [
           },
         ],
       },
+      {
+        key: "production-master-erp",
+        name: "Master ERP",
+        entities: [
+          { key: "connect_m_item", slug: "item", name: "Item", icon: "box", desc: "Salinan dari ERP, hanya lihat.", permission: "PRD_ITEM_VIEW" },
+          { key: "connect_ref_uom", slug: "uom", name: "Satuan", icon: "tags", desc: "Salinan dari ERP, hanya lihat.", permission: "PRD_UOM_VIEW" },
+          { key: "connect_ref_warehouse", slug: "warehouse", name: "Gudang", icon: "layers", desc: "Salinan dari ERP, hanya lihat.", permission: "PRD_WAREHOUSE_VIEW" },
+          { key: "connect_ref_workstation", slug: "workstation", name: "Workstation", icon: "layers", desc: "Salinan dari ERP, hanya lihat.", permission: "PRD_WORKSTATION_VIEW" },
+          { key: "connect_ref_unit", slug: "unit", name: "Unit", icon: "gear", desc: "Salinan dari ERP, hanya lihat.", permission: "PRD_UNIT_VIEW" },
+          { key: "connect_prd_line", slug: "line", name: "Line Produksi", icon: "tree", desc: "Salinan dari ERP, hanya lihat.", permission: "PRD_LINE_VIEW" },
+          { key: "connect_prd_routing", slug: "routing", name: "Routing", icon: "tree", desc: "Salinan dari ERP, hanya lihat.", permission: "PRD_ROUTING_VIEW" },
+          { key: "connect_prd_rate_version", slug: "standard-cost", name: "Standard Cost", icon: "calc", desc: "Salinan dari ERP, hanya lihat.", permission: "PRD_RATE_VERSION_VIEW" },
+          { key: "connect_prd_bom", slug: "bom-packing", name: "BoM Packing", icon: "box", desc: "Salinan dari ERP, hanya lihat.", permission: "PRD_BOM_VIEW" },
+        ],
+      },
     ],
   },
   {

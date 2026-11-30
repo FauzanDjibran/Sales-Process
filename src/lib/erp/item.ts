@@ -171,19 +171,19 @@ export async function itemInUse(itemId: number): Promise<boolean> {
         { stock_transfer_lines: some },
         { stock_transfer_receipt_lines: some },
         { stock_adjustment_lines: some },
-        { prd_ledger: some },
-        { prd_receipt_lines: some },
-        { prd_issue_lines: some },
-        { grading_outputs: some },
-        { job_order_targets: some },
         { boms: some },
         { bom_components: some },
-        { boxes: some },
       ],
     },
     select: { id: true },
   });
-  return Boolean(row);
+  if (row) return true;
+  // shortcut: reads Produksi through its copy of the item, until connect_prd_usage (P341 step 6) says it.
+  const used = await prisma.connectMItem.findFirst({
+    where: { id: itemId, OR: [{ prd_ledger: some }, { prd_receipt_lines: some }, { prd_issue_lines: some }, { grading_outputs: some }, { job_order_targets: some }, { boxes: some }] },
+    select: { id: true },
+  });
+  return Boolean(used);
 }
 
 /** The base unit must exist and be active, unless the item already has it; it is fixed once the item is used (P320). */

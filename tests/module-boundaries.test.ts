@@ -320,6 +320,10 @@ const SHARED_TABLES = [
   "sys_session", "sys_setting", "sys_doc_type", "sys_number_counter", "audit_log",
 ];
 const PRODUCTION_TABLES = [
+  // Copies of the ERP masters Produksi works with (P341).
+  "connect_ref_uom", "connect_m_item", "connect_ref_warehouse", "connect_ref_workstation", "connect_ref_unit", "connect_ref_unit_step",
+  "connect_prd_line", "connect_prd_routing", "connect_prd_routing_step", "connect_prd_rate_version", "connect_prd_rate_version_line",
+  "connect_prd_bom", "connect_prd_bom_component",
   "m_employee", "prd_user_unit",
   "prd_partai", "prd_job", "prd_tracking_info",
   "prd_balance", "prd_ledger", "prd_tracking_link",
