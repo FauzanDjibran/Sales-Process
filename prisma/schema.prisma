@@ -6114,6 +6114,8 @@ model ConnectRefWarehouse {
   warehouse_label String
   warehouse_name  String
   status          ActiveStatus
+  /// The Gudang Transit of System Default: never offered to Produksi (P301).
+  is_transit      Boolean                @default(false)
   stock_issues    ConnectLogStockIssue[]
 
   @@map("connect_ref_warehouse")

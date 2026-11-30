@@ -6,7 +6,7 @@ import { Prisma } from "@/generated/prisma/client";
 import type { RefOption } from "./records";
 import { formatNumber } from "@/lib/format";
 import { issueWarehouses } from "./production-issue";
-import { routeMap } from "./production-master";
+import { routeMap } from "./production-route";
 import { transferDestinations } from "./production-transfer";
 import { allPartai, jobsByIds, partaiNosByIds } from "./production-ledger";
 import { deliveriesOfLots } from "./delivery-note";

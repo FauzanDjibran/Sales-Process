@@ -6,8 +6,7 @@ import { holdProductionPeriod } from "./production-period";
 import { HandoverRefusal, deliver, type HandoverMessage } from "./handover";
 import { DAY, Refused, asDate, docTypeId, fourDecimals, fromUnits, isoDay, nextDailyNumber, parseQty, refusable, text, unitSeries, units as scaled } from "./production-doc";
 import { ProductionRefusal, availableBuckets, bucketsByIds, jobsByIds, partaiNosByIds, sendInTransit, takeFromBucket, trackingsByIds, type BucketView } from "./production-ledger";
-import { endsLine, routeMap } from "./production-master";
-import { isTransitWarehouse } from "./system-settings";
+import { endsLine, routeMap } from "./production-route";
 import { PRODUCTION_ISSUE_PURPOSES, PRODUCTION_ISSUE_REASONS, issuePurposeOf, type HandoverStatus, type ProductionIssuePurpose, type ProductionValueMode } from "./production-handover-shape";
 
 /**
@@ -48,10 +47,8 @@ type Warehouse = { id: number; code: string; label: string; name: string };
 
 /** Warehouses that take goods from production: active, not the Gudang Transit. */
 async function receivingWarehouses(db: Db): Promise<Warehouse[]> {
-  const rows = await db.connectRefWarehouse.findMany({ where: { status: "Active" }, orderBy: { warehouse_code: "asc" }, select: { id: true, warehouse_code: true, warehouse_label: true, warehouse_name: true } });
-  const out: Warehouse[] = [];
-  for (const w of rows) if (!(await isTransitWarehouse(w.id, db))) out.push({ id: w.id, code: w.warehouse_code, label: w.warehouse_label, name: w.warehouse_name });
-  return out;
+  const rows = await db.connectRefWarehouse.findMany({ where: { status: "Active", is_transit: false }, orderBy: { warehouse_code: "asc" }, select: { id: true, warehouse_code: true, warehouse_label: true, warehouse_name: true } });
+  return rows.map((w) => ({ id: w.id, code: w.warehouse_code, label: w.warehouse_label, name: w.warehouse_name }));
 }
 
 /** What each purpose may send: Stand By of the line's last Unit, or Persiapan and Stand By anywhere. */

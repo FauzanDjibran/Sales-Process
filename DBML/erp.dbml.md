@@ -3735,6 +3735,7 @@ table connect_ref_warehouse {
   warehouse_label             varchar [not null]
   warehouse_name              varchar [not null]
   status                      enum('Active', 'Inactive') [not null]
+  is_transit                  boolean [not null, default: false] // the Gudang Transit of System Default, never offered to Produksi (P301)
 }
 
 // Workstation: copy of ref_workstation
