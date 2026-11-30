@@ -134,8 +134,13 @@ const TABLE_OWNERS: Record<string, string[]> = {
   logStockReceipt: ["src/lib/erp/stock-receipt.ts"],
   logStockReceiptLine: ["src/lib/erp/stock-receipt.ts"],
   logStockReceiptTracking: ["src/lib/erp/stock-receipt.ts"],
-  logStockReceiptInbox: ["src/lib/erp/stock-receipt.ts"],
-  logStockReceiptInboxLine: ["src/lib/erp/stock-receipt.ts"],
+  // The connect_ document tables (P341): written by the message that arrives, read by the module that takes it.
+  connectPrdIssue: ["src/lib/erp/stock-receipt.ts"],
+  connectPrdIssueLine: ["src/lib/erp/stock-receipt.ts"],
+  connectPrdReceipt: ["src/lib/erp/stock-issue.ts"],
+  connectLogStockIssue: ["src/lib/erp/production-receipt.ts"],
+  connectLogStockIssueLine: ["src/lib/erp/production-receipt.ts"],
+  connectLogStockReceipt: ["src/lib/erp/production-issue.ts"],
   // The production sides of them (P317).
   prdReceipt: ["src/lib/erp/production-receipt.ts"],
   prdReceiptLine: ["src/lib/erp/production-receipt.ts"],
@@ -324,6 +329,7 @@ const PRODUCTION_TABLES = [
   "connect_ref_uom", "connect_m_item", "connect_ref_warehouse", "connect_ref_workstation", "connect_ref_unit", "connect_ref_unit_step",
   "connect_prd_line", "connect_prd_routing", "connect_prd_routing_step", "connect_prd_rate_version", "connect_prd_rate_version_line",
   "connect_prd_bom", "connect_prd_bom_component",
+  "connect_log_stock_issue", "connect_log_stock_issue_line", "connect_log_stock_receipt",
   "prd_tracking", "m_employee", "prd_user_unit",
   "prd_partai", "prd_job", "prd_tracking_info",
   "prd_balance", "prd_ledger", "prd_tracking_link",

@@ -2,12 +2,12 @@ import Link from "next/link";
 import { Icon, type IconName } from "@/components/icon";
 import { Field, FormBody, FormRow, FormSection } from "@/components/ui/form";
 import { idc, qtyText, ro } from "@/components/production/execution-text";
-import { HANDOVER_STATUS_BADGE, type HandoverStatus } from "@/lib/erp/production-handover-shape";
+import { HANDOVER_STATUS_BADGE } from "@/lib/erp/production-handover-shape";
 import { formatDate } from "@/lib/format";
 
 export type HandoverDoc = {
   no: string;
-  status: HandoverStatus;
+  status: string;
   unitLabel: string;
   warehouseName: string;
   date: string;
@@ -17,7 +17,7 @@ export type HandoverDoc = {
 };
 
 /** A Production Receipt or Production Issue, read (P317). No prices (P275). */
-export function HandoverView({ doc, title, icon, base, purpose, statusText, warehouseLabel, reason, value, action }: { doc: HandoverDoc; title: string; icon: IconName; base: string; purpose: string; statusText: Record<HandoverStatus, string>; warehouseLabel: string; reason?: string | null; value?: string | null; action?: React.ReactNode }) {
+export function HandoverView({ doc, title, icon, base, purpose, statusText, badge = HANDOVER_STATUS_BADGE, warehouseLabel, reason, value, action }: { doc: HandoverDoc; title: string; icon: IconName; base: string; purpose: string; statusText: Record<string, string>; badge?: Record<string, string>; warehouseLabel: string; reason?: string | null; value?: string | null; action?: React.ReactNode }) {
   return (
     <>
       <div className="ph">
@@ -34,7 +34,7 @@ export function HandoverView({ doc, title, icon, base, purpose, statusText, ware
               <Icon name={icon} size={16} />
             </span>
             <span className="docno">{doc.no}</span>
-            <span className={`bdg ${HANDOVER_STATUS_BADGE[doc.status]}`}>{statusText[doc.status]}</span>
+            <span className={`bdg ${badge[doc.status]}`}>{statusText[doc.status]}</span>
           </h1>
           <div className="ph-act">
             <Link className="btn" href={`/production/workspace/${encodeURIComponent(doc.unitLabel)}`}>

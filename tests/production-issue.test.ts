@@ -128,7 +128,8 @@ describe("BSTB ke Finish Goods (P303)", () => {
     const issue = await getProductionIssue(sent.issueId);
     assert.deepEqual([issue?.status, issue?.receivedAt], ["Received", today], "both sides say Diterima");
     const rows = await prisma.prdLedger.count({ where: { tracking_id: b.lotId } });
-    await prisma.$transaction((tx) => deliver(tx, { type: "ReceiptReceived", no: sent.no, date: today }, f.actor));
+    const receiptNo = (await prisma.logStockReceipt.findUniqueOrThrow({ where: { id: sent.id } })).receipt_no;
+    await prisma.$transaction((tx) => deliver(tx, { type: "ReceiptReceived", no: sent.no, receiptNo, date: today }, f.actor));
     assert.equal(await prisma.prdLedger.count({ where: { tracking_id: b.lotId } }), rows, "said twice, nothing moves");
   });
 

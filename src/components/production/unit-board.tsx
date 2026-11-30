@@ -15,7 +15,6 @@ import { todayIso } from "@/lib/format";
 import { TransferReceiveButton } from "@/components/production/transfer-receive-button";
 import { TRANSFER_KIND_TEXT } from "@/lib/erp/production-transfer-shape";
 import type { IncomingTransfer } from "@/lib/erp/production-transfer";
-import { ProductionReceiveButton } from "@/components/production/production-receive-button";
 import { idc } from "@/components/production/execution-parts";
 import { PROCESS_TEXT } from "@/components/production/unit-cards";
 import type { BoardRow } from "@/lib/erp/production-workspace";
@@ -493,7 +492,7 @@ export function UnitBoard({
                     </tr>
                   ))}
                   {incoming.map((d) => (
-                    <tr key={d.id} onClick={() => router.push(`${PRODUCTION_RECEIPT_PATH}/${d.id}`)}>
+                    <tr key={d.id} onClick={() => router.push(`${PRODUCTION_RECEIPT_PATH}/new?source=${d.id}`)}>
                       <td>
                         <span className="lab">{d.no}</span>
                       </td>
@@ -502,7 +501,13 @@ export function UnitBoard({
                       <td>{formatDate(d.date)}</td>
                       <td className="num">{d.lines.length}</td>
                       <td className="num">{gram(d.lines.reduce((a, l) => a + (l.uomLabel === "GR" ? l.qty : 0), 0))}</td>
-                      <td onClick={(e) => e.stopPropagation()}>{canTakeIn && <ProductionReceiveButton id={d.id} subject={d.no} from={d.warehouseName} small />}</td>
+                      <td onClick={(e) => e.stopPropagation()}>
+                        {canTakeIn && (
+                          <Link className="btn sm primary" href={`${PRODUCTION_RECEIPT_PATH}/new?source=${d.id}`}>
+                            <Icon name="check" size={13} /> Terima
+                          </Link>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

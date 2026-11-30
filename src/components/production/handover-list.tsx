@@ -6,22 +6,23 @@ import { useRouter } from "next/navigation";
 import { Icon, type IconName } from "@/components/icon";
 import { Pager, usePaging } from "@/components/ui/pager";
 import { SearchField } from "@/components/ui/search-field";
-import { HANDOVER_STATUS_BADGE, type HandoverStatus } from "@/lib/erp/production-handover-shape";
+import { HANDOVER_STATUS_BADGE } from "@/lib/erp/production-handover-shape";
 import { formatDate } from "@/lib/format";
 
-export type HandoverRow = { id: number; no: string; purpose: string; date: string; status: HandoverStatus; unitLabel: string; warehouseName: string; lines: number };
+export type HandoverRow = { id: number; no: string; purpose: string; date: string; status: string; unitLabel: string; warehouseName: string; lines: number };
 
 /** The register of Production Receipt or Production Issue (P317): status tabs, newest first. No prices (P275). */
-export function HandoverList({ title, sub, icon, base, statusText, warehouseHead, rows: all }: { title: string; sub: string; icon: IconName; base: string; statusText: Record<HandoverStatus, string>; warehouseHead: string; rows: HandoverRow[] }) {
+export function HandoverList({ title, sub, icon, base, statusText, badge = HANDOVER_STATUS_BADGE, warehouseHead, rows: all }: { title: string; sub: string; icon: IconName; base: string; statusText: Record<string, string>; badge?: Record<string, string>; warehouseHead: string; rows: HandoverRow[] }) {
   const router = useRouter();
   const [query, setQuery] = useState("");
-  const [status, setStatus] = useState<string>(() => (all.some((r) => r.status === "InTransit") ? "InTransit" : ""));
+  // The first status is the one waiting for someone; the register opens on it when there is any.
+  const first = Object.keys(statusText)[0];
+  const [status, setStatus] = useState<string>(() => (all.some((r) => r.status === first) ? first : ""));
   const q = query.trim().toLowerCase();
   const rows = useMemo(() => all.filter((r) => (!status || r.status === status) && (!q || [r.no, r.purpose, r.unitLabel, r.warehouseName].some((s) => s.toLowerCase().includes(q)))), [all, q, status]);
   const paging = usePaging(rows, `${q}|${status}`);
-  const tabs: [HandoverStatus | "", string][] = [
-    ["InTransit", statusText.InTransit],
-    ["Received", statusText.Received],
+  const tabs: [string, string][] = [
+    ...Object.entries(statusText),
     ["", "Semua"],
   ];
   return (
@@ -83,7 +84,7 @@ export function HandoverList({ title, sub, icon, base, statusText, warehouseHead
                       </td>
                       <td>{r.purpose}</td>
                       <td>
-                        <span className={`bdg ${HANDOVER_STATUS_BADGE[r.status]}`}>{statusText[r.status]}</span>
+                        <span className={`bdg ${badge[r.status]}`}>{statusText[r.status]}</span>
                       </td>
                       <td>{formatDate(r.date)}</td>
                       <td className="mono">{r.unitLabel}</td>

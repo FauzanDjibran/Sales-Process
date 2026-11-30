@@ -41,8 +41,9 @@ import {
  * journal Dr WIP / Cr Persediaan per line (WIP is the Kategori Item's, with no
  * fallback, R16) — so goods on their way to a Unit are already WIP, and a
  * purchase posted meanwhile cannot change what production takes in. The message
- * `IssueSent` makes the Production Receipt; the Unit's Terima there answers
- * `IssueReceived`, which only marks this issue *Diterima*. It writes no
+ * `IssueSent` leaves it waiting in Produksi's `connect_log_stock_issue`; the Production
+ * Receipt the Unit makes from it answers `IssueReceived` at Terima, written to
+ * `connect_prd_receipt`, which marks this issue *Diterima* (P341). It writes no
  * production book and reads none (P317).
  *
  * **Posting**, the same step of a purpose without a Unit: the goods leave the
@@ -616,6 +617,7 @@ export async function transitionStockIssue(
       await tx.logStockIssue.update({ where: { id }, data: { journal_id: journal?.id ?? null, base_cost_amount: total } });
       if (purpose.needsUnit) {
         const warehouse = await tx.refWarehouse.findUniqueOrThrow({ where: { id: r.c.data.warehouse_id }, select: { warehouse_code: true, warehouse_name: true } });
+        const unit = await tx.refUnit.findUniqueOrThrow({ where: { id: r.c.data.unit_id! }, select: { unit_code: true } });
         await deliver(
           tx,
           {
@@ -623,6 +625,7 @@ export async function transitionStockIssue(
             no: issue.issue_no,
             purpose: issue.purpose === "auxiliary_issue" ? "auxiliary_issue" : "production_issue",
             date: isoDay(date),
+            unitCode: unit.unit_code,
             unitLabel: r.c.unitLabel,
             warehouseCode: warehouse.warehouse_code,
             warehouseName: warehouse.warehouse_name,
@@ -641,9 +644,11 @@ export async function transitionStockIssue(
 
 /** Produksi took the goods in: the issue is Diterima. Said twice, it changes nothing. */
 export async function takeIssueReceived(tx: Prisma.TransactionClient, m: Extract<HandoverMessage, { type: "IssueReceived" }>, actorId: number): Promise<void> {
+  if (await tx.connectPrdReceipt.findUnique({ where: { receipt_no: m.receiptNo }, select: { id: true } })) return;
+  await tx.connectPrdReceipt.create({ data: { receipt_no: m.receiptNo, issue_no: m.no, receipt_date: asDate(m.date) } });
   const issue = await tx.logStockIssue.findUnique({ where: { issue_no: m.no }, select: { id: true, status: true } });
   if (!issue || issue.status === "Draft" || issue.status === "Cancelled") throw new HandoverRefusal(`Stock Issue ${m.no} tidak ditemukan atau belum dikirim.`);
-  const done = await tx.logStockIssue.updateMany({ where: { id: issue.id, status: "InTransit" }, data: { status: "Received", received_at: asDate(m.date), updated_by: actorId } });
+  const done = await tx.logStockIssue.updateMany({ where: { id: issue.id, status: "InTransit" }, data: { status: "Received", received_at: asDate(m.date), received_by: actorId, updated_by: actorId } });
   if (done.count === 1) await audit(tx, issue.id, "UPDATE", "post", actorId);
 }
 

@@ -17,14 +17,14 @@ import { stockReceiptTransitions, type StockReceiptStatus } from "./stock-receip
 /**
  * The Stock Receipt (P317, P339): goods coming into a warehouse without a
  * partner, by purpose (`stock-receipt-purposes.ts`). Its tables are
- * `log_stock_receipt`, `_line`, `_tracking` and the inbox, and nothing else
+ * `log_stock_receipt`, `_line`, `_tracking` and the connector `connect_prd_issue`, and nothing else
  * names them. A line is an item; a tracking row is a No. Stok.
  *
  * **The warehouse makes every one** with Buat (P339): it picks a purpose, then
  * the source when the purpose has one, and takes that source whole (W57).
  *
- * - From production: `ReceiptSent` puts what a Unit sent in the **inbox**
- *   (`log_stock_receipt_inbox`), the copy a receipt is made from (P319). Its
+ * - From production: `ReceiptSent` puts what a Unit sent in the connector
+ *   (`connect_prd_issue`, P341), the copy a receipt is made from. Its
  *   value, and whether the goods keep it, are the sender's.
  * - Bonus Pembelian: what a weighed Receipt Note took in beyond its tolerance
  *   (P321), at 0, under a new No. Stok.
@@ -84,27 +84,25 @@ async function audit(tx: Tx, id: number, action: "TAMBAH" | "UPDATE", event: str
 
 // ----------------------------------------------------------------- handover
 
-/** Produksi sent goods to a warehouse: its copy waits in the inbox. Said twice, it makes nothing new. */
-export async function takeReceiptSent(tx: Tx, m: Extract<HandoverMessage, { type: "ReceiptSent" }>, actorId: number): Promise<void> {
-  if (await tx.logStockReceiptInbox.findUnique({ where: { sent_no: m.no }, select: { id: true } })) return;
+/** Produksi sent goods to a warehouse: its copy waits in the connector. Said twice, it makes nothing new. */
+export async function takeReceiptSent(tx: Tx, m: Extract<HandoverMessage, { type: "ReceiptSent" }>): Promise<void> {
+  if (await tx.connectPrdIssue.findUnique({ where: { issue_no: m.no }, select: { id: true } })) return;
   const warehouse = await tx.refWarehouse.findUnique({ where: { warehouse_code: m.warehouseCode }, select: { id: true } });
   if (!warehouse) throw new HandoverRefusal(`Gudang ${m.warehouseCode} tidak dikenal di ERP.`);
   const unit = await tx.refUnit.findFirst({ where: { unit_label: m.unitLabel }, select: { id: true } });
+  if (!unit) throw new HandoverRefusal(`Unit ${m.unitLabel} tidak dikenal di ERP.`);
   const items = new Map((await tx.mItem.findMany({ where: { item_code: { in: m.lines.map((l) => l.itemCode) } }, select: { id: true, item_code: true } })).map((i) => [i.item_code, i.id]));
   for (const l of m.lines) if (!items.has(l.itemCode)) throw new HandoverRefusal(`Item ${l.itemCode} tidak dikenal di ERP.`);
   // A copy, not a record of its own: the Production Issue that sent it is audited in this transaction.
-  await tx.logStockReceiptInbox.create({
+  await tx.connectPrdIssue.create({
     data: {
-      sent_no: m.no,
+      issue_no: m.no,
       purpose: m.purpose,
-      sent_date: asDate(m.date),
-      from_unit_id: unit?.id ?? null,
-      unit_label: m.unitLabel,
+      issue_date: asDate(m.date),
+      unit_id: unit.id,
       warehouse_id: warehouse.id,
       value_mode: m.valueMode === "none" ? "none" : "carried",
       note: m.note,
-      base_cost_amount: m.lines.reduce((a, l) => a + l.value, 0),
-      created_by: actorId,
       lines: {
         create: m.lines.map((l, n) => ({
           seq: n + 1,
@@ -123,7 +121,7 @@ export async function takeReceiptSent(tx: Tx, m: Extract<HandoverMessage, { type
 
 // ------------------------------------------------------------------ sources
 
-/** One row a source brings: production's No. Stok as sent, or a bonus line. `key`: the inbox seq or the Receipt Note line id. */
+/** One row a source brings: production's No. Stok as sent, or a bonus line. `key`: the shipment line seq or the Receipt Note line id. */
 export type SourceRow = {
   key: number;
   itemId: number;
@@ -161,17 +159,17 @@ async function itemFacts(ids: number[], db: Db) {
   return new Map(rows.map((i) => [i.id, i]));
 }
 
-async function inboxViews(where: Prisma.LogStockReceiptInboxWhereInput, db: Db): Promise<SourceView[]> {
-  const rows = await db.logStockReceiptInbox.findMany({ where, orderBy: [{ sent_date: "asc" }, { id: "asc" }], include: { from_unit: true, lines: { orderBy: { seq: "asc" } } } });
+async function shipmentViews(where: Prisma.ConnectPrdIssueWhereInput, db: Db): Promise<SourceView[]> {
+  const rows = await db.connectPrdIssue.findMany({ where, orderBy: [{ issue_date: "asc" }, { id: "asc" }], include: { unit: true, lines: { orderBy: { seq: "asc" } } } });
   const items = await itemFacts([...new Set(rows.flatMap((r) => r.lines.map((l) => l.item_id)))], db);
   return rows.map((r) => ({
     purpose: stockReceiptPurposeOf(r.purpose),
     id: r.id,
-    no: r.sent_no,
-    date: isoDay(r.sent_date),
+    no: r.issue_no,
+    date: isoDay(r.issue_date),
     warehouseId: r.warehouse_id,
-    fromLabel: r.unit_label,
-    fromName: r.from_unit?.unit_name ?? "",
+    fromLabel: r.unit.unit_label,
+    fromName: r.unit.unit_name,
     valueMode: r.value_mode === "none" ? "none" : "carried",
     partnerId: null,
     note: r.note,
@@ -220,7 +218,7 @@ async function bonusViews(filter: { warehouseIds?: number[] | null; ids?: number
 /** The source of this purpose and id, whoever holds it. */
 export async function sourceOf(purpose: StockReceiptPurposeKey, id: number, db: Db = prisma): Promise<SourceView | null> {
   const from = STOCK_RECEIPT_PURPOSES[purpose].source;
-  if (from === "production") return (await inboxViews({ id, purpose }, db))[0] ?? null;
+  if (from === "production") return (await shipmentViews({ id, purpose }, db))[0] ?? null;
   if (from === "receipt_note") return (await bonusViews({ ids: [id] }, db))[0] ?? null;
   return null;
 }
@@ -228,18 +226,18 @@ export async function sourceOf(purpose: StockReceiptPurposeKey, id: number, db: 
 /** The live receipts holding sources, as `<purpose>:<id>` → receipt id. */
 async function heldSources(db: Db, exceptId: number | null = null): Promise<Map<string, number>> {
   const rows = await db.logStockReceipt.findMany({
-    where: { status: { not: "Cancelled" }, OR: [{ inbox_id: { not: null } }, { purpose: "purchase_bonus" }], ...(exceptId ? { id: { not: exceptId } } : {}) },
-    select: { id: true, purpose: true, inbox_id: true, source_doc_id: true },
+    where: { status: { not: "Cancelled" }, OR: [{ connect_prd_issue_id: { not: null } }, { purpose: "purchase_bonus" }], ...(exceptId ? { id: { not: exceptId } } : {}) },
+    select: { id: true, purpose: true, connect_prd_issue_id: true, source_doc_id: true },
   });
-  return new Map(rows.map((r) => [`${r.purpose === "purchase_bonus" ? "bonus" : "inbox"}:${r.purpose === "purchase_bonus" ? r.source_doc_id : r.inbox_id}`, r.id]));
+  return new Map(rows.map((r) => [`${r.purpose === "purchase_bonus" ? "bonus" : "shipment"}:${r.purpose === "purchase_bonus" ? r.source_doc_id : r.connect_prd_issue_id}`, r.id]));
 }
-const holdKey = (s: SourceView) => `${s.purpose === "purchase_bonus" ? "bonus" : "inbox"}:${s.id}`;
+const holdKey = (s: SourceView) => `${s.purpose === "purchase_bonus" ? "bonus" : "shipment"}:${s.id}`;
 
 /** What waits for a Stock Receipt in these warehouses (null for all): shipments from production and bonuses. */
 export async function pendingSources(warehouses: number[] | null): Promise<SourceView[]> {
   const where = warehouses ? { warehouse_id: { in: warehouses } } : {};
-  const [held, inbox, bonus] = await Promise.all([heldSources(prisma), inboxViews(where, prisma), bonusViews({ warehouseIds: warehouses }, prisma)]);
-  return [...inbox, ...bonus].filter((s) => !held.has(holdKey(s)));
+  const [held, shipments, bonus] = await Promise.all([heldSources(prisma), shipmentViews(where, prisma), bonusViews({ warehouseIds: warehouses }, prisma)]);
+  return [...shipments, ...bonus].filter((s) => !held.has(holdKey(s)));
 }
 
 // ------------------------------------------------------------------- options
@@ -287,7 +285,7 @@ export async function stockReceiptFormOptions(mine: number[] | null, current: { 
 // ---------------------------------------------------------------- validation
 
 export type StockReceiptRowInput = {
-  /** A source row: the inbox seq or the Receipt Note line id. */
+  /** A source row: the shipment line seq or the Receipt Note line id. */
   key?: number | null;
   item_id?: number | null;
   tracking_no?: string | null;
@@ -427,8 +425,8 @@ async function headerOf(db: Db, c: Checked) {
     receipt_date: c.date,
     warehouse_id: c.warehouseId,
     note: c.note,
-    from_unit_id: s && s.purpose !== "purchase_bonus" ? ((await db.logStockReceiptInbox.findUnique({ where: { id: s.id }, select: { from_unit_id: true } }))?.from_unit_id ?? null) : null,
-    inbox_id: s && s.purpose !== "purchase_bonus" ? s.id : null,
+    from_unit_id: s && s.purpose !== "purchase_bonus" ? ((await db.connectPrdIssue.findUnique({ where: { id: s.id }, select: { unit_id: true } }))?.unit_id ?? null) : null,
+    connect_prd_issue_id: s && s.purpose !== "purchase_bonus" ? s.id : null,
     source_doc_type_id: s?.purpose === "purchase_bonus" ? await docTypeId(db, "log_receipt_note") : null,
     source_doc_id: s?.purpose === "purchase_bonus" ? s.id : null,
     source_no: s?.no ?? null,
@@ -459,11 +457,11 @@ export async function createStockReceipt(input: StockReceiptInput, actorId: numb
 }
 
 export async function updateStockReceipt(id: number, input: StockReceiptInput, actorId: number): Promise<StockReceiptResult> {
-  const current = await prisma.logStockReceipt.findUnique({ where: { id }, select: { status: true, purpose: true, inbox_id: true, source_doc_id: true, receipt_no: true } });
+  const current = await prisma.logStockReceipt.findUnique({ where: { id }, select: { status: true, purpose: true, connect_prd_issue_id: true, source_doc_id: true, receipt_no: true } });
   if (!current) return { ok: false, errors: { _form: "Dokumen tidak ditemukan." } };
   if (current.status !== "Draft") return { ok: false, errors: { _form: "Hanya Draft yang dapat diubah." } };
   // Purpose and source are chosen once.
-  const fixed = { ...input, purpose: current.purpose, source_id: current.inbox_id ?? current.source_doc_id };
+  const fixed = { ...input, purpose: current.purpose, source_id: current.connect_prd_issue_id ?? current.source_doc_id };
   const first = await check(prisma, fixed, id);
   if (!first.ok) return first;
   return refusable(() =>
@@ -494,7 +492,7 @@ export async function cancelStockReceipt(id: number, reason: string, actorId: nu
 
 // ---------------------------------------------------------- Terima / Posting
 
-const WITH_LINES = { warehouse: true, from_unit: true, inbox: true, lines: { orderBy: { line_no: "asc" as const }, include: { item: { include: { base_uom: true } }, trackings: { orderBy: { seq: "asc" as const } } } } };
+const WITH_LINES = { warehouse: true, from_unit: true, shipment: true, lines: { orderBy: { line_no: "asc" as const }, include: { item: { include: { base_uom: true } }, trackings: { orderBy: { seq: "asc" as const } } } } };
 
 export async function receiveStockReceipt(
   id: number,
@@ -509,7 +507,7 @@ export async function receiveStockReceipt(
   const date = isoDay(r.receipt_date);
   if (date > todayIso()) return { ok: false, errors: { _form: "Tanggal Terima di masa depan: terima pada hari itu atau sesudahnya." } };
   const fromProduction = p.source === "production";
-  if (fromProduction && !r.inbox) return { ok: false, errors: { _form: "Kiriman produksinya tidak ditemukan." } };
+  if (fromProduction && !r.shipment) return { ok: false, errors: { _form: "Kiriman produksinya tidak ditemukan." } };
   const mode: ProductionValueMode | null = fromProduction ? (r.value_mode === "none" ? "none" : "carried") : null;
   const bonus = purpose === "purchase_bonus" ? (await postedBonuses({ ids: r.source_doc_id ? [r.source_doc_id] : [] }))[0] : null;
   if (purpose === "purchase_bonus" && !bonus) return { ok: false, errors: { _form: "Bonus Receipt Note-nya tidak ditemukan." } };
@@ -545,7 +543,7 @@ export async function receiveStockReceipt(
       if (done.count !== 1) throw new Refused({ _form: "Dokumen ini berubah saat diproses. Muat ulang." });
       const source = { docTypeId: await docTypeId(tx), docId: id, no: r.receipt_no };
       const journalLines: JournalLineInput[] = [];
-      const from = fromProduction ? (r.from_unit?.unit_label ?? r.inbox!.unit_label) : (r.source_no ?? p.name);
+      const from = fromProduction ? (r.from_unit?.unit_label ?? "") : (r.source_no ?? p.name);
       const made = new Set<string>();
       for (const l of r.lines) {
         let value = 0;
@@ -583,7 +581,7 @@ export async function receiveStockReceipt(
         ? await postJournal(tx, { description: `${r.receipt_no} · ${p.name} ${from} → ${r.warehouse.warehouse_label}`, sourceDocTypeId: source.docTypeId, sourceDocId: id, postingDate: posted, actorId, lines: journalLines })
         : null;
       await tx.logStockReceipt.update({ where: { id }, data: { base_written_off_amount: mode === "none" ? r.base_cost_amount : 0, journal_id: journal?.id ?? null } });
-      if (fromProduction) await deliver(tx, { type: "ReceiptReceived", no: r.inbox!.sent_no, date }, actorId);
+      if (fromProduction) await deliver(tx, { type: "ReceiptReceived", no: r.shipment!.issue_no, receiptNo: r.receipt_no, date }, actorId);
       await audit(tx, id, "UPDATE", "receive", actorId);
       if (options.dryRun) throw new PostingDryRun(journalLines);
       return { ok: true as const, no: r.receipt_no };
@@ -678,7 +676,7 @@ export async function getStockReceipt(id: number): Promise<StockReceiptView | nu
   if (!r) return null;
   const stored = r.lines.flatMap((l) => l.trackings.map((t) => ({ l, t })));
   const purpose = stockReceiptPurposeOf(r.purpose);
-  const sourceKey = r.inbox_id ?? (purpose === "purchase_bonus" ? r.source_doc_id : null);
+  const sourceKey = r.connect_prd_issue_id ?? (purpose === "purchase_bonus" ? r.source_doc_id : null);
   const [journals, labels, statuses, source] = await Promise.all([
     r.journal_id ? journalNumbersByIds([r.journal_id]) : new Map<number, string>(),
     locationLabelsByIds(stored.flatMap(({ t }) => (t.location_id ? [t.location_id] : []))),

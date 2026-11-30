@@ -44,7 +44,8 @@ after(async () => {
 async function position() {
   const gl = await prisma.accJournalLine.aggregate({ _sum: { debit_amount: true, kredit_amount: true }, where: { account_id: f.wipAcc } });
   const held = await prisma.prdBalance.aggregate({ _sum: { value_balance: true }, where: { item_id: f.material } });
-  const coming = await prisma.prdReceiptLine.aggregate({ _sum: { base_cost_amount: true }, where: { item_id: f.material, receipt: { status: "InTransit" } } });
+  // On its way: a shipment no Production Receipt has received yet (P341).
+  const coming = await prisma.connectLogStockIssueLine.aggregate({ _sum: { base_cost_amount: true }, where: { item_id: f.material, log_stock_issue: { receipts: { none: { status: "Received" } } } } });
   const n = (d: { toNumber(): number } | null | undefined) => d?.toNumber() ?? 0;
   return { gl: n(gl._sum.debit_amount) - n(gl._sum.kredit_amount), production: n(held._sum.value_balance), coming: n(coming._sum.base_cost_amount) };
 }
@@ -68,9 +69,9 @@ test("WIP = production + on its way, after every one of forty random events", as
       count("kirim");
     },
     async () => {
-      const waiting = pick(await prisma.prdReceipt.findMany({ where: { status: "InTransit", lines: { some: { item_id: f.material } } } }));
+      const waiting = pick(await prisma.connectLogStockIssue.findMany({ where: { receipts: { none: { status: { not: "Cancelled" } } }, lines: { some: { item_id: f.material } } } }));
       if (!waiting) return;
-      assert.ok((await takeIn(waiting.receipt_no, f.actor)).ok);
+      assert.ok((await takeIn(waiting.issue_no, f.actor)).ok);
       count("terima unit");
     },
     async () => {
@@ -89,11 +90,11 @@ test("WIP = production + on its way, after every one of forty random events", as
     },
     async () => {
       // A repeat of a message already taken must change nothing.
-      const old = pick(await prisma.prdReceipt.findMany({ where: { status: "Received", lines: { some: { item_id: f.material } } } }));
-      const back = pick(await prisma.prdIssue.findMany({ where: { status: "Received", lines: { some: { item_id: f.material } } } }));
+      const old = pick(await prisma.prdReceipt.findMany({ where: { status: "Received", shipment: { lines: { some: { item_id: f.material } } } }, include: { shipment: true } }));
+      const back = pick(await prisma.connectLogStockReceipt.findMany({ where: { issue_no: { in: (await prisma.prdIssue.findMany({ where: { status: "Received", lines: { some: { item_id: f.material } } } })).map((i) => i.issue_no) } } }));
       await prisma.$transaction(async (tx) => {
-        if (old) await deliver(tx, { type: "IssueReceived", no: old.receipt_no, date: today }, f.actor);
-        if (back) await deliver(tx, { type: "ReceiptReceived", no: back.issue_no, date: today }, f.actor);
+        if (old) await deliver(tx, { type: "IssueReceived", no: old.shipment.issue_no, receiptNo: old.receipt_no, date: today }, f.actor);
+        if (back) await deliver(tx, { type: "ReceiptReceived", no: back.issue_no, receiptNo: back.receipt_no, date: today }, f.actor);
       });
       count("pesan kembar");
     },

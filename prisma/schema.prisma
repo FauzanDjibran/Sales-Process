@@ -673,7 +673,7 @@ model MItem {
   sales_return_lines           SalReturnLine[]
   stock_issue_lines            LogStockIssueLine[]
   stock_receipt_lines          LogStockReceiptLine[]
-  stock_receipt_inbox_lines    LogStockReceiptInboxLine[]
+  connect_prd_issue_lines      ConnectPrdIssueLine[]
   boms                         PrdBom[]                      @relation("PrdBomItem")
   bom_components               PrdBomComponent[]             @relation("PrdBomComponentItem")
   stock_transfer_lines         LogStockTransferLine[]
@@ -748,24 +748,24 @@ model RefWarehouse {
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  locations             RefWarehouseLocation[]
+  locations          RefWarehouseLocation[]
   /// The Delivery Orders that send goods out of this warehouse.
-  delivery_orders       SalDeliveryOrder[]
-  delivery_notes        LogDeliveryNote[]
-  stock_ledger          LogStockLedger[]
-  stock_balances        LogStockBalance[]
-  purchase_requests     PurRequest[]
-  purchase_orders       PurOrder[]                @relation("PurOrderWarehouse")
-  receipt_notes         LogReceiptNote[]          @relation("ReceiptNoteWarehouse")
-  stock_issues          LogStockIssue[]
-  stock_receipts        LogStockReceipt[]
-  stock_receipt_inboxes LogStockReceiptInbox[]
+  delivery_orders    SalDeliveryOrder[]
+  delivery_notes     LogDeliveryNote[]
+  stock_ledger       LogStockLedger[]
+  stock_balances     LogStockBalance[]
+  purchase_requests  PurRequest[]
+  purchase_orders    PurOrder[]                @relation("PurOrderWarehouse")
+  receipt_notes      LogReceiptNote[]          @relation("ReceiptNoteWarehouse")
+  stock_issues       LogStockIssue[]
+  stock_receipts     LogStockReceipt[]
+  connect_prd_issues ConnectPrdIssue[]
   /// Who may work in it (P300 OD-9).
-  user_warehouses       LogUserWarehouse[]
-  transfers_from        LogStockTransfer[]        @relation("StockTransferFrom")
-  transfers_to          LogStockTransfer[]        @relation("StockTransferTo")
-  transfer_receipts     LogStockTransferReceipt[]
-  stock_adjustments     LogStockAdjustment[]
+  user_warehouses    LogUserWarehouse[]
+  transfers_from     LogStockTransfer[]        @relation("StockTransferFrom")
+  transfers_to       LogStockTransfer[]        @relation("StockTransferTo")
+  transfer_receipts  LogStockTransferReceipt[]
+  stock_adjustments  LogStockAdjustment[]
 
   @@map("ref_warehouse")
 }
@@ -934,14 +934,14 @@ model RefUnit {
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  workstation           RefWorkstation?        @relation(fields: [workstation_id], references: [id])
-  stock_issues          LogStockIssue[]
-  stock_receipts        LogStockReceipt[]
-  stock_receipt_inboxes LogStockReceiptInbox[]
-  routing_steps         PrdRoutingStep[]
-  steps                 RefUnitStep[]
-  cost_entries          PrdCostEntry[]
-  rate_lines            PrdRateVersionLine[]
+  workstation        RefWorkstation?      @relation(fields: [workstation_id], references: [id])
+  stock_issues       LogStockIssue[]
+  stock_receipts     LogStockReceipt[]
+  connect_prd_issues ConnectPrdIssue[]
+  routing_steps      PrdRoutingStep[]
+  steps              RefUnitStep[]
+  cost_entries       PrdCostEntry[]
+  rate_lines         PrdRateVersionLine[]
 
   @@index([workstation_id])
   @@map("ref_unit")
@@ -4941,51 +4941,53 @@ model PrdKerjaLine {
 /// Goods coming into production (P316): a copy of the sender's document, waiting
 /// for the Unit's Terima, which writes the production book. Named only by
 /// `production-receipt.ts`; the warehouse is named by code, never by id.
+/// Production Receipt (P341 C-4): made by the Unit from one shipment waiting in
+/// `connect_log_stock_issue`, taken whole, then received. Its lines are written at Terima.
 model PrdReceipt {
-  id             Int            @id @default(autoincrement())
-  /// The Stock Issue's number.
-  receipt_no     String         @unique
-  /// `material` or `auxiliary`.
-  purpose        String
-  unit_id        Int
-  warehouse_code String
-  warehouse_name String
-  sent_date      DateTime       @db.Date
-  status         HandoverStatus @default(InTransit)
-  received_at    DateTime?      @db.Date
-  received_by    Int?
-  note           String?
+  id                         Int              @id @default(autoincrement())
+  /// `PRC_<unit>_<ddmmyy>_<NNNNN>`; one made before P341 carries its Stock Issue's number.
+  receipt_no                 String           @unique
+  connect_log_stock_issue_id Int
+  unit_id                    Int
+  receipt_date               DateTime         @db.Date
+  status                     PrdReceiptStatus @default(Draft)
+  note                       String?
+  status_reason              String?
 
   created_by Int
   updated_by Int?
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  unit  ConnectRefUnit   @relation(fields: [unit_id], references: [id])
-  lines PrdReceiptLine[]
+  shipment ConnectLogStockIssue @relation(fields: [connect_log_stock_issue_id], references: [id])
+  unit     ConnectRefUnit       @relation(fields: [unit_id], references: [id])
+  lines    PrdReceiptLine[]
 
+  @@index([connect_log_stock_issue_id])
   @@index([unit_id, status])
   @@map("prd_receipt")
 }
 
+enum PrdReceiptStatus {
+  Draft
+  Received
+  Cancelled
+}
+
+/// What Terima made of one shipment line: the No. Stok in Produksi's register, its Job and bucket.
 model PrdReceiptLine {
-  id               Int     @id @default(autoincrement())
-  receipt_id       Int
-  line_no          Int
-  item_id          Int
-  tracking_id      Int
-  /// In the item base unit.
-  base_qty         Decimal @db.Decimal(18, 6)
-  /// Whole rupiah, frozen by the sender; never shown on a Produksi screen (P275).
-  base_cost_amount Decimal @default(0) @db.Decimal(18, 2)
-  /// Born at Terima (W98).
-  job_id           Int?
-  bucket_id        Int?
+  id                              Int  @id @default(autoincrement())
+  receipt_id                      Int
+  connect_log_stock_issue_line_id Int
+  tracking_id                     Int
+  /// Born at Terima (W98); none for bahan penolong.
+  job_id                          Int?
+  bucket_id                       Int
 
-  receipt PrdReceipt   @relation(fields: [receipt_id], references: [id])
-  item    ConnectMItem @relation(fields: [item_id], references: [id])
+  receipt  PrdReceipt               @relation(fields: [receipt_id], references: [id])
+  shipment ConnectLogStockIssueLine @relation(fields: [connect_log_stock_issue_line_id], references: [id])
 
-  @@unique([receipt_id, line_no])
+  @@unique([receipt_id, connect_log_stock_issue_line_id])
   @@index([tracking_id])
   @@map("prd_receipt_line")
 }
@@ -5535,7 +5537,7 @@ model LogStockReceipt {
   from_unit_id            Int?
   warehouse_id            Int
   /// From production: the shipment it takes, whole (P339).
-  inbox_id                Int?
+  connect_prd_issue_id    Int?
   /// purchase_bonus: the Receipt Note, weak (P321). From production: source_no only, the sender's number.
   source_doc_type_id      Int?
   source_doc_id           Int?
@@ -5557,48 +5559,45 @@ model LogStockReceipt {
 
   from_unit RefUnit?              @relation(fields: [from_unit_id], references: [id])
   warehouse RefWarehouse          @relation(fields: [warehouse_id], references: [id])
-  inbox     LogStockReceiptInbox? @relation(fields: [inbox_id], references: [id])
+  shipment  ConnectPrdIssue?      @relation(fields: [connect_prd_issue_id], references: [id])
   lines     LogStockReceiptLine[]
 
   @@index([purpose, status])
   @@index([status, receipt_date])
   @@index([warehouse_id])
   @@index([source_doc_type_id, source_doc_id])
-  @@index([inbox_id])
+  @@index([connect_prd_issue_id])
   @@map("log_stock_receipt")
 }
 
 /// What production sent to a warehouse (P339): the copy a Stock Receipt is made from,
 /// written by `ReceiptSent`. It waits until a Stock Receipt naming it is received.
-model LogStockReceiptInbox {
-  id               Int      @id @default(autoincrement())
-  /// The Production Issue's number.
-  sent_no          String   @unique
+/// A Production Issue waiting in the ERP (P341): written by its Kirim, never changed here.
+/// A Stock Receipt is made from it, whole.
+model ConnectPrdIssue {
+  id           Int      @id @default(autoincrement())
+  issue_no     String   @unique
   /// finish_goods | return.
-  purpose          String
-  sent_date        DateTime @db.Date
-  from_unit_id     Int?
-  unit_label       String
-  warehouse_id     Int
+  purpose      String
+  issue_date   DateTime @db.Date
+  unit_id      Int
+  warehouse_id Int
   /// carried | none, chosen by the Unit.
-  value_mode       String   @default("carried")
-  note             String?
-  base_cost_amount Decimal  @default(0) @db.Decimal(18, 2)
-  created_by       Int
-  created_at       DateTime @default(now()) @db.Timestamptz(6)
+  value_mode   String   @default("carried")
+  note         String?
 
-  from_unit RefUnit?                   @relation(fields: [from_unit_id], references: [id])
-  warehouse RefWarehouse               @relation(fields: [warehouse_id], references: [id])
-  lines     LogStockReceiptInboxLine[]
+  unit      RefUnit               @relation(fields: [unit_id], references: [id])
+  warehouse RefWarehouse          @relation(fields: [warehouse_id], references: [id])
+  lines     ConnectPrdIssueLine[]
   receipts  LogStockReceipt[]
 
   @@index([warehouse_id])
-  @@map("log_stock_receipt_inbox")
+  @@map("connect_prd_issue")
 }
 
-model LogStockReceiptInboxLine {
+model ConnectPrdIssueLine {
   id               Int       @id @default(autoincrement())
-  inbox_id         Int
+  prd_issue_id     Int
   seq              Int
   item_id          Int
   tracking_no      String
@@ -5608,11 +5607,22 @@ model LogStockReceiptInboxLine {
   grams            Decimal?  @db.Decimal(18, 6)
   base_cost_amount Decimal   @default(0) @db.Decimal(18, 2)
 
-  inbox LogStockReceiptInbox @relation(fields: [inbox_id], references: [id])
-  item  MItem                @relation(fields: [item_id], references: [id])
+  prd_issue ConnectPrdIssue @relation(fields: [prd_issue_id], references: [id])
+  item      MItem           @relation(fields: [item_id], references: [id])
 
-  @@unique([inbox_id, seq])
-  @@map("log_stock_receipt_inbox_line")
+  @@unique([prd_issue_id, seq])
+  @@map("connect_prd_issue_line")
+}
+
+/// A Production Receipt the Unit received (P341 K5), written by its Terima: the Stock Issue it names becomes Diterima.
+model ConnectPrdReceipt {
+  id           Int      @id @default(autoincrement())
+  receipt_no   String   @unique
+  issue_no     String
+  receipt_date DateTime @db.Date
+
+  @@index([issue_no])
+  @@map("connect_prd_receipt")
 }
 
 enum StockReceiptStatus {
@@ -6049,17 +6059,17 @@ model ConnectMItem {
   is_bjl      Boolean
   status      ActiveStatus
 
-  base_uom          ConnectRefUom            @relation("ConnectMItem_base_uom_id", fields: [base_uom_id], references: [id])
-  prd_balances      PrdBalance[]             @relation("PrdBalanceItem")
-  prd_receipt_lines PrdReceiptLine[]
+  base_uom          ConnectRefUom              @relation("ConnectMItem_base_uom_id", fields: [base_uom_id], references: [id])
+  prd_balances      PrdBalance[]               @relation("PrdBalanceItem")
   prd_issue_lines   PrdIssueLine[]
-  prd_ledger        PrdLedger[]              @relation("PrdLedgerItem")
+  prd_ledger        PrdLedger[]                @relation("PrdLedgerItem")
   grading_outputs   PrdGradingOutput[]
   job_order_targets PrdJobOrderLine[]
-  boxes             PrdBox[]                 @relation("PrdBoxItem")
-  boms              ConnectPrdBom[]          @relation("ConnectPrdBom_item_id")
-  bom_components    ConnectPrdBomComponent[] @relation("ConnectPrdBomComponent_item_id")
+  boxes             PrdBox[]                   @relation("PrdBoxItem")
+  boms              ConnectPrdBom[]            @relation("ConnectPrdBom_item_id")
+  bom_components    ConnectPrdBomComponent[]   @relation("ConnectPrdBomComponent_item_id")
   prd_trackings     PrdTracking[]
+  stock_issue_lines ConnectLogStockIssueLine[]
 
   @@index([base_uom_id])
   @@map("connect_m_item")
@@ -6067,11 +6077,12 @@ model ConnectMItem {
 
 /// Copy of `ref_warehouse` for Produksi (P341): same id, written by a trigger on the source, never changed here.
 model ConnectRefWarehouse {
-  id              Int          @id
-  warehouse_code  String       @unique
+  id              Int                    @id
+  warehouse_code  String                 @unique
   warehouse_label String
   warehouse_name  String
   status          ActiveStatus
+  stock_issues    ConnectLogStockIssue[]
 
   @@map("connect_ref_warehouse")
 }
@@ -6118,6 +6129,7 @@ model ConnectRefUnit {
   steps         ConnectRefUnitStep[]        @relation("ConnectRefUnitStep_unit_id")
   routing_steps ConnectPrdRoutingStep[]     @relation("ConnectPrdRoutingStep_unit_id")
   rate_lines    ConnectPrdRateVersionLine[] @relation("ConnectPrdRateVersionLine_unit_id")
+  stock_issues  ConnectLogStockIssue[]
 
   @@index([workstation_id])
   @@map("connect_ref_unit")
@@ -6255,4 +6267,55 @@ model ConnectPrdBomComponent {
   @@index([bom_id])
   @@index([item_id])
   @@map("connect_prd_bom_component")
+}
+
+/// A Stock Issue waiting in Produksi (P341): written by its Kirim, never changed here.
+/// A Production Receipt is made from it, whole.
+model ConnectLogStockIssue {
+  id           Int      @id @default(autoincrement())
+  issue_no     String   @unique
+  /// production_issue | auxiliary_issue.
+  purpose      String
+  issue_date   DateTime @db.Date
+  unit_id      Int
+  warehouse_id Int
+  note         String?
+
+  unit      ConnectRefUnit             @relation(fields: [unit_id], references: [id])
+  warehouse ConnectRefWarehouse        @relation(fields: [warehouse_id], references: [id])
+  lines     ConnectLogStockIssueLine[]
+  receipts  PrdReceipt[]
+
+  @@index([unit_id])
+  @@map("connect_log_stock_issue")
+}
+
+model ConnectLogStockIssueLine {
+  id                 Int       @id @default(autoincrement())
+  log_stock_issue_id Int
+  seq                Int
+  item_id            Int
+  tracking_no        String
+  expiry_date        DateTime? @db.Date
+  base_qty           Decimal   @db.Decimal(18, 6)
+  /// Whole rupiah, frozen at Kirim; never shown on a Produksi screen (P275).
+  base_cost_amount   Decimal   @default(0) @db.Decimal(18, 2)
+
+  log_stock_issue ConnectLogStockIssue @relation(fields: [log_stock_issue_id], references: [id])
+  item            ConnectMItem         @relation(fields: [item_id], references: [id])
+  receipt_lines   PrdReceiptLine[]
+
+  @@unique([log_stock_issue_id, seq])
+  @@map("connect_log_stock_issue_line")
+}
+
+/// A Stock Receipt the warehouse received (P341 K5), written by its Terima: the Production Issue it names becomes Diterima.
+model ConnectLogStockReceipt {
+  id           Int      @id @default(autoincrement())
+  receipt_no   String   @unique
+  issue_no     String
+  receipt_date DateTime @db.Date
+
+  @@index([issue_no])
+  @@map("connect_log_stock_receipt")
 }

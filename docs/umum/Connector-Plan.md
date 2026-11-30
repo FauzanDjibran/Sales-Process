@@ -100,8 +100,45 @@ Dikerjakan **sebelum** konektor, karena kolom `connect_` menyalin nama sumber:
 0. **Kerapian nama** (§5) — ✅ dibangun 30/11/2026 (P342): satu migrasi rename/widen + perubahan kecil; `db:reconcile` dan tes lolos tanpa ubah logika.
 1. **Salinan master** — ✅ dibangun 30/11/2026 (P343): tabel `connect_` master, diisi ulang dari sumber, ditulis setiap master disimpan (registry dan form master); FK produksi dipindah ke `connect_`; **menu Master ERP hanya-lihat di Produksi** (C-7, K8). Uji: setiap master yang disimpan punya salinan yang sama; entitas Produksi itu tidak punya aksi tulis.
 2. **Register No. Stok produksi** — ✅ dibangun 30/11/2026 (P344, tanpa reset: baris lama dibawa dengan id-nya): `prd_tracking`, FK `tracking_id` produksi dipindah; reset data produksi (K7).
-3. **ERP → Produksi dokumen** — `connect_log_stock_issue(_line)`; Production Receipt *Buat* → pilih kiriman (Draft → Terima), bernomor sendiri dengan `source_no`; `connect_prd_receipt` balik ke ERP.
-4. **Produksi → ERP dokumen** — `log_stock_receipt_inbox` diganti nama menjadi `connect_prd_issue(_line)`; `connect_log_stock_receipt` balik ke Produksi.
+3. **ERP → Produksi dokumen** — ✅ dibangun 30/11/2026 (P345): `connect_log_stock_issue(_line)`; Production Receipt *Buat* → pilih kiriman (Draft → Terima), bernomor sendiri dengan `source_no`; `connect_prd_receipt` balik ke ERP.
+4. **Produksi → ERP dokumen** — ✅ dibangun 30/11/2026 (P345): `log_stock_receipt_inbox` diganti nama menjadi `connect_prd_issue(_line)`; `connect_log_stock_receipt` balik ke Produksi.
 5. **`connect_prd_posting`** menggantikan pesan `ProductionPosted`.
 6. **`connect_prd_usage`** dan `connect_acc_fiscal_period`; ERP berhenti membaca tabel `prd_`, Produksi berhenti membaca tabel ERP. Uji batas modul diperketat.
 7. DBML dan `tests/module-boundaries.test.ts`: seksi *Konektor* di bagian pemiliknya; `Claude-ERP.md` §12, `Produksi Walet (Real).md`, Goods-Movement-Plan §7 diperbarui.
+
+## 7. Status per 30/11/2026 dan rencana sisa
+
+**Sudah dibangun, di-commit dan dimigrasi ke Neon:** langkah 0 (P342), 1 (P343), 2 (P344), 3–4 (P345).
+Data tidak direset: baris lama dibawa (K7 tidak perlu dijalankan). Tabel `connect_` yang ada:
+`connect_m_item`, `connect_ref_uom`, `connect_ref_warehouse`, `connect_ref_workstation`,
+`connect_ref_unit`, `connect_ref_unit_step`, `connect_prd_line`, `connect_prd_routing(_step)`,
+`connect_prd_rate_version(_line)`, `connect_prd_bom(_component)` (salinan master, trigger),
+`connect_log_stock_issue(_line)`, `connect_log_stock_receipt` (di Produksi),
+`connect_prd_issue(_line)`, `connect_prd_receipt` (di ERP). Produksi punya register `prd_tracking`.
+
+**Sisa, berurutan.** Tiap langkah: migrasi + DBML + `tests/module-boundaries.test.ts` + `db:reconcile` + tes + baris P di `Claude-ERP.md` §12, commit, push, `db:neon-migrate`.
+
+### Langkah 5 — `connect_prd_posting`
+- Tabel di ERP: `connect_prd_posting` (id, `doc_no` unik per dokumen produksi + `doc_table`, `posting_date`, `description`, `base_scrap_amount`), `connect_prd_posting_move` (`item_id` → `m_item`, `base_amount`), `connect_prd_posting_cost` (No. Stok, Unit, versi rate, partai, line, gram, rate, `base_amount`, `is_rework`) — isi pesan `ProductionPosted` hari ini, satu baris per posting.
+- `postToErp` (production-doc.ts) menulisnya; `production-posting.ts` membacanya, menjurnal, menulis `prd_cost_entry` dan mengisi `journal_id` di baris konektor. Masih satu transaksi (K3).
+- Kolom `prd_cost_entry` yang hanya menyalin isi konektor (sumber, tanggal) ditinjau: idealnya entri biaya menunjuk `connect_prd_posting_cost`.
+- Reconcile: Σ biaya konektor = Σ `prd_cost_entry` = jurnal Biaya Produksi Dibebankan; satu posting satu baris.
+
+### Langkah 6 — penanda pakai, periode, dan putus bacaan silang
+- **Produksi → ERP `connect_prd_usage`** (tabel master, id, tanggal pertama dipakai; plus periode yang punya aktivitas produksi). Ditulis oleh buku produksi saat baris ledger pertama untuk item / routing / unit / periode itu. Menggantikan bacaan ERP ke `prd_*`: `itemInUse` (item.ts, *shortcut* saat ini lewat `connect_m_item`), `itemUsedInProduction`, `routingInUse`, `unitOnRouting`, `hasProductionMovement` (guard tutup tahun), Satuan Dasar dan BJL terkunci.
+- **ERP → Produksi `connect_acc_fiscal_period`** (bulan, status, `production_costed_at`), salinan lewat trigger seperti master; `holdPostingPeriod` / `period-lock` di modul produksi membaca salinan ini.
+- **Gudang Transit** di salinan gudang: kolom `is_transit` di `connect_ref_warehouse`, dijaga saat System Default diubah; `production-issue.ts` berhenti membaca `system-settings`.
+- **Modul produksi berhenti membaca tabel ERP**: `refUnit`, `mItem`, `refUom`, `refUnitStep`, `prdRouting`, `prdRateVersion`, `prdBom`, `refWarehouse` → delegate `connect*`; `production-master.ts` (routeMap, endsLine, firstProductionUnit) dipakai lewat versi yang membaca salinan.
+- **Laporan produksi** (Kartu Produksi, Telusur) berhenti membaca register ERP (*shortcut* `suppliersOfNos` di production-report.ts): pemasok dan nomor Receipt Note dibawa di `connect_log_stock_issue_line` (kolom `supplier_name`, `source_no`), posisi stok dan pengiriman ke customer tidak lagi ditampilkan di Produksi atau dibuka di ERP.
+- Uji batas modul: kode produksi tidak menyebut delegate ERP selain `connect*`, dan kode ERP tidak menyebut `prd*` (kecuali pembaca konektor milik ERP).
+
+### Langkah 7 — penutup
+- `Produksi Walet (Real).md`, `Goods-Movement-Plan.md` §7 dan `Stock-Issue-Receipt-Plan.md` disesuaikan dengan konektor; `DB-Consistency-Review.md` ditandai yang selesai.
+- Review tabel per tabel bersama user (bahasa dan kolom yang verbose).
+- Pemeriksaan layar: Workspace › Penerimaan → Buat Production Receipt → Terima; ERP Stock Receipt dari kiriman produksi; menu Master ERP.
+
+### Catatan dan *shortcut* yang tercatat di kode
+- `inventory.ts assertNewTrackingNo` juga menanyai `prd_tracking` selama satu database.
+- No. Stok baru di produksi bernomor id ≥ 1.000.000.000; baris lama membawa id ERP-nya.
+- Izin membuat dan membatalkan Production Receipt memakai `PRODUCTION_RECEIPT_RECEIVE` (belum ada `_CREATE` / `_CANCEL` tersendiri).
+- Menu Standard Cost di Produksi menampilkan rate per gram (K8), meski layar Produksi tanpa harga (P275) — konfirmasi saat review.

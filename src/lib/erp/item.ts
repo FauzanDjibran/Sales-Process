@@ -180,7 +180,7 @@ export async function itemInUse(itemId: number): Promise<boolean> {
   if (row) return true;
   // shortcut: reads Produksi through its copy of the item, until connect_prd_usage (P341 step 6) says it.
   const used = await prisma.connectMItem.findFirst({
-    where: { id: itemId, OR: [{ prd_ledger: some }, { prd_receipt_lines: some }, { prd_issue_lines: some }, { grading_outputs: some }, { job_order_targets: some }, { boxes: some }] },
+    where: { id: itemId, OR: [{ prd_ledger: some }, { stock_issue_lines: some }, { prd_issue_lines: some }, { grading_outputs: some }, { job_order_targets: some }, { boxes: some }] },
     select: { id: true },
   });
   return Boolean(used);

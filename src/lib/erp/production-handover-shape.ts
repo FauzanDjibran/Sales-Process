@@ -12,7 +12,10 @@ export const PRODUCTION_RECEIPT_PURPOSES: Record<ProductionReceiptPurpose, strin
   production_issue: "BSTB Issue · Bahan",
   auxiliary_issue: "BSTB Issue · Bahan Penolong",
 };
-export const PRODUCTION_RECEIPT_STATUS_TEXT: Record<HandoverStatus, string> = { InTransit: "Dalam Perjalanan", Received: "Diterima" };
+/** A Production Receipt is the Unit's own: made as a Draft from a waiting shipment, then received (P341 C-4). */
+export type ProductionReceiptStatus = "Draft" | "Received" | "Cancelled";
+export const PRODUCTION_RECEIPT_STATUS_TEXT: Record<ProductionReceiptStatus, string> = { Draft: "Draft", Received: "Diterima", Cancelled: "Dibatalkan" };
+export const PRODUCTION_RECEIPT_STATUS_BADGE: Record<ProductionReceiptStatus, string> = { Draft: "s-warn", Received: "s-ok", Cancelled: "s-mute" };
 
 export const PRODUCTION_ISSUE_PATH = "/production/issue";
 /** `finish_goods`: Stand By of the Unit that ends a line, whole (P303). `return`: Persiapan or Stand By of any Unit, in part (P304). */

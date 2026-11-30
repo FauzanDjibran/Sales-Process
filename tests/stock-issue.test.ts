@@ -132,13 +132,15 @@ describe("Kirim moves the goods and freezes their value (P317)", () => {
     const id = ids.at(-1)!;
     const issue = (await getStockIssue(id))!;
     const before = await prisma.prdLedger.count({ where: { tracking_id: f.lot } });
+    const receipt = await prisma.prdReceipt.findFirstOrThrow({ where: { shipment: { issue_no: issue.issueNo } } });
     await prisma.$transaction(async (tx) => {
-      await deliver(tx, { type: "IssueReceived", no: issue.issueNo, date: today }, f.actor);
-      await deliver(tx, { type: "IssueSent", no: issue.issueNo, purpose: "auxiliary_issue", date: today, unitLabel: "?", warehouseCode: "?", warehouseName: "?", note: null, lines: [] }, f.actor);
+      await deliver(tx, { type: "IssueReceived", no: issue.issueNo, receiptNo: receipt.receipt_no, date: today }, f.actor);
+      await deliver(tx, { type: "IssueSent", no: issue.issueNo, purpose: "auxiliary_issue", date: today, unitCode: "?", unitLabel: "?", warehouseCode: "?", warehouseName: "?", note: null, lines: [] }, f.actor);
     });
-    assert.equal(await prisma.prdReceipt.count({ where: { receipt_no: issue.issueNo } }), 1);
+    assert.equal(await prisma.connectLogStockIssue.count({ where: { issue_no: issue.issueNo } }), 1);
+    assert.equal(await prisma.prdReceipt.count({ where: { shipment: { issue_no: issue.issueNo } } }), 1);
     assert.equal(await prisma.prdLedger.count({ where: { tracking_id: f.lot } }), before);
-    await assert.rejects(prisma.$transaction((tx) => deliver(tx, { type: "IssueReceived", no: "BSTB_TIDAK_ADA", date: today }, f.actor)), /tidak ditemukan/);
+    await assert.rejects(prisma.$transaction((tx) => deliver(tx, { type: "IssueReceived", no: "BSTB_TIDAK_ADA", receiptNo: "PRC_TIDAK_ADA", date: today }, f.actor)), /tidak ditemukan/);
   });
 
   test("short stock is refused, and a posted issue is final", async () => {
@@ -179,7 +181,7 @@ describe("a purpose without a Unit charges an expense and nobody receives it (P3
       assert.deepEqual([v.status, v.header.unit_id, v.cost > 0], ["Posted", null, true]);
       const lines = await prisma.accJournalLine.findMany({ where: { journal_id: v.journalId! }, orderBy: { sequence_no: "asc" } });
       assert.deepEqual(lines.map((l) => [l.account_id, l.debit_amount.toNumber(), l.kredit_amount.toNumber()]), [[f.scrapAcc, v.cost, 0], [f.inventoryAcc, 0, v.cost]]);
-      assert.equal(await prisma.prdReceipt.count({ where: { receipt_no: v.issueNo } }), 0, "no Production Receipt");
+      assert.equal(await prisma.connectLogStockIssue.count({ where: { issue_no: v.issueNo } }), 0, "nothing sent to Produksi");
       assert.ok(!(await transitionStockIssue(r.id, "cancel", f.actor, "x")).ok, "final");
     });
   }

@@ -13,8 +13,11 @@ import type { JournalLineInput } from "./journal";
  * The sender's document freezes the value; the receiver never works it out
  * again. A receiver takes a message once: the same one again changes nothing.
  *
+ * Each message is written as a `connect_` row on the receiving side (P341): a shipment
+ * waits there for the receiving document, a receipt there tells the sender.
+ *
  * shortcut: one database, so a message is delivered inside the sender's own
- * transaction; with two it becomes an outbox row here and an inbox there.
+ * transaction; with two it becomes an outbox row here and the connect_ row there.
  */
 
 /** One No. Stok of a message: quantity in the item's base unit, value in whole rupiah. */
@@ -35,10 +38,10 @@ export type HandoverLine = {
 export type HandoverCost = { unitLabel: string; rateVersionCode: string; trackingNo: string; partaiNo: string | null; lineCode: string | null; grams: string; rate: string; amount: number; isRework: boolean };
 
 export type HandoverMessage =
-  | { type: "IssueSent"; no: string; purpose: "production_issue" | "auxiliary_issue"; date: string; unitLabel: string; warehouseCode: string; warehouseName: string; note: string | null; lines: HandoverLine[] }
-  | { type: "IssueReceived"; no: string; date: string }
+  | { type: "IssueSent"; no: string; purpose: "production_issue" | "auxiliary_issue"; date: string; unitCode: string; unitLabel: string; warehouseCode: string; warehouseName: string; note: string | null; lines: HandoverLine[] }
+  | { type: "IssueReceived"; no: string; receiptNo: string; date: string }
   | { type: "ReceiptSent"; no: string; purpose: "finish_goods" | "return"; date: string; unitLabel: string; warehouseCode: string; note: string | null; valueMode: "carried" | "none"; lines: HandoverLine[] }
-  | { type: "ReceiptReceived"; no: string; date: string }
+  | { type: "ReceiptReceived"; no: string; receiptNo: string; date: string }
   /** What a posting inside production did: value gained or lost per item, Unit costs, value with no receiver. `docId` is the sender's own, kept as printed. */
   | { type: "ProductionPosted"; no: string; docTable: string; docId: number; date: string; description: string; moves: { itemCode: string; amount: number }[]; costs: HandoverCost[]; scrap: number };
 
@@ -52,11 +55,11 @@ export class HandoverRefusal extends Error {}
 export async function deliver(tx: Prisma.TransactionClient, m: Exclude<HandoverMessage, { type: "ProductionPosted" }>, actorId: number): Promise<void> {
   switch (m.type) {
     case "IssueSent":
-      return (await import("./production-receipt")).takeIssueSent(tx, m, actorId);
+      return (await import("./production-receipt")).takeIssueSent(tx, m);
     case "IssueReceived":
       return (await import("./stock-issue")).takeIssueReceived(tx, m, actorId);
     case "ReceiptSent":
-      return (await import("./stock-receipt")).takeReceiptSent(tx, m, actorId);
+      return (await import("./stock-receipt")).takeReceiptSent(tx, m);
     case "ReceiptReceived":
       return (await import("./production-issue")).takeReceiptReceived(tx, m, actorId);
   }

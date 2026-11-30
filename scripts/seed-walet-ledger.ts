@@ -37,7 +37,7 @@ import { postJobOrder } from "../src/lib/erp/production-job-order";
 import { closeKerja, startKerja } from "../src/lib/erp/production-kerja";
 import { availableBuckets, unitStepsOf, type BucketView } from "../src/lib/erp/production-ledger";
 import { createQcCheck, transitionQcCheck } from "../src/lib/erp/production-qc";
-import { receiveProductionReceipt } from "../src/lib/erp/production-receipt";
+import { takeInShipment } from "../src/lib/erp/production-receipt";
 import { receiveTransfer, sendTransfer } from "../src/lib/erp/production-transfer";
 import { createWork, transitionWork } from "../src/lib/erp/production-work";
 import { createPurchaseOrder, transitionPurchaseOrder } from "../src/lib/erp/purchase-order";
@@ -171,7 +171,7 @@ async function issue(purpose: "production_issue" | "auxiliary_issue", from: stri
   );
   const si = ok(await createStockIssue({ purpose, warehouse_id: await warehouse(from), unit_id: u.id, issue_date: day(), note: "" }, lines, actor), "Stock Issue");
   ok(await transitionStockIssue(si.id, "submit", actor), `Kirim ${si.issueNo}`);
-  if (take) ok(await receiveProductionReceipt((await prisma.prdReceipt.findUniqueOrThrow({ where: { receipt_no: si.issueNo } })).id, actor), `Terima ${si.issueNo}`);
+  if (take) ok(await takeInShipment(si.issueNo, actor), `Terima ${si.issueNo}`);
 }
 
 type Share = [item: string, part: number];
@@ -264,7 +264,7 @@ async function bstbOut(label: string, purpose: "return" | "finish_goods", to: st
   const r = ok(await sendProductionIssue({ purpose, value_mode: valueMode, from_unit_id: (await unit(label)).id, warehouse_id: await warehouse(to), issue_date: day(), note: "", lines: rows.map((b) => ({ bucket_id: b.id, qty: b.qty })) }, actor), `BSTB ${purpose}`);
   // The warehouse makes its Stock Receipt from the shipment when it takes the goods in (P339).
   return async () => {
-    const x = await prisma.logStockReceiptInbox.findUniqueOrThrow({ where: { sent_no: r.no }, include: { lines: true } });
+    const x = await prisma.connectPrdIssue.findUniqueOrThrow({ where: { issue_no: r.no }, include: { lines: true } });
     const made = ok(await createStockReceipt({ purpose: x.purpose, warehouse_id: x.warehouse_id, source_id: x.id, receipt_date: day(), note: "", rows: x.lines.map((l) => ({ key: l.seq })) }, actor), `Stock Receipt ${r.no}`);
     return ok(await receiveStockReceipt(made.id, actor), `Terima ${r.no}`);
   };

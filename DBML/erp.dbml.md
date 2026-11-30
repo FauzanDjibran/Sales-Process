@@ -3173,7 +3173,7 @@ table log_stock_issue_tracking {
 /////////////////////////////////
 
 // Goods into a warehouse without a partner, by purpose (`stock-receipt-purposes.ts`). The warehouse
-// makes every one with Buat (P339): from production it takes one shipment of the inbox whole; a bonus
+// makes every one with Buat (P339): from production it takes one shipment of connect_prd_issue whole; a bonus
 // takes one Receipt Note's bonus; Penerimaan Lain-lain types its lines. Draft → Terima / Posting.
 table log_stock_receipt {
   id                          int [pk, increment, not null]
@@ -3183,7 +3183,7 @@ table log_stock_receipt {
   status                      enum('Draft', 'Received', 'Posted', 'Cancelled') [not null, default: 'Draft']
   from_unit_id                int [ref : > ref_unit.id] // lintas aplikasi → ERP
   warehouse_id                int [not null, ref : > ref_warehouse.id]
-  inbox_id                    int [ref : > log_stock_receipt_inbox.id] // the shipment it takes; one live receipt each (partial unique)
+  connect_prd_issue_id        int [ref : > connect_prd_issue.id] // the shipment it takes; one live receipt each (partial unique)
   source_doc_type_id          int // weak: the Receipt Note of a purchase_bonus (P321); one live receipt each (partial unique)
   source_doc_id               int
   source_no                   varchar // the Receipt Note's, or the Production Issue's number
@@ -3203,34 +3203,30 @@ table log_stock_receipt {
     (status, receipt_date)
     warehouse_id
     (source_doc_type_id, source_doc_id)
-    inbox_id
+    connect_prd_issue_id
   }
 }
 
-// What production sent to a warehouse (P339): the copy `ReceiptSent` writes, waiting until a Stock
-// Receipt naming it is received. Named by the sender's number, never its id (P319).
-table log_stock_receipt_inbox {
+// A Production Issue waiting in the ERP (P341): written by its Kirim, never changed here. A Stock
+// Receipt is made from it, whole.
+table connect_prd_issue {
   id                          int [pk, increment, not null]
-  sent_no                     varchar [not null, unique] // the Production Issue's: BFG_ / BPG_<unit>_<ddmmyy>_<NNNNN>
+  issue_no                    varchar [not null, unique] // the Production Issue's: BFG_ / BPG_<unit>_<ddmmyy>_<NNNNN>
   purpose                     varchar [not null] // finish_goods | return
-  sent_date                   date [not null]
-  from_unit_id                int [ref : > ref_unit.id] // lintas aplikasi → ERP
-  unit_label                  varchar [not null] // as sent
+  issue_date                  date [not null]
+  unit_id                     int [not null, ref : > ref_unit.id]
   warehouse_id                int [not null, ref : > ref_warehouse.id]
   value_mode                  varchar [not null, default: 'carried'] // carried | none, chosen by the Unit
   note                        varchar
-  base_cost_amount            decimal(18,2) [not null, default: 0] // Σ lines, frozen by the sender
-  created_by                  int [not null]
-  created_at                  timestamptz [not null, default: `now()`]
 
   indexes {
     warehouse_id
   }
 }
 
-table log_stock_receipt_inbox_line {
+table connect_prd_issue_line {
   id                          int [pk, increment, not null]
-  inbox_id                    int [not null, ref : > log_stock_receipt_inbox.id]
+  prd_issue_id                int [not null, ref : > connect_prd_issue.id]
   seq                         int [not null]
   item_id                     int [not null, ref : > m_item.id]
   tracking_no                 varchar [not null]
@@ -3241,7 +3237,19 @@ table log_stock_receipt_inbox_line {
   base_cost_amount            decimal(18,2) [not null, default: 0] // frozen by the sender
 
   indexes {
-    (inbox_id, seq) [unique]
+    (prd_issue_id, seq) [unique]
+  }
+}
+
+// A Production Receipt the Unit received (P341): its Terima writes it; the Stock Issue it names becomes Diterima.
+table connect_prd_receipt {
+  id                          int [pk, increment, not null]
+  receipt_no                  varchar [not null, unique]
+  issue_no                    varchar [not null] // the Stock Issue's
+  receipt_date                date [not null]
+
+  indexes {
+    issue_no
   }
 }
 
@@ -3829,6 +3837,49 @@ table connect_prd_bom_component {
     item_id
   }
 }
+// A Stock Issue waiting in Produksi (P341): written by its Kirim, never changed here. A Production
+// Receipt is made from it, whole.
+table connect_log_stock_issue {
+  id                          int [pk, increment, not null]
+  issue_no                    varchar [not null, unique]
+  purpose                     varchar [not null] // production_issue | auxiliary_issue
+  issue_date                  date [not null]
+  unit_id                     int [not null, ref : > connect_ref_unit.id]
+  warehouse_id                int [not null, ref : > connect_ref_warehouse.id]
+  note                        varchar
+
+  indexes {
+    unit_id
+  }
+}
+
+table connect_log_stock_issue_line {
+  id                          int [pk, increment, not null]
+  log_stock_issue_id          int [not null, ref : > connect_log_stock_issue.id]
+  seq                         int [not null]
+  item_id                     int [not null, ref : > connect_m_item.id]
+  tracking_no                 varchar [not null]
+  expiry_date                 date
+  base_qty                    decimal(18,6) [not null] // CHECK > 0
+  base_cost_amount            decimal(18,2) [not null, default: 0] // frozen at Kirim; never shown on a Produksi screen (P275)
+
+  indexes {
+    (log_stock_issue_id, seq) [unique]
+  }
+}
+
+// A Stock Receipt the warehouse received (P341): its Terima writes it; the Production Issue it names becomes Diterima.
+table connect_log_stock_receipt {
+  id                          int [pk, increment, not null]
+  receipt_no                  varchar [not null, unique]
+  issue_no                    varchar [not null] // the Production Issue's
+  receipt_date                date [not null]
+
+  indexes {
+    issue_no
+  }
+}
+
 //////////////////////////////////
 //
 // Master
@@ -4191,42 +4242,39 @@ table prd_qc_check_line {
   to_bucket_id                int
 }
 
-// Goods coming into production (P317): a copy of a Stock Issue, waiting for the Unit's Terima
+// Production Receipt (P341 C-4): made by the Unit from one shipment waiting in connect_log_stock_issue,
+// taken whole, then received. Its lines are written at Terima.
 table prd_receipt {
   id                          int [pk, increment, not null]
-  receipt_no                  varchar [not null, unique] // the Stock Issue's number
-  purpose                     varchar [not null] // production_issue | auxiliary_issue, the Stock Issue's key
+  receipt_no                  varchar [not null, unique] // PRC_<unit>_<ddmmyy>_<NNNNN>; one made before P341 carries its Stock Issue's number
+  connect_log_stock_issue_id  int [not null, ref : > connect_log_stock_issue.id] // one live receipt each (partial unique)
   unit_id                     int [not null, ref : > connect_ref_unit.id]
-  warehouse_code              varchar [not null]
-  warehouse_name              varchar [not null]
-  sent_date                   date [not null]
-  status                      enum('InTransit', 'Received') [not null, default: 'InTransit']
-  received_at                 date
-  received_by                 int
+  receipt_date                date [not null]
+  status                      enum('Draft', 'Received', 'Cancelled') [not null, default: 'Draft']
   note                        varchar
+  status_reason               varchar
   created_by                  int [not null]
   updated_by                  int
   created_at                  timestamptz [not null, default: `now()`]
   updated_at                  timestamptz [not null, default: `now()`]
 
   indexes {
+    connect_log_stock_issue_id
     (unit_id, status)
   }
 }
 
+// What Terima made of one shipment line: the No. Stok in Produksi's register, its Job and bucket
 table prd_receipt_line {
   id                          int [pk, increment, not null]
   receipt_id                  int [not null, ref : > prd_receipt.id]
-  line_no                     int [not null]
-  item_id                     int [not null, ref : > connect_m_item.id]
-  tracking_id                 int [not null] // log_stock_tracking.id, no FK
-  base_qty                    decimal(18,6) [not null] // CHECK > 0
-  base_cost_amount            decimal(18,2) [not null, default: 0] // frozen by the sender
-  job_id                      int // prd_job.id, no FK; born at Terima (W98)
-  bucket_id                   int // prd_balance.id, no FK
+  connect_log_stock_issue_line_idint [not null, ref : > connect_log_stock_issue_line.id]
+  tracking_id                 int [not null] // prd_tracking.id, no FK
+  job_id                      int // prd_job.id, no FK; born at Terima (W98), none for bahan penolong
+  bucket_id                   int [not null] // prd_balance.id, no FK
 
   indexes {
-    (receipt_id, line_no) [unique]
+    (receipt_id, connect_log_stock_issue_line_id) [unique]
     tracking_id
   }
 }

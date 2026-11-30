@@ -1024,38 +1024,43 @@ export const CHECKS: Check[] = [
   },
   {
     area: "production",
-    name: "a Stock Issue that left = what the stock books released = its journal's debit = its Production Receipt, or has none without a Unit; one not sent moved nothing (P317, P324)",
+    name: "a Stock Issue that left = what the stock books released = its journal's debit = its shipment in Produksi, Diterima exactly when a Production Receipt took it; none without a Unit; one not sent moved nothing (P317, P324, P341)",
     sql: `WITH s AS (SELECT s.id, s.issue_no, s.status, s.base_cost_amount, s.journal_id,
                         COALESCE((SELECT -SUM(v.value_change) FROM log_stock_valuation_ledger v WHERE v.source_doc_type_id = ${docType("log_stock_issue")} AND v.source_doc_id = s.id), 0) AS stock_out,
                         COALESCE((SELECT SUM(j.debit_amount) FROM acc_journal_line j WHERE j.journal_id = s.journal_id), 0) AS journal,
-                        COALESCE((SELECT SUM(l.base_cost_amount) FROM prd_receipt r JOIN prd_receipt_line l ON l.receipt_id = r.id WHERE r.receipt_no = s.issue_no), 0) AS other_side,
-                        (SELECT r.status::text FROM prd_receipt r WHERE r.receipt_no = s.issue_no) AS other_status
+                        (SELECT SUM(l.base_cost_amount) FROM connect_log_stock_issue c JOIN connect_log_stock_issue_line l ON l.log_stock_issue_id = c.id WHERE c.issue_no = s.issue_no) AS other_side,
+                        EXISTS (SELECT 1 FROM connect_prd_receipt a WHERE a.issue_no = s.issue_no) AS acknowledged,
+                        EXISTS (SELECT 1 FROM prd_receipt r JOIN connect_log_stock_issue c ON c.id = r.connect_log_stock_issue_id WHERE c.issue_no = s.issue_no AND r.status = 'Received') AS taken
                  FROM log_stock_issue s)
           SELECT * FROM s
-          WHERE (status IN ('InTransit', 'Received') AND (base_cost_amount <> stock_out OR base_cost_amount <> journal OR base_cost_amount <> other_side OR other_status IS DISTINCT FROM status::text))
-             OR (status = 'Posted' AND (base_cost_amount <> stock_out OR base_cost_amount <> journal OR other_status IS NOT NULL))
-             OR (status IN ('Draft', 'Cancelled') AND (journal_id IS NOT NULL OR stock_out <> 0 OR other_status IS NOT NULL))`,
+          WHERE (status IN ('InTransit', 'Received') AND (base_cost_amount <> stock_out OR base_cost_amount <> journal OR other_side IS DISTINCT FROM base_cost_amount
+                 OR acknowledged <> (status = 'Received') OR taken <> (status = 'Received')))
+             OR (status = 'Posted' AND (base_cost_amount <> stock_out OR base_cost_amount <> journal OR other_side IS NOT NULL))
+             OR (status IN ('Draft', 'Cancelled') AND (journal_id IS NOT NULL OR stock_out <> 0 OR other_side IS NOT NULL))`,
   },
   {
     area: "production",
-    name: "a Production Receipt names a Stock Issue, and one taken in entered production at exactly its value; a waiting one entered nothing (P317)",
-    sql: `WITH r AS (SELECT r.id, r.receipt_no, r.status, (SELECT COALESCE(SUM(l.base_cost_amount), 0) FROM prd_receipt_line l WHERE l.receipt_id = r.id) AS value,
-                        COALESCE((SELECT SUM(x.value_change) FROM prd_ledger x WHERE x.source_doc_type_id = ${docType("prd_receipt")} AND x.source_doc_id = r.id), 0) AS entered,
-                        EXISTS (SELECT 1 FROM log_stock_issue s WHERE s.issue_no = r.receipt_no) AS known
+    name: "a Production Receipt takes one shipment; one received entered production at exactly the shipment's value, a line per shipment line; a Draft entered nothing (P317, P341)",
+    sql: `WITH r AS (SELECT r.id, r.receipt_no, r.status,
+                        (SELECT COALESCE(SUM(l.base_cost_amount), 0) FROM connect_log_stock_issue_line l WHERE l.log_stock_issue_id = r.connect_log_stock_issue_id) AS value,
+                        (SELECT COUNT(*) FROM connect_log_stock_issue_line l WHERE l.log_stock_issue_id = r.connect_log_stock_issue_id) AS shipped,
+                        (SELECT COUNT(*) FROM prd_receipt_line l WHERE l.receipt_id = r.id) AS lines,
+                        COALESCE((SELECT SUM(x.value_change) FROM prd_ledger x WHERE x.source_doc_type_id = ${docType("prd_receipt")} AND x.source_doc_id = r.id), 0) AS entered
                  FROM prd_receipt r)
-          SELECT * FROM r WHERE NOT known OR entered <> CASE WHEN status = 'Received' THEN value ELSE 0 END`,
+          SELECT * FROM r WHERE entered <> CASE WHEN status = 'Received' THEN value ELSE 0 END OR lines <> CASE WHEN status = 'Received' THEN shipped ELSE 0 END`,
   },
   {
     area: "production",
-    name: "each shipment in the inbox = its Production Issue, and is taken in exactly when its Production Issue is (P317, P339)",
-    sql: `WITH x AS (SELECT x.id, x.sent_no, x.base_cost_amount,
-                        COALESCE((SELECT SUM(l.base_cost_amount) FROM log_stock_receipt_inbox_line l WHERE l.inbox_id = x.id), 0) AS lines,
-                        COALESCE((SELECT SUM(l.base_cost_amount) FROM prd_issue i JOIN prd_issue_line l ON l.issue_id = i.id WHERE i.issue_no = x.sent_no), 0) AS other_side,
-                        (SELECT i.status::text FROM prd_issue i WHERE i.issue_no = x.sent_no) AS other_status,
-                        (SELECT i.value_mode FROM prd_issue i WHERE i.issue_no = x.sent_no) AS other_mode, x.value_mode,
-                        EXISTS (SELECT 1 FROM log_stock_receipt r WHERE r.inbox_id = x.id AND r.status = 'Received') AS taken
-                 FROM log_stock_receipt_inbox x)
-          SELECT * FROM x WHERE base_cost_amount <> lines OR base_cost_amount <> other_side OR other_mode IS DISTINCT FROM value_mode
+    name: "each Production Issue waiting in the ERP = its Production Issue, and is Diterima on both sides exactly when a Stock Receipt took it (P317, P339, P341)",
+    sql: `WITH x AS (SELECT x.id, x.issue_no,
+                        COALESCE((SELECT SUM(l.base_cost_amount) FROM connect_prd_issue_line l WHERE l.prd_issue_id = x.id), 0) AS lines,
+                        COALESCE((SELECT SUM(l.base_cost_amount) FROM prd_issue i JOIN prd_issue_line l ON l.issue_id = i.id WHERE i.issue_no = x.issue_no), 0) AS other_side,
+                        (SELECT i.status::text FROM prd_issue i WHERE i.issue_no = x.issue_no) AS other_status,
+                        (SELECT i.value_mode FROM prd_issue i WHERE i.issue_no = x.issue_no) AS other_mode, x.value_mode,
+                        EXISTS (SELECT 1 FROM log_stock_receipt r WHERE r.connect_prd_issue_id = x.id AND r.status = 'Received') AS taken,
+                        EXISTS (SELECT 1 FROM connect_log_stock_receipt a WHERE a.issue_no = x.issue_no) AS acknowledged
+                 FROM connect_prd_issue x)
+          SELECT * FROM x WHERE lines <> other_side OR other_mode IS DISTINCT FROM value_mode OR acknowledged <> taken
              OR other_status IS DISTINCT FROM CASE WHEN taken THEN 'Received' ELSE 'InTransit' END`,
   },
   {
@@ -1067,7 +1072,7 @@ export const CHECKS: Check[] = [
                         (SELECT COUNT(*) FROM log_stock_receipt_line x WHERE x.stock_receipt_id = r.id AND x.base_qty <> (SELECT SUM(t.base_qty) FROM log_stock_receipt_tracking t WHERE t.stock_receipt_line_id = x.id)) AS short,
                         COALESCE((SELECT SUM(v.value_change) FROM log_stock_valuation_ledger v WHERE v.source_doc_type_id = ${docType("log_stock_receipt")} AND v.source_doc_id = r.id), 0) AS stock_in,
                         COALESCE((SELECT SUM(j.debit_amount) FROM acc_journal_line j WHERE j.journal_id = r.journal_id), 0) AS journal,
-                        COALESCE((SELECT x.base_cost_amount FROM log_stock_receipt_inbox x WHERE x.id = r.inbox_id), -1) AS other_side
+                        COALESCE((SELECT SUM(l.base_cost_amount) FROM connect_prd_issue_line l WHERE l.prd_issue_id = r.connect_prd_issue_id), -1) AS other_side
                  FROM log_stock_receipt r WHERE r.purpose IN ('finish_goods', 'return'))
           SELECT * FROM r
           WHERE base_cost_amount <> lines OR base_cost_amount <> lots OR short > 0 OR base_cost_amount <> other_side
@@ -1101,7 +1106,8 @@ export const CHECKS: Check[] = [
     sql: `WITH held AS (SELECT a.wip_account_id AS account_id, SUM(b.v) AS v
                        FROM (SELECT item_id, value_balance AS v FROM prd_balance WHERE value_balance <> 0
                              UNION ALL
-                             SELECT l.item_id, l.base_cost_amount FROM prd_receipt_line l JOIN prd_receipt r ON r.id = l.receipt_id AND r.status = 'InTransit') b
+                             SELECT l.item_id, l.base_cost_amount FROM connect_log_stock_issue_line l
+                              WHERE NOT EXISTS (SELECT 1 FROM prd_receipt r WHERE r.connect_log_stock_issue_id = l.log_stock_issue_id AND r.status = 'Received')) b
                        JOIN m_item i ON i.id = b.item_id
                        LEFT JOIN acc_item_category_account a ON a.category_id = i.category_id
                        GROUP BY a.wip_account_id),

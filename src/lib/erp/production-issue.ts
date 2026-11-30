@@ -184,10 +184,12 @@ export async function sendProductionIssue(input: ProductionIssueInput, actorId: 
 
 /** The warehouse took the goods in: what travelled leaves production at the value frozen at Kirim. Said twice, it changes nothing. */
 export async function takeReceiptReceived(tx: Tx, m: Extract<HandoverMessage, { type: "ReceiptReceived" }>, actorId: number): Promise<void> {
+  if (await tx.connectLogStockReceipt.findUnique({ where: { receipt_no: m.receiptNo }, select: { id: true } })) return;
+  await tx.connectLogStockReceipt.create({ data: { receipt_no: m.receiptNo, issue_no: m.no, receipt_date: asDate(m.date) } });
   const issue = await tx.prdIssue.findUnique({ where: { issue_no: m.no }, include: { lines: true } });
   if (!issue) throw new HandoverRefusal(`Production Issue ${m.no} tidak ditemukan.`);
   const date = asDate(m.date);
-  const done = await tx.prdIssue.updateMany({ where: { id: issue.id, status: "InTransit" }, data: { status: "Received", received_at: date, updated_by: actorId } });
+  const done = await tx.prdIssue.updateMany({ where: { id: issue.id, status: "InTransit" }, data: { status: "Received", received_at: date, received_by: actorId, updated_by: actorId } });
   if (done.count !== 1) return;
   const source = { docTypeId: await docTypeId(tx, "prd_issue"), docId: issue.id, no: issue.issue_no };
   // Lines of one No. Stok from two stages travel in one row: it is emptied once.

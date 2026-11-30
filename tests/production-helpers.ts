@@ -1,4 +1,4 @@
-import { receiveProductionReceipt } from "../src/lib/erp/production-receipt";
+import { takeInShipment } from "../src/lib/erp/production-receipt";
 import { createStockReceipt } from "../src/lib/erp/stock-receipt";
 import { cleanupStock, makeAccount, prisma, stockIn, systemUserId } from "./helpers";
 
@@ -113,10 +113,9 @@ export async function inProduction(lotId: number): Promise<number> {
   return lotId;
 }
 
-/** Terima by the Unit of the Production Receipt a Stock Issue made (P317). */
-export async function takeIn(issueNo: string, actor: number) {
-  const r = await prisma.prdReceipt.findUniqueOrThrow({ where: { receipt_no: issueNo } });
-  return receiveProductionReceipt(r.id, actor);
+/** The Unit makes a Production Receipt from what a Stock Issue sent, and receives it (P341). */
+export async function takeIn(issueNo: string, actor: number, date?: string) {
+  return takeInShipment(issueNo, actor, date);
 }
 
 /**
@@ -124,9 +123,9 @@ export async function takeIn(issueNo: string, actor: number) {
  * dated the day it was sent, every No. Stok in the place given; its id.
  */
 export async function stockReceiptOf(issueNo: string, actor: number, place: { location_id?: number | null; stock_status_id?: number | null } = {}) {
-  const x = await prisma.logStockReceiptInbox.findUniqueOrThrow({ where: { sent_no: issueNo }, include: { lines: true } });
+  const x = await prisma.connectPrdIssue.findUniqueOrThrow({ where: { issue_no: issueNo }, include: { lines: true } });
   const r = await createStockReceipt(
-    { purpose: x.purpose, warehouse_id: x.warehouse_id, source_id: x.id, receipt_date: x.sent_date.toISOString().slice(0, 10), note: "", rows: x.lines.map((l) => ({ key: l.seq, ...place })) },
+    { purpose: x.purpose, warehouse_id: x.warehouse_id, source_id: x.id, receipt_date: x.issue_date.toISOString().slice(0, 10), note: "", rows: x.lines.map((l) => ({ key: l.seq, ...place })) },
     actor
   );
   if (!r.ok) throw new Error(JSON.stringify(r.errors));
@@ -136,20 +135,27 @@ export async function stockReceiptOf(issueNo: string, actor: number, place: { lo
 /** Removes the handover documents of fixture items, both sides. */
 async function cleanupHandovers(itemIds: number[]): Promise<void> {
   const where = { item_id: { in: itemIds } };
-  const pr = (await prisma.prdReceiptLine.findMany({ where })).map((l) => l.receipt_id);
+  const shipped = (await prisma.connectLogStockIssueLine.findMany({ where })).map((l) => l.log_stock_issue_id);
+  const pr = (await prisma.prdReceipt.findMany({ where: { connect_log_stock_issue_id: { in: shipped } } })).map((r) => r.id);
   const pi = (await prisma.prdIssueLine.findMany({ where })).map((l) => l.issue_id);
   const sr = (await prisma.logStockReceiptLine.findMany({ where })).map((l) => l.stock_receipt_id);
-  const inbox = (await prisma.logStockReceiptInboxLine.findMany({ where })).map((l) => l.inbox_id);
-  await prisma.prdReceiptLine.deleteMany({ where });
+  const inbox = (await prisma.connectPrdIssueLine.findMany({ where })).map((l) => l.prd_issue_id);
+  const acks = [...(await prisma.prdReceipt.findMany({ where: { id: { in: pr } }, select: { receipt_no: true } })).map((r) => r.receipt_no)];
+  await prisma.prdReceiptLine.deleteMany({ where: { receipt_id: { in: pr } } });
   await prisma.prdReceipt.deleteMany({ where: { id: { in: pr } } });
+  await prisma.connectPrdReceipt.deleteMany({ where: { receipt_no: { in: acks } } });
+  await prisma.connectLogStockIssueLine.deleteMany({ where: { log_stock_issue_id: { in: shipped } } });
+  await prisma.connectLogStockIssue.deleteMany({ where: { id: { in: shipped } } });
   await prisma.prdIssueLine.deleteMany({ where });
   await prisma.prdIssue.deleteMany({ where: { id: { in: pi } } });
   await prisma.logStockReceiptTracking.deleteMany({ where: { line: where } });
   await prisma.logStockReceiptLine.deleteMany({ where });
   const journals = (await prisma.logStockReceipt.findMany({ where: { id: { in: sr } } })).flatMap((r) => (r.journal_id ? [r.journal_id] : []));
-  await prisma.logStockReceipt.deleteMany({ where: { OR: [{ id: { in: sr } }, { inbox_id: { in: inbox } }] } });
-  await prisma.logStockReceiptInboxLine.deleteMany({ where });
-  await prisma.logStockReceiptInbox.deleteMany({ where: { id: { in: inbox } } });
+  const srNos = (await prisma.logStockReceipt.findMany({ where: { OR: [{ id: { in: sr } }, { connect_prd_issue_id: { in: inbox } }] }, select: { receipt_no: true } })).map((r) => r.receipt_no);
+  await prisma.logStockReceipt.deleteMany({ where: { OR: [{ id: { in: sr } }, { connect_prd_issue_id: { in: inbox } }] } });
+  await prisma.connectLogStockReceipt.deleteMany({ where: { receipt_no: { in: srNos } } });
+  await prisma.connectPrdIssueLine.deleteMany({ where });
+  await prisma.connectPrdIssue.deleteMany({ where: { id: { in: inbox } } });
   await prisma.accJournalLine.deleteMany({ where: { journal_id: { in: journals } } });
   await prisma.accJournal.deleteMany({ where: { id: { in: journals } } });
   await prisma.auditLog.deleteMany({ where: { OR: [{ entity_key: "prd_receipt", row_id: { in: pr } }, { entity_key: "prd_issue", row_id: { in: pi } }, { entity_key: "log_stock_receipt", row_id: { in: sr } }] } });
