@@ -4182,7 +4182,6 @@ table prd_grading {
   base_process_amount         decimal(18,2) [not null, default: 0]
   base_aux_amount             decimal(18,2) [not null, default: 0]
   base_scrap_amount           decimal(18,2) [not null, default: 0]
-  journal_id                  int
   note                        text
   status_reason               text
   created_by                  int [not null]
@@ -4243,7 +4242,6 @@ table prd_work {
   base_process_amount         decimal(18,2) [not null, default: 0]
   base_aux_amount             decimal(18,2) [not null, default: 0]
   base_scrap_amount           decimal(18,2) [not null, default: 0]
-  journal_id                  int
   note                        text
   status_reason               text
   created_by                  int [not null]
@@ -4475,7 +4473,6 @@ table prd_kerja_line {
   is_rework                   boolean [not null, default: false] // a Balik QC row worked again
   base_cost_amount            decimal(18,2) [not null, default: 0] // carried in at Mulai
   base_process_amount         decimal(18,2) [not null, default: 0] // the Unit rate Selesai charged
-  journal_id                  int // the journal of that Selesai
   started_at                  timestamptz [not null, default: `now()`]
   finished_at                 timestamptz
   cancelled_at                timestamptz // CHECK not both
@@ -4498,7 +4495,6 @@ table prd_job_order {
   unit_id                     int [not null, ref : > connect_ref_unit.id]
   unit_step_id                int [not null, ref : > connect_ref_unit_step.id] // its Job Order step
   partai_id                   int [ref : > prd_partai.id]
-  journal_id                  int
   note                        varchar
 
   created_by                  int [not null]
@@ -4565,7 +4561,6 @@ table prd_box {
   base_aux_amount             decimal(18,2) [not null, default: 0]
   base_cost_amount            decimal(18,2) [not null, default: 0]
   to_bucket_id                int [not null]
-  journal_id                  int
 
   created_by                  int [not null]
   created_at                  timestamptz [not null, default: `now()`]

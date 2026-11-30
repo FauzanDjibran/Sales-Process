@@ -169,7 +169,7 @@ export async function closeBox(input: BoxInput, actorId: number): Promise<BoxRes
       moves.push({ itemId: c.bom.itemId, amount: value });
 
       const posted = await postToErp(tx, { source, docTable: "prd_box", date: c.date, description: `${no} · Kotak ${made.no}`, moves, costs, actorId });
-      await tx.prdBox.update({ where: { id: header.id }, data: { tracking_id: made.id, tracking_no: made.no, base_piece_amount: pieceValue, base_process_amount: cost, base_aux_amount: auxValue, base_cost_amount: value, to_bucket_id: placed.bucketId, journal_id: posted.journalId } });
+      await tx.prdBox.update({ where: { id: header.id }, data: { tracking_id: made.id, tracking_no: made.no, base_piece_amount: pieceValue, base_process_amount: cost, base_aux_amount: auxValue, base_cost_amount: value, to_bucket_id: placed.bucketId} });
       await tx.auditLog.create({ data: { entity_key: "prd_box", row_id: header.id, action: "TAMBAH", event: "post", by: actorId } });
       return { ok: true as const, id: header.id, no, trackingNo: made.no };
     })

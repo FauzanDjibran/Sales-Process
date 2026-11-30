@@ -2,10 +2,8 @@ import "server-only";
 
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
-import { InventoryRefusal } from "./inventory";
 import { ProductionPeriodShut } from "./production-period";
 import { HandoverRefusal, deliverPosted, type PostedReply } from "./handover";
-import { PostingDryRun, describeJournalLines, type JournalLineInput, type JournalPreviewResult } from "./journal";
 import { ProductionRefusal, availableBuckets, bucketsByIds, describeCharges, ratesOfBuckets, type BucketView, type CostCharge, type ProductionSource } from "./production-ledger";
 import { dailySeries, nextDailyNumber } from "./document-number";
 
@@ -227,28 +225,20 @@ export class Refused extends Error {
   }
 }
 
-export type PostResult = { ok: true; journal?: JournalLineInput[] } | { ok: false; errors: Record<string, string> };
+export type PostResult = { ok: true } | { ok: false; errors: Record<string, string> };
 
-/** Runs a write; a refusal, a book's refusal or a dry run's end come back as a result. */
+/** Runs a write; a refusal or a book's refusal comes back as a result. */
 export async function refusable<T>(run: () => Promise<T>): Promise<T | { ok: false; errors: Record<string, string> }> {
   try {
     return await run();
   } catch (e) {
     if (e instanceof Refused) return { ok: false, errors: e.errors };
     if (e instanceof ProductionPeriodShut) return { ok: false, errors: { _form: e.message } };
-    if (e instanceof InventoryRefusal || e instanceof ProductionRefusal || e instanceof HandoverRefusal) return { ok: false, errors: { _form: `Belum bisa diposting: ${e.message}` } };
-    // A dry run reached the end of the posting: its journal, with every write rolled back (P103).
-    if (e instanceof PostingDryRun) return { ok: true, journal: e.lines } as T;
+    if (e instanceof ProductionRefusal || e instanceof HandoverRefusal) return { ok: false, errors: { _form: `Belum bisa diposting: ${e.message}` } };
     throw e;
   }
 }
 
-/** A posting's dry run as the confirmation reads it (P103). */
-export async function journalPreview(run: () => Promise<{ ok: true; journal?: JournalLineInput[] } | { ok: false; errors: Record<string, string> }>): Promise<JournalPreviewResult> {
-  const r = await run();
-  if (!r.ok) return r;
-  return { ok: true, lines: await describeJournalLines(r.journal ?? []) };
-}
 
 /** The first message of a failed recheck, as a posting refusal. */
 export function firstError(errors: Record<string, string>): string {

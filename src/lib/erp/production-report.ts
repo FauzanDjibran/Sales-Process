@@ -5,13 +5,11 @@ import { prisma } from "@/lib/prisma";
 import { Prisma } from "@/generated/prisma/client";
 import type { RefOption } from "./records";
 import { formatNumber } from "@/lib/format";
-import { issueWarehouses } from "./production-issue";
+import { issueWarehouses, issuedOfTrackings } from "./production-issue";
 import { routeMap } from "./production-route";
 import { transferDestinations } from "./production-transfer";
 import { allPartai, jobsByIds, partaiNosByIds } from "./production-ledger";
-import { deliveriesOfLots } from "./delivery-note";
 import { ENTRY_PAGE_SIZE, type BookCursor } from "./register-query";
-import { lotStockPositions } from "./stock-report";
 
 /**
  * The production reports (R18, P310): **Saldo Produksi**, **Kartu Produksi** and
@@ -213,7 +211,7 @@ export type ProductionCard = {
   label: string;
   name: string;
   /** The No. Stok of a No. Stok block. */
-  lot: { sourceNo: string; supplier: string | null; expiry: string | null; now: string[] } | null;
+  lot: { sourceNo: string; expiry: string | null; now: string[] } | null;
   figures: ProductionFigures[];
   entryCount: number;
 };
@@ -348,7 +346,6 @@ export async function productionCardReport(
       : [],
     unitOrder(),
   ]);
-  const suppliers = await suppliersOfNos(lots.map((l) => l.tracking_no));
   const held = lots.length
     ? await prisma.prdBalance.findMany({
         where: { tracking_id: { in: lots.map((l) => l.id) }, qty_balance: { gt: 0 } },
@@ -372,7 +369,6 @@ export async function productionCardReport(
         : lots.map((l) =>
             card(l.id, l.tracking_no, `${l.item.item_label} ${l.item.item_name}`, {
               sourceNo: l.source_no,
-              supplier: suppliers.get(l.tracking_no)?.supplier ?? null,
               expiry: l.expiry_date ? iso(l.expiry_date) : null,
               now: held
                 .filter((h) => h.tracking_id === l.id)
@@ -497,26 +493,6 @@ export async function productionCardEntriesPage(
   return { entries, next: rows.length > ENTRY_PAGE_SIZE && last ? { date: iso(last.posting_date), id: last.id } : null };
 }
 
-/**
- * What the ERP's register says of production's No. Stok, by number: its id there, the document
- * that first received it and the supplier.
- * shortcut: reads the ERP register while there is one database; when Produksi has its own, the
- * Stock Issue connector carries the supplier (P341 step 6).
- */
-async function suppliersOfNos(nos: string[]): Promise<Map<string, { id: number; sourceNo: string; typeId: number | null; docId: number | null; supplier: string | null }>> {
-  if (!nos.length) return new Map();
-  const rows = await prisma.logStockTracking.findMany({
-    where: { tracking_no: { in: [...new Set(nos)] } },
-    select: { id: true, tracking_no: true, source_no: true, source_doc_type_id: true, source_doc_id: true, source_partner: { select: { partner_label: true, partner_name: true } } },
-  });
-  return new Map(
-    rows.map((t) => [
-      t.tracking_no,
-      { id: t.id, sourceNo: t.source_no, typeId: t.source_doc_type_id, docId: t.source_doc_id, supplier: t.source_partner ? `${t.source_partner.partner_label} · ${t.source_partner.partner_name}` : null },
-    ])
-  );
-}
-
 /** The No. Stok behind typed numbers (any case), with the day each first moved in production (null: never). */
 export async function productionLots(nos: string[]): Promise<{ id: number; no: string; first: string | null }[]> {
   if (!nos.length) return [];
@@ -545,9 +521,10 @@ export type TraceNode = {
   /** The executions between it and the lot one step nearer the start, with the unit they ran at. */
   via: TraceEdge[];
   /** Where the lot was registered and from whom, for a lot no execution made. */
-  origin: { sourceNo: string; href: string | null; supplier: string | null } | null;
+  origin: { sourceNo: string } | null;
   /** Where it is now: at a unit, in stock, delivered. Shown for the start and the forward lots. */
-  now: { production: { stationLabel: string; stage: string; qty: number }[]; stock: { where: string; qty: number }[]; delivered: { noteNo: string; date: string; to: string; qty: number }[] } | null;
+  /** In production now, and what left it for a warehouse by a Production Issue (P341: the ERP's stock is read in the ERP). */
+  now: { production: { stationLabel: string; stage: string; qty: number }[]; sent: { issueNo: string; warehouse: string; date: string; qty: number }[] } | null;
 };
 
 export type TraceReport = { start: TraceNode[]; backward: TraceNode[]; forward: TraceNode[]; truncated: boolean };
@@ -614,21 +591,12 @@ export async function traceReport(lotNo: string): Promise<TraceReport | null> {
     include: { item: { select: { item_label: true, item_name: true, base_uom: { select: { uom_label: true } } } } },
   });
   const lotBy = new Map(lots.map((l) => [l.id, l]));
-  // The ERP knows a No. Stok by its own id: where it came from and where it is in stock.
-  const erp = await suppliersOfNos(lots.map((l) => l.tracking_no));
-  const erpIdOf = (id: number) => erp.get(lotBy.get(id)?.tracking_no ?? "")?.id;
   const made = new Set((await prisma.prdTrackingLink.findMany({ where: { to_tracking_id: { in: allIds } }, distinct: ["to_tracking_id"], select: { to_tracking_id: true } })).map((x) => x.to_tracking_id));
   const nowIds = [...new Set([...startIds, ...fwd.order])];
-  const [held, stock, delivered] = await Promise.all([
+  const [held, sent] = await Promise.all([
     prisma.prdBalance.findMany({ where: { tracking_id: { in: nowIds }, qty_balance: { gt: 0 } }, include: { unit: { select: { unit_label: true } }, step: { select: { process: true } } } }),
-    lotStockPositions(nowIds.flatMap((id) => erpIdOf(id) ?? [])),
-    deliveriesOfLots(nowIds.flatMap((id) => erpIdOf(id) ?? [])),
+    issuedOfTrackings(nowIds),
   ]);
-  // Where the ERP first received it — the Receipt Note and its supplier — else what took it into production.
-  const originOf = (no: string, sourceNo: string) => {
-    const e = erp.get(no);
-    return e ? { sourceNo: e.sourceNo, href: e.typeId && e.docId ? hrefOf(e.typeId, e.docId) : null, supplier: e.supplier } : { sourceNo, href: null, supplier: null };
-  };
   const node = (id: number, dir: "back" | "fwd" | "start"): TraceNode => {
     const l = lotBy.get(id)!;
     return {
@@ -639,14 +607,13 @@ export async function traceReport(lotNo: string): Promise<TraceReport | null> {
       uom: l.item.base_uom.uom_label,
       depth: dir === "start" ? 0 : (depths[dir].get(id) ?? 1),
       via: dir === "start" ? [] : [...(edgesOf[dir].get(id)?.values() ?? [])],
-      origin: dir !== "fwd" && !made.has(id) ? originOf(l.tracking_no, l.source_no) : null,
+      origin: dir !== "fwd" && !made.has(id) ? { sourceNo: l.source_no } : null,
       now:
         dir === "back"
           ? null
           : {
               production: held.filter((h) => h.tracking_id === id).map((h) => ({ stationLabel: h.unit.unit_label, stage: stageText(h.stage, h.step?.process), qty: num(h.qty_balance) })),
-              stock: stock.filter((s) => s.lotId === erpIdOf(id)).map((s) => ({ where: s.locationLabel ? `${s.warehouseLabel} · ${s.locationLabel}` : s.warehouseLabel, qty: s.qty })),
-              delivered: delivered.filter((d) => d.lotId === erpIdOf(id)).map((d) => ({ noteNo: d.noteNo, date: d.date, to: `${d.partnerLabel} · ${d.partnerName}`, qty: d.baseQty })),
+              sent: sent.filter((x) => x.trackingId === id).map(({ issueNo, warehouse, date, qty }) => ({ issueNo, warehouse, date, qty })),
             },
     };
   };

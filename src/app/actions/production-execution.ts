@@ -5,12 +5,11 @@ import { type Actor } from "@/lib/erp/access";
 import { authorizeAction } from "@/lib/erp/auth";
 import { assertUnit } from "@/lib/erp/production-access";
 import { isAccessDenied } from "@/lib/erp/auth-errors";
-import type { JournalPreviewResult } from "@/lib/erp/journal";
 import type { ProdDocAction, ProdDocWorkflow } from "@/lib/erp/production-doc-workflow";
 import { GRADING_PATH, GRADING_WORKFLOW, QC_CHECK_PATH, QC_CHECK_WORKFLOW, WORK_PATH, WORK_WORKFLOW } from "@/lib/erp/production-execution-workflow";
-import { createGrading, gradingPreview, gradingUnitId, transitionGrading, updateGrading, type GradingInput, type GradingResult } from "@/lib/erp/production-grading";
+import { createGrading, gradingUnitId, transitionGrading, updateGrading, type GradingInput, type GradingResult } from "@/lib/erp/production-grading";
 import { createQcCheck, qcCheckUnitId, transitionQcCheck, updateQcCheck, type QcInput, type QcResult } from "@/lib/erp/production-qc";
-import { createWork, transitionWork, workUnitId, updateWork, workPreview, type WorkInput, type WorkResult } from "@/lib/erp/production-work";
+import { createWork, transitionWork, workUnitId, updateWork, type WorkInput, type WorkResult } from "@/lib/erp/production-work";
 
 /**
  * The write paths of the documents of work at a Unit. The permission is checked
@@ -75,11 +74,6 @@ export async function transitionGradingAction(id: number, action: ProdDocAction,
   return finish(GRADING_WORKFLOW, id, action, () => transitionGrading(id, action, g.actor.user.id, reason));
 }
 
-export async function previewGradingAction(id: number): Promise<JournalPreviewResult> {
-  const g = await authorize(GRADING_WORKFLOW.transitions.post.permission, async () => [await gradingUnitId(id)]);
-  if (!g.ok) return g.denial;
-  return gradingPreview(id, g.actor.user.id);
-}
 
 // ------------------------------------------------------------------- work
 
@@ -97,11 +91,6 @@ export async function transitionWorkAction(id: number, action: ProdDocAction, re
   return finish(WORK_WORKFLOW, id, action, () => transitionWork(id, action, g.actor.user.id, reason));
 }
 
-export async function previewWorkAction(id: number): Promise<JournalPreviewResult> {
-  const g = await authorize(WORK_WORKFLOW.transitions.post.permission, async () => [await workUnitId(id)]);
-  if (!g.ok) return g.denial;
-  return workPreview(id, g.actor.user.id);
-}
 
 // --------------------------------------------------------------------- qc
 

@@ -153,7 +153,6 @@ export async function postJobOrder(input: JobOrderInput, actorId: number): Promi
       }
 
       const posted = await postToErp(tx, { source, docTable: "prd_job_order", date: c.date, description: `${no} · Job Order ${c.unit.unit_label}`, moves, costs: [], actorId });
-      if (posted.journalId) await tx.prdJobOrder.update({ where: { id: header.id }, data: { journal_id: posted.journalId } });
       await tx.auditLog.create({ data: { entity_key: "prd_job_order", row_id: header.id, action: "TAMBAH", event: "post", by: actorId } });
       return { ok: true as const, id: header.id, no };
     })

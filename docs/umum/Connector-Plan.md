@@ -124,12 +124,12 @@ Data tidak direset: baris lama dibawa (K7 tidak perlu dijalankan). Tabel `connec
 - Kolom `prd_cost_entry` yang hanya menyalin isi konektor (sumber, tanggal) ditinjau: idealnya entri biaya menunjuk `connect_prd_posting_cost`.
 - Reconcile: Σ biaya konektor = Σ `prd_cost_entry` = jurnal Biaya Produksi Dibebankan; satu posting satu baris.
 
-### Langkah 6 — penanda pakai, periode, dan putus bacaan silang (sebagian ✅ P348)
+### Langkah 6 — penanda pakai, periode, dan putus bacaan silang ✅ selesai 01/12/2026 (P348–P351)
 
 **Sudah (P348):** modul produksi membaca salinan master; `connect_acc_fiscal_period` dan `production-period.ts`.
 **Sudah (P349):** `production-route.ts` membaca salinan routing; `connect_ref_warehouse.is_transit`.
 **Sudah (P350):** `connect_prd_usage` dan `production-usage.ts`.
-**Sisa langkah 6 (rinci, per 01/12/2026):**
+**Selesai di P351** (dulu sisa langkah 6):
 - **`journal_id` di tabel produksi** (`prd_grading`, `prd_work`, `prd_kerja_line`, `prd_box`, `prd_job_order`) menunjuk jurnal ERP — kolom lintas aplikasi. Usul: hapus; jurnal ERP sudah menunjuk dokumen produksi lewat `source_doc_type_id`/`source_doc_id` dan `connect_prd_posting`. Ikut dihapus: `journalNo` di tampilan grading/work (work-form.tsx menampilkannya), impor `journalNumbersByIds`.
 - **Preview jurnal di dokumen produksi** (`gradingPreview`, `workPreview`, `journalPreview` di production-doc.ts, `PostingDryRun` / `describeJournalLines` dari `journal.ts`; `production-doc-actions.tsx` menampilkannya bila `workflow.journal`). Layar Produksi tanpa jurnal (P275): ganti dengan dry run yang hanya mengembalikan penolakan, dengan kelas sendiri di production-doc.ts; `InventoryRefusal` dari `inventory.ts` tidak lagi perlu ditangkap.
 - **Telusur / Kartu Produksi** masih membaca ERP: `suppliersOfNos` (register ERP: supplier, Receipt Note), `lotStockPositions` (stock-report.ts) dan `deliveriesOfLots` (delivery-note.ts). Sesuai keputusan 2b, Produksi tidak menyimpan supplier: tampilkan nomor sumber saja dan buang posisi stok/pengiriman ERP dari Telusur Produksi (atau bawa Telusur lengkap ke ERP › Produksi › Laporan, P257 §9.6).

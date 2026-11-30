@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 
 import { shareGrading, shareWork } from "../src/lib/erp/production-execution";
 import { availableBuckets, enterProduction, formPartai, issueJob, transferBucket } from "../src/lib/erp/production-ledger";
-import { createGrading, getGrading, gradingPreview, transitionGrading, updateGrading, type GradingInput, type GradingItemInput } from "../src/lib/erp/production-grading";
-import { createWork, getWork, resultNotesOfJobs, transitionWork, workPreview, type WorkInput } from "../src/lib/erp/production-work";
+import { createGrading, getGrading, transitionGrading, updateGrading, type GradingInput, type GradingItemInput } from "../src/lib/erp/production-grading";
+import { createWork, getWork, resultNotesOfJobs, transitionWork, type WorkInput } from "../src/lib/erp/production-work";
 import { createQcCheck, getQcCheck, qcOptions, transitionQcCheck } from "../src/lib/erp/production-qc";
 import { cleanupFiscalYear, cleanupFixtures, disconnect, makeAccount, openFiscalYear, prisma } from "./helpers";
 import { cleanupProduction, makeProductionFixture, sourceOf, type ProductionFixture } from "./production-helpers";
@@ -172,10 +172,6 @@ describe("Dokumen Grading", () => {
     const r = await grade({ bucket_id: b.id, qty: 600, outputs: [{ item_id: f.product, grams: 300 }, { item_id: f.byproduct, grams: 250 }] });
     assert.ok(r.ok);
     assert.match(r.no, new RegExp(`^NG_${f.key("WSA")}_\\d{6}_00001$`));
-    const preview = await gradingPreview(r.id, f.actor);
-    assert.ok(preview.ok, JSON.stringify(preview));
-    assert.equal(preview.lines.reduce((a, l) => a + l.debit, 0), 60_000, "the preview is the journal Posting writes");
-    assert.equal(await prisma.connectPrdPostingCost.count({ where: { prd_posting: { source_no: r.no } } }), 0, "the dry run wrote nothing");
     const p = await transitionGrading(r.id, "post", f.actor);
     assert.ok(p.ok, JSON.stringify(p));
 
@@ -307,8 +303,6 @@ describe("Pengerjaan Unit", () => {
     const [b] = await persiapan(f.wsB);
     const r = await work({ result_note: "Jenis A, 50 g", lines: [{ bucket_id: b.id, qty: b.qty, employee_id: ids.ani }] });
     assert.ok(r.ok);
-    const preview = await workPreview(r.id, f.actor);
-    assert.ok(preview.ok && preview.lines.reduce((a, l) => a + l.credit, 0) === b.qty * 10, JSON.stringify(preview));
     const p = await transitionWork(r.id, "post", f.actor);
     assert.ok(p.ok, JSON.stringify(p));
     const w = (await getWork(r.id))!;

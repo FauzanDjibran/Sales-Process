@@ -411,3 +411,31 @@ describe("document numbers come from one place", () => {
     );
   });
 });
+
+// ------------------------------------------------- ERP and Produksi meet only through connect_
+
+describe("Produksi reads the ERP only through its connect_ copies (P341)", () => {
+  const schemaText = readFileSync(join(process.cwd(), "prisma/schema.prisma"), "utf8");
+  const tableOfModel = new Map([...schemaText.matchAll(/^model (\w+) \{[\s\S]*?@@map\("(\w+)"\)/gm)].map((m) => [m[1], m[2]]));
+  const delegate = (model: string) => model[0].toLowerCase() + model.slice(1);
+  const erpDelegates = new Set(
+    // A connect_ table is where the two sides meet: Produksi writes the ERP's ones, as a sender does.
+    [...tableOfModel].filter(([, t]) => !PRODUCTION_TABLES.includes(t) && !SHARED_TABLES.includes(t) && !t.startsWith("connect_")).map(([m]) => delegate(m))
+  );
+  // The production modules: everything named production-* but the ERP's own money side of production.
+  const ERP_SIDE = ["production-master", "production-master-shape", "production-posting", "production-cost", "production-cost-bill", "production-close", "production-usage"];
+  const production = files.filter((f) => /src\/lib\/erp\/production-[a-z-]+\.ts$/.test(f.rel) && !ERP_SIDE.some((m) => f.rel.endsWith(`/${m}.ts`)));
+  const ERP_MODULES = ["inventory", "journal", "fiscal", "stock-report", "delivery-note", "system-settings", "period-lock", "item-account", "production-master"];
+
+  test("a production module names no ERP table", () => {
+    const bad = production.flatMap((f) =>
+      [...code(f.text).matchAll(/\b(?:prisma|tx|db)\.([a-zA-Z]+)\b/g)].map((m) => m[1]).filter((d) => erpDelegates.has(d)).map((d) => `${f.rel} → ${d}`)
+    );
+    assert.deepEqual([...new Set(bad)], [], "Read the ERP's connect_ copy, or tell the ERP through a connect_ row.");
+  });
+
+  test("a production module imports no ERP module", () => {
+    const bad = production.flatMap((f) => sibaImports(f.text).filter((d) => ERP_MODULES.includes(d)).map((d) => `${f.rel} → ${d}`));
+    assert.deepEqual(bad, [], "Produksi has its own period check, route reader and refusals (P341 step 6).");
+  });
+});

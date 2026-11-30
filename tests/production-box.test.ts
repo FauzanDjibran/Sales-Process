@@ -5,7 +5,7 @@ import { availableBuckets, enterProduction } from "../src/lib/erp/production-led
 import { closeBox, getBox, type BoxInput } from "../src/lib/erp/production-box";
 import { nearestBox, recommend } from "../src/lib/erp/production-box-shape";
 import { cleanupFiscalYear, cleanupFixtures, disconnect, makeAccount, openFiscalYear, prisma } from "./helpers";
-import { cleanupProduction, makeProductionFixture, sourceOf, type ProductionFixture } from "./production-helpers";
+import { cleanupProduction, journalsOfDocs, makeProductionFixture, sourceOf, type ProductionFixture } from "./production-helpers";
 
 /**
  * Kotak at Packing 95 (P284). Unit P assembles; its rate is Rp 10 a gram of pieces.
@@ -62,7 +62,7 @@ before(async () => {
 });
 
 after(async () => {
-  const journals = (await prisma.prdBox.findMany({ where: { id: { in: boxes } }, select: { journal_id: true } })).flatMap((b) => (b.journal_id ? [b.journal_id] : []));
+  const journals = await journalsOfDocs("prd_box", boxes);
   await prisma.auditLog.deleteMany({ where: { entity_key: "prd_box", row_id: { in: boxes } } });
   await prisma.prdBox.deleteMany({ where: { id: { in: boxes } } });
   await prisma.accJournalLine.deleteMany({ where: { journal_id: { in: journals } } });
@@ -123,7 +123,7 @@ describe("Tutup Kotak", () => {
     assert.equal(kotak.qty, 1);
     assert.equal(kotak.value, 5_700);
     assert.equal(kotak.jobId, null, "born without a Job");
-    const jl = await prisma.accJournalLine.findMany({ where: { journal_id: box.journal_id! } });
+    const jl = await prisma.accJournalLine.findMany({ where: { journal_id: { in: await journalsOfDocs("prd_box", [box.id]) } } });
     assert.equal(jl.find((l) => l.account_id === ids.absorbed)?.kredit_amount.toNumber(), 500);
     const again = await close({ pieces: [] });
     assert.ok(!again.ok);

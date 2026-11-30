@@ -4779,7 +4779,6 @@ model PrdBox {
   base_aux_amount     Decimal  @default(0) @db.Decimal(18, 2)
   base_cost_amount    Decimal  @default(0) @db.Decimal(18, 2)
   to_bucket_id        Int
-  journal_id          Int?
   created_by          Int
   created_at          DateTime @default(now()) @db.Timestamptz(6)
 
@@ -4852,7 +4851,6 @@ model PrdJobOrder {
   unit_id          Int
   unit_step_id     Int
   partai_id        Int?
-  journal_id       Int?
   note             String?
   created_by       Int
   created_at       DateTime @default(now()) @db.Timestamptz(6)
@@ -4955,7 +4953,6 @@ model PrdKerjaLine {
   is_rework           Boolean   @default(false)
   base_cost_amount    Decimal   @default(0) @db.Decimal(18, 2)
   base_process_amount Decimal   @default(0) @db.Decimal(18, 2)
-  journal_id          Int?
   started_at          DateTime  @default(now()) @db.Timestamptz(6)
   finished_at         DateTime? @db.Timestamptz(6)
   cancelled_at        DateTime? @db.Timestamptz(6)
@@ -5241,7 +5238,6 @@ model PrdGrading {
   base_aux_amount     Decimal      @default(0) @db.Decimal(18, 2)
   /// Value with no receiver, every output being BJL (W32).
   base_scrap_amount   Decimal      @default(0) @db.Decimal(18, 2)
-  journal_id          Int?
   note                String?
   status_reason       String?
 
@@ -5326,7 +5322,6 @@ model PrdWork {
   base_process_amount Decimal      @default(0) @db.Decimal(18, 2)
   base_aux_amount     Decimal      @default(0) @db.Decimal(18, 2)
   base_scrap_amount   Decimal      @default(0) @db.Decimal(18, 2)
-  journal_id          Int?
   note                String?
   status_reason       String?
 

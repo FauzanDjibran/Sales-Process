@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { availableBuckets, enterProduction, issueJob } from "../src/lib/erp/production-ledger";
 import { closeKerja, getKerja, startKerja, type KerjaInput } from "../src/lib/erp/production-kerja";
 import { cleanupFiscalYear, cleanupFixtures, disconnect, makeAccount, openFiscalYear, prisma } from "./helpers";
-import { cleanupProduction, makeProductionFixture, sourceOf, type ProductionFixture } from "./production-helpers";
+import { cleanupProduction, journalsOfDocs, makeProductionFixture, sourceOf, type ProductionFixture } from "./production-helpers";
 
 /**
  * Kerja (P282, T13). Unit K does Kerja only, with QC: Selesai is its last step, so it
@@ -63,7 +63,7 @@ before(async () => {
 });
 
 after(async () => {
-  const journals = (await prisma.prdKerjaLine.findMany({ where: { kerja_id: { in: kerjas } }, select: { journal_id: true } })).flatMap((l) => (l.journal_id ? [l.journal_id] : []));
+  const journals = await journalsOfDocs("prd_kerja", kerjas);
   await prisma.auditLog.deleteMany({ where: { entity_key: "prd_kerja", row_id: { in: kerjas } } });
   await prisma.prdKerja.deleteMany({ where: { id: { in: kerjas } } });
   await prisma.accJournalLine.deleteMany({ where: { journal_id: { in: journals } } });
@@ -113,7 +113,7 @@ describe("Kerja: Mulai, Selesai, Batal Mulai", () => {
     assert.equal(qc.value, 3_000, "carried Rp 1.000 plus the cost");
     const line = await prisma.prdKerjaLine.findFirstOrThrow({ where: { work_bucket_id: working.id } });
     assert.ok(line.finished_at);
-    const jl = await prisma.accJournalLine.findMany({ where: { journal_id: line.journal_id! } });
+    const jl = await prisma.accJournalLine.findMany({ where: { journal_id: { in: await journalsOfDocs("prd_kerja", [line.kerja_id]) } } });
     assert.equal(jl.find((l) => l.account_id === ids.absorbed)?.kredit_amount.toNumber(), 2_000);
     assert.equal(jl.find((l) => l.account_id === f.wipAcc)?.debit_amount.toNumber(), 2_000);
     const doc = (await getKerja(line.kerja_id))!;

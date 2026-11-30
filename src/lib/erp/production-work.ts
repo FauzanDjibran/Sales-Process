@@ -3,7 +3,6 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
 import { holdProductionPeriod } from "./production-period";
-import { PostingDryRun, journalNumbersByIds, type JournalLineInput, type JournalPreviewResult } from "./journal";
 import { shareWork } from "./production-execution";
 import {
   DAY,
@@ -17,7 +16,6 @@ import {
   fromUnits,
   isoDay,
   postToErp,
-  journalPreview,
   nextDailyNumber,
   parseQty,
   persiapanOptions,
@@ -180,7 +178,7 @@ const asInput = (w: Prisma.PrdWorkGetPayload<{ include: { lines: true; aux: true
   aux: w.aux.sort((a, b) => a.line_no - b.line_no).map((a) => ({ bucket_id: a.bucket_id, qty: a.base_qty.toString(), job_id: a.job_id })),
 });
 
-export async function transitionWork(id: number, action: ProdDocAction, actorId: number, reason?: string, options: { dryRun?: boolean } = {}) {
+export async function transitionWork(id: number, action: ProdDocAction, actorId: number, reason?: string) {
   const w = await prisma.prdWork.findUnique({ where: { id }, include: { lines: true, aux: true } });
   if (!w) return { ok: false as const, errors: { _form: "Dokumen tidak ditemukan." } };
   if (!prodDocTransitionAllowed(WORK_WORKFLOW, action, w.status as ProdDocStatus)) return { ok: false as const, errors: { _form: "Status dokumen sudah berubah. Muat ulang." } };
@@ -265,19 +263,14 @@ export async function transitionWork(id: number, action: ProdDocAction, actorId:
       }
 
       const total = worked.reduce((a, x) => a + x.cost, 0);
-      const posted = await postToErp(tx, { source, docTable: "prd_work", date, description: `${w.work_no} · Pengerjaan ${c.unit.unit_label}`, moves, costs, scrap: share.scrap, actorId });
-      await tx.prdWork.update({ where: { id }, data: { rate, base_process_amount: total, base_aux_amount: auxValue, base_scrap_amount: share.scrap, journal_id: posted.journalId } });
+      await postToErp(tx, { source, docTable: "prd_work", date, description: `${w.work_no} · Pengerjaan ${c.unit.unit_label}`, moves, costs, scrap: share.scrap, actorId });
+      await tx.prdWork.update({ where: { id }, data: { rate, base_process_amount: total, base_aux_amount: auxValue, base_scrap_amount: share.scrap} });
       await audit(tx, id, "UPDATE", "post", actorId);
-      if (options.dryRun) throw new PostingDryRun(posted.lines);
     });
-    return { ok: true as const } as { ok: true; journal?: JournalLineInput[] };
+    return { ok: true as const };
   });
 }
 
-/** The journal Posting would write: a dry run, rolled back (P103). */
-export async function workPreview(id: number, actorId: number): Promise<JournalPreviewResult> {
-  return journalPreview(() => transitionWork(id, "post", actorId, undefined, { dryRun: true }));
-}
 
 // ------------------------------------------------------------------- reads
 
@@ -331,8 +324,6 @@ export type WorkView = {
   note: string | null;
   reason: string | null;
   /** The journal Posting wrote (A7.4). */
-  journalId: number | null;
-  journalNo: string | null;
   rate: number;
   cost: number;
   auxValue: number;
@@ -344,12 +335,9 @@ export type WorkView = {
 export async function getWork(id: number): Promise<WorkView | null> {
   const w = await prisma.prdWork.findUnique({ where: { id }, include: { unit: true, lines: { orderBy: { line_no: "asc" } }, aux: { orderBy: { line_no: "asc" } } } });
   if (!w) return null;
-  const journalNo = w.journal_id ? ((await journalNumbersByIds([w.journal_id])).get(w.journal_id) ?? null) : null;
   return {
     id: w.id,
     no: w.work_no,
-    journalId: w.journal_id,
-    journalNo,
     date: isoDay(w.work_date),
     status: w.status as ProdDocStatus,
     unitId: w.unit_id,

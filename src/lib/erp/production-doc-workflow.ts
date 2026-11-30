@@ -45,19 +45,16 @@ export type ProdDocWorkflow = {
   /** The document's name, as the header and the toasts read it. */
   noun: string;
   path: string;
-  /** Whether Posting writes a journal, so its confirmation shows one (P103). */
-  journal: boolean;
   transitions: Record<ProdDocAction, ProdDocTransition>;
   abilities: (permissions: Iterable<string>) => ProdDocAbilities;
 };
 
 /** A document's workflow from its words and its permission prefix (`<PREFIX>_POST`, …). */
-export function prodDocWorkflow(c: { noun: string; prefix: string; path: string; journal: boolean; postIcon: IconName; postBody: string }): ProdDocWorkflow {
+export function prodDocWorkflow(c: { noun: string; prefix: string; path: string; postIcon: IconName; postBody: string }): ProdDocWorkflow {
   const perm = (a: string) => `${c.prefix}_${a}` as PermissionCode;
   return {
     noun: c.noun,
     path: c.path,
-    journal: c.journal,
     transitions: {
       post: {
         label: "Posting",

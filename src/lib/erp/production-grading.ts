@@ -3,7 +3,6 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
 import { holdProductionPeriod } from "./production-period";
-import { PostingDryRun, journalNumbersByIds, type JournalLineInput, type JournalPreviewResult } from "./journal";
 import { shareByWeight, shareGrading, shareQty } from "./production-execution";
 import {
   Refused,
@@ -15,7 +14,6 @@ import {
   fromUnits,
   isoDay,
   postToErp,
-  journalPreview,
   nextDailyNumber,
   parseQty,
   persiapanOptions,
@@ -263,7 +261,7 @@ const asInput = (g: Prisma.PrdGradingGetPayload<{ include: { inputs: true; outpu
   };
 };
 
-export async function transitionGrading(id: number, action: ProdDocAction, actorId: number, reason?: string, options: { dryRun?: boolean } = {}) {
+export async function transitionGrading(id: number, action: ProdDocAction, actorId: number, reason?: string) {
   const g = await prisma.prdGrading.findUnique({ where: { id }, include: { inputs: true, outputs: true, aux: true, employees: true } });
   if (!g) return { ok: false as const, errors: { _form: "Dokumen tidak ditemukan." } };
   if (!prodDocTransitionAllowed(GRADING_WORKFLOW, action, g.status as ProdDocStatus)) return { ok: false as const, errors: { _form: "Status dokumen sudah berubah. Muat ulang." } };
@@ -377,22 +375,17 @@ export async function transitionGrading(id: number, action: ProdDocAction, actor
       const inputValue = flat.reduce((x, t) => x + t.value, 0);
       const costAmount = flat.reduce((x, t) => x + t.cost, 0);
       const grams = flat.reduce((x, t) => x + t.grams, 0);
-      const posted = await postToErp(tx, { source, docTable: "prd_grading", date, description: `${g.grading_no} · Grading ${c.unit.unit_label}`, moves, costs, scrap: scrapTotal, actorId });
+      await postToErp(tx, { source, docTable: "prd_grading", date, description: `${g.grading_no} · Grading ${c.unit.unit_label}`, moves, costs, scrap: scrapTotal, actorId });
       await tx.prdGrading.update({
         where: { id },
-        data: { grams, rate: flat[0].rate, base_input_amount: inputValue, base_process_amount: costAmount, base_aux_amount: auxValue, base_scrap_amount: scrapTotal, journal_id: posted.journalId },
+        data: { grams, rate: flat[0].rate, base_input_amount: inputValue, base_process_amount: costAmount, base_aux_amount: auxValue, base_scrap_amount: scrapTotal},
       });
       await audit(tx, id, "UPDATE", "post", actorId);
-      if (options.dryRun) throw new PostingDryRun(posted.lines);
     });
-    return { ok: true as const } as { ok: true; journal?: JournalLineInput[] };
+    return { ok: true as const };
   });
 }
 
-/** The journal Posting would write: a dry run, rolled back (P103). */
-export async function gradingPreview(id: number, actorId: number): Promise<JournalPreviewResult> {
-  return journalPreview(() => transitionGrading(id, "post", actorId, undefined, { dryRun: true }));
-}
 
 // ------------------------------------------------------------------- reads
 
@@ -477,8 +470,6 @@ export type GradingView = {
   /** Who graded (P286). */
   employeeIds: number[];
   /** The journal Posting wrote (A7.4); none when nothing changed in the books. */
-  journalId: number | null;
-  journalNo: string | null;
   outputs: { groupNo: number; itemId: number; grams: number; qty: number; isBjl: boolean; trackingNo: string | null; value: number }[];
   aux: { bucketId: number; qty: number; value: number }[];
 };
@@ -490,10 +481,7 @@ export async function getGrading(id: number): Promise<GradingView | null> {
   });
   if (!g) return null;
   const jobMap = await jobsByIds(g.inputs.flatMap((i) => (i.job_id ? [i.job_id] : [])));
-  const [job, journalNo] = await Promise.all([
-    g.job_id ? jobsByIds([g.job_id]).then((m) => m.get(g.job_id!)) : null,
-    g.journal_id ? journalNumbersByIds([g.journal_id]).then((m) => m.get(g.journal_id!) ?? null) : null,
-  ]);
+  const job = g.job_id ? (await jobsByIds([g.job_id])).get(g.job_id) : null;
   return {
     id: g.id,
     no: g.grading_no,
@@ -515,8 +503,6 @@ export async function getGrading(id: number): Promise<GradingView | null> {
     note: g.note,
     reason: g.status_reason,
     employeeIds: g.employees.map((e) => e.employee_id),
-    journalId: g.journal_id,
-    journalNo,
     outputs: g.outputs.map((o) => ({ groupNo: o.group_no, itemId: o.item_id, grams: o.grams.toNumber(), qty: o.base_qty.toNumber(), isBjl: o.is_bjl, trackingNo: o.tracking_no, value: o.base_cost_amount.toNumber() })),
     aux: g.aux.map((a) => ({ bucketId: a.bucket_id, qty: a.base_qty.toNumber(), value: a.base_cost_amount.toNumber() })),
   };

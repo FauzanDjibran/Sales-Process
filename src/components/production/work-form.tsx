@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/icon";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -242,19 +241,6 @@ export function WorkForm({
                         />
                       ) : (
                         <div className="ro multi">{resultNote}</div>
-                      )}
-                    </Field>
-                  )}
-                  {posted && (
-                    <Field label="Journal" span={4}>
-                      {posted.journalId ? (
-                        ro(
-                          <Link className="drl" href={`/accounting/journal/${posted.journalId}`}>
-                            <span className="mono">{posted.journalNo}</span>
-                          </Link>
-                        )
-                      ) : (
-                        <div className="ro nil">tanpa journal</div>
                       )}
                     </Field>
                   )}

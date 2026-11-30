@@ -92,8 +92,7 @@ function TraceTable({ title, lead, nodes, dir }: { title: string; lead: string; 
                     <span className="dstack" style={{ gap: 2 }}>
                       {n.origin && (
                         <span className="d2">
-                          Asal <Doc no={n.origin.sourceNo} href={n.origin.href} />
-                          {n.origin.supplier ? ` · ${n.origin.supplier}` : ""}
+                          Asal <span className="mono">{n.origin.sourceNo}</span>
                         </span>
                       )}
                       {n.now?.production.map((p, i) => (
@@ -101,17 +100,12 @@ function TraceTable({ title, lead, nodes, dir }: { title: string; lead: string; 
                           Produksi · {p.stationLabel} · {p.stage} · {qty(p.qty)} {n.uom}
                         </span>
                       ))}
-                      {n.now?.stock.map((s, i) => (
+                      {n.now?.sent.map((s, i) => (
                         <span key={`s${i}`} className="d2">
-                          Stok · {s.where} · {qty(s.qty)} {n.uom}
+                          Ke gudang · <span className="mono">{s.issueNo}</span> {formatDate(s.date)} · {s.warehouse} · {qty(s.qty)} {n.uom}
                         </span>
                       ))}
-                      {n.now?.delivered.map((d, i) => (
-                        <span key={`d${i}`} className="d2">
-                          Terkirim · <span className="mono">{d.noteNo}</span> {formatDate(d.date)} · {d.to} · {qty(d.qty)} {n.uom}
-                        </span>
-                      ))}
-                      {!n.origin && n.now && !n.now.production.length && !n.now.stock.length && !n.now.delivered.length && <span className="dash">habis dipakai</span>}
+                      {!n.origin && n.now && !n.now.production.length && !n.now.sent.length && <span className="dash">habis dipakai</span>}
                     </span>
                   </td>
                 </tr>

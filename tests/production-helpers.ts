@@ -161,3 +161,9 @@ export async function sourceOf(table: string, no: string, docId = 900_000_000 + 
 export async function lotNoOf(lotId: number): Promise<string> {
   return (await prisma.prdTracking.findUniqueOrThrow({ where: { id: lotId }, select: { tracking_no: true } })).tracking_no;
 }
+
+/** The ERP journals of production documents, found by their source pair (P341: a document no longer names its journal). */
+export async function journalsOfDocs(table: string, ids: number[]): Promise<number[]> {
+  const t = await prisma.sysDocType.findFirstOrThrow({ where: { doc_table: table }, select: { id: true } });
+  return (await prisma.accJournal.findMany({ where: { source_doc_type_id: t.id, source_doc_id: { in: ids } }, select: { id: true } })).map((j) => j.id);
+}

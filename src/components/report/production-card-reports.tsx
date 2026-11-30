@@ -280,7 +280,6 @@ export function ProductionCardBody({
               `${c.entryCount} baris`,
               c.figures.length === 1 && c.figures[0].uomLabel,
               c.lot && `asal ${c.lot.sourceNo}`,
-              c.lot?.supplier && `supplier ${c.lot.supplier}`,
               c.lot?.expiry && `kadaluarsa ${formatDate(c.lot.expiry)}`,
               c.lot && `sekarang di ${c.lot.now.join("; ") || "luar produksi atau habis dipakai"}`,
             ]

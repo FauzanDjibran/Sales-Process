@@ -315,3 +315,10 @@ export async function productionIssueNumbersByIds(ids: number[]): Promise<Map<nu
   const rows = await prisma.prdIssue.findMany({ where: { id: { in: ids } }, select: { id: true, issue_no: true } });
   return new Map(rows.map((r) => [r.id, r.issue_no]));
 }
+
+/** What left production for a warehouse, per No. Stok: read by Telusur (P341). */
+export async function issuedOfTrackings(trackingIds: number[]): Promise<{ trackingId: number; issueNo: string; warehouse: string; date: string; qty: number }[]> {
+  if (!trackingIds.length) return [];
+  const rows = await prisma.prdIssueLine.findMany({ where: { tracking_id: { in: trackingIds } }, include: { issue: { select: { issue_no: true, issue_date: true, warehouse_name: true } } } });
+  return rows.map((x) => ({ trackingId: x.tracking_id, issueNo: x.issue.issue_no, warehouse: x.issue.warehouse_name, date: isoDay(x.issue.issue_date), qty: x.base_qty.toNumber() }));
+}

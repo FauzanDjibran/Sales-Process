@@ -12,7 +12,6 @@ export const GRADING_WORKFLOW = prodDocWorkflow({
   noun: "No. Grading",
   prefix: "PRODUCTION_GRADING",
   path: GRADING_PATH,
-  journal: true,
   postIcon: "layers",
   postBody: "Input keluar dari Persiapan, biaya unit masuk, dan tiap output menjadi No. Stok baru.",
 });
@@ -21,7 +20,6 @@ export const WORK_WORKFLOW = prodDocWorkflow({
   noun: "Pengerjaan Unit",
   prefix: "PRODUCTION_WORK",
   path: WORK_PATH,
-  journal: true,
   postIcon: "check",
   postBody: "Barang keluar dari Persiapan dengan gram yang sama, dan biaya unit menambah nilainya.",
 });
@@ -30,7 +28,6 @@ export const QC_CHECK_WORKFLOW = prodDocWorkflow({
   noun: "QC Check",
   prefix: "PRODUCTION_QC",
   path: QC_CHECK_PATH,
-  journal: false,
   postIcon: "check",
   postBody: "Baris Lulus masuk Stand By; baris Balik kembali ke Persiapan unit ini sebagai baris sendiri. Tidak ada journal.",
 });
