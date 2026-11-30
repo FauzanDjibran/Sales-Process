@@ -108,7 +108,7 @@ Dikerjakan **sebelum** konektor, karena kolom `connect_` menyalin nama sumber:
 
 ## 7. Status per 30/11/2026 dan rencana sisa
 
-**Sudah dibangun, di-commit dan dimigrasi ke Neon:** langkah 0 (P342), 1 (P343), 2 (P344), 2b (P346: register No. Stok satu, dua salinan dengan id sama, sinkron dua arah), 3–4 (P345), 5 (P347: `connect_prd_posting(_move, _cost)`, `prd_cost_entry` menjadi `connect_prd_posting_cost`).
+**Sudah dibangun, di-commit dan dimigrasi ke Neon:** langkah 0 (P342), 1 (P343), 2 (P344), 2b (P346: register No. Stok satu, dua salinan dengan id sama, sinkron dua arah), 3–4 (P345), 5 (P352: `connect_prd_posting(_move, _cost)`, `prd_cost_entry` menjadi `connect_prd_posting_cost`).
 Data tidak direset: baris lama dibawa (K7 tidak perlu dijalankan). Tabel `connect_` yang ada:
 `connect_m_item`, `connect_ref_uom`, `connect_ref_warehouse`, `connect_ref_workstation`,
 `connect_ref_unit`, `connect_ref_unit_step`, `connect_prd_line`, `connect_prd_routing(_step)`,
@@ -118,7 +118,7 @@ Data tidak direset: baris lama dibawa (K7 tidak perlu dijalankan). Tabel `connec
 
 **Sisa, berurutan.** Tiap langkah: migrasi + DBML + `tests/module-boundaries.test.ts` + `db:reconcile` + tes + baris P di `Claude-ERP.md` §12, commit, push, `db:neon-migrate`.
 
-### Langkah 5 — `connect_prd_posting` ✅ dibangun 01/12/2026 (P347)
+### Langkah 5 — `connect_prd_posting` ✅ dibangun 01/12/2026 (P352)
 - Tabel di ERP: `connect_prd_posting` (id, `doc_no` unik per dokumen produksi + `doc_table`, `posting_date`, `description`, `base_scrap_amount`), `connect_prd_posting_move` (`item_id` → `m_item`, `base_amount`), `connect_prd_posting_cost` (No. Stok, Unit, versi rate, partai, line, gram, rate, `base_amount`, `is_rework`) — isi pesan `ProductionPosted` hari ini, satu baris per posting.
 - `postToErp` (production-doc.ts) menulisnya; `production-posting.ts` membacanya, menjurnal, menulis `prd_cost_entry` dan mengisi `journal_id` di baris konektor. Masih satu transaksi (K3).
 - Kolom `prd_cost_entry` yang hanya menyalin isi konektor (sumber, tanggal) ditinjau: idealnya entri biaya menunjuk `connect_prd_posting_cost`.
@@ -143,7 +143,37 @@ Data tidak direset: baris lama dibawa (K7 tidak perlu dijalankan). Tabel `connec
 - **Laporan produksi** (Kartu Produksi, Telusur) berhenti membaca register ERP (*shortcut* `suppliersOfNos` di production-report.ts): pemasok dan nomor Receipt Note dibawa di `connect_log_stock_issue_line` (kolom `supplier_name`, `source_no`), posisi stok dan pengiriman ke customer tidak lagi ditampilkan di Produksi atau dibuka di ERP.
 - Uji batas modul: kode produksi tidak menyebut delegate ERP selain `connect*`, dan kode ERP tidak menyebut `prd*` (kecuali pembaca konektor milik ERP).
 
-### Langkah 7 — penutup
+### Langkah 7 — Produksi 1 / Produksi 2 (P347, W157; disetujui, belum dibangun)
+
+Dimasukkan atas permintaan user lewat sesi *Penanganan item sebelum dan sesudah partai* (01/12/2026). Ditempatkan
+**sebelum penutup**, karena mengubah tabel produksi yang akan direview (`prd_routing`, `prd_line`, `prd_job`,
+`prd_tracking_info`). Data produksi lokal dan Neon boleh direset (izin user, P346). Urutan:
+
+1. **Satu routing aktif per line** — partial unique `prd_routing(line_id) WHERE status = 'Active' AND line_id IS NOT NULL`
+   menggantikan aturan banyak routing per line (P227). Routing yang dipakai partai tetap terkunci (dibaca dari
+   `connect_prd_usage`, P350). Salinan `connect_prd_routing` ikut membawa status, jadi Produksi membaca routing aktif dari salinan.
+2. **Segmen sebelum partai (routing `line_id` null): banyak versi, satu aktif** — indeks `prd_routing_one_segment` diganti
+   unique parsial pada yang aktif; setiap versi harus berakhir di Unit pembentuk partai (dicek di form Routing, `production-master.ts`).
+3. **Larang Job Order / Mix di Unit segmen sebelum partai** — validasi di form Unit / Routing (ERP, `production-master.ts`) dan
+   di server Job Order (`production-job-order.ts`, membaca salinan routing).
+4. **Versi Standard Cost dan segmen dikunci saat Terima Production Receipt** (bukan saat pertama dikerjakan, P241) —
+   `recordTrackingInfo` / `lockRateVersion` (`production-ledger.ts`) dipanggil dari `receiveProductionReceipt` (P345):
+   versi aktif hari Terima dan segmen aktif; hasil grading mewarisi versi induk; versi milik No. Stok hanya dibaca di Produksi 1.
+5. **BSTB Penyebaran memilih Line saja; routing = routing aktif line itu** — `birthRoutes` di `production-transfer.ts`;
+   `formPartai` tetap mengunci Standard Cost aktif hari itu.
+6. **BSTB Partai menerbitkan No. Job per ambilan** (W31, W92) — perbaiki `needJob: !birth` (`production-transfer.ts:159`):
+   Job dibuat saat Kirim tanpa partai; saat Terima, setelah `formPartai`, `prd_job.partai_id` diisi untuk Job-Job itu; kumpulan
+   Job dalam satu BSTB menjadi satu partai. Tes: dua No. Stok → dua Job, keduanya ber-partai sama setelah Terima. P277
+   ("kecuali saat lahir partai") dicatat sebagai dikoreksi.
+7. **Varians satu akun global** — Account Mapping `production_variance_account` (biaya periode, tidak dibagi per line/Unit, tidak ke
+   persediaan); `prd_line.variance_account_id` (P239) dihapus. Kolom itu tidak ikut disalin ke `connect_prd_line`, jadi
+   konektor tidak berubah. Jurnal varians sendiri dibangun bersama Closing (step 10 rencana produksi).
+8. **HPP per line** dari Item barang jadi — atribut line di Item barang jadi **ditunda** sampai laporan HPP per line dibuat.
+9. **Rework barang Balik QC tetap menaikkan nilai** — tidak ada perubahan.
+
+Setiap butir: migrasi + DBML + reconcile + tes, `Produksi Walet (Real).md` dan `Claude-ERP.md` §12 diperbarui di commit yang sama.
+
+### Langkah 8 — penutup
 - `Produksi Walet (Real).md`, `Goods-Movement-Plan.md` §7 dan `Stock-Issue-Receipt-Plan.md` disesuaikan dengan konektor; `DB-Consistency-Review.md` ditandai yang selesai.
 - Review tabel per tabel bersama user (bahasa dan kolom yang verbose).
 - Pemeriksaan layar: Workspace › Penerimaan → Buat Production Receipt → Terima; ERP Stock Receipt dari kiriman produksi; menu Master ERP.

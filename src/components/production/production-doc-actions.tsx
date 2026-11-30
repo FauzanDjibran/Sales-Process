@@ -22,7 +22,7 @@ export type ProdDocRunResult = { ok: true; message: string } | { ok: false; erro
 /**
  * A production document's lifecycle as buttons in the page header (R5, R7,
  * R8): Ubah (Draft only), Batalkan and Posting. A Produksi screen shows no
- * journal (P275); the ERP journals what the posting tells it (P347), and a
+ * journal (P275); the ERP journals what the posting tells it (P352), and a
  * document that cannot post says why when Posting refuses.
  */
 export function ProdDocActions({
