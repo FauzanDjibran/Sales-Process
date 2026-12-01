@@ -5,8 +5,8 @@ import { createReceiptNote, transitionReceiptNote } from "../src/lib/erp/receipt
 import { createStockIssue, transitionStockIssue } from "../src/lib/erp/stock-issue";
 import { createGrading, transitionGrading } from "../src/lib/erp/production-grading";
 import { createQcCheck, transitionQcCheck } from "../src/lib/erp/production-qc";
-import { createWork, transitionWork } from "../src/lib/erp/production-work";
-import { closeKerja, startKerja } from "../src/lib/erp/production-kerja";
+import { createAssign, transitionAssign } from "../src/lib/erp/production-assign";
+import { closeWork, startWork } from "../src/lib/erp/production-work";
 import { postJobOrder } from "../src/lib/erp/production-job-order";
 import { closeBox } from "../src/lib/erp/production-box";
 import { receiveTransfer, sendTransfer } from "../src/lib/erp/production-transfer";
@@ -22,7 +22,7 @@ import { purchasingWorld, type PurchasingWorld } from "./purchasing-helpers";
  * seluruh routing Reguler dengan Unit asli seed:
  *
  *   PO → Receipt Note → BSTB Issue ke UGH → UGH › UPC › UPY (sebelum partai)
- *   → BSTB Penyebaran (partai lahir) → UPW › UCL (Kerja) › UC1 › USR › UDA
+ *   → BSTB Penyebaran (partai lahir) → UPW › UCL (Pengerjaan) › UC1 › USR › UDA
  *   (checkpoint) › UML (Grading, Job Order, Assign) › UDB › UWP › UBC
  *   (checkpoint; 11 keping) › UP5 (Kotak 10 keping) → BSTB ke Finish Goods,
  *   dan keping sisa → BSTB Pengeluaran Tanpa nilai.
@@ -39,7 +39,7 @@ const PRE = ["UGH", "UPC", "UPY"];
 
 let w: PurchasingWorld;
 const ids = {} as Record<string, number>;
-const docs = { rn: [] as number[], si: [] as number[], ng: [] as number[], qc: [] as number[], kj: [] as number[], tr: [] as number[], kerja: [] as number[], jo: [] as number[], box: [] as number[] };
+const docs = { rn: [] as number[], si: [] as number[], ng: [] as number[], qc: [] as number[], asg: [] as number[], tr: [] as number[], work: [] as number[], jo: [] as number[], box: [] as number[] };
 const items: number[] = [];
 const partais = new Set<number>();
 let activeBefore: number[] = [];
@@ -85,18 +85,18 @@ async function workAt(label: string) {
       const p = await transitionGrading(r.id, "post", w.actor);
       assert.ok(p.ok, `${label} grading post: ${JSON.stringify(p)}`);
     } else if (step.process === "Assign") {
-      const r = await createWork({ unit_id: u.id, work_date: today, result_note: "", note: "", aux: [], lines: rows.map((b) => ({ bucket_id: b.id, qty: b.qty, employee_id: ids.employee })) }, w.actor);
+      const r = await createAssign({ unit_id: u.id, assign_date: today, result_note: "", note: "", aux: [], lines: rows.map((b) => ({ bucket_id: b.id, qty: b.qty, employee_id: ids.employee })) }, w.actor);
       assert.ok(r.ok, `${label} pengerjaan: ${JSON.stringify(r)}`);
-      docs.kj.push(r.id);
-      const p = await transitionWork(r.id, "post", w.actor);
+      docs.asg.push(r.id);
+      const p = await transitionAssign(r.id, "post", w.actor);
       assert.ok(p.ok, `${label} pengerjaan post: ${JSON.stringify(p)}`);
-    } else if (step.process === "Kerja") {
-      const r = await startKerja({ unit_id: u.id, kerja_date: today, note: "", lines: rows.map((b) => ({ bucket_id: b.id, employee_id: ids.employee })) }, w.actor);
-      assert.ok(r.ok, `${label} mulai kerja: ${JSON.stringify(r)}`);
-      docs.kerja.push(r.id);
+    } else if (step.process === "Work") {
+      const r = await startWork({ unit_id: u.id, work_date: today, note: "", lines: rows.map((b) => ({ bucket_id: b.id, employee_id: ids.employee })) }, w.actor);
+      assert.ok(r.ok, `${label} mulai pengerjaan: ${JSON.stringify(r)}`);
+      docs.work.push(r.id);
       const working = await at(u.id, "Working");
-      const done = await closeKerja(working.map((b) => b.id), "finish", today, w.actor);
-      assert.ok(done.ok, `${label} selesai kerja: ${JSON.stringify(done)}`);
+      const done = await closeWork(working.map((b) => b.id), "finish", today, w.actor);
+      assert.ok(done.ok, `${label} selesai pengerjaan: ${JSON.stringify(done)}`);
     } else if (step.process === "JobOrder") {
       const r = await postJobOrder({ unit_id: u.id, job_order_date: today, note: "", lines: [{ target_item_id: ids.moulded, parts: rows.map((b) => ({ bucket_id: b.id, qty: b.qty })) }] }, w.actor);
       assert.ok(r.ok, `${label} job order: ${JSON.stringify(r)}`);
@@ -180,14 +180,14 @@ before(async () => {
 after(async () => {
   await prisma.prdBox.deleteMany({ where: { id: { in: docs.box } } });
   await prisma.prdJobOrder.deleteMany({ where: { id: { in: docs.jo } } });
-  await prisma.prdKerja.deleteMany({ where: { id: { in: docs.kerja } } });
-  await prisma.prdAuxUse.deleteMany({ where: { OR: [{ grading_id: { in: docs.ng } }, { work_id: { in: docs.kj } }] } });
+  await prisma.prdWork.deleteMany({ where: { id: { in: docs.work } } });
+  await prisma.prdAuxUse.deleteMany({ where: { OR: [{ grading_id: { in: docs.ng } }, { assign_id: { in: docs.asg } }] } });
   await prisma.prdTransfer.deleteMany({ where: { id: { in: docs.tr } } });
   await prisma.prdGrading.deleteMany({ where: { id: { in: docs.ng } } });
-  await prisma.prdWork.deleteMany({ where: { id: { in: docs.kj } } });
+  await prisma.prdAssign.deleteMany({ where: { id: { in: docs.asg } } });
   await prisma.prdQcCheck.deleteMany({ where: { id: { in: docs.qc } } });
   await prisma.auditLog.deleteMany({
-    where: { entity_key: { in: ["prd_grading", "prd_work", "prd_qc_check", "prd_transfer", "prd_kerja", "prd_job_order", "prd_box", "log_stock_issue", "log_receipt_note"] }, row_id: { in: [...docs.ng, ...docs.kj, ...docs.qc, ...docs.tr, ...docs.kerja, ...docs.jo, ...docs.box, ...docs.si, ...docs.rn] } },
+    where: { entity_key: { in: ["prd_grading", "prd_assign", "prd_qc_check", "prd_transfer", "prd_work", "prd_job_order", "prd_box", "log_stock_issue", "log_receipt_note"] }, row_id: { in: [...docs.ng, ...docs.asg, ...docs.qc, ...docs.tr, ...docs.work, ...docs.jo, ...docs.box, ...docs.si, ...docs.rn] } },
   });
   await cleanupProduction(items);
   await prisma.prdPartai.deleteMany({ where: { id: { in: [...partais] } } });

@@ -93,7 +93,7 @@ describe("Kartu Produksi reads moves off the stage columns", () => {
 
   test("a stage move crosses nothing; a move between Units is out of one and into the other", async () => {
     const bucket = await prisma.prdBalance.findFirstOrThrow({ where: { tracking_id: f.lot, unit_id: f.wsA } });
-    const work = await sourceOf("prd_work", "KRJ-RP");
+    const work = await sourceOf("prd_assign", "ASG-RP");
     const push = await sourceOf("prd_transfer", "PSH-RP");
     await prisma.$transaction(async (tx) => {
       const { toBucketId } = await advanceToStandBy(tx, { bucketId: bucket.id, baseQty: 200, date, source: work, actorId: f.actor });
@@ -136,13 +136,13 @@ describe("Kartu Produksi reads moves off the stage columns", () => {
 
   test("susut: what a document consumed and did not produce, on its last row, whatever page it falls on", async () => {
     const bucket = await prisma.prdBalance.findFirstOrThrow({ where: { tracking_id: f.lot, unit_id: f.wsB, stage: "Preparation" } });
-    const work = await sourceOf("prd_work", "KRJ-RP-2", 900_500_000);
+    const work = await sourceOf("prd_assign", "ASG-RP-2", 900_500_000);
     const child = await prisma.prdTracking.create({
       data: {
         tracking_no: f.key("ANAK"),
         item_id: f.product,
         tracking_date: new Date(),
-        source_no: "KRJ-RP-2",
+        source_no: "ASG-RP-2",
         created_by: f.actor,
       },
     });

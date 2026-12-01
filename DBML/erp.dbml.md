@@ -814,7 +814,7 @@ table ref_unit_step {
 
   unit_id                     int [not null, ref : > ref_unit.id]
   seq                         int [not null]
-  process                     enum('Grading', 'JobOrder', 'Assign', 'Kerja', 'Assembly') [not null]
+  process                     enum('Grading', 'JobOrder', 'Assign', 'Work', 'Assembly') [not null]
 
   indexes {
     (unit_id, seq) [unique]
@@ -3578,7 +3578,7 @@ table connect_prd_usage {
 }
 
 // What a production posting told the ERP (P318, P341 step 5): written by its ProductionPosted, never
-// changed here; the ERP journals from it. A document that posts more than once (a Kerja) has a row each time.
+// changed here; the ERP journals from it. A document that posts more than once (a Pengerjaan) has a row each time.
 table connect_prd_posting {
   id                          int [pk, increment, not null]
   source_doc_type_id          int [not null] // sys_doc_type.id, no FK: the production document
@@ -3778,7 +3778,7 @@ table connect_ref_unit_step {
   id                          int [pk, not null] // = ref_unit_step.id
   unit_id                     int [not null, ref : > connect_ref_unit.id] // cascade
   seq                         int [not null]
-  process                     enum('Grading', 'JobOrder', 'Assign', 'Kerja', 'Assembly') [not null]
+  process                     enum('Grading', 'JobOrder', 'Assign', 'Work', 'Assembly') [not null]
 
   indexes {
     (unit_id, seq) [unique]
@@ -3947,7 +3947,7 @@ table connect_log_stock_receipt {
 //
 /////////////////////////////////
 
-// Karyawan (P225, W26): who worked a No. Job at a Pass Through Unit
+// Karyawan (P225, W26): who worked a No. Job at a Assign Unit
 table m_employee {
   id                          int [pk, increment, not null]
 
@@ -4068,7 +4068,7 @@ table prd_balance {
 
   tracking_id                 int [not null, ref : > prd_tracking.id] // Produksi's register
   unit_id                     int [not null, ref : > connect_ref_unit.id]
-  stage                       enum('Preparation', 'Working', 'QcCheck', 'StandBy', 'InTransit') [not null, default: 'Preparation'] // Persiapan of a step, Sedang Dikerjakan (Kerja), QC Check (P281), Stand By, Dalam Perjalanan (T4)
+  stage                       enum('Preparation', 'Working', 'QcCheck', 'StandBy', 'InTransit') [not null, default: 'Preparation'] // Persiapan of a step, Sedang Dikerjakan (Pengerjaan), QC Check (P281), Stand By, Dalam Perjalanan (T4)
   unit_step_id                int [ref : > connect_ref_unit_step.id] // the step goods wait at; set exactly when stage is Preparation or Working
   partai_id                   int [ref : > prd_partai.id]
   job_id                      int [ref : > prd_job.id]
@@ -4228,10 +4228,10 @@ table prd_grading_employee {
   }
 }
 
-table prd_work {
+table prd_assign {
   id                          int [pk, increment]
-  work_no                     text [unique, not null] // KRJ_<unit>_<ddmmyy>_<NNNNN>
-  work_date                   date [not null]
+  assign_no                     text [unique, not null] // ASG_<unit>_<ddmmyy>_<NNNNN>
+  assign_date                   date [not null]
   unit_id                     int [not null, ref: > ref_unit.id]
   status                      enum('Draft', 'Posted', 'Cancelled') [not null, default: 'Draft']
   result_note                 text // read at Penyebaran (W42)
@@ -4247,9 +4247,9 @@ table prd_work {
   updated_at                  timestamptz [not null]
 }
 
-table prd_work_line {
+table prd_assign_line {
   id                          int [pk, increment]
-  work_id                     int [not null, ref: > prd_work.id]
+  assign_id                     int [not null, ref: > prd_assign.id]
   line_no                     int [not null]
   bucket_id                   int [not null]
   job_id                      int
@@ -4266,7 +4266,7 @@ table prd_work_line {
 table prd_aux_use {
   id                          int [pk, increment]
   grading_id                  int [ref: > prd_grading.id] // exactly one of the two
-  work_id                     int [ref: > prd_work.id]
+  assign_id                     int [ref: > prd_assign.id]
   line_no                     int [not null]
   bucket_id                   int [not null]
   job_id                      int
@@ -4429,16 +4429,16 @@ table prd_transfer_line {
   }
 }
 
-// Kerja (P282, T13): Mulai moves Jobs at a Unit's Kerja step into Sedang Dikerjakan with one worker each;
+// Pengerjaan (P282, T13): Mulai moves Jobs at a Unit's Pengerjaan step into Sedang Dikerjakan with one worker each;
 // Selesai per line moves them on and, at the Unit's last step, charges the Unit rate with a journal; Batal
-// Mulai returns them at no cost. KJ_<unit>_<ddmmyy>_<NNNNN>; one document, one partai.
-table prd_kerja {
+// Mulai returns them at no cost. PGJ_<unit>_<ddmmyy>_<NNNNN>; one document, one partai.
+table prd_work {
   id                          int [pk, increment, not null]
 
-  kerja_no                    varchar [not null, unique]
-  kerja_date                  date [not null]
+  work_no                    varchar [not null, unique]
+  work_date                  date [not null]
   unit_id                     int [not null, ref : > connect_ref_unit.id]
-  unit_step_id                int [not null, ref : > connect_ref_unit_step.id] // its Kerja step
+  unit_step_id                int [not null, ref : > connect_ref_unit_step.id] // its Pengerjaan step
   partai_id                   int [ref : > prd_partai.id]
   status                      enum('Running', 'Finished', 'Cancelled') [not null, default: 'Running']
   note                        varchar
@@ -4453,10 +4453,10 @@ table prd_kerja {
   }
 }
 
-table prd_kerja_line {
+table prd_work_line {
   id                          int [pk, increment, not null]
 
-  kerja_id                    int [not null, ref : > prd_kerja.id]
+  work_id                    int [not null, ref : > prd_work.id]
   line_no                     int [not null]
   from_bucket_id              int [not null] // the Persiapan bucket taken whole
   work_bucket_id              int // the Sedang Dikerjakan bucket
@@ -4475,7 +4475,7 @@ table prd_kerja_line {
   closed_by                   int
 
   indexes {
-    (kerja_id, line_no) [unique]
+    (work_id, line_no) [unique]
     work_bucket_id
   }
 }

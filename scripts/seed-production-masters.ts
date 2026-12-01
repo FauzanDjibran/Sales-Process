@@ -29,7 +29,7 @@ const UNITS: [label: string, name: string, workstation: string, steps: string][]
   ["UPC", "Pre Cleaning", "BB + PPIC", "Assign+QC"],
   ["UPY", "Penyebaran", "BB + PPIC", "Grading"],
   ["UPW", "Pre Wash", "CL", "Assign+QC"],
-  ["UCL", "Cleaning", "CL", "Kerja+QC"],
+  ["UCL", "Cleaning", "CL", "Work+QC"],
   ["UC1", "CCP-1", "CL", "Assign"],
   ["USR", "Sortir", "CL", "Assign"],
   ["UDA", "Dry A", "ML", "Grading+QC"],

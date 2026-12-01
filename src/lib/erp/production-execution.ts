@@ -62,16 +62,16 @@ export function shareGrading(total: number, outputs: GradingOutputShare[]): { va
   return { values: shareByWeight(total, weights), scrap: 0 };
 }
 
-export type WorkLineShare = { key: string; grams: number; isBjl: boolean; input: number; cost: number };
+export type AssignLineShare = { key: string; grams: number; isBjl: boolean; input: number; cost: number };
 
 /**
- * What one Pengerjaan Unit gives its lines (V2, W75): each non-BJL line keeps
+ * What one Assign gives its lines (V2, W75): each non-BJL line keeps
  * its input and its own cost, so without BJL a line takes exactly gram × rate.
  * The cost of BJL lines goes over the others by gram. Bahan penolong goes into
  * its Job, by gram; a Job of BJL alone passes it to the document, and with no
  * receiver at all it is `scrap`.
  */
-export function shareWork(lines: WorkLineShare[], aux: { key: string | null; value: number }[]): { values: number[]; auxValues: number[]; scrap: number } {
+export function shareAssign(lines: AssignLineShare[], aux: { key: string | null; value: number }[]): { values: number[]; auxValues: number[]; scrap: number } {
   const receivers = lines.map((l) => (l.isBjl ? 0 : l.grams));
   const aside = lines.reduce((a, l) => a + (l.isBjl ? l.cost : 0), 0);
   const any = receivers.some((w) => w > 0);

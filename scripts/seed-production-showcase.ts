@@ -11,7 +11,7 @@
  * the kotak items per Nama Jual, bahan penolong, one supplier of sarang walet, and
  * a Standard Cost version with one rate per Unit (P281), made active, and a BoM
  * Packing per Nama Jual (P284), the current fiscal year Open (a PO and every
- * posting need it) and two Karyawan for Pengerjaan Unit and Kerja.
+ * posting need it) and two Karyawan for Assign and Pengerjaan.
  */
 import { prisma } from "../src/lib/prisma";
 import { ENTITIES } from "../src/lib/erp/entities";

@@ -5,7 +5,7 @@
  * it posts real documents, so run it on a database you may fill.
  *
  *   PR → PO → Receipt Note (Gudang Bahan Baku) → BSTB Issue ke UGH (+ bahan
- *   penolong ke UP5) → UGH → UPC → UPY → BSTB Partai → UPW → UCL (Kerja) → UC1
+ *   penolong ke UP5) → UGH → UPC → UPY → BSTB Partai → UPW → UCL (Pengerjaan) → UC1
  *   → USR → BSTB → UDA → UML (Grading, Job Order, Assign) → UDB → BSTB → UWP →
  *   UBC (keping) → UP5 → Kotak BMK50
  *
@@ -21,9 +21,9 @@ import { takeInShipment } from "../src/lib/erp/production-receipt";
 import { createStockIssue, transitionStockIssue } from "../src/lib/erp/stock-issue";
 import { createGrading, transitionGrading, type GradingItemInput } from "../src/lib/erp/production-grading";
 import { createQcCheck, transitionQcCheck } from "../src/lib/erp/production-qc";
-import { createWork, transitionWork } from "../src/lib/erp/production-work";
+import { createAssign, transitionAssign } from "../src/lib/erp/production-assign";
 import { receiveTransfer, sendTransfer } from "../src/lib/erp/production-transfer";
-import { closeKerja, startKerja } from "../src/lib/erp/production-kerja";
+import { closeWork, startWork } from "../src/lib/erp/production-work";
 import { postJobOrder } from "../src/lib/erp/production-job-order";
 import { closeBox } from "../src/lib/erp/production-box";
 import { availableBuckets, unitStepsOf, type BucketView } from "../src/lib/erp/production-ledger";
@@ -72,8 +72,8 @@ async function grade(label: string, make: (b: BucketView[], grams: number) => { 
 async function assign(label: string, employee: number) {
   const u = await unit(label);
   const rows = await persiapan(u.id, "Assign");
-  const d = ok(await createWork({ unit_id: u.id, work_date: today, result_note: "", note: "", lines: rows.map((b) => ({ bucket_id: b.id, qty: b.qty, employee_id: employee })), aux: [] }, actor), `Pengerjaan ${label}`);
-  ok(await transitionWork(d.id, "post", actor), `Posting Pengerjaan ${label}`);
+  const d = ok(await createAssign({ unit_id: u.id, assign_date: today, result_note: "", note: "", lines: rows.map((b) => ({ bucket_id: b.id, qty: b.qty, employee_id: employee })), aux: [] }, actor), `Assign ${label}`);
+  ok(await transitionAssign(d.id, "post", actor), `Posting Assign ${label}`);
 }
 async function qc(label: string) {
   const u = await unit(label);
@@ -168,10 +168,10 @@ async function main() {
   await report("UPW");
   await send("UPW", "UCL");
   const ucl = await unit("UCL");
-  const kerja = await persiapan(ucl.id, "Kerja");
-  ok(await startKerja({ unit_id: ucl.id, kerja_date: today, note: "", lines: kerja.map((b) => ({ bucket_id: b.id, employee_id: budi.id })) }, actor), "Mulai Kerja");
+  const toWork = await persiapan(ucl.id, "Work");
+  ok(await startWork({ unit_id: ucl.id, work_date: today, note: "", lines: toWork.map((b) => ({ bucket_id: b.id, employee_id: budi.id })) }, actor), "Mulai Pengerjaan");
   const working = goods(await availableBuckets({ unitIds: [ucl.id], stage: "Working" }));
-  ok(await closeKerja(working.map((b) => b.id), "finish", today, actor), "Selesai Kerja");
+  ok(await closeWork(working.map((b) => b.id), "finish", today, actor), "Selesai Pengerjaan");
   await qc("UCL");
   await report("UCL");
   await send("UCL", "UC1");

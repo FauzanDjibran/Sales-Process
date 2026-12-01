@@ -1454,17 +1454,17 @@ export const ENTITIES: Entity[] = [
   },
 
   {
-    // Who worked a No. Job at a Pass Through Unit (W26).
+    // Who worked a No. Job at a Assign Unit (W26).
     key: "m_employee",
     slug: "employee",
     module: "production",
     name: "Karyawan",
     icon: "users",
-    desc: "Pekerja yang mengerjakan No. Job di unit Pass Through. Hanya catatan; tanpa biaya tenaga kerja.",
+    desc: "Pekerja yang mengerjakan No. Job di unit Assign. Hanya catatan; tanpa biaya tenaga kerja.",
     codeField: "employee_code",
     codePrefix: "emp",
     labelField: "employee_label",
-    emptyHint: "Pengerjaan Unit tidak bisa diposting tanpa karyawan.",
+    emptyHint: "Assign tidak bisa diposting tanpa karyawan.",
     nameField: "employee_name",
     statusModel: ACTIVE_STATUS,
     fields: [

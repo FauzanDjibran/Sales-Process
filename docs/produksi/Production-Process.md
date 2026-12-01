@@ -106,3 +106,7 @@ plan's steps 1–13.
 ## Serah terima gudang dan produksi (P317, 23/11/2026)
 
 Stock Issue (Kirim, nilai beku, Dr WIP / Cr Persediaan) → Production Receipt (Terima Unit, tanpa jurnal). Production Issue (Kirim Unit, Dalam Perjalanan) → Stock Receipt (Terima gudang, Dr Persediaan atau Beban / Cr WIP). `prd_transfer` hanya Unit ke Unit. Rinciannya di `Goods-Movement-Plan.md`.
+
+## Assign dan Pengerjaan (P355, 01/12/2026)
+
+Proses lewat (dulu Pass Through, *Pengerjaan Unit*, `prd_work`, `KRJ_`) bernama **Assign** (`prd_assign`, `ASG_`). Proses Mulai–Selesai (dulu *Kerja*, `prd_kerja`, `KJ_`) bernama **Pengerjaan** (`prd_work`, proses `Work`, `PGJ_`). Ganti nama saja.

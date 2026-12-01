@@ -5,7 +5,7 @@
 import { prodDocWorkflow } from "./production-doc-workflow";
 
 export const GRADING_PATH = "/production/grading";
-export const WORK_PATH = "/production/work";
+export const ASSIGN_PATH = "/production/assign";
 export const QC_CHECK_PATH = "/production/qc-check";
 
 export const GRADING_WORKFLOW = prodDocWorkflow({
@@ -16,10 +16,10 @@ export const GRADING_WORKFLOW = prodDocWorkflow({
   postBody: "Input keluar dari Persiapan, biaya unit masuk, dan tiap output menjadi No. Stok baru.",
 });
 
-export const WORK_WORKFLOW = prodDocWorkflow({
-  noun: "Pengerjaan Unit",
-  prefix: "PRODUCTION_WORK",
-  path: WORK_PATH,
+export const ASSIGN_WORKFLOW = prodDocWorkflow({
+  noun: "Assign",
+  prefix: "PRODUCTION_ASSIGN",
+  path: ASSIGN_PATH,
   postIcon: "check",
   postBody: "Barang keluar dari Persiapan dengan gram yang sama, dan biaya unit menambah nilainya.",
 });

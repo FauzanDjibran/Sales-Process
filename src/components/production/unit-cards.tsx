@@ -13,7 +13,7 @@ import type { CardUnit, WorkspaceCards } from "@/lib/erp/production-workspace";
  * the Units of that line's routing and the segment's, and counts only that
  * line's goods; goods before a partai belong to every line.
  */
-export const PROCESS_TEXT = { Grading: "Grading", JobOrder: "Job Order", Assign: "Assign", Kerja: "Kerja", Assembly: "Assembly" } as const;
+export const PROCESS_TEXT = { Grading: "Grading", JobOrder: "Job Order", Assign: "Assign", Work: "Pengerjaan", Assembly: "Assembly" } as const;
 const gram = (n: number) => formatNumber(n, n % 1 ? 2 : 0);
 
 export function UnitCards({ data, incoming, own }: { data: WorkspaceCards; incoming: Record<number, { docs: number; grams: number }>; own: boolean }) {

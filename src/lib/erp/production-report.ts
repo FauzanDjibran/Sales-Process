@@ -31,7 +31,7 @@ export async function stationOptions(): Promise<RefOption[]> {
 }
 
 /** Where goods wait inside a Unit (T4, P281), as the Workspace names it. */
-const PROCESS_TEXT: Record<string, string> = { Grading: "Grading", JobOrder: "Job Order", Assign: "Assign", Kerja: "Kerja", Assembly: "Assembly" };
+const PROCESS_TEXT: Record<string, string> = { Grading: "Grading", JobOrder: "Job Order", Assign: "Assign", Work: "Pengerjaan", Assembly: "Assembly" };
 export function stageText(stage: string, process: string | null | undefined): string {
   if (stage === "Preparation") return process ? `Persiapan ${PROCESS_TEXT[process] ?? process}` : "Persiapan";
   if (stage === "Working") return process ? `Sedang Dikerjakan ${PROCESS_TEXT[process] ?? process}` : "Sedang Dikerjakan";

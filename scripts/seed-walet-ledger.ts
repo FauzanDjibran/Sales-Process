@@ -34,12 +34,12 @@ import { closeBox } from "../src/lib/erp/production-box";
 import { createGrading, transitionGrading, type GradingItemInput } from "../src/lib/erp/production-grading";
 import { sendProductionIssue } from "../src/lib/erp/production-issue";
 import { postJobOrder } from "../src/lib/erp/production-job-order";
-import { closeKerja, startKerja } from "../src/lib/erp/production-kerja";
+import { closeWork, startWork } from "../src/lib/erp/production-work";
 import { availableBuckets, unitStepsOf, type BucketView } from "../src/lib/erp/production-ledger";
 import { createQcCheck, transitionQcCheck } from "../src/lib/erp/production-qc";
 import { takeInShipment } from "../src/lib/erp/production-receipt";
 import { receiveTransfer, sendTransfer } from "../src/lib/erp/production-transfer";
-import { createWork, transitionWork } from "../src/lib/erp/production-work";
+import { createAssign, transitionAssign } from "../src/lib/erp/production-assign";
 import { createPurchaseOrder, transitionPurchaseOrder } from "../src/lib/erp/purchase-order";
 import { createPurchaseRequest, transitionPurchaseRequest } from "../src/lib/erp/purchase-request";
 import { createReceiptNote, transitionReceiptNote } from "../src/lib/erp/receipt-note";
@@ -188,7 +188,7 @@ function outputsOf(label: string, b: BucketView): Share[] {
 }
 
 /** Runs the Unit's processes in their order over the batch, then its QC. */
-async function work(label: string, batch: string, opts: { qcReturn?: boolean; qc?: boolean } = {}) {
+async function assign(label: string, batch: string, opts: { qcReturn?: boolean; qc?: boolean } = {}) {
   const u = await unit(label);
   const ani = (await prisma.mEmployee.findFirstOrThrow({ where: { employee_label: "ANI" } })).id;
   const budi = (await prisma.mEmployee.findFirstOrThrow({ where: { employee_label: "BUDI" } })).id;
@@ -211,10 +211,10 @@ async function work(label: string, batch: string, opts: { qcReturn?: boolean; qc
       ok(await transitionGrading(d.id, "post", actor), `Posting Grading ${label}`);
     } else if (step.process === "Assign") {
       const d = ok(
-        await createWork({ unit_id: u.id, work_date: day(), result_note: "", note: "", aux: [], lines: rows.map((b, i) => ({ bucket_id: b.id, qty: b.qty, employee_id: i % 2 ? budi : ani })) }, actor),
-        `Pengerjaan ${label}`
+        await createAssign({ unit_id: u.id, assign_date: day(), result_note: "", note: "", aux: [], lines: rows.map((b, i) => ({ bucket_id: b.id, qty: b.qty, employee_id: i % 2 ? budi : ani })) }, actor),
+        `Assign ${label}`
       );
-      ok(await transitionWork(d.id, "post", actor), `Posting Pengerjaan ${label}`);
+      ok(await transitionAssign(d.id, "post", actor), `Posting Assign ${label}`);
     } else if (step.process === "JobOrder") {
       const target = (await item("MLD-A")).id;
       ok(await postJobOrder({ unit_id: u.id, job_order_date: day(), note: "", lines: [{ target_item_id: target, parts: rows.map((b) => ({ bucket_id: b.id, qty: b.qty })) }] }, actor), `Job Order ${label}`);
@@ -281,7 +281,7 @@ function walk(batch: string, start: number, route: string[]) {
   let d = start;
   for (const [i, label] of route.entries()) {
     on(d, `${batch} di ${label}`, async () => {
-      await work(label, batch);
+      await assign(label, batch);
       await returnBjl(label, batch);
     });
     const next = route[i + 1];
@@ -373,7 +373,7 @@ function plan() {
   on(3, "A masuk produksi", () => issue("production_issue", "GBB", "UGH", [{ item: "SM-A", lotNo: A, qty: 400 }]));
   on(5, "Bahan penolong ke Packing 95", () => issue("auxiliary_issue", "GBP", "UP5", [{ item: "GRMS", lotNo: "WL-GRMS", qty: 20 }, { item: "STK-DAUN", lotNo: "WL-DAUN", qty: 20 }]));
   let d = walk(A, 4, ["UGH", "UPC", "UPY", "UPW"]);
-  kerja(A, d, true);
+  work(A, d, true);
   d = walkFrom(A, d + 1, "UCL", ["UC1", "USR", "UDA", "UML", "UDB", "UWP", "UBC", "UP5"]);
   on(d, "Kotak di Packing 95", async () => {
     const up5 = await unit("UP5");
@@ -397,16 +397,16 @@ function plan() {
 
   // ---- produksi B: sampai Cleaning
   on(8, "B masuk produksi", () => issue("production_issue", "GBB", "UGH", [{ item: "SM-B", lotNo: B, qty: 900 }]));
-  on(9, "B grading, satu No. Stok Balik", () => work("UGH", B, { qcReturn: true }));
+  on(9, "B grading, satu No. Stok Balik", () => assign("UGH", B, { qcReturn: true }));
   on(10, "B dikerjakan ulang", async () => {
-    await work("UGH", B);
+    await assign("UGH", B);
     await returnBjl("UGH", B);
   });
   let w: number | null = null;
   on(10, "B UGH → UPC", async () => (w = await send("UGH", "UPC", B)));
   on(11, "B terima UPC", () => take(w));
   const dB = walk(B, 11, ["UPC", "UPY", "UPW"]);
-  kerja(B, dB, false);
+  work(B, dB, false);
 
   // ---- produksi C: Stand By di Pre Wash
   on(15, "C masuk produksi", () => issue("production_issue", "GBB", "UGH", [{ item: "SM-A", lotNo: C, qty: 600 }]));
@@ -435,7 +435,7 @@ function walkFrom(batch: string, start: number, from: string, route: string[]) {
     on(d, `${batch} terima ${label}`, () => take(waiting));
     if (i < route.length - 1) {
       on(d, `${batch} di ${label}`, async () => {
-        await work(label, batch);
+        await assign(label, batch);
         await returnBjl(label, batch);
       });
     }
@@ -446,17 +446,17 @@ function walkFrom(batch: string, start: number, from: string, route: string[]) {
 }
 
 /** Cleaning: the batch is taken by Budi; all of it finished and passed, or one Job of it only, left for QC. */
-function kerja(batch: string, d: number, through: boolean) {
+function work(batch: string, d: number, through: boolean) {
   on(d, `${batch} UPW → UCL`, async () => take(await send("UPW", "UCL", batch)));
-  on(d, `${batch} mulai kerja`, async () => {
+  on(d, `${batch} mulai pengerjaan`, async () => {
     const rows = await at("UCL", "Preparation", batch);
     const budi = (await prisma.mEmployee.findFirstOrThrow({ where: { employee_label: "BUDI" } })).id;
-    ok(await startKerja({ unit_id: (await unit("UCL")).id, kerja_date: day(), note: "", lines: rows.map((b) => ({ bucket_id: b.id, employee_id: budi })) }, actor), "Mulai Kerja");
+    ok(await startWork({ unit_id: (await unit("UCL")).id, work_date: day(), note: "", lines: rows.map((b) => ({ bucket_id: b.id, employee_id: budi })) }, actor), "Mulai Pengerjaan");
   });
-  on(d + 1, `${batch} selesai kerja`, async () => {
+  on(d + 1, `${batch} selesai pengerjaan`, async () => {
     const rows = await at("UCL", "Working", batch);
     const done = through ? rows : rows.filter((b) => b.jobId === rows[0].jobId);
-    ok(await closeKerja(done.map((b) => b.id), "finish", day(), actor), "Selesai Kerja");
+    ok(await closeWork(done.map((b) => b.id), "finish", day(), actor), "Selesai Pengerjaan");
     if (through) await qc("UCL", batch);
   });
 }

@@ -33,10 +33,10 @@ import { stockAdjustmentNumbersByIds } from "./stock-adjustment";
 import { stockTransferNumbersByIds } from "./stock-transfer";
 import { transferReceiptNumbersByIds } from "./stock-transfer-receipt";
 import { gradingNumbersByIds } from "./production-grading";
-import { workNumbersByIds } from "./production-work";
+import { assignNumbersByIds } from "./production-assign";
 import { qcNumbersByIds } from "./production-qc";
 import { transferNumbersByIds } from "./production-transfer";
-import { kerjaNumbersByIds } from "./production-kerja";
+import { workNumbersByIds } from "./production-work";
 import { jobOrderNumbersByIds } from "./production-job-order";
 import { boxNumbersByIds } from "./production-box";
 import { invoiceNumbersByIds } from "./ar-invoice";
@@ -117,10 +117,10 @@ const EXTRA_SUBJECTS: Record<string, Subject> = {
   log_stock_transfer: { label: "Transfer Kirim", resolve: stockTransferNumbersByIds },
   log_stock_transfer_receipt: { label: "Transfer Terima", resolve: transferReceiptNumbersByIds },
   prd_grading: { label: "No. Grading", resolve: gradingNumbersByIds },
-  prd_work: { label: "Pengerjaan Unit", resolve: workNumbersByIds },
+  prd_assign: { label: "Assign", resolve: assignNumbersByIds },
   prd_qc_check: { label: "QC Check", resolve: qcNumbersByIds },
   prd_transfer: { label: "Push dan BSTB", resolve: transferNumbersByIds },
-  prd_kerja: { label: "Kerja", resolve: kerjaNumbersByIds },
+  prd_work: { label: "Pengerjaan", resolve: workNumbersByIds },
   prd_job_order: { label: "Job Order", resolve: jobOrderNumbersByIds },
   prd_box: { label: "Kotak", resolve: boxNumbersByIds },
   pur_request: { label: "Purchase Request", resolve: purchaseRequestNumbersByIds },

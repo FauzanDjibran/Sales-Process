@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { availableBuckets, unitStageTotals, type UnitStageTotal, type UnitStep } from "./production-ledger";
 import { endsLine, nextStep, routeMap, type RouteMap } from "./production-route";
 import { gradingDraftBucketIds } from "./production-grading";
-import { resultNotesOfJobs, workDraftBucketIds } from "./production-work";
+import { resultNotesOfJobs, assignDraftBucketIds } from "./production-assign";
 import { qcDraftBucketIds } from "./production-qc";
 
 /**
@@ -124,7 +124,7 @@ export async function unitBoard(unitId: number): Promise<BoardRow[]> {
   const [buckets, map, drafts] = await Promise.all([
     availableBuckets({ unitIds: [unitId] }),
     routeMap(),
-    Promise.all([gradingDraftBucketIds(), workDraftBucketIds(), qcDraftBucketIds()]).then((l) => new Set(l.flat())),
+    Promise.all([gradingDraftBucketIds(), assignDraftBucketIds(), qcDraftBucketIds()]).then((l) => new Set(l.flat())),
   ]);
   const goods = buckets.filter((b) => !b.auxiliary && b.qty > 0);
   const notes = await resultNotesOfJobs([...new Set(goods.flatMap((b) => (b.jobId ? [b.jobId] : [])))]);

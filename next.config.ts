@@ -24,6 +24,9 @@ const nextConfig: NextConfig = {
       // The BSTB menus became Stock Receipt, and production's sending forms Production Issue (P317).
       { source: "/inventory/production-receipt/:path*", destination: "/inventory/stock-receipt", permanent: false },
       { source: "/inventory/production-return/:path*", destination: "/inventory/stock-receipt", permanent: false },
+      // Kerja became Pengerjaan at /production/work, same ids (P355); the old Pengerjaan Unit is /production/assign.
+      { source: "/production/kerja/:path*", destination: "/production/work/:path*", permanent: false },
+      { source: "/production/kerja", destination: "/production/work", permanent: false },
       { source: "/production/transfer/finish-goods", destination: "/production/issue/finish-goods", permanent: false },
       { source: "/production/transfer/return", destination: "/production/issue/return", permanent: false },
       // Penukaran Valas became Transfer (P299).

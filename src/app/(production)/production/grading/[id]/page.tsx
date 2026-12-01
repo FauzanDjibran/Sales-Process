@@ -4,7 +4,7 @@ import { RecordHistoryCard } from "@/components/ui/record-history-card";
 import { requirePermission } from "@/lib/erp/auth";
 import { narrowToUnits, requireUnit } from "@/lib/erp/production-access";
 import { getGrading, gradingOptions } from "@/lib/erp/production-grading";
-import { resultNotesOfJobs } from "@/lib/erp/production-work";
+import { resultNotesOfJobs } from "@/lib/erp/production-assign";
 import { GRADING_PATH, GRADING_WORKFLOW } from "@/lib/erp/production-execution-workflow";
 
 export const dynamic = "force-dynamic";

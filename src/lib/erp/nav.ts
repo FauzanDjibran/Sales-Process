@@ -241,7 +241,7 @@ export const MODULES: NavModule[] = [
     path: "production",
     name: "Pengerjaan",
     icon: "layers",
-    desc: "Kerja di Unit: barang masuk, dikerjakan, diperiksa, lalu siap dikirim.",
+    desc: "Pengerjaan di Unit: barang masuk, dikerjakan, diperiksa, lalu siap dikirim.",
     permission: "MENU_PRODUCTION_ACCESS",
     groups: [
       {
@@ -266,10 +266,10 @@ export const MODULES: NavModule[] = [
         name: "Pengerjaan di Unit",
         entities: [
           { key: "prd_grading", slug: "grading", name: "No. Grading", icon: "layers", desc: "Satu No. Stok dari Persiapan menjadi output baru; di sinilah jenis dan gram berubah.", permission: "PRODUCTION_GRADING_VIEW" },
-          { key: "prd_work", slug: "work", name: "Pengerjaan Unit", icon: "check", desc: "No. Job yang dikerjakan di unit Pass Through dan oleh siapa; barang dan gram tetap.", permission: "PRODUCTION_WORK_VIEW" },
+          { key: "prd_assign", slug: "assign", name: "Assign", icon: "check", desc: "No. Job yang dikerjakan di unit Assign dan oleh siapa; barang dan gram tetap.", permission: "PRODUCTION_ASSIGN_VIEW" },
           { key: "prd_job_order", slug: "job-order", name: "Job Order", icon: "clip", desc: "Beberapa No. Stok dicampur menjadi satu No. Stok baru dengan No. Job dan Job Order sendiri; gram tetap.", permission: "PRODUCTION_JOB_ORDER_VIEW" },
           { key: "prd_box", slug: "box", name: "Kotak", icon: "box", desc: "Kotak Packing 95: keping dan CAIQ-nya menjadi satu No. Stok kotak menurut BoM Packing.", permission: "PRODUCTION_BOX_VIEW" },
-          { key: "prd_kerja", slug: "kerja", name: "Kerja", icon: "clock", desc: "Job yang dikerjakan dari Mulai sampai Selesai, satu karyawan per Job; gram tetap.", permission: "PRODUCTION_KERJA_VIEW" },
+          { key: "prd_work", slug: "work", name: "Pengerjaan", icon: "clock", desc: "Job yang dikerjakan dari Mulai sampai Selesai, satu karyawan per Job; gram tetap.", permission: "PRODUCTION_WORK_VIEW" },
           { key: "prd_qc_check", slug: "qc-check", name: "QC Check", icon: "check", desc: "QC memvalidasi hasil proses: Lulus ke Stand By, Balik ke Persiapan.", permission: "PRODUCTION_QC_VIEW" },
           { key: "prd_receipt", slug: "receipt", name: "Production Receipt", icon: "down", desc: "Barang yang dikirim gudang ke Unit; masuk Persiapan saat Unit menekan Terima.", permission: "PRODUCTION_RECEIPT_VIEW" },
           { key: "prd_transfer", slug: "transfer", name: "Push dan BSTB", icon: "truck", desc: "Perpindahan barang dari Stand By ke Unit berikutnya: Push dalam satu Workstation, BSTB lintas Workstation.", permission: "PRODUCTION_TRANSFER_VIEW" },
@@ -335,7 +335,7 @@ export const MODULES: NavModule[] = [
             slug: "employee",
             name: "Karyawan",
             icon: "users",
-            desc: "Pekerja yang mengerjakan No. Job di unit Pass Through.",
+            desc: "Pekerja yang mengerjakan No. Job di unit Assign.",
             permission: "EMPLOYEE_VIEW",
           },
         ],

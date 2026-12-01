@@ -974,7 +974,7 @@ export const CHECKS: Check[] = [
                    (SELECT COALESCE(SUM(base_process_amount), 0) FROM connect_prd_posting_cost) AS cost,
                    (SELECT COALESCE(-SUM(value_change), 0) FROM prd_ledger WHERE movement = 'Released') AS released,
                    (SELECT COALESCE(SUM(base_scrap_amount), 0) FROM prd_grading WHERE status = 'Posted')
-                     + (SELECT COALESCE(SUM(base_scrap_amount), 0) FROM prd_work WHERE status = 'Posted') AS scrap) x
+                     + (SELECT COALESCE(SUM(base_scrap_amount), 0) FROM prd_assign WHERE status = 'Posted') AS scrap) x
           WHERE held <> issued + cost - released - scrap`,
   },
   {
@@ -1139,9 +1139,9 @@ export const CHECKS: Check[] = [
   },
   {
     area: "production",
-    name: "a posted Pengerjaan Unit gives out what went in, gram unchanged (V2, W19)",
-    sql: `SELECT w.work_no, SUM(l.base_input_amount) + w.base_process_amount + w.base_aux_amount AS masuk, SUM(l.base_cost_amount) + w.base_scrap_amount AS keluar
-          FROM prd_work w JOIN prd_work_line l ON l.work_id = w.id
+    name: "a posted Assign gives out what went in, gram unchanged (V2, W19)",
+    sql: `SELECT w.assign_no, SUM(l.base_input_amount) + w.base_process_amount + w.base_aux_amount AS masuk, SUM(l.base_cost_amount) + w.base_scrap_amount AS keluar
+          FROM prd_assign w JOIN prd_assign_line l ON l.assign_id = w.id
           WHERE w.status = 'Posted' GROUP BY w.id
           HAVING SUM(l.base_input_amount) + w.base_process_amount + w.base_aux_amount <> SUM(l.base_cost_amount) + w.base_scrap_amount`,
   },
@@ -1149,7 +1149,7 @@ export const CHECKS: Check[] = [
     area: "production",
     name: "the unit cost of each execution equals its cost entries (V1)",
     sql: `WITH d AS (SELECT ${docType("prd_grading")} AS t, id, grading_no AS no, base_process_amount FROM prd_grading WHERE status = 'Posted'
-                     UNION ALL SELECT ${docType("prd_work")}, id, work_no, base_process_amount FROM prd_work WHERE status = 'Posted')
+                     UNION ALL SELECT ${docType("prd_assign")}, id, assign_no, base_process_amount FROM prd_assign WHERE status = 'Posted')
           SELECT d.no, d.base_process_amount, COALESCE(SUM(e.base_process_amount), 0) AS entries
           FROM d LEFT JOIN (SELECT c.*, p.source_doc_type_id, p.source_doc_id FROM connect_prd_posting_cost c JOIN connect_prd_posting p ON p.id = c.prd_posting_id) e ON e.source_doc_type_id = d.t AND e.source_doc_id = d.id
           GROUP BY d.no, d.base_process_amount HAVING d.base_process_amount <> COALESCE(SUM(e.base_process_amount), 0)`,
@@ -1180,12 +1180,12 @@ export const CHECKS: Check[] = [
   },
   {
     area: "production",
-    name: "every Sedang Dikerjakan bucket is held by open Kerja lines of exactly its quantity (P282)",
+    name: "every Sedang Dikerjakan bucket is held by open Pengerjaan lines of exactly its quantity (P282)",
     sql: `SELECT b.id FROM prd_balance b
-          LEFT JOIN (SELECT work_bucket_id, SUM(base_qty) AS qty FROM prd_kerja_line WHERE finished_at IS NULL AND cancelled_at IS NULL GROUP BY 1) k ON k.work_bucket_id = b.id
+          LEFT JOIN (SELECT work_bucket_id, SUM(base_qty) AS qty FROM prd_work_line WHERE finished_at IS NULL AND cancelled_at IS NULL GROUP BY 1) k ON k.work_bucket_id = b.id
           WHERE b.stage = 'Working' AND b.qty_balance <> COALESCE(k.qty, 0)
           UNION ALL
-          SELECT l.work_bucket_id FROM prd_kerja_line l JOIN prd_balance b ON b.id = l.work_bucket_id
+          SELECT l.work_bucket_id FROM prd_work_line l JOIN prd_balance b ON b.id = l.work_bucket_id
           WHERE l.finished_at IS NULL AND l.cancelled_at IS NULL AND b.stage <> 'Working'`,
   },
   {

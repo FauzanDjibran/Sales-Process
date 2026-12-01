@@ -1,17 +1,20 @@
+import { notFound } from "next/navigation";
 import { WorkForm } from "@/components/production/work-form";
 import { requirePermission } from "@/lib/erp/auth";
-import { narrowToUnits } from "@/lib/erp/production-access";
+import { requireUnit } from "@/lib/erp/production-access";
 import { workOptions } from "@/lib/erp/production-work";
-import { WORK_PATH, WORK_WORKFLOW } from "@/lib/erp/production-execution-workflow";
+import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
 
-/** `?bucket=` lists the rows picked in the Workspace Unit; `?unit=` opens it empty on a Unit. */
-export default async function Page({ searchParams }: { searchParams: Promise<{ bucket?: string; unit?: string; n?: string }> }) {
-  const { bucket, unit, n } = await searchParams;
-  const actor = await requirePermission("PRODUCTION_WORK_CREATE", `${WORK_PATH}/new`);
-  const options = await narrowToUnits(actor, await workOptions());
-  const unitOf = (label?: string) => (label ? options.units.find((u) => u.label === label)?.id : undefined);
-  const ids = (bucket ?? "").split(",").map(Number).filter((n) => n > 0);
-  return <WorkForm key={n ?? "0"} mode="new" work={null} options={options} can={WORK_WORKFLOW.abilities(actor.permissions)} initialBucketIds={ids} initialUnitId={unitOf(unit)} />;
+/** `?unit=UCL&bucket=1,2`: the Persiapan Pengerjaan rows picked in the Workspace. */
+export default async function Page({ searchParams }: { searchParams: Promise<{ unit?: string; bucket?: string }> }) {
+  const { unit: label, bucket } = await searchParams;
+  const actor = await requirePermission("PRODUCTION_WORK_START", "/production/work/new");
+  const unit = label ? await prisma.refUnit.findFirst({ where: { unit_label: label }, select: { id: true } }) : null;
+  if (!unit) notFound();
+  await requireUnit(actor, unit.id);
+  const options = await workOptions(unit.id);
+  if (!options) notFound();
+  return <WorkForm options={options} initialBucketIds={String(bucket ?? "").split(",").map(Number).filter(Boolean)} />;
 }

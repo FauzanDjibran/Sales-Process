@@ -5,7 +5,7 @@ import { createReceiptNote, transitionReceiptNote } from "../src/lib/erp/receipt
 import { createStockIssue, transitionStockIssue } from "../src/lib/erp/stock-issue";
 import { createGrading, getGrading, transitionGrading } from "../src/lib/erp/production-grading";
 import { createQcCheck, transitionQcCheck } from "../src/lib/erp/production-qc";
-import { createWork, transitionWork } from "../src/lib/erp/production-work";
+import { createAssign, transitionAssign } from "../src/lib/erp/production-assign";
 import { sendTransfer } from "../src/lib/erp/production-transfer";
 import { availableBuckets, wipByItem } from "../src/lib/erp/production-ledger";
 import { getPurchaseOrder } from "../src/lib/erp/purchase-order";
@@ -19,7 +19,7 @@ import { purchasingWorld, type PurchasingWorld } from "./purchasing-helpers";
  *
  *   PR → PO (Open) → Receipt Note (stok masuk per No. Stok) → BSTB Issue ke UGH
  *   (Ajukan, Terima: No. Job lahir) → No. Grading → QC Check → Push ke UPC →
- *   Pengerjaan Unit → QC Check → Stand By UPC
+ *   Assign → QC Check → Stand By UPC
  *
  * Tiap langkah memeriksa angkanya; di akhir nilai stok + WIP harus sama dengan
  * nilai penerimaan, dan tiap rupiah biaya unit punya jurnalnya.
@@ -86,12 +86,12 @@ before(async () => {
 });
 
 after(async () => {
-  await prisma.prdAuxUse.deleteMany({ where: { OR: [{ grading_id: { in: docs.ng } }, { work_id: { in: docs.kj } }] } });
+  await prisma.prdAuxUse.deleteMany({ where: { OR: [{ grading_id: { in: docs.ng } }, { assign_id: { in: docs.kj } }] } });
   await prisma.prdTransfer.deleteMany({ where: { id: { in: docs.tr } } });
   await prisma.prdGrading.deleteMany({ where: { id: { in: docs.ng } } });
-  await prisma.prdWork.deleteMany({ where: { id: { in: docs.kj } } });
+  await prisma.prdAssign.deleteMany({ where: { id: { in: docs.kj } } });
   await prisma.prdQcCheck.deleteMany({ where: { id: { in: docs.qc } } });
-  await prisma.auditLog.deleteMany({ where: { entity_key: { in: ["prd_grading", "prd_work", "prd_qc_check", "prd_transfer", "log_stock_issue", "log_receipt_note"] }, row_id: { in: [...docs.ng, ...docs.kj, ...docs.qc, ...docs.tr, ...docs.si, ...docs.rn] } } });
+  await prisma.auditLog.deleteMany({ where: { entity_key: { in: ["prd_grading", "prd_assign", "prd_qc_check", "prd_transfer", "log_stock_issue", "log_receipt_note"] }, row_id: { in: [...docs.ng, ...docs.kj, ...docs.qc, ...docs.tr, ...docs.si, ...docs.rn] } } });
   await cleanupProduction(items);
   await prisma.connectPrdPostingCost.deleteMany({ where: { rate_version_id: ids.version } });
   await prisma.prdRateVersionLine.deleteMany({ where: { rate_version_id: ids.version } });
@@ -231,21 +231,21 @@ describe("dari beli sampai dikerjakan di produksi", () => {
     say("Push", `${r.no}: 3 baris UGH → Persiapan UPC, ${arrived.map((b) => b.jobNo).join(", ")}`);
   });
 
-  test("7. Pengerjaan Unit di UPC: gram tetap, biaya Rp 5/g menambah nilai, hasil menunggu QC", async () => {
+  test("7. Assign di UPC: gram tetap, biaya Rp 5/g menambah nilai, hasil menunggu QC", async () => {
     const upc = await unit("UPC");
     const rows = await at(upc.id, "Preparation");
     const valueBefore = rows.reduce((a, b) => a + b.value, 0);
-    const kj = await createWork({ unit_id: upc.id, work_date: today, result_note: "Bersih, bulu halus", note: "", lines: rows.map((b) => ({ bucket_id: b.id, qty: b.qty, employee_id: employee })), aux: [] }, w.actor);
+    const kj = await createAssign({ unit_id: upc.id, assign_date: today, result_note: "Bersih, bulu halus", note: "", lines: rows.map((b) => ({ bucket_id: b.id, qty: b.qty, employee_id: employee })), aux: [] }, w.actor);
     assert.ok(kj.ok, JSON.stringify(kj));
     docs.kj.push(kj.id);
-    const p = await transitionWork(kj.id, "post", w.actor);
+    const p = await transitionAssign(kj.id, "post", w.actor);
     assert.ok(p.ok, JSON.stringify(p));
     const after = await at(upc.id, "QcCheck");
     assert.equal(after.length, 3, "hasil menunggu di QC Check UPC");
     assert.equal(after.reduce((a, b) => a + (b.grams ?? 0), 0), 3_000, "gram tidak berubah");
     // 3.000 g × Rp 5 = Rp 15.000, shared back over the non-BJL goods (BJL carries its cost to them).
     assert.equal(after.reduce((a, b) => a + b.value, 0), valueBefore + 15_000);
-    say("Pengerjaan Unit", `${rows.length} Job dikerjakan, biaya Rp 15.000, nilai ${valueBefore} → ${valueBefore + 15_000}`);
+    say("Assign", `${rows.length} Job dikerjakan, biaya Rp 15.000, nilai ${valueBefore} → ${valueBefore + 15_000}`);
   });
 
   test("8. QC Check di UPC → Stand By UPC; stok + WIP = nilai penerimaan, dan biaya unit punya jurnalnya", async () => {

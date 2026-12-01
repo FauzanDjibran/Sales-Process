@@ -2,11 +2,11 @@ import { notFound } from "next/navigation";
 import { UnitBoard } from "@/components/production/unit-board";
 import { requirePermission } from "@/lib/erp/auth";
 import { requireUnit } from "@/lib/erp/production-access";
-import { GRADING_WORKFLOW, QC_CHECK_WORKFLOW, WORK_WORKFLOW } from "@/lib/erp/production-execution-workflow";
+import { GRADING_WORKFLOW, QC_CHECK_WORKFLOW, ASSIGN_WORKFLOW } from "@/lib/erp/production-execution-workflow";
 import { unitBoard, unitByLabel } from "@/lib/erp/production-workspace";
 import { incomingTransfers } from "@/lib/erp/production-transfer";
 import { waitingShipments } from "@/lib/erp/production-receipt";
-import { runningByBuckets } from "@/lib/erp/production-kerja";
+import { runningByBuckets } from "@/lib/erp/production-work";
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +22,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   await requireUnit(actor, unit.id);
 
   const [board, issues, transfers] = await Promise.all([unitBoard(unit.id), waitingShipments(), incomingTransfers()]);
-  // Who works each Sedang Dikerjakan row and under which Kerja: composed from the Kerja module (§3.1).
+  // Who works each Sedang Dikerjakan row and under which Pengerjaan: composed from the Pengerjaan module (§3.1).
   const running = await runningByBuckets(board.filter((r) => r.stage === "Working").map((r) => r.id));
   const rows = board.map((r) => {
     const k = running.get(r.id);
@@ -56,11 +56,11 @@ export default async function Page({ params, searchParams }: { params: Promise<{
       canReceive={actor.permissions.has("PRODUCTION_TRANSFER_RECEIVE")}
       can={{
         grading: GRADING_WORKFLOW.abilities(actor.permissions).create,
-        work: WORK_WORKFLOW.abilities(actor.permissions).create,
+        assign: ASSIGN_WORKFLOW.abilities(actor.permissions).create,
         qc: QC_CHECK_WORKFLOW.abilities(actor.permissions).create,
         transfer: actor.permissions.has("PRODUCTION_TRANSFER_CREATE"),
-        kerjaStart: actor.permissions.has("PRODUCTION_KERJA_START"),
-        kerjaFinish: actor.permissions.has("PRODUCTION_KERJA_FINISH"),
+        workStart: actor.permissions.has("PRODUCTION_WORK_START"),
+        workFinish: actor.permissions.has("PRODUCTION_WORK_FINISH"),
         jobOrder: actor.permissions.has("PRODUCTION_JOB_ORDER_POST"),
         box: actor.permissions.has("PRODUCTION_BOX_POST"),
         finishGoods: actor.permissions.has("PRODUCTION_ISSUE_SEND"),

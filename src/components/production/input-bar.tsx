@@ -12,7 +12,7 @@ import type { JobChoice } from "@/components/production/job-picker";
  * U3, the artifact's `bar()`): pick or scan a No. Job / No. Stok in the
  * dropdown, type the gram when the goods may be taken in part, then Tambah
  * (Enter in the gram does the same). A Job is always taken whole, so it asks
- * no gram. Every form — Grading, Pengerjaan, QC Check, Kirim, Kerja, Job
+ * no gram. Every form — Grading, Pengerjaan, QC Check, Kirim, Pengerjaan, Job
  * Order — fills itself through this bar.
  */
 export function InputBar({
@@ -30,7 +30,7 @@ export function InputBar({
   partial?: (c: JobChoice) => boolean;
   label?: string;
   emptyText?: string;
-  /** A control the row also needs before Tambah, e.g. Kerja's karyawan, kept between adds. */
+  /** A control the row also needs before Tambah, e.g. Pengerjaan's karyawan, kept between adds. */
   extra?: ReactNode;
 }) {
   const [picked, setPicked] = useState<number | null>(null);

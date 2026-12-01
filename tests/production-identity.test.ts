@@ -162,7 +162,7 @@ describe("what a No. Stok locked, and standard cost", () => {
 
   test("only the Unit's last step charges its rate; an earlier step is a transformation (P281)", async () => {
     const first = (await prisma.refUnitStep.findFirstOrThrow({ where: { unit_id: f.wsA } })).id;
-    const extra = await prisma.refUnitStep.create({ data: { unit_id: f.wsA, seq: 99, process: "Kerja" } });
+    const extra = await prisma.refUnitStep.create({ data: { unit_id: f.wsA, seq: 99, process: "Work" } });
     try {
       const before = await prisma.connectPrdPostingCost.count({ where: { tracking_no: await lotNoOf(f.lot) } });
       const early = await tx((t) => chargeUnit(t, { unitId: f.wsA, stepId: first, rateVersionId: ids.v1, lotId: f.lot, grams: 100, date }));

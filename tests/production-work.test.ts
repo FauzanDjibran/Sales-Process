@@ -2,13 +2,13 @@ import test, { after, before, describe } from "node:test";
 import assert from "node:assert/strict";
 
 import { availableBuckets, enterProduction, issueJob } from "../src/lib/erp/production-ledger";
-import { closeKerja, getKerja, startKerja, type KerjaInput } from "../src/lib/erp/production-kerja";
+import { closeWork, getWork, startWork, type WorkInput } from "../src/lib/erp/production-work";
 import { cleanupFiscalYear, cleanupFixtures, disconnect, makeAccount, openFiscalYear, prisma } from "./helpers";
 import { cleanupProduction, journalsOfDocs, makeProductionFixture, sourceOf, type ProductionFixture } from "./production-helpers";
 
 /**
- * Kerja (P282, T13). Unit K does Kerja only, with QC: Selesai is its last step, so it
- * charges the Unit rate and goes to QC Check. Unit KA does Kerja › Assign: Selesai is
+ * Pengerjaan (P282, T13). Unit K does Pengerjaan only, with QC: Selesai is its last step, so it
+ * charges the Unit rate and goes to QC Check. Unit KA does Pengerjaan › Assign: Selesai is
  * not the last step, so it charges nothing and goes to Persiapan Assign (P281).
  */
 
@@ -18,7 +18,7 @@ const ABSORBED = "production_absorbed_account";
 let f: ProductionFixture;
 let s: Awaited<ReturnType<typeof sourceOf>>;
 const ids = {} as Record<string, number>;
-const kerjas: number[] = [];
+const works: number[] = [];
 let activeBefore: number[] = [];
 let savedAbsorbed: string | undefined;
 
@@ -36,9 +36,9 @@ async function job(unit: number, qty: number) {
   return (await at(unit, "Preparation")).find((b) => b.lotId === lot.id)!;
 }
 
-async function start(over: Partial<KerjaInput>) {
-  const r = await startKerja({ unit_id: ids.k, kerja_date: today, note: "", lines: [], ...over }, f.actor);
-  if (r.ok) kerjas.push(r.id);
+async function start(over: Partial<WorkInput>) {
+  const r = await startWork({ unit_id: ids.k, work_date: today, note: "", lines: [], ...over }, f.actor);
+  if (r.ok) works.push(r.id);
   return r;
 }
 
@@ -47,8 +47,8 @@ before(async () => {
   f = await makeProductionFixture("KJ");
   s = await sourceOf("log_stock_issue", "SI/TEST/KJ");
   const a = f.actor;
-  ids.k = (await prisma.refUnit.create({ data: { unit_code: `test.${f.key("K")}`, unit_label: f.key("K"), unit_name: "Kerja", has_qc: true, created_by: a, steps: { create: [{ seq: 1, process: "Kerja" }] } } })).id;
-  ids.ka = (await prisma.refUnit.create({ data: { unit_code: `test.${f.key("KA")}`, unit_label: f.key("KA"), unit_name: "Kerja Assign", created_by: a, steps: { create: [{ seq: 1, process: "Kerja" }, { seq: 2, process: "Assign" }] } } })).id;
+  ids.k = (await prisma.refUnit.create({ data: { unit_code: `test.${f.key("K")}`, unit_label: f.key("K"), unit_name: "Pengerjaan", has_qc: true, created_by: a, steps: { create: [{ seq: 1, process: "Work" }] } } })).id;
+  ids.ka = (await prisma.refUnit.create({ data: { unit_code: `test.${f.key("KA")}`, unit_label: f.key("KA"), unit_name: "Pengerjaan Assign", created_by: a, steps: { create: [{ seq: 1, process: "Work" }, { seq: 2, process: "Assign" }] } } })).id;
   ids.emp = (await prisma.mEmployee.create({ data: { employee_code: `test.${f.key("E")}`, employee_label: f.key("E"), employee_name: "Uji", created_by: a } })).id;
   ids.absorbed = await makeAccount({ subcategoryLabel: "5.1.1" });
   savedAbsorbed = (await prisma.sysSetting.findUnique({ where: { setting_key: ABSORBED } }))?.setting_value ?? undefined;
@@ -63,9 +63,9 @@ before(async () => {
 });
 
 after(async () => {
-  const journals = await journalsOfDocs("prd_kerja", kerjas);
-  await prisma.auditLog.deleteMany({ where: { entity_key: "prd_kerja", row_id: { in: kerjas } } });
-  await prisma.prdKerja.deleteMany({ where: { id: { in: kerjas } } });
+  const journals = await journalsOfDocs("prd_work", works);
+  await prisma.auditLog.deleteMany({ where: { entity_key: "prd_work", row_id: { in: works } } });
+  await prisma.prdWork.deleteMany({ where: { id: { in: works } } });
   await prisma.accJournalLine.deleteMany({ where: { journal_id: { in: journals } } });
   await prisma.accJournal.deleteMany({ where: { id: { in: journals } } });
   await cleanupProduction([f.material, f.product, f.byproduct]);
@@ -81,12 +81,12 @@ after(async () => {
   await disconnect();
 });
 
-describe("Kerja: Mulai, Selesai, Batal Mulai", () => {
+describe("Pengerjaan: Mulai, Selesai, Batal Mulai", () => {
   test("Mulai moves a Job whole into Sedang Dikerjakan, with no cost and no journal", async () => {
     const b = await job(ids.k, 100);
     const r = await start({ lines: [{ bucket_id: b.id, employee_id: ids.emp }] });
     assert.ok(r.ok, JSON.stringify(r));
-    assert.match(r.no, new RegExp(`^KJ_${f.key("K")}_\\d{6}_00001$`));
+    assert.match(r.no, new RegExp(`^PGJ_${f.key("K")}_\\d{6}_00001$`));
     const working = (await at(ids.k, "Working")).find((x) => x.lotId === b.lotId)!;
     assert.equal(working.qty, 100);
     assert.equal(working.value, 1_000, "value carried in, nothing added");
@@ -95,28 +95,28 @@ describe("Kerja: Mulai, Selesai, Batal Mulai", () => {
     assert.equal(await prisma.connectPrdPostingCost.count({ where: { prd_posting: { source_no: r.no } } }), 0);
   });
 
-  test("a line needs a karyawan, and goods only from Persiapan Kerja", async () => {
+  test("a line needs a karyawan, and goods only from Persiapan Pengerjaan", async () => {
     const b = await job(ids.k, 10);
     const none = await start({ lines: [{ bucket_id: b.id, employee_id: null }] });
     assert.ok(!none.ok && none.errors["lines.0.employee_id"]);
     const working = (await at(ids.k, "Working"))[0];
     const wrong = await start({ lines: [{ bucket_id: working.id, employee_id: ids.emp }] });
-    assert.ok(!wrong.ok && /Persiapan Kerja/.test(wrong.errors["lines.0.bucket_id"]));
+    assert.ok(!wrong.ok && /Persiapan Pengerjaan/.test(wrong.errors["lines.0.bucket_id"]));
   });
 
   test("Selesai at the last step charges grams × the Unit rate with its journal, then QC Check (P281)", async () => {
     const working = (await at(ids.k, "Working")).find((x) => x.qty === 100)!;
-    const r = await closeKerja([working.id], "finish", today, f.actor);
+    const r = await closeWork([working.id], "finish", today, f.actor);
     assert.ok(r.ok, JSON.stringify(r));
     assert.equal(r.cost, 2_000, "100 g × Rp 20");
     const qc = (await at(ids.k, "QcCheck")).find((x) => x.lotId === working.lotId)!;
     assert.equal(qc.value, 3_000, "carried Rp 1.000 plus the cost");
-    const line = await prisma.prdKerjaLine.findFirstOrThrow({ where: { work_bucket_id: working.id } });
+    const line = await prisma.prdWorkLine.findFirstOrThrow({ where: { work_bucket_id: working.id } });
     assert.ok(line.finished_at);
-    const jl = await prisma.accJournalLine.findMany({ where: { journal_id: { in: await journalsOfDocs("prd_kerja", [line.kerja_id]) } } });
+    const jl = await prisma.accJournalLine.findMany({ where: { journal_id: { in: await journalsOfDocs("prd_work", [line.work_id]) } } });
     assert.equal(jl.find((l) => l.account_id === ids.absorbed)?.kredit_amount.toNumber(), 2_000);
     assert.equal(jl.find((l) => l.account_id === f.wipAcc)?.debit_amount.toNumber(), 2_000);
-    const doc = (await getKerja(line.kerja_id))!;
+    const doc = (await getWork(line.work_id))!;
     assert.equal(doc.status, "Finished");
   });
 
@@ -125,7 +125,7 @@ describe("Kerja: Mulai, Selesai, Batal Mulai", () => {
     const r = await start({ unit_id: ids.ka, lines: [{ bucket_id: b.id, employee_id: ids.emp }] });
     assert.ok(r.ok, JSON.stringify(r));
     const working = (await at(ids.ka, "Working")).find((x) => x.lotId === b.lotId)!;
-    const done = await closeKerja([working.id], "finish", today, f.actor);
+    const done = await closeWork([working.id], "finish", today, f.actor);
     assert.ok(done.ok && done.cost === 0, JSON.stringify(done));
     const next = (await at(ids.ka, "Preparation")).find((x) => x.lotId === b.lotId)!;
     const assign = (await prisma.refUnitStep.findFirstOrThrow({ where: { unit_id: ids.ka, process: "Assign" } })).id;
@@ -133,17 +133,17 @@ describe("Kerja: Mulai, Selesai, Batal Mulai", () => {
     assert.equal(next.value, 500);
   });
 
-  test("Batal Mulai returns the Job to Persiapan Kerja at no cost; the document closes as Dibatalkan", async () => {
+  test("Batal Mulai returns the Job to Persiapan Pengerjaan at no cost; the document closes as Dibatalkan", async () => {
     const b = await job(ids.k, 30);
     const r = await start({ lines: [{ bucket_id: b.id, employee_id: ids.emp }] });
     assert.ok(r.ok);
     const working = (await at(ids.k, "Working")).find((x) => x.lotId === b.lotId)!;
-    const back = await closeKerja([working.id], "cancel", today, f.actor);
+    const back = await closeWork([working.id], "cancel", today, f.actor);
     assert.ok(back.ok && back.cost === 0);
     const prep = (await at(ids.k, "Preparation")).find((x) => x.lotId === b.lotId)!;
     assert.equal(prep.value, 300);
-    assert.equal((await getKerja(r.id))!.status, "Cancelled");
-    const again = await closeKerja([working.id], "finish", today, f.actor);
+    assert.equal((await getWork(r.id))!.status, "Cancelled");
+    const again = await closeWork([working.id], "finish", today, f.actor);
     assert.ok(!again.ok, "a closed line cannot be finished");
   });
 });

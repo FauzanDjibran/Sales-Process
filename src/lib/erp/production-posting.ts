@@ -21,7 +21,7 @@ import { fallbackAccounts } from "./system-settings";
  * receiver debited to Beban Pemusnahan Produksi (W32). Nothing to move is no
  * journal.
  *
- * shortcut: a document may post more than once (a Kerja, Job by Job), so the
+ * shortcut: a document may post more than once (a Pengerjaan, Job by Job), so the
  * message has no number to know a repeat by; the inbox will, once there are two
  * databases (§7.2). Until then it is delivered exactly once, in the sender's
  * transaction.

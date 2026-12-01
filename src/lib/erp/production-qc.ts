@@ -14,7 +14,7 @@ import { prodDocTransitionAllowed, type ProdDocAction, type ProdDocStatus } from
  * By, Balik back to Persiapan as a row of its own naming this document (W66).
  * Its tables are `prd_qc_check` and `prd_qc_check_line`.
  *
- * shortcut: a row is one bucket, so two Pengerjaan Unit of the same No. Stok and
+ * shortcut: a row is one bucket, so two Assign of the same No. Stok and
  * Job waiting at once are decided as one row. Split the bucket by execution if
  * QC ever needs to decide them apart.
  */

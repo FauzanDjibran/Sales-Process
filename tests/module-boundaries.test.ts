@@ -159,13 +159,13 @@ const TABLE_OWNERS: Record<string, string[]> = {
   prdGrading: ["src/lib/erp/production-grading.ts"],
   prdGradingEmployee: ["src/lib/erp/production-grading.ts"],
   prdGradingOutput: ["src/lib/erp/production-grading.ts"],
-  prdWork: ["src/lib/erp/production-work.ts"],
-  prdWorkLine: ["src/lib/erp/production-work.ts"],
-  prdAuxUse: ["src/lib/erp/production-grading.ts", "src/lib/erp/production-work.ts"],
+  prdAssign: ["src/lib/erp/production-assign.ts"],
+  prdAssignLine: ["src/lib/erp/production-assign.ts"],
+  prdAuxUse: ["src/lib/erp/production-grading.ts", "src/lib/erp/production-assign.ts"],
   prdQcCheck: ["src/lib/erp/production-qc.ts"],
   prdQcCheckLine: ["src/lib/erp/production-qc.ts"],
-  prdKerja: ["src/lib/erp/production-kerja.ts"],
-  prdKerjaLine: ["src/lib/erp/production-kerja.ts"],
+  prdWork: ["src/lib/erp/production-work.ts"],
+  prdWorkLine: ["src/lib/erp/production-work.ts"],
   prdJobOrder: ["src/lib/erp/production-job-order.ts"],
   prdJobOrderLine: ["src/lib/erp/production-job-order.ts"],
   prdJobOrderInput: ["src/lib/erp/production-job-order.ts"],
@@ -336,8 +336,8 @@ const PRODUCTION_TABLES = [
   "prd_tracking", "m_employee", "prd_user_unit",
   "prd_partai", "prd_job", "prd_tracking_info",
   "prd_balance", "prd_ledger", "prd_tracking_link",
-  "prd_grading", "prd_grading_input", "prd_grading_output", "prd_grading_employee", "prd_work", "prd_work_line", "prd_aux_use",
-  "prd_qc_check", "prd_qc_check_line", "prd_transfer", "prd_transfer_line", "prd_receipt", "prd_receipt_line", "prd_issue", "prd_issue_line", "prd_kerja", "prd_kerja_line", "prd_job_order", "prd_job_order_line", "prd_job_order_input", "prd_box", "prd_box_piece", "prd_box_component",
+  "prd_grading", "prd_grading_input", "prd_grading_output", "prd_grading_employee", "prd_assign", "prd_assign_line", "prd_aux_use",
+  "prd_qc_check", "prd_qc_check_line", "prd_transfer", "prd_transfer_line", "prd_receipt", "prd_receipt_line", "prd_issue", "prd_issue_line", "prd_work", "prd_work_line", "prd_job_order", "prd_job_order_line", "prd_job_order_input", "prd_box", "prd_box_piece", "prd_box_component",
 ];
 
 describe("every table belongs to one application", () => {
@@ -358,7 +358,7 @@ describe("every table belongs to one application", () => {
   });
 
   test("production writes no journal and chooses no account: production-posting is its one door (P318)", () => {
-    const floor = ["production-doc", "production-ledger", "production-grading", "production-work", "production-kerja", "production-job-order", "production-box", "production-qc", "production-transfer", "production-receipt", "production-issue"];
+    const floor = ["production-doc", "production-ledger", "production-grading", "production-assign", "production-work", "production-job-order", "production-box", "production-qc", "production-transfer", "production-receipt", "production-issue"];
     const bad = floor.filter((m) => /\bpostJournal\b|\baccountsForItems\b|\bfallbackAccounts\b/.test(code(sibaModule(m).text)));
     assert.deepEqual(bad, [], "Say what happened with postToErp; production-posting.ts writes the journal.");
   });

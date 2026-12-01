@@ -11,13 +11,13 @@ export const STEPS_KEY = "_steps";
 export const RATES_KEY = "_rates";
 
 /** The kinds of work an engine in code knows (W33); a Unit does them in order, each once (T1). */
-export const STEP_PROCESSES = ["Grading", "JobOrder", "Assign", "Kerja", "Assembly"] as const;
+export const STEP_PROCESSES = ["Grading", "JobOrder", "Assign", "Work", "Assembly"] as const;
 export type StepProcess = (typeof STEP_PROCESSES)[number];
 export const STEP_PROCESS_LABEL: Record<string, string> = {
   Grading: "Grading",
   JobOrder: "Job Order",
   Assign: "Assign",
-  Kerja: "Kerja",
+  Work: "Pengerjaan",
   Assembly: "Assembly",
 };
 

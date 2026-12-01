@@ -6,19 +6,19 @@ import { useRouter } from "next/navigation";
 import { Icon } from "@/components/icon";
 import { Pager, usePaging } from "@/components/ui/pager";
 import { SearchField } from "@/components/ui/search-field";
-import { KERJA_BADGE, KERJA_STATUS_TEXT, type KerjaStatus } from "@/lib/erp/production-kerja-shape";
-import type { KerjaRow } from "@/lib/erp/production-kerja";
+import { WORK_BADGE, WORK_STATUS_TEXT, type WorkStatus } from "@/lib/erp/production-work-shape";
+import type { WorkRow } from "@/lib/erp/production-work";
 import { formatDate, formatNumber } from "@/lib/format";
 
-/** The register of Kerja: status tabs with their counts, newest first. No prices (P275). */
-const TABS: [KerjaStatus | "", string][] = [
-  ["Running", KERJA_STATUS_TEXT.Running],
-  ["Finished", KERJA_STATUS_TEXT.Finished],
-  ["Cancelled", KERJA_STATUS_TEXT.Cancelled],
+/** The register of Pengerjaan: status tabs with their counts, newest first. No prices (P275). */
+const TABS: [WorkStatus | "", string][] = [
+  ["Running", WORK_STATUS_TEXT.Running],
+  ["Finished", WORK_STATUS_TEXT.Finished],
+  ["Cancelled", WORK_STATUS_TEXT.Cancelled],
   ["", "Semua"],
 ];
 
-export function KerjaList({ rows: all }: { rows: KerjaRow[] }) {
+export function WorkList({ rows: all }: { rows: WorkRow[] }) {
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<string>(() => (all.some((r) => r.status === "Running") ? "Running" : ""));
@@ -32,17 +32,17 @@ export function KerjaList({ rows: all }: { rows: KerjaRow[] }) {
         <div className="crumb">
           <span>Dokumen</span>
           <span>/</span>
-          <span className="cur">Kerja</span>
+          <span className="cur">Pengerjaan</span>
         </div>
         <div className="ph-row">
           <h1>
             <span className="ph-ico">
               <Icon name="clock" size={16} />
             </span>
-            Kerja
+            Pengerjaan
           </h1>
         </div>
-        <p className="ph-sub">Dokumen dibuat dari Workspace Unit: Mulai di Persiapan Kerja, Selesai di Sedang Dikerjakan.</p>
+        <p className="ph-sub">Dokumen dibuat dari Workspace Unit: Mulai di Persiapan Pengerjaan, Selesai di Sedang Dikerjakan.</p>
       </div>
       <div className="card">
         <div className="qtabs" role="tablist">
@@ -77,14 +77,14 @@ export function KerjaList({ rows: all }: { rows: KerjaRow[] }) {
                 </thead>
                 <tbody>
                   {paging.pageRows.map((r) => (
-                    <tr key={r.id} onClick={() => router.push(`/production/kerja/${r.id}`)}>
+                    <tr key={r.id} onClick={() => router.push(`/production/work/${r.id}`)}>
                       <td>
-                        <Link className="lab" href={`/production/kerja/${r.id}`} onClick={(e) => e.stopPropagation()}>
+                        <Link className="lab" href={`/production/work/${r.id}`} onClick={(e) => e.stopPropagation()}>
                           {r.no}
                         </Link>
                       </td>
                       <td>
-                        <span className={`bdg ${KERJA_BADGE[r.status]}`}>{KERJA_STATUS_TEXT[r.status]}</span>
+                        <span className={`bdg ${WORK_BADGE[r.status]}`}>{WORK_STATUS_TEXT[r.status]}</span>
                       </td>
                       <td>{formatDate(r.date)}</td>
                       <td>
@@ -108,7 +108,7 @@ export function KerjaList({ rows: all }: { rows: KerjaRow[] }) {
               <Icon name="clock" size={18} />
             </div>
             <h4>Belum ada dokumen</h4>
-            <p>Buka Persiapan Kerja sebuah Unit di Workspace dan klik baris barang untuk memulai.</p>
+            <p>Buka Persiapan Pengerjaan sebuah Unit di Workspace dan klik baris barang untuk memulai.</p>
           </div>
         )}
       </div>

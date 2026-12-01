@@ -3,7 +3,7 @@ import { GradingForm } from "@/components/production/grading-form";
 import { requirePermission } from "@/lib/erp/auth";
 import { narrowToUnits } from "@/lib/erp/production-access";
 import { gradingDraftOfJob, gradingOptions } from "@/lib/erp/production-grading";
-import { resultNotesOfJobs } from "@/lib/erp/production-work";
+import { resultNotesOfJobs } from "@/lib/erp/production-assign";
 import { GRADING_PATH, GRADING_WORKFLOW } from "@/lib/erp/production-execution-workflow";
 
 export const dynamic = "force-dynamic";

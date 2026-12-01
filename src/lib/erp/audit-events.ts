@@ -39,7 +39,7 @@ import { CASH_TRANSFER_TRANSITIONS } from "./cash-transfer-workflow";
 import { STOCK_ADJUSTMENT_TRANSITIONS } from "./stock-adjustment-workflow";
 import { STOCK_ISSUE_TRANSITIONS } from "./stock-issue-workflow";
 import { STOCK_TRANSFER_RECEIPT_TRANSITIONS, STOCK_TRANSFER_TRANSITIONS } from "./stock-transfer-workflow";
-import { GRADING_WORKFLOW, QC_CHECK_WORKFLOW, WORK_WORKFLOW } from "./production-execution-workflow";
+import { GRADING_WORKFLOW, QC_CHECK_WORKFLOW, ASSIGN_WORKFLOW } from "./production-execution-workflow";
 import { PURCHASE_INVOICE_TRANSITIONS } from "./ap-invoice-workflow";
 import { PURCHASE_REQUEST_TRANSITIONS } from "./purchase-request-workflow";
 import { PURCHASE_ORDER_TRANSITIONS } from "./purchase-order-workflow";
@@ -225,11 +225,11 @@ const GRADING_EVENTS: Record<string, AuditEventLabel> = {
   cancel: fromTransition(GRADING_WORKFLOW.transitions.cancel, "Dibatalkan"),
 };
 
-const WORK_EVENTS: Record<string, AuditEventLabel> = {
+const ASSIGN_EVENTS: Record<string, AuditEventLabel> = {
   ...COMMON,
-  create: { label: "Pengerjaan Unit dibuat", icon: "check", tone: "neutral" },
-  post: fromTransition(WORK_WORKFLOW.transitions.post, "Diposting — biaya unit masuk"),
-  cancel: fromTransition(WORK_WORKFLOW.transitions.cancel, "Dibatalkan"),
+  create: { label: "Assign dibuat", icon: "check", tone: "neutral" },
+  post: fromTransition(ASSIGN_WORKFLOW.transitions.post, "Diposting — biaya unit masuk"),
+  cancel: fromTransition(ASSIGN_WORKFLOW.transitions.cancel, "Dibatalkan"),
 };
 
 /** Push and BSTB: sent in one step, a BSTB received later. */
@@ -270,9 +270,9 @@ const JOB_ORDER_EVENTS: Record<string, AuditEventLabel> = {
   post: { label: "Job Order diposting — No. Stok dan No. Job baru", icon: "clip", tone: "neutral" },
 };
 
-const KERJA_EVENTS: Record<string, AuditEventLabel> = {
+const WORK_EVENTS: Record<string, AuditEventLabel> = {
   ...COMMON,
-  start: { label: "Kerja dimulai — Job Sedang Dikerjakan", icon: "clock", tone: "neutral" },
+  start: { label: "Pengerjaan dimulai — Job Sedang Dikerjakan", icon: "clock", tone: "neutral" },
   finish: { label: "Job selesai dikerjakan", icon: "check", tone: "neutral" },
   cancel_start: { label: "Mulai dibatalkan — Job kembali ke Persiapan", icon: "block", tone: "neutral" },
 };
@@ -479,10 +479,10 @@ const BY_ENTITY: Record<string, Record<string, AuditEventLabel>> = {
   log_stock_transfer: STOCK_TRANSFER_EVENTS,
   log_stock_transfer_receipt: STOCK_TRANSFER_RECEIPT_EVENTS,
   prd_grading: GRADING_EVENTS,
-  prd_work: WORK_EVENTS,
+  prd_assign: ASSIGN_EVENTS,
   prd_qc_check: QC_EVENTS,
   prd_transfer: TRANSFER_EVENTS,
-  prd_kerja: KERJA_EVENTS,
+  prd_work: WORK_EVENTS,
   prd_job_order: JOB_ORDER_EVENTS,
   prd_box: BOX_EVENTS,
   pur_request: PURCHASE_REQUEST_EVENTS,

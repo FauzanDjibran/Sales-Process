@@ -906,12 +906,12 @@ model RefWorkstation {
 /// The kinds of work an engine in code knows (W33). A Unit is allowed some of
 /// them; a new kind is new code, a new Unit is not.
 /// What a step of a Unit does (P274, T1; P281 QC is a Unit feature, not a step). The
-/// Unit rate is charged once, at its last step; Kerja is Mulai then Selesai; Assembly stands alone.
+/// Unit rate is charged once, at its last step; Pengerjaan is Mulai then Selesai; Assembly stands alone.
 enum PrdStepProcess {
   Grading
   JobOrder
   Assign
-  Kerja
+  Work
   Assembly
 }
 
@@ -1101,7 +1101,7 @@ model PrdPartai {
   rate_version ConnectPrdRateVersion @relation(fields: [rate_version_id], references: [id])
   jobs         PrdJob[]
   transfers    PrdTransfer[]
-  kerjas       PrdKerja[]
+  works       PrdWork[]
   job_orders   PrdJobOrder[]
   boxes        PrdBox[]
   balances     PrdBalance[]
@@ -1138,7 +1138,7 @@ model PrdJob {
   ledger          PrdLedger[]
   gradings        PrdGrading[]
   transfer_lines  PrdTransferLine[]
-  kerja_lines     PrdKerjaLine[]
+  work_lines     PrdWorkLine[]
   job_order_lines PrdJobOrderLine[]
 
   @@index([tracking_id])
@@ -1174,7 +1174,7 @@ model PrdTrackingInfo {
 }
 
 /// What a production posting told the ERP (P318, P341 step 5): written by its `ProductionPosted`,
-/// never changed here. The ERP journals from it; a document that posts more than once (a Kerja)
+/// never changed here. The ERP journals from it; a document that posts more than once (a Pengerjaan)
 /// has a row each time.
 model ConnectPrdPosting {
   id                 Int      @id @default(autoincrement())
@@ -1236,7 +1236,7 @@ model ConnectPrdPostingCost {
   @@map("connect_prd_posting_cost")
 }
 
-/// A worker whose work a Pass Through Unit records against a No. Job (W26).
+/// A worker whose work a Assign Unit records against a No. Job (W26).
 model MEmployee {
   id             Int          @id @default(autoincrement())
   employee_code  String       @unique
@@ -1250,9 +1250,9 @@ model MEmployee {
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  work_lines        PrdWorkLine[]
+  assign_lines        PrdAssignLine[]
   grading_employees PrdGradingEmployee[]
-  kerja_lines       PrdKerjaLine[]
+  work_lines       PrdWorkLine[]
 
   @@map("m_employee")
 }
@@ -4650,7 +4650,7 @@ enum ProductionCostBillStatus {
 /// Each Unit holds goods in Persiapan (received, not worked), then QC Check where
 /// the Unit has one (W65), then Stand By (waiting to be sent). Only an execution
 /// takes goods out of Persiapan (W29).
-/// Where goods are in a Unit (P274, T4; P281): Persiapan of one step, Sedang Dikerjakan (Kerja),
+/// Where goods are in a Unit (P274, T4; P281): Persiapan of one step, Sedang Dikerjakan (Pengerjaan),
 /// QC Check after the last step where the Unit has QC, Stand By, or Dalam Perjalanan on a submitted BSTB (a status, still
 /// held by the sending Unit).
 enum PrdStage {
@@ -4903,25 +4903,25 @@ model PrdJobOrderInput {
   @@map("prd_job_order_input")
 }
 
-enum PrdKerjaStatus {
+enum PrdWorkStatus {
   Running
   Finished
   Cancelled
 }
 
-/// Kerja (P282, T13): Mulai moves Jobs at a Unit's Kerja step into Sedang Dikerjakan with
-/// one worker each; Selesai per line moves them on, charging the Unit rate when Kerja is
+/// Pengerjaan (P282, T13): Mulai moves Jobs at a Unit's Pengerjaan step into Sedang Dikerjakan with
+/// one worker each; Selesai per line moves them on, charging the Unit rate when Pengerjaan is
 /// the last step (P281) with its own journal; Batal Mulai returns them at no cost.
 /// `KJ_<unit>_<ddmmyy>_<NNNNN>`; one document, one partai (W76). Running until every
 /// line is finished or cancelled.
-model PrdKerja {
+model PrdWork {
   id           Int            @id @default(autoincrement())
-  kerja_no     String         @unique
-  kerja_date   DateTime       @db.Date
+  work_no     String         @unique
+  work_date   DateTime       @db.Date
   unit_id      Int
   unit_step_id Int
   partai_id    Int?
-  status       PrdKerjaStatus @default(Running)
+  status       PrdWorkStatus @default(Running)
   note         String?
 
   created_by Int
@@ -4932,17 +4932,17 @@ model PrdKerja {
   unit   ConnectRefUnit     @relation(fields: [unit_id], references: [id])
   step   ConnectRefUnitStep @relation(fields: [unit_step_id], references: [id])
   partai PrdPartai?         @relation(fields: [partai_id], references: [id])
-  lines  PrdKerjaLine[]
+  lines  PrdWorkLine[]
 
   @@index([unit_id])
-  @@map("prd_kerja")
+  @@map("prd_work")
 }
 
-/// One No. Stok taken whole into Kerja. `value` is what it carried in; `cost_amount`
+/// One No. Stok taken whole into Pengerjaan. `value` is what it carried in; `cost_amount`
 /// what Selesai charged; `journal_id` the journal of that Selesai.
-model PrdKerjaLine {
+model PrdWorkLine {
   id                  Int       @id @default(autoincrement())
-  kerja_id            Int
+  work_id            Int
   line_no             Int
   from_bucket_id      Int
   work_bucket_id      Int?
@@ -4960,13 +4960,13 @@ model PrdKerjaLine {
   cancelled_at        DateTime? @db.Timestamptz(6)
   closed_by           Int?
 
-  kerja    PrdKerja  @relation(fields: [kerja_id], references: [id], onDelete: Cascade)
+  work     PrdWork  @relation(fields: [work_id], references: [id], onDelete: Cascade)
   job      PrdJob?   @relation(fields: [job_id], references: [id])
   employee MEmployee @relation(fields: [employee_id], references: [id])
 
-  @@unique([kerja_id, line_no])
+  @@unique([work_id, line_no])
   @@index([work_bucket_id])
-  @@map("prd_kerja_line")
+  @@map("prd_work_line")
 }
 
 /// Goods coming into production (P316): a copy of the sender's document, waiting
@@ -5309,13 +5309,13 @@ model PrdGradingOutput {
   @@map("prd_grading_output")
 }
 
-/// Pengerjaan Unit (W74): No. Job picked from Persiapan at a Pass Through Unit.
+/// Assign (W74): No. Job picked from Persiapan at a Assign Unit.
 /// Goods and gram stay; only value is added.
-model PrdWork {
+model PrdAssign {
   id                  Int          @id @default(autoincrement())
   /// `KRJ_<unit>_<ddmmyy>_<NNNNN>` (W11).
-  work_no             String       @unique
-  work_date           DateTime     @db.Date
+  assign_no             String       @unique
+  assign_date           DateTime     @db.Date
   unit_id             Int
   status              PrdDocStatus @default(Draft)
   /// Pre Cleaning's note, read at Penyebaran (W42).
@@ -5333,16 +5333,16 @@ model PrdWork {
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
   unit  ConnectRefUnit @relation(fields: [unit_id], references: [id])
-  lines PrdWorkLine[]
+  lines PrdAssignLine[]
   aux   PrdAuxUse[]
 
   @@index([unit_id])
-  @@map("prd_work")
+  @@map("prd_assign")
 }
 
-model PrdWorkLine {
+model PrdAssignLine {
   id                  Int     @id @default(autoincrement())
-  work_id             Int
+  assign_id             Int
   line_no             Int
   bucket_id           Int
   /// The bucket's No. Job, kept so Penyebaran finds the note (W42).
@@ -5357,33 +5357,33 @@ model PrdWorkLine {
   base_cost_amount    Decimal @default(0) @db.Decimal(18, 2)
   to_bucket_id        Int?
 
-  work     PrdWork   @relation(fields: [work_id], references: [id], onDelete: Cascade)
+  assign   PrdAssign   @relation(fields: [assign_id], references: [id], onDelete: Cascade)
   employee MEmployee @relation(fields: [employee_id], references: [id])
 
-  @@unique([work_id, line_no])
+  @@unique([assign_id, line_no])
   @@index([bucket_id])
   @@index([job_id])
   @@index([employee_id])
-  @@map("prd_work_line")
+  @@map("prd_assign_line")
 }
 
 /// Bahan penolong used in an execution (W75): it adds value, not gram (W19).
 model PrdAuxUse {
   id               Int     @id @default(autoincrement())
   grading_id       Int?
-  work_id          Int?
+  assign_id          Int?
   line_no          Int
   bucket_id        Int
-  /// On a Pengerjaan Unit, the No. Job it went into.
+  /// On a Assign, the No. Job it went into.
   job_id           Int?
   base_qty         Decimal @db.Decimal(18, 6)
   base_cost_amount Decimal @default(0) @db.Decimal(18, 2)
 
   grading PrdGrading? @relation(fields: [grading_id], references: [id], onDelete: Cascade)
-  work    PrdWork?    @relation(fields: [work_id], references: [id], onDelete: Cascade)
+  assign  PrdAssign?    @relation(fields: [assign_id], references: [id], onDelete: Cascade)
 
   @@index([grading_id])
-  @@index([work_id])
+  @@index([assign_id])
   @@map("prd_aux_use")
 }
 
@@ -6143,7 +6143,7 @@ model ConnectRefUnit {
   workstation   ConnectRefWorkstation?      @relation("ConnectRefUnit_workstation_id", fields: [workstation_id], references: [id])
   prd_balances  PrdBalance[]                @relation("PrdBalanceUnit")
   gradings      PrdGrading[]
-  works         PrdWork[]
+  assigns       PrdAssign[]
   qc_checks     PrdQcCheck[]
   prd_receipts  PrdReceipt[]
   prd_issues    PrdIssue[]
@@ -6152,7 +6152,7 @@ model ConnectRefUnit {
   transfers_out PrdTransfer[]               @relation("PrdTransferFrom")
   transfers_in  PrdTransfer[]               @relation("PrdTransferTo")
   jobs          PrdJob[]
-  kerjas        PrdKerja[]
+  works        PrdWork[]
   job_orders    PrdJobOrder[]
   boxes         PrdBox[]
   steps         ConnectRefUnitStep[]        @relation("ConnectRefUnitStep_unit_id")
@@ -6173,7 +6173,7 @@ model ConnectRefUnitStep {
 
   unit       ConnectRefUnit @relation("ConnectRefUnitStep_unit_id", fields: [unit_id], references: [id], onDelete: Cascade)
   balances   PrdBalance[]   @relation("PrdBalanceStep")
-  kerjas     PrdKerja[]
+  works     PrdWork[]
   job_orders PrdJobOrder[]
   boxes      PrdBox[]
 

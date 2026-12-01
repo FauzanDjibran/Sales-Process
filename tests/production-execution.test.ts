@@ -1,17 +1,17 @@
 import test, { after, before, describe } from "node:test";
 import assert from "node:assert/strict";
 
-import { shareGrading, shareWork } from "../src/lib/erp/production-execution";
+import { shareGrading, shareAssign } from "../src/lib/erp/production-execution";
 import { availableBuckets, enterProduction, formPartai, issueJob, transferBucket } from "../src/lib/erp/production-ledger";
 import { createGrading, getGrading, transitionGrading, updateGrading, type GradingInput, type GradingItemInput } from "../src/lib/erp/production-grading";
-import { createWork, getWork, resultNotesOfJobs, transitionWork, type WorkInput } from "../src/lib/erp/production-work";
+import { createAssign, getAssign, resultNotesOfJobs, transitionAssign, type AssignInput } from "../src/lib/erp/production-assign";
 import { createQcCheck, getQcCheck, qcOptions, transitionQcCheck } from "../src/lib/erp/production-qc";
 import { cleanupFiscalYear, cleanupFixtures, disconnect, makeAccount, openFiscalYear, prisma } from "./helpers";
 import { cleanupProduction, makeProductionFixture, sourceOf, type ProductionFixture } from "./production-helpers";
 
 /**
- * The documents of work at a Unit (menus 9–11): Dokumen Grading gives new No.
- * Stok and shares value by gram with BJL at 0; Pengerjaan Unit adds value and
+ * The documents of assign at a Unit (menus 9–11): Dokumen Grading gives new No.
+ * Stok and shares value by gram with BJL at 0; Assign adds value and
  * keeps gram; QC Check moves whole rows, and a row turned back stays apart and
  * pays the unit cost again.
  */
@@ -22,7 +22,7 @@ const SETTINGS = { absorbed: "production_absorbed_account", scrap: "production_s
 let f: ProductionFixture;
 let s: Awaited<ReturnType<typeof sourceOf>>;
 const ids = {} as Record<string, number>;
-const docs = { grading: [] as number[], work: [] as number[], qc: [] as number[] };
+const docs = { grading: [] as number[], assign: [] as number[], qc: [] as number[] };
 const saved = new Map<string, string | null | undefined>();
 let activeBefore: number[] = [];
 let ownSegment = false;
@@ -43,9 +43,9 @@ async function grade(over: Short) {
   if (r.ok) docs.grading.push(r.id);
   return r;
 }
-async function work(over: Partial<WorkInput>) {
-  const r = await createWork({ unit_id: ids.passer, work_date: today, result_note: "", note: "", lines: [], aux: [], ...over }, f.actor);
-  if (r.ok) docs.work.push(r.id);
+async function assign(over: Partial<AssignInput>) {
+  const r = await createAssign({ unit_id: ids.passer, assign_date: today, result_note: "", note: "", lines: [], aux: [], ...over }, f.actor);
+  if (r.ok) docs.assign.push(r.id);
   return r;
 }
 const persiapan = (unit: number) => availableBuckets({ unitIds: [unit], stage: "Preparation" });
@@ -108,11 +108,11 @@ before(async () => {
 });
 
 after(async () => {
-  await prisma.prdAuxUse.deleteMany({ where: { OR: [{ grading_id: { in: docs.grading } }, { work_id: { in: docs.work } }] } });
+  await prisma.prdAuxUse.deleteMany({ where: { OR: [{ grading_id: { in: docs.grading } }, { assign_id: { in: docs.assign } }] } });
   await prisma.prdGrading.deleteMany({ where: { id: { in: docs.grading } } });
-  await prisma.prdWork.deleteMany({ where: { id: { in: docs.work } } });
+  await prisma.prdAssign.deleteMany({ where: { id: { in: docs.assign } } });
   await prisma.prdQcCheck.deleteMany({ where: { id: { in: docs.qc } } });
-  await prisma.auditLog.deleteMany({ where: { entity_key: { in: ["prd_grading", "prd_work", "prd_qc_check"] }, row_id: { in: [...docs.grading, ...docs.work, ...docs.qc] } } });
+  await prisma.auditLog.deleteMany({ where: { entity_key: { in: ["prd_grading", "prd_assign", "prd_qc_check"] }, row_id: { in: [...docs.grading, ...docs.assign, ...docs.qc] } } });
   await cleanupProduction([f.material, f.product, f.byproduct]);
   await prisma.prdPartai.deleteMany({ where: { line_id: ids.line } });
   await prisma.prdRouting.deleteMany({ where: { id: { in: ownSegment ? [ids.routing, ids.segment] : [ids.routing] } } });
@@ -142,19 +142,19 @@ describe("the sharing arithmetic (V2, V3, W32)", () => {
   test("only BJL outputs leave the whole value as scrap (A19)", () => {
     assert.deepEqual(shareGrading(500, [{ grams: 10, isBjl: true }]), { values: [0], scrap: 500 });
   });
-  test("work keeps each line's own cost, moves BJL's cost over the others, and bahan penolong into its Job", () => {
+  test("assign keeps each line's own cost, moves BJL's cost over the others, and bahan penolong into its Job", () => {
     const lines = [
       { key: "a", grams: 100, isBjl: false, input: 1000, cost: 200 },
       { key: "b", grams: 100, isBjl: false, input: 500, cost: 200 },
       { key: "c", grams: 50, isBjl: true, input: 0, cost: 100 },
     ];
-    const r = shareWork(lines, [{ key: "b", value: 70 }]);
+    const r = shareAssign(lines, [{ key: "b", value: 70 }]);
     assert.deepEqual(r.values, [1250, 820, 0]);
     assert.deepEqual(r.auxValues, [0, 70, 0]);
     assert.equal(r.scrap, 0);
   });
-  test("work on BJL alone has no receiver", () => {
-    assert.equal(shareWork([{ key: "a", grams: 10, isBjl: true, input: 0, cost: 30 }], [{ key: null, value: 5 }]).scrap, 35);
+  test("assign on BJL alone has no receiver", () => {
+    assert.equal(shareAssign([{ key: "a", grams: 10, isBjl: true, input: 0, cost: 30 }], [{ key: null, value: 5 }]).scrap, 35);
   });
 });
 
@@ -276,7 +276,7 @@ describe("QC Check", () => {
   });
 });
 
-describe("Pengerjaan Unit", () => {
+describe("Assign", () => {
   const sendToPasser = async (partaiId: number | null) => {
     const b = (await standBy(f.wsA)).find((x) => x.itemId === f.product && x.partaiId == null && x.qty > 0);
     assert.ok(b, "goods in Stand By");
@@ -295,17 +295,17 @@ describe("Pengerjaan Unit", () => {
     assert.ok((await transitionGrading(g.id, "post", f.actor)).ok);
     await decide(f.wsA, (await inQc(f.wsA)).map((x) => [x.id, "Pass"]));
     const sent = await sendToPasser(null);
-    const none = await work({ lines: [{ bucket_id: sent.toBucketId, qty: 50, employee_id: null }] });
+    const none = await assign({ lines: [{ bucket_id: sent.toBucketId, qty: 50, employee_id: null }] });
     assert.ok(!none.ok && /karyawan/.test(none.errors["lines.0.employee_id"]));
   });
 
   test("Posting keeps gram and No. Job and adds gram × rate; a Unit without QC goes to Stand By (A14)", async () => {
     const [b] = await persiapan(f.wsB);
-    const r = await work({ result_note: "Jenis A, 50 g", lines: [{ bucket_id: b.id, qty: b.qty, employee_id: ids.ani }] });
+    const r = await assign({ result_note: "Jenis A, 50 g", lines: [{ bucket_id: b.id, qty: b.qty, employee_id: ids.ani }] });
     assert.ok(r.ok);
-    const p = await transitionWork(r.id, "post", f.actor);
+    const p = await transitionAssign(r.id, "post", f.actor);
     assert.ok(p.ok, JSON.stringify(p));
-    const w = (await getWork(r.id))!;
+    const w = (await getAssign(r.id))!;
     assert.equal(w.cost, b.qty * 10);
     assert.equal(w.lines[0].value, b.value + b.qty * 10);
     const [out] = await standBy(f.wsB);
@@ -320,9 +320,9 @@ describe("Pengerjaan Unit", () => {
     const other = await tx((t) => formPartai(t, { lineId: ids.line, routingId: ids.routing, date, source: s, actorId: f.actor }));
     const a = await sendToPasser(partai.id);
     const b = await sendToPasser(other.id);
-    const r = await work({ lines: [{ bucket_id: a.toBucketId, qty: 10, employee_id: ids.ani }, { bucket_id: b.toBucketId, qty: 10, employee_id: ids.budi }] });
+    const r = await assign({ lines: [{ bucket_id: a.toBucketId, qty: 10, employee_id: ids.ani }, { bucket_id: b.toBucketId, qty: 10, employee_id: ids.budi }] });
     assert.ok(!r.ok && /satu partai/.test(r.errors["lines.1.bucket_id"]));
-    const part = await work({ lines: [{ bucket_id: a.toBucketId, qty: 10, employee_id: ids.ani }] });
+    const part = await assign({ lines: [{ bucket_id: a.toBucketId, qty: 10, employee_id: ids.ani }] });
     assert.ok(!part.ok && /utuh/.test(part.errors._lines), "a Job is worked whole (W96)");
   });
 
@@ -331,11 +331,11 @@ describe("Pengerjaan Unit", () => {
     const [aux] = (await persiapan(f.wsB)).length ? (await availableBuckets({ unitIds: [f.wsB], stage: "Preparation" })).filter((x) => x.auxiliary) : [];
     assert.ok(aux, "the Unit's balance");
     const goods = (await persiapan(f.wsB)).find((x) => !x.auxiliary)!;
-    const r = await work({ lines: [{ bucket_id: goods.id, qty: goods.qty, employee_id: ids.ani }], aux: [{ bucket_id: aux.id, qty: 4, job_id: goods.jobId }] });
+    const r = await assign({ lines: [{ bucket_id: goods.id, qty: goods.qty, employee_id: ids.ani }], aux: [{ bucket_id: aux.id, qty: 4, job_id: goods.jobId }] });
     assert.ok(r.ok, JSON.stringify(r));
-    const p = await transitionWork(r.id, "post", f.actor);
+    const p = await transitionAssign(r.id, "post", f.actor);
     assert.ok(p.ok, JSON.stringify(p));
-    const w = (await getWork(r.id))!;
+    const w = (await getAssign(r.id))!;
     assert.equal(w.auxValue, 2_000);
     assert.equal(w.lines[0].value, goods.value + goods.qty * 10 + 2_000);
     assert.equal(w.lines[0].grams, goods.qty);
@@ -345,12 +345,12 @@ describe("Pengerjaan Unit", () => {
     const b = (await availableBuckets({ unitIds: [f.wsB], stage: "Preparation" })).find((x) => !x.auxiliary)!;
     const standing = await tx(async (t) => {
       const j = await issueJob(t, { unitId: f.wsB, lotId: b.lotId, partaiId: b.partaiId, date, source: s, actorId: f.actor });
-      const w = await createWork({ unit_id: f.wsB, work_date: today, result_note: "", note: "", lines: [{ bucket_id: b.id, qty: b.qty, employee_id: ids.ani }], aux: [] }, f.actor);
+      const w = await createAssign({ unit_id: f.wsB, assign_date: today, result_note: "", note: "", lines: [{ bucket_id: b.id, qty: b.qty, employee_id: ids.ani }], aux: [] }, f.actor);
       return { j, w };
     });
     assert.ok(standing.w.ok);
-    docs.work.push(standing.w.id);
-    assert.ok((await transitionWork(standing.w.id, "post", f.actor)).ok);
+    docs.assign.push(standing.w.id);
+    assert.ok((await transitionAssign(standing.w.id, "post", f.actor)).ok);
     const ready = (await standBy(f.wsB)).find((x) => x.partaiId === b.partaiId)!;
     const moved = await tx((t) => transferBucket(t, { bucketId: ready.id, baseQty: ready.qty, toUnitId: ids.releaser, date, source: s, actorId: f.actor }));
     assert.ok(moved.toBucketId && ready.jobId, "goods arrive with their Job");

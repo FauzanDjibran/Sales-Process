@@ -83,7 +83,7 @@ async function activeUnit(tx: Tx, id: number) {
 // ---------------------------------------------------------------- steps
 
 /** One step of a Unit (T1); seq 1 is where goods received enter. */
-export type UnitStep = { id: number; seq: number; process: "Grading" | "JobOrder" | "Assign" | "Kerja" | "Assembly" };
+export type UnitStep = { id: number; seq: number; process: "Grading" | "JobOrder" | "Assign" | "Work" | "Assembly" };
 
 const stepCache = new WeakMap<object, Map<number, UnitStep[]>>();
 
@@ -402,21 +402,21 @@ export async function takeFromBucket(tx: Tx, t: ProductionTake): Promise<TakenFr
 }
 
 /**
- * Kerja (T13, P282): moves a whole bucket inside its Unit, keeping No. Stok,
- * Partai and Job. Mulai: Persiapan of the Kerja step → Sedang Dikerjakan of it.
+ * Pengerjaan (T13, P282): moves a whole bucket inside its Unit, keeping No. Stok,
+ * Partai and Job. Mulai: Persiapan of the Pengerjaan step → Sedang Dikerjakan of it.
  * Batal Mulai: back, at no cost. Selesai: on to what follows the step, with
  * `addValue` (the Unit cost, when it is the last step) added to what it carries.
  */
-export async function moveKerja(
+export async function moveWork(
   tx: Tx,
   m: { bucketId: number; move: "start" | "cancel" | "finish"; addValue?: number; date: Date; source: ProductionSource; actorId: number }
 ): Promise<{ value: number; toBucketId: number; qty: number }> {
   const from = await lockBucketById(tx, m.bucketId);
   if (!from || from.stepId == null || !from.qty.gt(0)) throw new ProductionRefusal("Saldo produksi tidak ditemukan. Pilih ulang.");
   const want = m.move === "start" ? "Preparation" : "Working";
-  if (from.stage !== want) throw new ProductionRefusal(m.move === "start" ? "Barang ini tidak lagi di Persiapan Kerja." : "Barang ini tidak lagi Sedang Dikerjakan.");
+  if (from.stage !== want) throw new ProductionRefusal(m.move === "start" ? "Barang ini tidak lagi di Persiapan Pengerjaan." : "Barang ini tidak lagi Sedang Dikerjakan.");
   const step = (await unitStepsOf(tx, from.unitId)).find((s) => s.id === from.stepId);
-  if (step?.process !== "Kerja") throw new ProductionRefusal("Barang ini tidak menunggu proses Kerja.");
+  if (step?.process !== "Work") throw new ProductionRefusal("Barang ini tidak menunggu proses Pengerjaan.");
   const dest = m.move === "start" ? { stage: "Working" as const, stepId: step.id } : m.move === "cancel" ? { stage: "Preparation" as const, stepId: step.id } : await destinationAfter(tx, step.id);
   const item = await productionItem(tx, from.itemId);
   const to = await openBucket(
@@ -1018,7 +1018,7 @@ export async function unitStageTotals(db: Db = prisma): Promise<UnitStageTotal[]
   return [...out.values()];
 }
 
-/** The Pass Through Units before the partai: they carry a result note to Penyebaran (W42). */
+/** The Assign Unit before the partai: they carry a result note to Penyebaran (W42). */
 export async function preparationNoteUnits(db: Db = prisma): Promise<Set<number>> {
   const steps = await db.connectPrdRoutingStep.findMany({
     where: { routing: { line_id: null, status: "Active" }, unit: { steps: { some: { process: "Assign" } } } },

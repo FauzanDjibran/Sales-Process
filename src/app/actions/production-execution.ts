@@ -6,10 +6,10 @@ import { authorizeAction } from "@/lib/erp/auth";
 import { assertUnit } from "@/lib/erp/production-access";
 import { isAccessDenied } from "@/lib/erp/auth-errors";
 import type { ProdDocAction, ProdDocWorkflow } from "@/lib/erp/production-doc-workflow";
-import { GRADING_PATH, GRADING_WORKFLOW, QC_CHECK_PATH, QC_CHECK_WORKFLOW, WORK_PATH, WORK_WORKFLOW } from "@/lib/erp/production-execution-workflow";
+import { GRADING_PATH, GRADING_WORKFLOW, QC_CHECK_PATH, QC_CHECK_WORKFLOW, ASSIGN_PATH, ASSIGN_WORKFLOW } from "@/lib/erp/production-execution-workflow";
 import { createGrading, gradingUnitId, transitionGrading, updateGrading, type GradingInput, type GradingResult } from "@/lib/erp/production-grading";
 import { createQcCheck, qcCheckUnitId, transitionQcCheck, updateQcCheck, type QcInput, type QcResult } from "@/lib/erp/production-qc";
-import { createWork, transitionWork, workUnitId, updateWork, type WorkInput, type WorkResult } from "@/lib/erp/production-work";
+import { createAssign, transitionAssign, assignUnitId, updateAssign, type AssignInput, type AssignResult } from "@/lib/erp/production-assign";
 
 /**
  * The write paths of the documents of work at a Unit. The permission is checked
@@ -77,18 +77,18 @@ export async function transitionGradingAction(id: number, action: ProdDocAction,
 
 // ------------------------------------------------------------------- work
 
-export async function saveWorkAction(id: number | null, input: WorkInput): Promise<WorkResult> {
-  const g = await authorize(id ? "PRODUCTION_WORK_EDIT" : "PRODUCTION_WORK_CREATE", async () => [...(id ? [await workUnitId(id)] : []), Number(input.unit_id) || null]);
+export async function saveAssignAction(id: number | null, input: AssignInput): Promise<AssignResult> {
+  const g = await authorize(id ? "PRODUCTION_ASSIGN_EDIT" : "PRODUCTION_ASSIGN_CREATE", async () => [...(id ? [await assignUnitId(id)] : []), Number(input.unit_id) || null]);
   if (!g.ok) return g.denial;
-  const result = id ? await updateWork(id, input, g.actor.user.id) : await createWork(input, g.actor.user.id);
-  if (result.ok) revalidate(WORK_PATH, result.id);
+  const result = id ? await updateAssign(id, input, g.actor.user.id) : await createAssign(input, g.actor.user.id);
+  if (result.ok) revalidate(ASSIGN_PATH, result.id);
   return result;
 }
 
-export async function transitionWorkAction(id: number, action: ProdDocAction, reason: string): Promise<ExecutionRunResult> {
-  const g = await authorize(WORK_WORKFLOW.transitions[action].permission, async () => [await workUnitId(id)]);
+export async function transitionAssignAction(id: number, action: ProdDocAction, reason: string): Promise<ExecutionRunResult> {
+  const g = await authorize(ASSIGN_WORKFLOW.transitions[action].permission, async () => [await assignUnitId(id)]);
   if (!g.ok) return g.denial;
-  return finish(WORK_WORKFLOW, id, action, () => transitionWork(id, action, g.actor.user.id, reason));
+  return finish(ASSIGN_WORKFLOW, id, action, () => transitionAssign(id, action, g.actor.user.id, reason));
 }
 
 
