@@ -21,15 +21,13 @@ import { useInitialAction } from "@/components/ui/save-buttons";
 
 /** Why a final note offers no button, for the lock chip. */
 const LOCK_TEXT: Partial<Record<StockAdjustmentStatus, string>> = {
-  Submitted: "Menunggu persetujuan",
   Posted: "Sudah diposting",
-  Rejected: "Stock Adjustment ditolak",
   Cancelled: "Stock Adjustment dibatalkan",
 };
 
 /**
- * A Stock Adjustment's lifecycle as buttons in the page header (P318). The
- * approval's confirmation shows the journal it will write, from the posting
+ * A Stock Adjustment's lifecycle as buttons in the page header (P318, P357).
+ * Posting's confirmation shows the journal it will write, from the posting
  * itself run as a dry run and rolled back (P103).
  */
 export function StockAdjustmentActions({
@@ -128,7 +126,7 @@ export function StockAdjustmentActions({
       {confirm && t && (
         <ConfirmDialog
           open
-          wide={confirm === "approve"}
+          wide={confirm === "post"}
           icon={t.icon}
           tone={t.tone === "danger" ? "danger" : "ok"}
           title={t.title}
@@ -137,11 +135,11 @@ export function StockAdjustmentActions({
           confirmLabel={t.confirmLabel}
           confirmTone={t.tone === "danger" ? "solid-danger" : "primary"}
           busy={busy}
-          confirmDisabled={confirm === "approve" && !postable}
+          confirmDisabled={confirm === "post" && !postable}
           onConfirm={() => run(confirm)}
           onCancel={() => setConfirm(null)}
         >
-          {confirm === "approve" && <JournalPreview load={() => previewStockAdjustmentAction(id)} onReady={setPostable} />}
+          {confirm === "post" && <JournalPreview load={() => previewStockAdjustmentAction(id)} onReady={setPostable} />}
           {t.reason && (
             <Field label="Alasan" span={12} required error={reasonError}>
               <textarea

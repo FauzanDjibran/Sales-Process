@@ -373,11 +373,10 @@ export const PERMISSIONS = [
   { code: "STOCK_RECEIPT_CANCEL", name: "Batalkan Stock Receipt", module: "inventory", description: "Hanya Draft, dengan alasan; sumbernya kembali menunggu." },
   // Stock transfer through the Gudang Transit (P300): Kirim and Terima are
   // separate, so a destination warehouse may only receive.
-  { code: "STOCK_ADJUSTMENT_VIEW", name: "Lihat Stock Adjustment", module: "inventory", description: "Hitungan gudang user, termasuk Draft, yang ditolak dan yang dibatalkan." },
-  { code: "STOCK_ADJUSTMENT_CREATE", name: "Buat Stock Adjustment", module: "inventory", description: "Membuat Draft hitungan sebuah gudang user." },
+  { code: "STOCK_ADJUSTMENT_VIEW", name: "Lihat Stock Adjustment", module: "inventory", description: "Koreksi stok gudang user, termasuk Draft dan yang dibatalkan." },
+  { code: "STOCK_ADJUSTMENT_CREATE", name: "Buat Stock Adjustment", module: "inventory", description: "Membuat Draft koreksi stok sebuah gudang user." },
   { code: "STOCK_ADJUSTMENT_EDIT", name: "Ubah Stock Adjustment", module: "inventory", description: "Hanya selama masih Draft." },
-  { code: "STOCK_ADJUSTMENT_SUBMIT", name: "Ajukan Stock Adjustment", module: "inventory", description: "Semua baris sudah dihitung; stok belum bergerak." },
-  { code: "STOCK_ADJUSTMENT_APPROVE", name: "Setujui atau Tolak Stock Adjustment", module: "inventory", description: "Menyetujui memposting selisihnya ke stok dan journal." },
+  { code: "STOCK_ADJUSTMENT_POST", name: "Posting Stock Adjustment", module: "inventory", description: "Memposting selisih qty ke stok dan journal, pada harga rata-rata." },
   { code: "STOCK_REVALUATION_VIEW", name: "Lihat Stock Revaluation", module: "inventory", description: "Penyesuaian nilai persediaan tanpa kuantitas, termasuk Draft dan yang dibatalkan." },
   { code: "STOCK_REVALUATION_CREATE", name: "Buat Stock Revaluation", module: "inventory", description: "Membuat Draft penyesuaian nilai." },
   { code: "STOCK_REVALUATION_EDIT", name: "Ubah Stock Revaluation", module: "inventory", description: "Hanya selama masih Draft." },

@@ -2,7 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { StockAdjustmentForm } from "@/components/inventory/stock-adjustment-form";
 import { RecordHistoryCard } from "@/components/ui/record-history-card";
 import { requirePermission } from "@/lib/erp/auth";
-import { countSheet, getStockAdjustment, stockAdjustmentOptions } from "@/lib/erp/stock-adjustment";
+import { getStockAdjustment, stockAdjustmentOptions } from "@/lib/erp/stock-adjustment";
 import { stockAdjustmentAbilities, stockAdjustmentIsEditable } from "@/lib/erp/stock-adjustment-workflow";
 import { requireWarehouse, warehouseIdsOf } from "@/lib/erp/warehouse-access";
 
@@ -18,7 +18,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const options = await stockAdjustmentOptions(await warehouseIdsOf(actor), doc.warehouse.id);
   return (
     <>
-      <StockAdjustmentForm mode="edit" doc={doc} sheet={await countSheet(doc.warehouse.id)} options={options} can={stockAdjustmentAbilities(actor.permissions)} />
+      <StockAdjustmentForm mode="edit" doc={doc} options={options} can={stockAdjustmentAbilities(actor.permissions)} />
       <RecordHistoryCard entityKey="log_stock_adjustment" rowId={doc.id} />
     </>
   );

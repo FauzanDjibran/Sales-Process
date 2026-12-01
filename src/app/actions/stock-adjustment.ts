@@ -7,13 +7,13 @@ import { isAccessDenied } from "@/lib/erp/auth-errors";
 import { assertWarehouse } from "@/lib/erp/warehouse-access";
 import type { JournalPreviewResult } from "@/lib/erp/journal";
 import {
-  countSheet,
   createStockAdjustment,
+  stockChoices,
   stockAdjustmentPreview,
   stockAdjustmentWarehouse,
   transitionStockAdjustment,
   updateStockAdjustment,
-  type CountSheet,
+  type StockChoices,
   type StockAdjustmentHeaderInput,
   type StockAdjustmentLineInput,
   type StockAdjustmentResult,
@@ -35,11 +35,11 @@ async function authorize(code: string, warehouses: (number | null)[]): Promise<{
   }
 }
 
-/** What the books hold in a warehouse now; whoever may write a count may read it. */
-export async function loadCountSheetAction(warehouseId: number, editing: boolean): Promise<{ ok: true; sheet: CountSheet } | Denial> {
+/** What a warehouse holds now (qty > 0); whoever may write an adjustment may read it. */
+export async function loadStockChoicesAction(warehouseId: number, editing: boolean): Promise<{ ok: true; choices: StockChoices } | Denial> {
   const g = await authorize(editing ? "STOCK_ADJUSTMENT_EDIT" : "STOCK_ADJUSTMENT_CREATE", [warehouseId]);
   if (!g.ok) return g;
-  return { ok: true, sheet: await countSheet(warehouseId) };
+  return { ok: true, choices: await stockChoices(warehouseId) };
 }
 
 export async function createStockAdjustmentAction(header: StockAdjustmentHeaderInput, lines: StockAdjustmentLineInput[]): Promise<StockAdjustmentResult> {
@@ -59,7 +59,7 @@ export async function updateStockAdjustmentAction(id: number, header: StockAdjus
 }
 
 export async function previewStockAdjustmentAction(id: number): Promise<JournalPreviewResult> {
-  const g = await authorize("STOCK_ADJUSTMENT_APPROVE", [await stockAdjustmentWarehouse(id)]);
+  const g = await authorize("STOCK_ADJUSTMENT_POST", [await stockAdjustmentWarehouse(id)]);
   if (!g.ok) return g;
   return stockAdjustmentPreview(id, g.actor.user.id);
 }

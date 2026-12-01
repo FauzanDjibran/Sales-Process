@@ -3313,19 +3313,20 @@ enum StockTransferStatus {
   Cancelled
 }
 
-// Stock Adjustment (P318): a count of one warehouse; approving posts the differences,
-// Persediaan against Selisih Persediaan. SA/YYYY/MM/NNNN
+// Stock Adjustment (P318, P357): stock a warehouse holds (qty > 0) corrected to a new quantity,
+// Draft → Posting with no approval, the difference at the moving average, Persediaan against
+// Selisih Persediaan; never a typed value. SA/YYYY/MM/NNNN
 table log_stock_adjustment {
   id                          int [pk, increment, not null]
   adjustment_no               varchar [not null, unique]
   adjustment_date             date [not null]
-  status                      enum('Draft', 'Submitted', 'Posted', 'Rejected', 'Cancelled') [not null, default: 'Draft']
+  status                      enum('Draft', 'Posted', 'Cancelled') [not null, default: 'Draft']
   warehouse_id                int [not null, ref : > ref_warehouse.id]
-  note                        varchar
+  note                        varchar // the reason, required by the module
   base_short_amount           decimal(18,2) [not null, default: 0] // Σ that left, at Posting
   base_over_amount            decimal(18,2) [not null, default: 0] // Σ that came in
   journal_id                  int // acc_journal.id, no FK
-  status_reason               varchar // why rejected or cancelled
+  status_reason               varchar // why cancelled
   created_by                  int [not null]
   updated_by                  int
   created_at                  timestamptz [not null, default: `now()`]
@@ -3346,9 +3347,8 @@ table log_stock_adjustment_line {
   tracking_no                 varchar [not null]
   location_id                 int // ref_warehouse_location.id, no FK
   stock_status_id             int [not null] // sys_stock_status.id, no FK
-  book_qty                    decimal(18,6) [not null] // when counted; CHECK >= 0
-  counted_qty                 decimal(18,6) // null until counted; CHECK >= 0
-  base_typed_amount           decimal(18,2) // for an excess with the pool empty
+  book_qty                    decimal(18,6) [not null] // Qty Lama, the bucket when picked (> 0); CHECK >= 0
+  counted_qty                 decimal(18,6) // Qty Baru, null until typed; CHECK >= 0
   base_cost_amount            decimal(18,2) [not null, default: 0] // moved, signed, at Posting
   note                        varchar
 

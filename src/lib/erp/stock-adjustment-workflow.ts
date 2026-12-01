@@ -1,14 +1,12 @@
 /**
  * The Stock Adjustment's lifecycle, written once and read by both sides (P318,
- * `Goods-Movement-Plan.md` §3.4).
+ * P357: a direct correction, no approval).
  *
- *   Draft ──submit──> Submitted ──approve──> Posted
- *     │                  └──reject──> Rejected
+ *   Draft ──post──> Posted
  *     └──cancel──> Cancelled
  *
- * Approving posts: what was counted is checked against the books again and the
- * differences move at once, so nothing can slip in between. Tolak and Batalkan
- * ask for a reason and are final.
+ * Posting checks every line against the stock balance again and moves the
+ * differences at the moving average. Batalkan asks for a reason and is final.
  *
  * Client-safe on purpose — no `server-only`, no database import.
  */
@@ -16,9 +14,9 @@ import type { IconName } from "@/components/icon";
 import type { ActionTone } from "./header-actions";
 import type { PermissionCode } from "./permissions";
 
-export type StockAdjustmentStatus = "Draft" | "Submitted" | "Posted" | "Rejected" | "Cancelled";
-export type StockAdjustmentAction = "submit" | "approve" | "reject" | "cancel";
-export const STOCK_ADJUSTMENT_ACTIONS: StockAdjustmentAction[] = ["cancel", "reject", "submit", "approve"];
+export type StockAdjustmentStatus = "Draft" | "Posted" | "Cancelled";
+export type StockAdjustmentAction = "post" | "cancel";
+export const STOCK_ADJUSTMENT_ACTIONS: StockAdjustmentAction[] = ["cancel", "post"];
 
 export type StockAdjustmentTransition = {
   label: string;
@@ -36,42 +34,17 @@ export type StockAdjustmentTransition = {
 };
 
 export const STOCK_ADJUSTMENT_TRANSITIONS: Record<StockAdjustmentAction, StockAdjustmentTransition> = {
-  submit: {
-    label: "Ajukan",
-    permission: "STOCK_ADJUSTMENT_SUBMIT",
+  post: {
+    label: "Posting",
+    permission: "STOCK_ADJUSTMENT_POST",
     from: ["Draft"],
-    to: "Submitted",
-    icon: "send",
-    tone: "primary",
-    title: "Ajukan Stock Adjustment",
-    body: "Hitungan dikirim untuk disetujui dan tidak dapat diubah lagi. Stok dan journal belum bergerak.",
-    confirmLabel: "Ya, Ajukan",
-    done: "Stock Adjustment diajukan",
-  },
-  approve: {
-    label: "Setujui & Posting",
-    permission: "STOCK_ADJUSTMENT_APPROVE",
-    from: ["Submitted"],
     to: "Posted",
     icon: "check",
     tone: "primary",
-    title: "Setujui Stock Adjustment",
-    body: "Selisih hitungan masuk atau keluar stok pada Tanggal, dengan journal di bawah ini. Stock Adjustment yang sudah diposting tidak dapat diubah atau dibatalkan.",
-    confirmLabel: "Ya, Setujui",
+    title: "Posting Stock Adjustment",
+    body: "Stok setiap baris menjadi Qty Baru pada Tanggal, selisihnya dinilai pada harga rata-rata, dengan journal di bawah ini. Stock Adjustment yang sudah diposting tidak dapat diubah atau dibatalkan.",
+    confirmLabel: "Ya, Posting",
     done: "Stock Adjustment diposting",
-  },
-  reject: {
-    label: "Tolak",
-    permission: "STOCK_ADJUSTMENT_APPROVE",
-    from: ["Submitted"],
-    to: "Rejected",
-    icon: "block",
-    tone: "danger",
-    title: "Tolak Stock Adjustment",
-    body: "Hitungan ditolak dan tidak dapat dipakai lagi. Stok tidak bergerak. Status ini final.",
-    confirmLabel: "Ya, Tolak",
-    reason: "Mengapa hitungan ini ditolak…",
-    done: "Stock Adjustment ditolak",
   },
   cancel: {
     label: "Batalkan",
@@ -90,17 +63,14 @@ export const STOCK_ADJUSTMENT_TRANSITIONS: Record<StockAdjustmentAction, StockAd
 
 export const stockAdjustmentIsEditable = (s: StockAdjustmentStatus) => s === "Draft";
 
-export type StockAdjustmentAbilities = { create: boolean; edit: boolean; submit: boolean; approve: boolean; reject: boolean; cancel: boolean };
+export type StockAdjustmentAbilities = { create: boolean; edit: boolean; post: boolean; cancel: boolean };
 
 export function stockAdjustmentAbilities(permissions: Iterable<string>): StockAdjustmentAbilities {
   const held = permissions instanceof Set ? permissions : new Set(permissions);
-  const approve = held.has("STOCK_ADJUSTMENT_APPROVE");
   return {
     create: held.has("STOCK_ADJUSTMENT_CREATE"),
     edit: held.has("STOCK_ADJUSTMENT_EDIT"),
-    submit: held.has("STOCK_ADJUSTMENT_SUBMIT"),
-    approve,
-    reject: approve,
+    post: held.has("STOCK_ADJUSTMENT_POST"),
     cancel: held.has("STOCK_ADJUSTMENT_CANCEL"),
   };
 }
@@ -111,16 +81,12 @@ export function availableStockAdjustmentActions(status: StockAdjustmentStatus, c
 
 export const STOCK_ADJUSTMENT_STATUS_TEXT: Record<StockAdjustmentStatus, string> = {
   Draft: "Draft",
-  Submitted: "Diajukan",
   Posted: "Diposting",
-  Rejected: "Ditolak",
   Cancelled: "Dibatalkan",
 };
 
 export const STOCK_ADJUSTMENT_STATUS_BADGE: Record<StockAdjustmentStatus, string> = {
   Draft: "s-warn",
-  Submitted: "s-info",
   Posted: "s-ok",
-  Rejected: "s-bad",
   Cancelled: "s-mute",
 };

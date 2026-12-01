@@ -8,5 +8,5 @@ export const dynamic = "force-dynamic";
 
 export default async function Page() {
   const actor = await requirePermission("STOCK_ADJUSTMENT_CREATE", "/inventory/stock-adjustment/new");
-  return <StockAdjustmentForm mode="new" doc={null} sheet={null} options={await stockAdjustmentOptions(await warehouseIdsOf(actor))} can={stockAdjustmentAbilities(actor.permissions)} />;
+  return <StockAdjustmentForm mode="new" doc={null} options={await stockAdjustmentOptions(await warehouseIdsOf(actor))} can={stockAdjustmentAbilities(actor.permissions)} />;
 }

@@ -298,10 +298,12 @@ const STOCK_ISSUE_EVENTS: Record<string, AuditEventLabel> = {
 const STOCK_ADJUSTMENT_EVENTS: Record<string, AuditEventLabel> = {
   ...COMMON,
   create: { label: "Stock Adjustment dibuat", icon: "scale", tone: "neutral" },
-  submit: fromTransition(STOCK_ADJUSTMENT_TRANSITIONS.submit, "Diajukan"),
-  approve: fromTransition(STOCK_ADJUSTMENT_TRANSITIONS.approve, "Disetujui — selisih diposting"),
-  reject: fromTransition(STOCK_ADJUSTMENT_TRANSITIONS.reject, "Ditolak"),
+  post: fromTransition(STOCK_ADJUSTMENT_TRANSITIONS.post, "Diposting"),
   cancel: fromTransition(STOCK_ADJUSTMENT_TRANSITIONS.cancel, "Dibatalkan"),
+  // Steps of the approval removed by P357, kept so earlier history still reads.
+  submit: { label: "Diajukan", icon: "send", tone: "primary" },
+  approve: { label: "Disetujui — selisih diposting", icon: "check", tone: "primary" },
+  reject: { label: "Ditolak", icon: "block", tone: "danger" },
 };
 
 const STOCK_REVALUATION_EVENTS: Record<string, AuditEventLabel> = {

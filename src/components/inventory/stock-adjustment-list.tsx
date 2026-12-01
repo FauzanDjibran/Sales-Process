@@ -13,16 +13,16 @@ import {
   type StockAdjustmentStatus,
 } from "@/lib/erp/stock-adjustment-workflow";
 
-const STATUSES: StockAdjustmentStatus[] = ["Draft", "Submitted", "Posted", "Rejected", "Cancelled"];
+const STATUSES: StockAdjustmentStatus[] = ["Draft", "Posted", "Cancelled"];
 
-/** The Stock Adjustment register (P318): each count and the net value it moved. */
+/** The Stock Adjustment register (P318, P357): each correction and the net value it moved. */
 export function StockAdjustmentList({ rows, can }: { rows: StockAdjustmentListRow[]; can: StockAdjustmentAbilities }) {
   return (
     <DocumentRegister
       module="Persediaan"
       icon="scale"
       title="Stock Adjustment"
-      sub="Hitungan fisik gudang Anda dan selisihnya terhadap buku."
+      sub="Koreksi qty stok gudang Anda, dinilai pada harga rata-rata."
       base="/inventory/stock-adjustment"
       newLabel="Buat Stock Adjustment"
       canCreate={can.create}
@@ -35,7 +35,7 @@ export function StockAdjustmentList({ rows, can }: { rows: StockAdjustmentListRo
         { key: "lines", label: "Baris", width: 54, num: true },
       ]}
       valueLabel="Selisih"
-      empty="Pilih gudang, muat saldonya, lalu isi jumlah fisik yang dihitung."
+      empty="Pilih gudang, pilih stoknya, lalu isi Qty Baru."
       rows={rows.map((r) => ({
         id: r.id,
         no: r.no,

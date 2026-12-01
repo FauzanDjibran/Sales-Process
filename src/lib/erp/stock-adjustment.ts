@@ -13,25 +13,24 @@ import { fallbackAccounts, isTransitWarehouse, notTransitWarehouse, TRANSIT_WARE
 import { STOCK_ADJUSTMENT_TRANSITIONS, stockAdjustmentIsEditable, type StockAdjustmentAction, type StockAdjustmentStatus } from "./stock-adjustment-workflow";
 
 /**
- * The Stock Adjustment (P318, `Goods-Movement-Plan.md` §3.4): a count of one
- * warehouse, and what it found missing or extra. Its tables are
- * `log_stock_adjustment` and `log_stock_adjustment_line`, and nothing else names
- * them. A line is one bucket — item, No. Lot, location, status — with what the
- * books held when it was counted and what is really there; a lot found where the
- * books hold none is added by its number, which must be one of that item's.
+ * The Stock Adjustment (P318, P357, `Stock-Adjustment-Plan.md`): a direct
+ * correction of stock that exists. Its tables are `log_stock_adjustment` and
+ * `log_stock_adjustment_line`, and nothing else names them. A line is one
+ * bucket of the stock balance still holding something (qty > 0) — item, No. Lot,
+ * location, status — with its old quantity and the new one typed. **It never
+ * brings stock out of nothing**: a lot the warehouse does not hold is a receipt
+ * (Stock Receipt › Penerimaan Lain-lain), and the value is never typed.
  *
- * **A count is only good against the balance it was made of**: a bucket that has
- * changed since refuses its line, at Simpan, at Ajukan and at Posting, and is
- * counted again.
+ * **A line is only good against the balance it was picked from**: a bucket that
+ * has changed since, or emptied, refuses its line at Simpan and at Posting.
  *
- * **Posting** (the approval), in one transaction: the items' pools are locked,
- * then every shortage leaves at the moving average (`issueStock`) before any
- * excess comes in, so the order never decides the value. An excess takes
- * round(V × q ÷ Q) of its pool (KB stock-books rule 7); with the pool empty the
- * value typed on the line. One journal per item, **Dr Selisih Persediaan / Cr
- * Persediaan** for a shortage and the reverse for an excess (Persediaan is the
- * Kategori Item's, else Account Mapping's). A count that found nothing posts
- * nothing.
+ * **Posting**, in one transaction, Draft → Posted with no approval: the items'
+ * pools are locked, then every shortage leaves at the moving average
+ * (`issueStock`) before any excess comes in at round(V × q ÷ Q) (KB stock-books
+ * rule 7), so the order never decides the value and the average never moves.
+ * One journal per item, **Dr Selisih Persediaan / Cr Persediaan** for a shortage
+ * and the reverse for an excess (Persediaan the Kategori Item's, else Account
+ * Mapping's). A document whose lines all stay as they were posts no journal.
  *
  * shortcut: the Gudang Transit is refused, because a shortage there must also
  * settle its Transfer Kirim (step 8b, with the transfer's own closing).
@@ -46,12 +45,10 @@ export type StockAdjustmentLineInput = {
   tracking_no: string;
   location_id: number | null;
   stock_status_id: number | null;
-  /** What the books held when it was counted. */
+  /** What the stock balance held when it was picked. */
   book_qty: number | string;
-  /** Empty while not counted yet. */
+  /** The new quantity; empty while not typed yet. */
   counted_qty: number | string;
-  /** Rupiah, for an excess of an item the company holds none of. */
-  value: number | string;
   note: string;
 };
 export type StockAdjustmentResult = { ok: true; id: number; no: string } | { ok: false; errors: Record<string, string> };
@@ -115,13 +112,13 @@ export async function stockAdjustmentOptions(mine: number[] | null, keep: number
   };
 }
 
-export type CountSheet = {
+export type StockChoices = {
   locations: { id: number; label: string; name: string }[];
   rows: { item_id: number; tracking_no: string; location_id: number | null; stock_status_id: number; book_qty: number }[];
 };
 
-/** What the books hold in a warehouse now, a row per bucket: the sheet that is counted. */
-export async function countSheet(warehouseId: number): Promise<CountSheet> {
+/** What a warehouse holds now, a row per bucket with qty > 0: what a line may be picked from. */
+export async function stockChoices(warehouseId: number): Promise<StockChoices> {
   const [buckets, locations] = await Promise.all([stockBuckets(warehouseId), warehouseLocationOptions([warehouseId])]);
   return {
     locations: (locations.get(warehouseId) ?? []).map((l) => ({ id: l.id, label: l.label, name: l.name })),
@@ -140,13 +137,12 @@ type CheckedLine = {
   stock_status_id: number;
   book_qty: number;
   counted_qty: number | null;
-  base_typed_amount: number | null;
   note: string | null;
 };
 
 type Checked = { data: { adjustment_date: Date; warehouse_id: number; note: string | null }; warehouseLabel: string; lines: CheckedLine[]; itemLabels: Map<number, string> };
 
-/** Every rule of a count; `complete` (Ajukan and Posting) also needs every line counted. */
+/** Every rule of a correction; `complete` (Posting) also needs every new quantity typed. */
 async function check(db: Db, header: StockAdjustmentHeaderInput, lines: StockAdjustmentLineInput[], complete: boolean): Promise<{ ok: true; c: Checked } | { ok: false; errors: Record<string, string> }> {
   const errors: Record<string, string> = {};
   const warehouseId = Number(header.warehouse_id) || null;
@@ -156,9 +152,10 @@ async function check(db: Db, header: StockAdjustmentHeaderInput, lines: StockAdj
   else if (!warehouse || warehouse.status !== "Active") errors.warehouse_id = "Gudang tidak ditemukan atau nonaktif.";
   const date = String(header.adjustment_date ?? "").trim();
   if (!DAY.test(date)) errors.adjustment_date = "Tanggal wajib diisi.";
+  if (!text(header.note)) errors.note = "Alasan penyesuaian wajib diisi.";
 
   const raw = Array.isArray(lines) ? lines : [];
-  if (!raw.length) errors._lines = "Muat saldo gudang atau tambahkan barang yang dihitung.";
+  if (!raw.length) errors._lines = "Pilih stok yang akan disesuaikan.";
   const itemIds = [...new Set(raw.flatMap((l) => (Number(l.item_id) ? [Number(l.item_id)] : [])))];
   const [tracked, items, trackings, statuses, places, buckets] = await Promise.all([
     lotTrackedItems(itemIds, db),
@@ -202,10 +199,14 @@ async function check(db: Db, header: StockAdjustmentHeaderInput, lines: StockAdj
     }
     seen.add(key);
     const book = held.get(key) ?? 0;
+    if (!book) {
+      errors[lineKey(i, "counted_qty")] = `Stok ${no} di tempat ini sudah habis. Keluarkan barisnya.`;
+      continue;
+    }
     const blank = String(l.counted_qty ?? "").trim() === "";
     const counted = blank ? null : parse(l.counted_qty);
     if (counted !== null && (!Number.isFinite(counted) || counted < 0)) {
-      errors[lineKey(i, "counted_qty")] = "Isi jumlah fisik, minimal 0.";
+      errors[lineKey(i, "counted_qty")] = "Isi Qty Baru, minimal 0.";
       continue;
     }
     if (counted !== null && Math.abs(counted * SCALE - micro(counted)) > 1e-3) {
@@ -213,19 +214,14 @@ async function check(db: Db, header: StockAdjustmentHeaderInput, lines: StockAdj
       continue;
     }
     if (counted === null && complete) {
-      errors[lineKey(i, "counted_qty")] = "Belum dihitung.";
+      errors[lineKey(i, "counted_qty")] = "Qty Baru belum diisi.";
       continue;
     }
-    if (counted !== null && micro(parse(l.book_qty)) !== micro(book)) {
-      errors[lineKey(i, "counted_qty")] = `Saldo buku ${no} berubah dari ${qtyText(parse(l.book_qty) || 0)} menjadi ${qtyText(book)}. Muat ulang saldo dan hitung lagi.`;
+    if (micro(parse(l.book_qty)) !== micro(book)) {
+      errors[lineKey(i, "counted_qty")] = `Stok ${no} berubah dari ${qtyText(parse(l.book_qty) || 0)} menjadi ${qtyText(book)}. Keluarkan barisnya lalu pilih ulang.`;
       continue;
     }
-    const typed = String(l.value ?? "").trim() === "" ? null : parse(l.value);
-    if (typed !== null && (!Number.isInteger(typed) || typed < 0)) {
-      errors[lineKey(i, "value")] = "Nilai harus rupiah utuh.";
-      continue;
-    }
-    out.push({ line_no: out.length + 1, item_id: itemId, tracking_id: lot.id, tracking_no: no, location_id: locationId, stock_status_id: statusId, book_qty: book, counted_qty: counted, base_typed_amount: typed, note: text(l.note) });
+    out.push({ line_no: out.length + 1, item_id: itemId, tracking_id: lot.id, tracking_no: no, location_id: locationId, stock_status_id: statusId, book_qty: book, counted_qty: counted, note: text(l.note) });
   }
   if (!errors._lines && Object.keys(errors).some((k) => k.startsWith("lines."))) errors._lines = "Ada baris yang perlu diperbaiki.";
   if (Object.keys(errors).length || !warehouse) return { ok: false, errors };
@@ -257,7 +253,7 @@ export async function createStockAdjustment(header: StockAdjustmentHeaderInput, 
 export async function updateStockAdjustment(id: number, header: StockAdjustmentHeaderInput, lines: StockAdjustmentLineInput[], actorId: number): Promise<StockAdjustmentResult> {
   const current = await prisma.logStockAdjustment.findUnique({ where: { id }, select: { status: true, adjustment_no: true } });
   if (!current) return { ok: false, errors: { _form: "Stock Adjustment tidak ditemukan." } };
-  if (!stockAdjustmentIsEditable(current.status as StockAdjustmentStatus)) return { ok: false, errors: { _form: "Stock Adjustment yang sudah diajukan tidak dapat diubah." } };
+  if (!stockAdjustmentIsEditable(current.status as StockAdjustmentStatus)) return { ok: false, errors: { _form: "Stock Adjustment yang sudah diposting atau dibatalkan tidak dapat diubah." } };
   return refusable(async () => {
     await prisma.$transaction(async (tx) => {
       const r = await check(tx, header, lines, false);
@@ -285,14 +281,13 @@ const asInput = (a: Stored): { header: StockAdjustmentHeaderInput; lines: StockA
     stock_status_id: l.stock_status_id,
     book_qty: l.book_qty.toNumber(),
     counted_qty: l.counted_qty === null ? "" : l.counted_qty.toNumber(),
-    value: l.base_typed_amount === null ? "" : l.base_typed_amount.toNumber(),
     note: l.note ?? "",
   })),
 });
 
-/** The journal the approval would write: the posting itself, rolled back (P103). */
+/** The journal Posting would write: the posting itself, rolled back (P103). */
 export async function stockAdjustmentPreview(id: number, actorId: number): Promise<JournalPreviewResult> {
-  const r = await transitionStockAdjustment(id, "approve", actorId, undefined, { dryRun: true });
+  const r = await transitionStockAdjustment(id, "post", actorId, undefined, { dryRun: true });
   return r.ok ? { ok: true, lines: await describeJournalLines(r.journal ?? []) } : r;
 }
 
@@ -321,12 +316,9 @@ export async function transitionStockAdjustment(
     return r.c;
   };
 
-  if (action !== "approve") {
+  if (action === "cancel") {
     return refusable(async () => {
-      await prisma.$transaction(async (tx) => {
-        if (action === "submit") await recheck(tx);
-        await claim(tx);
-      });
+      await prisma.$transaction(claim);
       return { ok: true as const };
     });
   }
@@ -363,8 +355,9 @@ export async function transitionStockAdjustment(
           value = -(await issueStock(tx, { ...place, lotId: l.tracking_id, baseQty: -diff })).cost;
         } else {
           const average = await increaseValue(tx, l.item_id, diff);
-          if (average === null && l.base_typed_amount === null) throw new Refused({ _form: `Stok ${c.itemLabels.get(l.item_id)} kosong, jadi belum punya harga pokok: isi nilai lebihnya di baris lot ${l.tracking_no}.` });
-          value = average ?? l.base_typed_amount!;
+          // The bucket held stock when checked and its pool is locked, so an average exists.
+          if (average === null) throw new Refused({ _form: `Stok ${c.itemLabels.get(l.item_id)} sudah habis: tidak ada harga rata-rata untuk lot ${l.tracking_no}.` });
+          value = average;
           await receiveStock(tx, { ...place, lotNo: l.tracking_no, expiry: null, baseQty: diff, value });
         }
         await tx.logStockAdjustmentLine.updateMany({ where: { stock_adjustment_id: id, line_no: l.line_no }, data: { base_cost_amount: value } });
@@ -475,7 +468,7 @@ export async function stockAdjustmentNumbersByIds(ids: number[]): Promise<Map<nu
 /** For the Lokasi Gudang master (P267): the counts open on a warehouse, and the locations any count names. */
 export async function stockAdjustmentLocationUse(warehouseId: number, locationIds: number[]): Promise<{ drafts: number; named: Set<number> }> {
   const [drafts, named] = await Promise.all([
-    prisma.logStockAdjustment.count({ where: { warehouse_id: warehouseId, status: { in: ["Draft", "Submitted"] } } }),
+    prisma.logStockAdjustment.count({ where: { warehouse_id: warehouseId, status: "Draft" } }),
     locationIds.length ? prisma.logStockAdjustmentLine.findMany({ where: { location_id: { in: locationIds } }, distinct: ["location_id"], select: { location_id: true } }) : [],
   ]);
   return { drafts, named: new Set(named.flatMap((r) => (r.location_id ? [r.location_id] : []))) };

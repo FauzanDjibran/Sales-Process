@@ -17,7 +17,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const options = await stockAdjustmentOptions(await warehouseIdsOf(actor), doc.warehouse.id);
   return (
     <>
-      <StockAdjustmentForm mode="view" doc={doc} sheet={null} options={options} can={stockAdjustmentAbilities(actor.permissions)} />
+      <StockAdjustmentForm mode="view" doc={doc} options={options} can={stockAdjustmentAbilities(actor.permissions)} />
       <RecordHistoryCard entityKey="log_stock_adjustment" rowId={doc.id} />
     </>
   );

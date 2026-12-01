@@ -13,11 +13,11 @@ import { FormTabs, tabHasError } from "@/components/ui/form-tabs";
 import { JournalReference } from "@/components/ui/journal-reference";
 import { MoneyInput } from "@/components/ui/money-input";
 import { SaveButtons, firstStep, withStep } from "@/components/ui/save-buttons";
-import { Select } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
 import { StockAdjustmentActions } from "@/components/inventory/stock-adjustment-actions";
-import { createStockAdjustmentAction, loadCountSheetAction, updateStockAdjustmentAction } from "@/app/actions/stock-adjustment";
-import type { CountSheet, StockAdjustmentHeaderInput, StockAdjustmentOptions, StockAdjustmentView } from "@/lib/erp/stock-adjustment";
+import { StockAdjustmentPicker, placeKey } from "@/components/inventory/stock-adjustment-picker";
+import { createStockAdjustmentAction, loadStockChoicesAction, updateStockAdjustmentAction } from "@/app/actions/stock-adjustment";
+import type { StockAdjustmentHeaderInput, StockAdjustmentOptions, StockAdjustmentView, StockChoices } from "@/lib/erp/stock-adjustment";
 import {
   STOCK_ADJUSTMENT_STATUS_BADGE,
   STOCK_ADJUSTMENT_STATUS_TEXT,
@@ -28,36 +28,36 @@ import {
 import { formatDate, formatNumber, todayIso } from "@/lib/format";
 
 /**
- * A Stock Adjustment in its three modes (P318). The user picks the warehouse and
- * loads what its books hold; each row then takes what is really there, the
- * difference beside it. A lot found where the books hold none is added by its
- * number. A Draft may be counted in part; Ajukan needs every row.
+ * A Stock Adjustment in its three modes (P318, P357). The user picks the
+ * warehouse, then the stock to correct from what it holds (qty > 0) in *Pilih
+ * Stok*; each line shows its old quantity and takes the new one. No value is
+ * typed: the difference is valued at the moving average when it posts.
  */
 
-type Line = { key: string; item_id: number | null; tracking_no: string; location_id: number | null; stock_status_id: number | null; book_qty: number; counted_qty: string; value: string; note: string; found: boolean };
+type Line = { key: string; item_id: number; tracking_no: string; location_id: number | null; stock_status_id: number; placeLabel: string | null; book_qty: number; counted_qty: string; note: string };
+type Choice = StockChoices["rows"][number];
 
 let seq = 0;
 const newKey = () => `a${Date.now().toString(36)}${seq++}`;
 const qtyText = (n: number) => formatNumber(n, n % 1 ? 4 : 0);
 const num = (v: string) => Number(v.replace(",", "."));
-const placeKey = (l: { tracking_no: string; location_id: number | null; stock_status_id: number | null }) => `${l.tracking_no}|${l.location_id ?? 0}|${l.stock_status_id}`;
 
-export function StockAdjustmentForm({ mode, doc, options, sheet, can }: { mode: "new" | "edit" | "view"; doc: StockAdjustmentView | null; options: StockAdjustmentOptions; sheet: CountSheet | null; can: StockAdjustmentAbilities }) {
+export function StockAdjustmentForm({ mode, doc, options, can }: { mode: "new" | "edit" | "view"; doc: StockAdjustmentView | null; options: StockAdjustmentOptions; can: StockAdjustmentAbilities }) {
   const router = useRouter();
   const toast = useToast();
   const editing = mode !== "view";
   const itemById = useMemo(() => new Map(options.items.map((i) => [i.id, i])), [options.items]);
+  const statusName = (id: number) => options.statuses.find((s) => s.id === id)?.name ?? "";
   const [header, setHeader] = useState<StockAdjustmentHeaderInput>(() => doc?.header ?? { adjustment_date: todayIso(), warehouse_id: options.warehouses.length === 1 ? options.warehouses[0].id : null, note: "" });
   const [lines, setLines] = useState<Line[]>(() =>
-    (doc?.lines ?? []).map((l) => ({ key: newKey(), item_id: l.item_id, tracking_no: l.tracking_no, location_id: l.location_id, stock_status_id: l.stock_status_id, book_qty: Number(l.book_qty), counted_qty: String(l.counted_qty), value: String(l.value), note: l.note, found: Number(l.book_qty) === 0 }))
+    (doc?.lines ?? []).map((l) => ({ key: newKey(), item_id: Number(l.item_id), tracking_no: l.tracking_no, location_id: l.location_id, stock_status_id: Number(l.stock_status_id), placeLabel: l.locationLabel, book_qty: Number(l.book_qty), counted_qty: String(l.counted_qty), note: l.note }))
   );
-  const [locations, setLocations] = useState(sheet?.locations ?? []);
+  const [picker, setPicker] = useState<{ choices: StockChoices } | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const status = doc?.status ?? "Draft";
   const posted = status === "Posted";
-  const tersedia = options.statuses[0]?.id ?? null;
 
   const touch = (...names: string[]) => {
     setDirty(true);
@@ -69,40 +69,48 @@ export function StockAdjustmentForm({ mode, doc, options, sheet, can }: { mode: 
   };
   const setLine = (key: string, patch: Partial<Line>) => {
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
-    touch("_lines", ...["item_id", "tracking_no", "location_id", "stock_status_id", "counted_qty", "value"].map((f) => `lines.${key}.${f}`));
+    touch("_lines", `lines.${key}.counted_qty`, `lines.${key}.tracking_no`);
   };
 
-  /** Brings the books in: new buckets are added, and a row whose balance changed is counted again. */
-  async function load(warehouseId: number | null) {
-    if (!warehouseId) return;
+  async function openPicker() {
+    if (!header.warehouse_id) return;
     setBusy(true);
-    const r = await loadCountSheetAction(warehouseId, mode === "edit");
+    const r = await loadStockChoicesAction(header.warehouse_id, mode === "edit");
     setBusy(false);
     if (!r.ok) return toast("Tidak dapat dimuat", r.errors._form, "err");
-    setLocations(r.sheet.locations);
-    let changed = 0;
+    setPicker({ choices: r.choices });
+  }
+
+  /** The ticked stock becomes the lines: one already on the page keeps what was typed, an unticked one leaves. */
+  function applyPicked(picked: Choice[], locations: StockChoices["locations"]) {
     setLines((ls) => {
-      const held = new Map(r.sheet.rows.map((x) => [placeKey(x), x]));
-      const kept = ls.map((l) => {
-        const now = held.get(placeKey(l))?.book_qty ?? 0;
-        if (now === l.book_qty) return l;
-        changed += 1;
-        return { ...l, book_qty: now, counted_qty: "", found: now === 0 };
+      const kept = new Map(ls.map((l) => [placeKey(l), l]));
+      return picked.map((c) => {
+        const old = kept.get(placeKey(c));
+        if (old && old.book_qty === c.book_qty) return old;
+        return {
+          key: newKey(),
+          item_id: c.item_id,
+          tracking_no: c.tracking_no,
+          location_id: c.location_id,
+          stock_status_id: c.stock_status_id,
+          placeLabel: locations.find((x) => x.id === c.location_id)?.label ?? null,
+          book_qty: c.book_qty,
+          counted_qty: "",
+          note: "",
+        };
       });
-      const known = new Set(ls.map(placeKey));
-      const fresh = r.sheet.rows.filter((x) => !known.has(placeKey(x))).map((x) => ({ key: newKey(), ...x, counted_qty: "", value: "", note: "", found: false }));
-      return [...kept, ...fresh];
     });
     touch("_lines");
     setErrors({});
-    toast("Saldo dimuat", changed ? `${changed} baris berubah dan perlu dihitung lagi` : `${r.sheet.rows.length} lot di buku`, "ok");
+    setPicker(null);
   }
 
   const next = firstStep(availableStockAdjustmentActions("Draft", can), STOCK_ADJUSTMENT_TRANSITIONS);
 
   async function onSave(step?: string) {
     setBusy(true);
-    const payload = lines.map(({ item_id, tracking_no, location_id, stock_status_id, book_qty, counted_qty, value, note }) => ({ item_id, tracking_no, location_id, stock_status_id, book_qty, counted_qty, value, note }));
+    const payload = lines.map(({ item_id, tracking_no, location_id, stock_status_id, book_qty, counted_qty, note }) => ({ item_id, tracking_no, location_id, stock_status_id, book_qty, counted_qty, note }));
     const result = mode === "edit" ? await updateStockAdjustmentAction(doc!.id, header, payload) : await createStockAdjustmentAction(header, payload);
     setBusy(false);
     if (!result.ok) {
@@ -122,16 +130,16 @@ export function StockAdjustmentForm({ mode, doc, options, sheet, can }: { mode: 
 
   const ro = (node: React.ReactNode) => <div className="ro">{node}</div>;
   const warehouse = doc?.warehouse ?? options.warehouses.find((w) => w.id === header.warehouse_id);
-  const counted = lines.filter((l) => l.counted_qty.trim() !== "");
-  const differing = counted.filter((l) => num(l.counted_qty) !== l.book_qty);
-  const errOf = (l: Line) => ["item_id", "tracking_no", "location_id", "stock_status_id", "counted_qty", "value"].map((f) => errors[`lines.${l.key}.${f}`]).find(Boolean);
+  const typed = lines.filter((l) => l.counted_qty.trim() !== "");
+  const differing = typed.filter((l) => num(l.counted_qty) !== l.book_qty);
+  const errOf = (l: Line) => ["item_id", "tracking_no", "location_id", "stock_status_id", "counted_qty"].map((f) => errors[`lines.${l.key}.${f}`]).find(Boolean);
 
   const headerCard = (
     <div className="card">
       <FormBody>
-        <FormSection title="Hitungan">
+        <FormSection title="Penyesuaian">
           <FormRow>
-            <Field label="Gudang" span={4} required={editing} locked={editing && lines.length > 0} help={editing ? "satu gudang per hitungan" : undefined} error={errors.warehouse_id}>
+            <Field label="Gudang" span={4} required={editing} locked={editing && lines.length > 0} help={editing ? "satu gudang per dokumen" : undefined} error={errors.warehouse_id}>
               {editing && !lines.length ? (
                 <Combobox
                   value={header.warehouse_id}
@@ -169,22 +177,20 @@ export function StockAdjustmentForm({ mode, doc, options, sheet, can }: { mode: 
                 ro(formatDate(header.adjustment_date))
               )}
             </Field>
-            <Field label="Catatan" span={12}>
+            <Field label="Alasan" span={12} required={editing} error={errors.note}>
               {editing ? (
                 <textarea
-                  className="ta"
+                  className={`ta${errors.note ? " bad" : ""}`}
                   rows={2}
                   value={header.note}
-                  placeholder="Catatan hitungan…"
+                  placeholder="Mengapa qty stok disesuaikan…"
                   onChange={(e) => {
                     setHeader((h) => ({ ...h, note: e.target.value }));
-                    touch();
+                    touch("note");
                   }}
                 />
-              ) : header.note ? (
-                <div className="ro multi">{header.note}</div>
               ) : (
-                <div className="ro multi nil opt">tidak diisi</div>
+                <div className="ro multi">{header.note || "—"}</div>
               )}
             </Field>
           </FormRow>
@@ -195,7 +201,7 @@ export function StockAdjustmentForm({ mode, doc, options, sheet, can }: { mode: 
             <b>{STOCK_ADJUSTMENT_STATUS_TEXT[status]}:</b> {doc.reason}
           </p>
         )}
-        {editing && <p className="fnote">Hitungan berlaku terhadap saldo buku saat dimuat. Lot yang bergerak sesudahnya harus dihitung lagi.</p>}
+        {editing && <p className="fnote">Selisih dinilai pada harga rata-rata barang saat diposting. Stok yang berubah sesudah dipilih harus dipilih ulang. Barang tanpa saldo di gudang ini dicatat lewat Stock Receipt › Penerimaan Lain-lain.</p>}
       </FormBody>
     </div>
   );
@@ -207,28 +213,15 @@ export function StockAdjustmentForm({ mode, doc, options, sheet, can }: { mode: 
           <Icon name="scale" size={15} />
         </span>
         <div className="ct">
-          <h3>Lot Dihitung</h3>
+          <h3>Stok Disesuaikan</h3>
           <p>
-            {counted.length} dari {lines.length} baris dihitung · {differing.length} berselisih
+            {typed.length} dari {lines.length} baris terisi · {differing.length} berselisih
           </p>
         </div>
         {editing && header.warehouse_id && (
-          <>
-            <button className="btn sm" disabled={busy} onClick={() => load(header.warehouse_id)}>
-              <Icon name="layers" size={14} /> {lines.length ? "Muat Ulang Saldo" : "Muat Saldo"}
-            </button>
-            <button
-              className="btn sm"
-              disabled={busy}
-              title="Lot yang ditemukan tanpa saldo di buku"
-              onClick={() => {
-                setLines((ls) => [...ls, { key: newKey(), item_id: null, tracking_no: "", location_id: null, stock_status_id: tersedia, book_qty: 0, counted_qty: "", value: "", note: "", found: true }]);
-                touch("_lines");
-              }}
-            >
-              <Icon name="plus" size={14} /> Lot Ditemukan
-            </button>
-          </>
+          <button className="btn sm" disabled={busy} onClick={openPicker}>
+            <Icon name="layers" size={14} /> Pilih Stok
+          </button>
         )}
       </div>
       {errors._lines && (
@@ -241,65 +234,55 @@ export function StockAdjustmentForm({ mode, doc, options, sheet, can }: { mode: 
       )}
       {lines.length ? (
         <div className="tw">
-          <table className="grid ltab" style={{ minWidth: 1080 }}>
+          <table className="grid ltab" style={{ minWidth: 980 }}>
             <thead>
               <tr>
                 <th style={{ width: 40 }}>No</th>
                 <th>Barang</th>
-                <th style={{ width: 190 }}>Lot</th>
-                <th style={{ width: 190 }}>Tempat</th>
-                <th className="num" style={{ width: 110 }}>Buku</th>
-                <th className="num" style={{ width: 130 }}>Fisik</th>
-                <th className="num" style={{ width: 110 }}>Selisih</th>
-                <th className="num" style={{ width: 140 }}>{posted ? "Nilai" : "Nilai Lebih"}</th>
+                <th style={{ width: 170 }}>Lot</th>
+                <th style={{ width: 170 }}>Tempat</th>
+                <th className="num" style={{ width: 120 }}>
+                  Qty Lama
+                </th>
+                <th className="num" style={{ width: 140 }}>
+                  Qty Baru
+                </th>
+                <th className="num" style={{ width: 110 }}>
+                  Selisih
+                </th>
+                {posted && (
+                  <th className="num" style={{ width: 140 }}>
+                    Nilai
+                  </th>
+                )}
                 {editing && <th style={{ width: 40 }} />}
               </tr>
             </thead>
             <tbody>
               {lines.map((l, i) => {
-                const item = l.item_id ? itemById.get(l.item_id) : undefined;
+                const item = itemById.get(l.item_id);
                 const diff = l.counted_qty.trim() === "" ? null : Math.round((num(l.counted_qty) - l.book_qty) * 1_000_000) / 1_000_000;
                 const err = errOf(l);
-                const place = [locations.find((x) => x.id === l.location_id)?.label ?? (editing ? null : doc?.lines[i]?.locationLabel), options.statuses.find((s) => s.id === l.stock_status_id)?.name].filter(Boolean).join(" · ");
                 return (
                   <tr key={l.key} className={err ? "overrow" : undefined}>
                     <td className="no">{i + 1}</td>
                     <td>
-                      {editing && l.found ? (
-                        <Combobox size="sm" value={l.item_id} options={options.items} placeholder="Pilih Barang…" onChange={(v) => setLine(l.key, { item_id: v })} />
-                      ) : (
-                        <span className="idc">
-                          <span className="lab">{item?.label}</span>
-                          <span className="nm">{item?.name}</span>
-                        </span>
-                      )}
+                      <span className="idc">
+                        <span className="lab">{item?.label}</span>
+                        <span className="nm">{item?.name}</span>
+                      </span>
                       {err && <span className="overtag">{err}</span>}
                     </td>
                     <td>
-                      {editing && l.found ? (
-                        <input className="inp sm mono" value={l.tracking_no} placeholder="Nomor lot" aria-label="Nomor lot" onChange={(e) => setLine(l.key, { tracking_no: e.target.value.toUpperCase() })} />
-                      ) : (
-                        <span className="mono">{l.tracking_no}</span>
-                      )}
+                      <span className="mono">{l.tracking_no}</span>
                     </td>
-                    <td>
-                      {editing && l.found ? (
-                        <span className="dstack" style={{ gap: 4 }}>
-                          {locations.length > 0 && (
-                            <Select size="sm" ariaLabel="Lokasi" value={String(l.location_id ?? "")} options={locations.map((x) => ({ value: String(x.id), label: `${x.label} · ${x.name}` }))} placeholder="Pilih lokasi…" onChange={(v) => setLine(l.key, { location_id: Number(v) || null })} />
-                          )}
-                          <Select size="sm" ariaLabel="Status stok" value={String(l.stock_status_id ?? "")} options={options.statuses.map((s) => ({ value: String(s.id), label: s.name }))} placeholder="Pilih status…" onChange={(v) => setLine(l.key, { stock_status_id: Number(v) || null })} />
-                        </span>
-                      ) : (
-                        place
-                      )}
-                    </td>
+                    <td>{[l.placeLabel, statusName(l.stock_status_id)].filter(Boolean).join(" · ")}</td>
                     <td className="num">
                       {qtyText(l.book_qty)} {item?.uomLabel}
                     </td>
                     <td className="num">
                       {editing ? (
-                        <MoneyInput size="sm" decimals={4} value={l.counted_qty} ariaLabel={`Fisik ${l.tracking_no}`} onChange={(v) => setLine(l.key, { counted_qty: v })} />
+                        <MoneyInput size="sm" decimals={4} value={l.counted_qty} ariaLabel={`Qty Baru ${l.tracking_no}`} onChange={(v) => setLine(l.key, { counted_qty: v })} />
                       ) : l.counted_qty.trim() === "" ? (
                         <span className="dash">—</span>
                       ) : (
@@ -307,21 +290,11 @@ export function StockAdjustmentForm({ mode, doc, options, sheet, can }: { mode: 
                       )}
                     </td>
                     <td className="num">{diff === null ? <span className="dash">—</span> : diff === 0 ? "0" : <span className={diff < 0 ? "overtag" : "fulltag"}>{diff > 0 ? "+" : "−"}{qtyText(Math.abs(diff))}</span>}</td>
-                    <td className="num">
-                      {posted ? (
+                    {posted && (
+                      <td className="num">
                         <Amount value={doc?.lines[i]?.valueAmount ?? 0} ledger />
-                      ) : diff !== null && diff > 0 ? (
-                        editing ? (
-                          <MoneyInput size="sm" decimals={0} value={l.value} placeholder="rata-rata" ariaLabel={`Nilai lebih ${l.tracking_no}`} onChange={(v) => setLine(l.key, { value: v })} />
-                        ) : l.value ? (
-                          <Amount value={Number(l.value)} />
-                        ) : (
-                          <span className="mut">rata-rata</span>
-                        )
-                      ) : (
-                        <span className="dash">—</span>
-                      )}
-                    </td>
+                      </td>
+                    )}
                     {editing && (
                       <td>
                         <button
@@ -356,11 +329,10 @@ export function StockAdjustmentForm({ mode, doc, options, sheet, can }: { mode: 
         </div>
       ) : (
         <div className="empty sm">
-          <h4>Belum ada lot</h4>
-          <p>{header.warehouse_id ? "Muat Saldo membawa semua lot yang ada di buku gudang ini." : "Pilih Gudang dulu…"}</p>
+          <h4>Belum ada stok dipilih</h4>
+          <p>{header.warehouse_id ? "Pilih Stok menampilkan stok yang ada di gudang ini." : "Pilih Gudang dulu…"}</p>
         </div>
       )}
-      {editing && lines.length > 0 && <p className="fnote">Nilai Lebih hanya dipakai bila barang itu tidak punya stok sama sekali; selain itu selisih lebih memakai harga pokok rata-rata.</p>}
     </div>
   );
 
@@ -389,9 +361,19 @@ export function StockAdjustmentForm({ mode, doc, options, sheet, can }: { mode: 
       <div className="fgrid solo">
         <div>
           {headerCard}
-          <FormTabs tabs={[{ key: "lines", label: "Lot Dihitung", icon: "scale", count: lines.length, bad: tabHasError(errors, "_lines", "lines.", "line."), content: linesCard }]} />
+          <FormTabs tabs={[{ key: "lines", label: "Stok Disesuaikan", icon: "scale", count: lines.length, bad: tabHasError(errors, "_lines", "lines.", "line."), content: linesCard }]} />
         </div>
       </div>
+      {picker && (
+        <StockAdjustmentPicker
+          choices={picker.choices}
+          current={new Set(lines.map(placeKey))}
+          itemById={itemById}
+          statusName={statusName}
+          onApply={(picked) => applyPicked(picked, picker.choices.locations)}
+          onClose={() => setPicker(null)}
+        />
+      )}
     </>
   );
 }

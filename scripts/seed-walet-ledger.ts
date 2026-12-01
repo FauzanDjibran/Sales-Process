@@ -355,18 +355,17 @@ function plan() {
     );
     ok(await transitionTransferReceipt(r.id, "post", actor), "Posting Transfer Terima");
   });
-  on(24, "Hitung fisik Gudang Bahan Penolong", async () => {
+  on(24, "Koreksi stok Gudang Bahan Penolong", async () => {
     const gbp = await warehouse("GBP");
     const rows = await Promise.all(
       ([["BOX", "WL-BOX", -3], ["KTG", "WL-KTG", 6]] as const).map(async ([label, no, diff]) => {
         const b = await prisma.logStockBalance.findFirstOrThrow({ where: { warehouse_id: gbp, tracking: { tracking_no: no } } });
         const held = b.qty_balance.toNumber();
-        return { item_id: (await item(label)).id, tracking_no: no, location_id: null, stock_status_id: b.stock_status_id, book_qty: held, counted_qty: held + diff, value: "", note: "Hitung fisik" };
+        return { item_id: (await item(label)).id, tracking_no: no, location_id: null, stock_status_id: b.stock_status_id, book_qty: held, counted_qty: held + diff, note: "Hitung fisik" };
       })
     );
     const a = ok(await createStockAdjustment({ adjustment_date: day(), warehouse_id: gbp, note: "Opname bulanan" }, rows, actor), "Stock Adjustment");
-    ok(await transitionStockAdjustment(a.id, "submit", actor), "Ajukan adjustment");
-    ok(await transitionStockAdjustment(a.id, "approve", actor), "Setujui adjustment");
+    ok(await transitionStockAdjustment(a.id, "post", actor), "Posting adjustment");
   });
 
   // ---- produksi A: sampai kotak

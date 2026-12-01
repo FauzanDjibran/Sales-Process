@@ -415,7 +415,7 @@ export const MODULES: NavModule[] = [
             slug: "stock-adjustment",
             name: "Stock Adjustment",
             icon: "scale",
-            desc: "Hitungan fisik satu gudang dan selisihnya terhadap buku, dengan persetujuan.",
+            desc: "Koreksi qty stok yang ada di satu gudang, dinilai pada harga rata-rata.",
             permission: "STOCK_ADJUSTMENT_VIEW",
           },
           {

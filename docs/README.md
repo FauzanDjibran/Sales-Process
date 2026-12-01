@@ -48,6 +48,7 @@ Dua draf yang belum di-commit juga sudah dipindah dan belum didaftar: `penjualan
 | --- | --- |
 | [Goods-Movement-Plan.md](persediaan/Goods-Movement-Plan.md) | Stock Issue, Stock Receipt, Stock Adjustment |
 | [Stock-Issue-Receipt-Plan.md](persediaan/Stock-Issue-Receipt-Plan.md) | Stock Issue dan Stock Receipt bertujuan banyak, Buat Stock Receipt (P339, dibangun P340) |
+| [Stock-Adjustment-Plan.md](persediaan/Stock-Adjustment-Plan.md) | Stock Adjustment sebagai koreksi kuantitas langsung, nilai hanya rata-rata (P357) |
 | [Stock-Transfer-Plan.md](persediaan/Stock-Transfer-Plan.md) | Transfer antar gudang |
 | [Warehouse-Location-Plan.md](persediaan/Warehouse-Location-Plan.md) | Lokasi gudang |
 | [Stock-Reports-Plan.md](persediaan/Stock-Reports-Plan.md) | Kartu Stok dan Saldo Stok |
@@ -60,6 +61,7 @@ Dua draf yang belum di-commit juga sudah dipindah dan belum didaftar: `penjualan
 | --- | --- |
 | [Cash-Bank-Transfer-Plan.md](keuangan/Cash-Bank-Transfer-Plan.md) | Transfer Kas & Bank |
 | [Multi-Currency-Plan.md](keuangan/Multi-Currency-Plan.md) | Dokumen mata uang asing |
+| [Multi-Currency-KMK-Plan.md](keuangan/Multi-Currency-KMK-Plan.md) | Kurs KMK per dokumen (Receipt Note, Invoice, Pembayaran), analisa |
 | [One-Doc-One-Item-Plan.md](keuangan/One-Doc-One-Item-Plan.md) | Satu dokumen satu item AR/AP |
 
 ## Produksi
