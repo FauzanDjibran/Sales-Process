@@ -98,7 +98,7 @@ async function workAt(label: string) {
       const done = await closeKerja(working.map((b) => b.id), "finish", today, w.actor);
       assert.ok(done.ok, `${label} selesai kerja: ${JSON.stringify(done)}`);
     } else if (step.process === "JobOrder") {
-      const r = await postJobOrder({ unit_id: u.id, doc_date: today, note: "", lines: [{ target_item_id: ids.moulded, parts: rows.map((b) => ({ bucket_id: b.id, qty: b.qty })) }] }, w.actor);
+      const r = await postJobOrder({ unit_id: u.id, job_order_date: today, note: "", lines: [{ target_item_id: ids.moulded, parts: rows.map((b) => ({ bucket_id: b.id, qty: b.qty })) }] }, w.actor);
       assert.ok(r.ok, `${label} job order: ${JSON.stringify(r)}`);
       docs.jo.push(r.id);
     } else {
@@ -192,7 +192,7 @@ after(async () => {
   await cleanupProduction(items);
   await prisma.prdPartai.deleteMany({ where: { id: { in: [...partais] } } });
   await prisma.connectPrdPostingCost.deleteMany({ where: { rate_version_id: ids.version } });
-  await prisma.prdRateVersionLine.deleteMany({ where: { version_id: ids.version } });
+  await prisma.prdRateVersionLine.deleteMany({ where: { rate_version_id: ids.version } });
   await prisma.prdRateVersion.deleteMany({ where: { id: ids.version } });
   await prisma.prdRateVersion.updateMany({ where: { id: { in: activeBefore } }, data: { status: "Active" } });
   await prisma.prdBom.deleteMany({ where: { id: ids.bom } });

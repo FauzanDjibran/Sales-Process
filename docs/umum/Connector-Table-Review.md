@@ -62,3 +62,22 @@
 | `prd_receipt` | `id`, `receipt_no`, `unit_id`, `status`, `note?`, `created_by`, `updated_by?`, `created_at`, `updated_at`, `connect_log_stock_issue_id`, `receipt_date`, `status_reason?` | |
 | `prd_receipt_line` | `id`, `receipt_id`, `tracking_id`, `job_id?`, `bucket_id`, `connect_log_stock_issue_line_id` | |
 
+## 5. Temuan (disetujui user 01/12/2026; T1–T9, E2, B3 dibangun sebagai P354)
+
+| # | Tabel · kolom | Masalah | Usulan |
+| --- | --- | --- | --- |
+| T1 | `prd_issue.warehouse_code`, `warehouse_name` | Salinan teks dari masa sebelum `connect_ref_warehouse` ada | Ganti dengan `warehouse_id` → `connect_ref_warehouse` |
+| T2 | `log_stock_receipt.from_unit_id` | Sama dengan `connect_prd_issue.unit_id`, sudah terbaca lewat `connect_prd_issue_id` | Hapus |
+| T3 | `log_stock_receipt.value_mode` | Untuk produksi = salinan `connect_prd_issue.value_mode` (SR-6); tujuan lain kosong | Hapus, baca dari kiriman |
+| T4 | `log_stock_receipt_tracking.job_no`, tanpa tautan ke baris kiriman | Cerminnya `prd_receipt_line` menyebut `connect_log_stock_issue_line_id`; sisi ERP hanya mencocokkan lewat `seq` dan menyalin No. Job yang tidak dikenal ERP | Tambah `connect_prd_issue_line_id`, hapus `job_no` |
+| T5 | `connect_prd_posting_move.base_amount` | Nilai barang; P331 / P334: satu kata, *cost* | `base_cost_amount` |
+| T6 | `prd_rate_version_line.version_id` (+ salinan) | Aturan induk `<induk>_id`; `connect_prd_posting_cost` sudah `rate_version_id` | `rate_version_id` |
+| T7 | `prd_bom_component.sort_order` (+ salinan) | Anak lain memakai `seq` (langkah routing, proses Unit) | `seq` |
+| T8 | `ref_unit.allow_reproses` (+ salinan) | Kata Indonesia di kode; `is_rework` sudah dipakai | `allow_rework` |
+| T9 | `connect_prd_usage.first_used_on` | Tanggal lain berakhiran `_date` | `first_used_date` |
+| T10 | `connect_prd_posting.description` | Produksi menulis teks journal ERP; ERP bisa menyusunnya dari jenis dokumen + `source_no` | Tetap (tidak diputuskan) |
+| — | `line_id` = Line Produksi di `prd_routing`, `connect_prd_posting_cost` | Bisa tertukar dengan baris dokumen | Tetap (nama sumber, konteks `prd_`) |
+| — | `<x>_code / _label / _name` di salinan master | Berulang, tetapi konvensi SIBA dan kode dipakai produksi | Tetap |
+| — | `tracking_no`, `expiry_date` di baris tracking | Salinan cetak (P95) | Tetap |
+
+Temuan terbuka `DB-Consistency-Review.md`: **E2** (`prd_job_order.doc_date` → `job_order_date`; `box_doc_no` / `job_order_doc_no` tetap, karena `job_order_no` dan `tracking_no` kotak sudah menamai bendanya) dan **B3** (`fin_ar_credit_application` enum sendiri) dibangun di P354; **C6** (gram di Stock Issue), **E5** (`prd_kerja`) butuh keputusan user; B2, C7, D1, E3 tetap.

@@ -792,7 +792,7 @@ table ref_unit {
   unit_label                  varchar [not null] // the short code used in document numbers, e.g. UGH
   unit_name                   varchar [not null]
   workstation_id              int [ref : > ref_workstation.id]
-  allow_reproses              boolean [not null, default: false] // may send goods back to an earlier Unit of the partai routing (T10)
+  allow_rework                boolean [not null, default: false] // may send goods back to an earlier Unit of the partai routing (T10)
   has_qc                      boolean [not null, default: false] // results of the last step wait in QC Check before Stand By (P281)
 
   note                        varchar
@@ -3182,7 +3182,6 @@ table log_stock_receipt {
   purpose                     varchar [not null] // finish_goods | return | purchase_bonus | other_receipt
   receipt_date                date [not null] // Tanggal Terima, the journal's date
   status                      enum('Draft', 'Received', 'Posted', 'Cancelled') [not null, default: 'Draft']
-  from_unit_id                int [ref : > ref_unit.id] // lintas aplikasi → ERP
   warehouse_id                int [not null, ref : > ref_warehouse.id]
   connect_prd_issue_id        int [ref : > connect_prd_issue.id] // the shipment it takes; one live receipt each (partial unique)
   source_doc_type_id          int // weak: the Receipt Note of a purchase_bonus (P321); one live receipt each (partial unique)
@@ -3191,7 +3190,6 @@ table log_stock_receipt {
   note                        varchar // other_receipt: the reason, required
   status_reason               varchar // why it was cancelled
   base_cost_amount            decimal(18,2) [not null, default: 0] // Σ lines
-  value_mode                  varchar // from production: carried | none, chosen by the Unit (P339)
   base_written_off_amount     decimal(18,2) [not null, default: 0] // what `none` charged to Beban Pemusnahan Produksi
   journal_id                  int // acc_journal.id, no FK
   created_by                  int [not null]
@@ -3275,7 +3273,7 @@ table log_stock_receipt_tracking {
   tracking_no                 varchar [not null] // production's own No. Stok, or a new one (bonus, Penerimaan Lain-lain, W10)
   tracking_id                 int // log_stock_tracking.id, no FK; set at Terima
   expiry_date                 date
-  job_no                      varchar // production's, as printed
+  connect_prd_issue_line_id   int [ref : > connect_prd_issue_line.id] // from production: its shipment line, where the No. Job is read (P354)
   base_qty                    decimal(18,6) [not null] // CHECK > 0
   grams                       decimal(18,6)
   base_cost_amount            decimal(18,2) [not null, default: 0] // frozen by the sender
@@ -3517,12 +3515,12 @@ table prd_rate_version {
 table prd_rate_version_line {
   id                          int [pk, increment, not null]
 
-  version_id                  int [not null, ref : > prd_rate_version.id]
+  rate_version_id             int [not null, ref : > prd_rate_version.id]
   unit_id                     int [not null, ref : > ref_unit.id] // one rate per Unit, charged at its last step (P281)
   rate                        decimal(18,6) [not null]
 
   indexes {
-    (version_id, unit_id) [unique]
+    (rate_version_id, unit_id) [unique]
     unit_id
   }
 }
@@ -3559,7 +3557,7 @@ table prd_bom_component {
   bom_id                      int [not null, ref : > prd_bom.id]
   item_id                     int [not null, ref : > m_item.id] // bahan penolong
   base_qty                    decimal(18,6) [not null] // per kotak, base unit; CHECK > 0
-  sort_order                  int [not null, default: 0]
+  seq                         int [not null, default: 0]
 
   indexes {
     (bom_id, item_id) [unique]
@@ -3572,7 +3570,7 @@ table connect_prd_usage {
   id                          int [pk, increment, not null]
   source_table                varchar [not null] // m_item | ref_unit_step | prd_routing | acc_fiscal_period
   source_id                   int [not null]
-  first_used_on               date [not null]
+  first_used_date             date [not null]
 
   indexes {
     (source_table, source_id) [unique]
@@ -3601,7 +3599,7 @@ table connect_prd_posting_move {
   id                          int [pk, increment, not null]
   prd_posting_id              int [not null, ref : > connect_prd_posting.id]
   item_id                     int [not null, ref : > m_item.id]
-  base_amount                 decimal(18,2) [not null]
+  base_cost_amount            decimal(18,2) [not null]
 
   indexes {
     prd_posting_id
@@ -3766,7 +3764,7 @@ table connect_ref_unit {
   unit_label                  varchar [not null]
   unit_name                   varchar [not null]
   workstation_id              int [ref : > connect_ref_workstation.id]
-  allow_reproses              boolean [not null]
+  allow_rework                boolean [not null]
   has_qc                      boolean [not null]
   status                      enum('Active', 'Inactive') [not null]
 
@@ -3841,13 +3839,13 @@ table connect_prd_rate_version {
 // rate Standard Cost: copy of prd_rate_version_line
 table connect_prd_rate_version_line {
   id                          int [pk, not null] // = prd_rate_version_line.id
-  version_id                  int [not null, ref : > connect_prd_rate_version.id] // cascade
+  rate_version_id             int [not null, ref : > connect_prd_rate_version.id] // cascade
   unit_id                     int [not null, ref : > connect_ref_unit.id]
   rate                        decimal(18,6) [not null] // per gram
 
   indexes {
-    (version_id, unit_id) [unique]
-    version_id
+    (rate_version_id, unit_id) [unique]
+    rate_version_id
     unit_id
   }
 }
@@ -3876,7 +3874,7 @@ table connect_prd_bom_component {
   bom_id                      int [not null, ref : > connect_prd_bom.id] // cascade
   item_id                     int [not null, ref : > connect_m_item.id]
   base_qty                    decimal(18,6) [not null] // per kotak
-  sort_order                  int [not null]
+  seq                         int [not null]
 
   indexes {
     (bom_id, item_id) [unique]
@@ -4348,8 +4346,7 @@ table prd_issue {
   reason                      varchar // of a return, for reading only
   value_mode                  varchar [not null, default: 'carried'] // carried | none, chosen by the Unit (P339)
   unit_id                     int [not null, ref : > connect_ref_unit.id]
-  warehouse_code              varchar [not null]
-  warehouse_name              varchar [not null]
+  warehouse_id                int [not null, ref : > connect_ref_warehouse.id]
   issue_date                  date [not null]
   status                      enum('InTransit', 'Received') [not null, default: 'InTransit']
   received_at                 date
@@ -4490,7 +4487,7 @@ table prd_job_order {
   id                          int [pk, increment, not null]
 
   job_order_doc_no            varchar [not null, unique]
-  doc_date                    date [not null]
+  job_order_date              date [not null]
   unit_id                     int [not null, ref : > connect_ref_unit.id]
   unit_step_id                int [not null, ref : > connect_ref_unit_step.id] // its Job Order step
   partai_id                   int [ref : > prd_partai.id]

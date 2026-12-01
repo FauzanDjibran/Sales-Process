@@ -23,14 +23,14 @@ export type WorkspaceUnit = {
   steps: WorkspaceStep[];
   /** Results of the last step wait in QC Check (P281). */
   hasQc: boolean;
-  allowReproses: boolean;
+  allowRework: boolean;
 };
 
 type UnitRow = {
   id: number;
   unit_label: string;
   unit_name: string;
-  allow_reproses: boolean;
+  allow_rework: boolean;
   has_qc: boolean;
   workstation: { workstation_name: string } | null;
   steps: { id: number; seq: number; process: UnitStep["process"] }[];
@@ -43,7 +43,7 @@ const toUnit = (u: UnitRow): WorkspaceUnit => ({
   workstation: u.workstation?.workstation_name ?? null,
   steps: u.steps.slice().sort((a, b) => a.seq - b.seq).map((s) => ({ id: s.id, process: s.process })),
   hasQc: u.has_qc,
-  allowReproses: u.allow_reproses,
+  allowRework: u.allow_rework,
 });
 
 /** Where a Unit sits on the routings: the lines it serves, or the segment before the partai. */

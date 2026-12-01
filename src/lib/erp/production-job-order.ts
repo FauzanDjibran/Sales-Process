@@ -34,7 +34,7 @@ const GRAM = "GR";
 
 export type JobOrderPart = { bucket_id: number | null; qty: number | string };
 export type JobOrderLineInput = { target_item_id: number | null; parts: JobOrderPart[] };
-export type JobOrderInput = { unit_id: number | null; doc_date: string; note: string; lines: JobOrderLineInput[] };
+export type JobOrderInput = { unit_id: number | null; job_order_date: string; note: string; lines: JobOrderLineInput[] };
 export type JobOrderResult = { ok: true; id: number; no: string } | { ok: false; errors: Record<string, string> };
 
 async function check(db: Db, input: JobOrderInput) {
@@ -46,7 +46,7 @@ async function check(db: Db, input: JobOrderInput) {
   else if (!step) errors.unit_id = `${unit.unit_label} tidak punya proses Job Order.`;
   // Produksi 1 holds each No. Stok whole: no Job Order before the partai (P347).
   else if ((await db.connectPrdRoutingStep.count({ where: { unit_id: unit.id, routing: { line_id: null } } })) > 0) errors.unit_id = `${unit.unit_label} ada di segmen sebelum partai: Job Order tidak diizinkan.`;
-  if (!DAY.test(input.doc_date)) errors.doc_date = "Isi tanggal.";
+  if (!DAY.test(input.job_order_date)) errors.job_order_date = "Isi tanggal.";
 
   const raw = Array.isArray(input.lines) ? input.lines : [];
   if (!raw.length) errors._lines = "Buat minimal satu Job.";
@@ -94,7 +94,7 @@ async function check(db: Db, input: JobOrderInput) {
   if (!unit || !step || Object.keys(errors).length) return { ok: false as const, errors };
   const all = lines.flatMap((l) => l.parts);
   if (new Set(all.map((p) => p.bucket.partaiId)).size > 1) return { ok: false as const, errors: { _lines: "Satu dokumen hanya untuk satu partai." } };
-  return { ok: true as const, unit, step, lines, partaiId: all[0].bucket.partaiId, date: asDate(input.doc_date), note: text(input.note) };
+  return { ok: true as const, unit, step, lines, partaiId: all[0].bucket.partaiId, date: asDate(input.job_order_date), note: text(input.note) };
 }
 
 async function nextNo(tx: Prisma.TransactionClient, series: string) {
@@ -109,11 +109,11 @@ export async function postJobOrder(input: JobOrderInput, actorId: number): Promi
   if (!first.ok) return first;
   return refusable(async () =>
     prisma.$transaction(async (tx) => {
-      await holdProductionPeriod(tx, input.doc_date);
+      await holdProductionPeriod(tx, input.job_order_date);
       const c = await check(tx, input);
       if (!c.ok) throw new Refused(c.errors);
       const no = await nextNo(tx, unitSeries("JOD", c.unit.unit_label, c.date));
-      const header = await tx.prdJobOrder.create({ data: { job_order_doc_no: no, doc_date: c.date, unit_id: c.unit.id, unit_step_id: c.step.id, partai_id: c.partaiId, note: c.note, created_by: actorId } });
+      const header = await tx.prdJobOrder.create({ data: { job_order_doc_no: no, job_order_date: c.date, unit_id: c.unit.id, unit_step_id: c.step.id, partai_id: c.partaiId, note: c.note, created_by: actorId } });
       const source = { docTypeId: await docTypeId(tx, "prd_job_order"), docId: header.id, no };
       const common = { date: c.date, source, actorId };
       const moves: ValueMove[] = [];
@@ -168,13 +168,13 @@ export type JobOrderRow = { id: number; no: string; date: string; unitId: number
 export async function listJobOrders(units: number[] | null = null): Promise<JobOrderRow[]> {
   const rows = await prisma.prdJobOrder.findMany({
     where: units ? { unit_id: { in: units } } : undefined,
-    orderBy: [{ doc_date: "desc" }, { id: "desc" }],
+    orderBy: [{ job_order_date: "desc" }, { id: "desc" }],
     include: { unit: true, partai: { select: { partai_no: true } }, lines: { select: { grams: true } } },
   });
   return rows.map((r) => ({
     id: r.id,
     no: r.job_order_doc_no,
-    date: isoDay(r.doc_date),
+    date: isoDay(r.job_order_date),
     unitId: r.unit_id,
     unitLabel: r.unit.unit_label,
     unitName: r.unit.unit_name,
@@ -199,7 +199,7 @@ export async function getJobOrder(id: number): Promise<JobOrderView | null> {
   return {
     id: j.id,
     no: j.job_order_doc_no,
-    date: isoDay(j.doc_date),
+    date: isoDay(j.job_order_date),
     unitId: j.unit_id,
     unitLabel: j.unit.unit_label,
     unitName: j.unit.unit_name,

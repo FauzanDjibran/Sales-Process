@@ -925,7 +925,7 @@ model RefUnit {
   unit_name      String
   workstation_id Int?
   /// May send goods back to an earlier Unit of the partai's routing (T10).
-  allow_reproses Boolean      @default(false)
+  allow_rework   Boolean      @default(false)
   /// Results of the last step wait in QC Check before Stand By (P281).
   has_qc         Boolean      @default(false)
   note           String?
@@ -938,7 +938,6 @@ model RefUnit {
 
   workstation        RefWorkstation?         @relation(fields: [workstation_id], references: [id])
   stock_issues       LogStockIssue[]
-  stock_receipts     LogStockReceipt[]
   connect_prd_issues ConnectPrdIssue[]
   routing_steps      PrdRoutingStep[]
   steps              RefUnitStep[]
@@ -1065,16 +1064,16 @@ model PrdRateVersion {
 }
 
 model PrdRateVersionLine {
-  id         Int     @id @default(autoincrement())
-  version_id Int
+  id              Int     @id @default(autoincrement())
+  rate_version_id Int
   /// One rate per gram per Unit (P281), charged at its last step.
-  unit_id    Int
-  rate       Decimal @db.Decimal(18, 6)
+  unit_id         Int
+  rate            Decimal @db.Decimal(18, 6)
 
-  version PrdRateVersion @relation(fields: [version_id], references: [id], onDelete: Cascade)
+  version PrdRateVersion @relation(fields: [rate_version_id], references: [id], onDelete: Cascade)
   unit    RefUnit        @relation(fields: [unit_id], references: [id])
 
-  @@unique([version_id, unit_id])
+  @@unique([rate_version_id, unit_id])
   @@index([unit_id])
   @@map("prd_rate_version_line")
 }
@@ -1197,10 +1196,10 @@ model ConnectPrdPosting {
 
 /// What one item's WIP gained (+) or lost (−) in the posting.
 model ConnectPrdPostingMove {
-  id             Int     @id @default(autoincrement())
-  prd_posting_id Int
-  item_id        Int
-  base_amount    Decimal @db.Decimal(18, 2)
+  id               Int     @id @default(autoincrement())
+  prd_posting_id   Int
+  item_id          Int
+  base_cost_amount Decimal @db.Decimal(18, 2)
 
   prd_posting ConnectPrdPosting @relation(fields: [prd_posting_id], references: [id])
   item        MItem             @relation(fields: [item_id], references: [id])
@@ -2600,6 +2599,12 @@ model SalReturnLine {
   @@map("sal_return_line")
 }
 
+enum CreditApplicationStatus {
+  Draft
+  Posted
+  Cancelled
+}
+
 enum CreditNoteStatus {
   Draft
   Posted
@@ -2662,11 +2667,11 @@ model FinArCreditNote {
 /// A Penerapan Kredit (P332, Sales-Return-Plan.md §12): the only way customer
 /// credit lowers an Invoice. One customer, one currency; no journal in rupiah.
 model FinArCreditApplication {
-  id               Int              @id @default(autoincrement())
+  id               Int                     @id @default(autoincrement())
   /// `PKR/YYYY/MM/NNNN`.
-  application_no   String           @unique
-  application_date DateTime         @db.Date
-  status           CreditNoteStatus @default(Draft)
+  application_no   String                  @unique
+  application_date DateTime                @db.Date
+  status           CreditApplicationStatus @default(Draft)
 
   customer_id  Int
   currency_id  Int
@@ -4741,11 +4746,11 @@ model PrdBom {
 }
 
 model PrdBomComponent {
-  id         Int     @id @default(autoincrement())
-  bom_id     Int
-  item_id    Int
-  base_qty   Decimal @db.Decimal(18, 6)
-  sort_order Int     @default(0)
+  id       Int     @id @default(autoincrement())
+  bom_id   Int
+  item_id  Int
+  base_qty Decimal @db.Decimal(18, 6)
+  seq      Int     @default(0)
 
   bom  PrdBom @relation(fields: [bom_id], references: [id], onDelete: Cascade)
   item MItem  @relation("PrdBomComponentItem", fields: [item_id], references: [id])
@@ -4844,7 +4849,7 @@ model PrdGradingEmployee {
 model PrdJobOrder {
   id               Int      @id @default(autoincrement())
   job_order_doc_no String   @unique
-  doc_date         DateTime @db.Date
+  job_order_date   DateTime @db.Date
   unit_id          Int
   unit_step_id     Int
   partai_id        Int?
@@ -5021,31 +5026,31 @@ model PrdReceiptLine {
 /// Goods leaving production (P316): made at Kirim, Dalam Perjalanan at the Unit
 /// until the warehouse says it took them in. Named only by `production-issue.ts`.
 model PrdIssue {
-  id             Int            @id @default(autoincrement())
+  id           Int            @id @default(autoincrement())
   /// `BFG_` / `BPG_<unit>_<ddmmyy>_<NNNNN>`.
-  issue_no       String         @unique
+  issue_no     String         @unique
   /// `finish_goods` or `return`.
-  purpose        String
+  purpose      String
   /// Why, for a `return`: a key of PRODUCTION_ISSUE_REASONS.
-  reason         String?
+  reason       String?
   /// A `return`: `carried` or `none`, chosen by the Unit (P339); finished goods are always `carried`.
-  value_mode     String         @default("carried")
-  unit_id        Int
-  warehouse_code String
-  warehouse_name String
-  issue_date     DateTime       @db.Date
-  status         HandoverStatus @default(InTransit)
-  received_at    DateTime?      @db.Date
-  received_by    Int?
-  note           String?
+  value_mode   String         @default("carried")
+  unit_id      Int
+  warehouse_id Int
+  issue_date   DateTime       @db.Date
+  status       HandoverStatus @default(InTransit)
+  received_at  DateTime?      @db.Date
+  received_by  Int?
+  note         String?
 
   created_by Int
   updated_by Int?
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  unit  ConnectRefUnit @relation(fields: [unit_id], references: [id])
-  lines PrdIssueLine[]
+  unit      ConnectRefUnit      @relation(fields: [unit_id], references: [id])
+  warehouse ConnectRefWarehouse @relation(fields: [warehouse_id], references: [id])
+  lines     PrdIssueLine[]
 
   @@index([unit_id, status])
   @@map("prd_issue")
@@ -5557,8 +5562,6 @@ model LogStockReceipt {
   /// Tanggal Terima: the journal's date.
   receipt_date            DateTime           @db.Date
   status                  StockReceiptStatus @default(Draft)
-  /// From production: the Unit that sent them.
-  from_unit_id            Int?
   warehouse_id            Int
   /// From production: the shipment it takes, whole (P339).
   connect_prd_issue_id    Int?
@@ -5570,8 +5573,6 @@ model LogStockReceipt {
   note                    String?
   status_reason           String?
   base_cost_amount        Decimal            @default(0) @db.Decimal(18, 2)
-  /// From production: `carried` or `none`, chosen by the Unit at Kirim (P339).
-  value_mode              String?
   /// What `none` charged to Beban Pemusnahan Produksi instead of stock.
   base_written_off_amount Decimal            @default(0) @db.Decimal(18, 2)
   journal_id              Int?
@@ -5581,7 +5582,6 @@ model LogStockReceipt {
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  from_unit RefUnit?              @relation(fields: [from_unit_id], references: [id])
   warehouse RefWarehouse          @relation(fields: [warehouse_id], references: [id])
   shipment  ConnectPrdIssue?      @relation(fields: [connect_prd_issue_id], references: [id])
   lines     LogStockReceiptLine[]
@@ -5631,8 +5631,9 @@ model ConnectPrdIssueLine {
   grams            Decimal?  @db.Decimal(18, 6)
   base_cost_amount Decimal   @default(0) @db.Decimal(18, 2)
 
-  prd_issue ConnectPrdIssue @relation(fields: [prd_issue_id], references: [id])
-  item      MItem           @relation(fields: [item_id], references: [id])
+  prd_issue ConnectPrdIssue           @relation(fields: [prd_issue_id], references: [id])
+  item      MItem                     @relation(fields: [item_id], references: [id])
+  receipts  LogStockReceiptTracking[]
 
   @@unique([prd_issue_id, seq])
   @@map("connect_prd_issue_line")
@@ -5675,23 +5676,24 @@ model LogStockReceiptLine {
 
 /// A No. Stok that came in, whole, into one location and status (P268).
 model LogStockReceiptTracking {
-  id                    Int       @id @default(autoincrement())
-  stock_receipt_line_id Int
-  seq                   Int
-  tracking_no           String
-  expiry_date           DateTime? @db.Date
-  /// Production's No. Job, as printed.
-  job_no                String?
-  base_qty              Decimal   @db.Decimal(18, 6)
-  grams                 Decimal?  @db.Decimal(18, 6)
-  base_cost_amount      Decimal   @default(0) @db.Decimal(18, 2)
+  id                        Int       @id @default(autoincrement())
+  stock_receipt_line_id     Int
+  seq                       Int
+  tracking_no               String
+  expiry_date               DateTime? @db.Date
+  /// From production: the shipment line it takes (P354), where its No. Job is read.
+  connect_prd_issue_line_id Int?
+  base_qty                  Decimal   @db.Decimal(18, 6)
+  grams                     Decimal?  @db.Decimal(18, 6)
+  base_cost_amount          Decimal   @default(0) @db.Decimal(18, 2)
   /// The stock lot it became, set at Terima (weak: the inventory's table).
-  tracking_id           Int?
+  tracking_id               Int?
   /// Chosen on the Draft.
-  location_id           Int?
-  stock_status_id       Int
+  location_id               Int?
+  stock_status_id           Int
 
-  line LogStockReceiptLine @relation(fields: [stock_receipt_line_id], references: [id])
+  line          LogStockReceiptLine  @relation(fields: [stock_receipt_line_id], references: [id])
+  shipment_line ConnectPrdIssueLine? @relation(fields: [connect_prd_issue_line_id], references: [id])
 
   @@unique([stock_receipt_line_id, seq])
   @@index([tracking_no])
@@ -6109,6 +6111,7 @@ model ConnectRefWarehouse {
   /// The Gudang Transit of System Default: never offered to Produksi (P301).
   is_transit      Boolean                @default(false)
   stock_issues    ConnectLogStockIssue[]
+  prd_issues      PrdIssue[]
 
   @@map("connect_ref_warehouse")
 }
@@ -6133,7 +6136,7 @@ model ConnectRefUnit {
   unit_label     String
   unit_name      String
   workstation_id Int?
-  allow_reproses Boolean
+  allow_rework   Boolean
   has_qc         Boolean
   status         ActiveStatus
 
@@ -6242,24 +6245,24 @@ model ConnectPrdRateVersion {
 
   partais        PrdPartai[]
   tracking_infos PrdTrackingInfo[]
-  lines          ConnectPrdRateVersionLine[] @relation("ConnectPrdRateVersionLine_version_id")
+  lines          ConnectPrdRateVersionLine[] @relation("ConnectPrdRateVersionLine_rate_version_id")
 
   @@map("connect_prd_rate_version")
 }
 
 /// Copy of `prd_rate_version_line` for Produksi (P341): same id, written by a trigger on the source, never changed here.
 model ConnectPrdRateVersionLine {
-  id         Int     @id
-  version_id Int
-  unit_id    Int
-  rate       Decimal @db.Decimal(18, 6)
+  id              Int     @id
+  rate_version_id Int
+  unit_id         Int
+  rate            Decimal @db.Decimal(18, 6)
 
-  version ConnectPrdRateVersion @relation("ConnectPrdRateVersionLine_version_id", fields: [version_id], references: [id], onDelete: Cascade)
+  version ConnectPrdRateVersion @relation("ConnectPrdRateVersionLine_rate_version_id", fields: [rate_version_id], references: [id], onDelete: Cascade)
   unit    ConnectRefUnit        @relation("ConnectPrdRateVersionLine_unit_id", fields: [unit_id], references: [id])
 
-  @@unique([version_id, unit_id])
+  @@unique([rate_version_id, unit_id])
   @@index([unit_id])
-  @@index([version_id])
+  @@index([rate_version_id])
   @@map("connect_prd_rate_version_line")
 }
 
@@ -6286,11 +6289,11 @@ model ConnectPrdBom {
 
 /// Copy of `prd_bom_component` for Produksi (P341): same id, written by a trigger on the source, never changed here.
 model ConnectPrdBomComponent {
-  id         Int     @id
-  bom_id     Int
-  item_id    Int
-  base_qty   Decimal @db.Decimal(18, 6)
-  sort_order Int
+  id       Int     @id
+  bom_id   Int
+  item_id  Int
+  base_qty Decimal @db.Decimal(18, 6)
+  seq      Int
 
   bom  ConnectPrdBom @relation("ConnectPrdBomComponent_bom_id", fields: [bom_id], references: [id], onDelete: Cascade)
   item ConnectMItem  @relation("ConnectPrdBomComponent_item_id", fields: [item_id], references: [id])
@@ -6373,11 +6376,11 @@ model ConnectAccFiscalPeriod {
 /// first time an item, a Unit's process, a routing or a fiscal period appears in it; never changed
 /// here. What the ERP locks (Satuan Dasar, BJL, a routing's steps, the year close) is read from it.
 model ConnectPrdUsage {
-  id            Int      @id @default(autoincrement())
+  id              Int      @id @default(autoincrement())
   /// m_item | ref_unit_step | prd_routing | acc_fiscal_period.
-  source_table  String
-  source_id     Int
-  first_used_on DateTime @db.Date
+  source_table    String
+  source_id       Int
+  first_used_date DateTime @db.Date
 
   @@unique([source_table, source_id])
   @@map("connect_prd_usage")

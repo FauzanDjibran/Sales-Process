@@ -27,13 +27,13 @@ export async function connectParts(key: string, id: number): Promise<ConnectPart
         name: [s.unit.unit_name, s.is_checkpoint ? "checkpoint" : "", s.is_skippable ? "boleh dilewati" : ""].filter(Boolean).join(" · "),
       }));
     case "connect_prd_rate_version":
-      return (await prisma.connectPrdRateVersionLine.findMany({ where: { version_id: id }, include: { unit: true }, orderBy: { unit: { unit_label: "asc" } } })).map((l) => ({
+      return (await prisma.connectPrdRateVersionLine.findMany({ where: { rate_version_id: id }, include: { unit: true }, orderBy: { unit: { unit_label: "asc" } } })).map((l) => ({
         id: l.unit_id,
         label: l.unit.unit_label,
         name: `${formatRate(l.rate.toNumber())} per gram`,
       }));
     case "connect_prd_bom":
-      return (await prisma.connectPrdBomComponent.findMany({ where: { bom_id: id }, include: { item: { include: { base_uom: true } } }, orderBy: { sort_order: "asc" } })).map((c) => ({
+      return (await prisma.connectPrdBomComponent.findMany({ where: { bom_id: id }, include: { item: { include: { base_uom: true } } }, orderBy: { seq: "asc" } })).map((c) => ({
         id: c.item_id,
         label: c.item.item_label,
         name: `${c.item.item_name} · ${formatQty(c.base_qty.toNumber())} ${c.item.base_uom.uom_label} per kotak`,

@@ -217,7 +217,7 @@ async function work(label: string, batch: string, opts: { qcReturn?: boolean; qc
       ok(await transitionWork(d.id, "post", actor), `Posting Pengerjaan ${label}`);
     } else if (step.process === "JobOrder") {
       const target = (await item("MLD-A")).id;
-      ok(await postJobOrder({ unit_id: u.id, doc_date: day(), note: "", lines: [{ target_item_id: target, parts: rows.map((b) => ({ bucket_id: b.id, qty: b.qty })) }] }, actor), `Job Order ${label}`);
+      ok(await postJobOrder({ unit_id: u.id, job_order_date: day(), note: "", lines: [{ target_item_id: target, parts: rows.map((b) => ({ bucket_id: b.id, qty: b.qty })) }] }, actor), `Job Order ${label}`);
     } else throw new Error(`${label}: proses ${step.process} dijalankan tersendiri`);
   }
   if (opts.qc !== false) await qc(label, batch, opts.qcReturn);

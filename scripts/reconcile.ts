@@ -1065,8 +1065,19 @@ export const CHECKS: Check[] = [
   },
   {
     area: "production",
+    name: "every No. Stok a Stock Receipt takes from production names a line of its own shipment, with that line's No. Stok (P354)",
+    sql: `SELECT t.id, t.tracking_no FROM log_stock_receipt_tracking t
+            JOIN log_stock_receipt_line l ON l.id = t.stock_receipt_line_id
+            JOIN log_stock_receipt r ON r.id = l.stock_receipt_id
+            LEFT JOIN connect_prd_issue_line c ON c.id = t.connect_prd_issue_line_id
+           WHERE (r.connect_prd_issue_id IS NULL) <> (t.connect_prd_issue_line_id IS NULL)
+              OR c.prd_issue_id IS DISTINCT FROM r.connect_prd_issue_id
+              OR (c.id IS NOT NULL AND c.tracking_no <> t.tracking_no)`,
+  },
+  {
+    area: "production",
     name: "a received Stock Receipt from production = its Σ lines = its No. Stok = its shipment; it came into stock at it less what Tanpa nilai wrote off, journalled whole; a Draft moved nothing (P317, P339)",
-    sql: `WITH r AS (SELECT r.id, r.receipt_no, r.status, r.base_cost_amount, r.base_written_off_amount, r.value_mode, r.journal_id,
+    sql: `WITH r AS (SELECT r.id, r.receipt_no, r.status, r.base_cost_amount, r.base_written_off_amount, (SELECT c.value_mode FROM connect_prd_issue c WHERE c.id = r.connect_prd_issue_id) AS value_mode, r.journal_id,
                         COALESCE((SELECT SUM(x.base_cost_amount) FROM log_stock_receipt_line x WHERE x.stock_receipt_id = r.id), 0) AS lines,
                         COALESCE((SELECT SUM(t.base_cost_amount) FROM log_stock_receipt_tracking t JOIN log_stock_receipt_line x ON x.id = t.stock_receipt_line_id WHERE x.stock_receipt_id = r.id), 0) AS lots,
                         (SELECT COUNT(*) FROM log_stock_receipt_line x WHERE x.stock_receipt_id = r.id AND x.base_qty <> (SELECT SUM(t.base_qty) FROM log_stock_receipt_tracking t WHERE t.stock_receipt_line_id = x.id)) AS short,
@@ -1199,7 +1210,7 @@ export const CHECKS: Check[] = [
     area: "production",
     name: "a standard cost entry is round(grams × rate), its rate that of its version (V1)",
     sql: `SELECT e.id, e.base_process_amount FROM connect_prd_posting_cost e
-          LEFT JOIN prd_rate_version_line v ON v.version_id = e.rate_version_id AND v.unit_id = e.unit_id
+          LEFT JOIN prd_rate_version_line v ON v.rate_version_id = e.rate_version_id AND v.unit_id = e.unit_id
           WHERE e.rate <> COALESCE(v.rate, 0) OR e.base_process_amount <> ROUND(e.grams * e.rate)`,
   },
   {
@@ -1318,7 +1329,7 @@ export const CHECKS: Check[] = [
     name: "each production posting balances: what WIP gained = the Unit costs charged less the value no output received (P318, P341 step 5)",
     sql: `SELECT p.id, p.source_no, m.v AS moves, c.v AS costs, p.base_scrap_amount
           FROM connect_prd_posting p
-          LEFT JOIN (SELECT prd_posting_id, SUM(base_amount) AS v FROM connect_prd_posting_move GROUP BY 1) m ON m.prd_posting_id = p.id
+          LEFT JOIN (SELECT prd_posting_id, SUM(base_cost_amount) AS v FROM connect_prd_posting_move GROUP BY 1) m ON m.prd_posting_id = p.id
           LEFT JOIN (SELECT prd_posting_id, SUM(base_process_amount) AS v FROM connect_prd_posting_cost GROUP BY 1) c ON c.prd_posting_id = p.id
           WHERE EXISTS (SELECT 1 FROM connect_prd_posting_move x WHERE x.prd_posting_id = p.id)
             AND COALESCE(m.v, 0) <> COALESCE(c.v, 0) - p.base_scrap_amount`,
@@ -1362,8 +1373,8 @@ export const CHECKS: Check[] = [
                  UNION ALL (SELECT "id", "warehouse_code", "warehouse_label", "warehouse_name", "status" FROM connect_ref_warehouse EXCEPT SELECT "id", "warehouse_code", "warehouse_label", "warehouse_name", "status" FROM ref_warehouse)) d)
           UNION ALL (SELECT 'ref_workstation' AS master, id FROM ((SELECT "id", "workstation_code", "workstation_label", "workstation_name", "status" FROM ref_workstation EXCEPT SELECT "id", "workstation_code", "workstation_label", "workstation_name", "status" FROM connect_ref_workstation)
                  UNION ALL (SELECT "id", "workstation_code", "workstation_label", "workstation_name", "status" FROM connect_ref_workstation EXCEPT SELECT "id", "workstation_code", "workstation_label", "workstation_name", "status" FROM ref_workstation)) d)
-          UNION ALL (SELECT 'ref_unit' AS master, id FROM ((SELECT "id", "unit_code", "unit_label", "unit_name", "workstation_id", "allow_reproses", "has_qc", "status" FROM ref_unit EXCEPT SELECT "id", "unit_code", "unit_label", "unit_name", "workstation_id", "allow_reproses", "has_qc", "status" FROM connect_ref_unit)
-                 UNION ALL (SELECT "id", "unit_code", "unit_label", "unit_name", "workstation_id", "allow_reproses", "has_qc", "status" FROM connect_ref_unit EXCEPT SELECT "id", "unit_code", "unit_label", "unit_name", "workstation_id", "allow_reproses", "has_qc", "status" FROM ref_unit)) d)
+          UNION ALL (SELECT 'ref_unit' AS master, id FROM ((SELECT "id", "unit_code", "unit_label", "unit_name", "workstation_id", "allow_rework", "has_qc", "status" FROM ref_unit EXCEPT SELECT "id", "unit_code", "unit_label", "unit_name", "workstation_id", "allow_rework", "has_qc", "status" FROM connect_ref_unit)
+                 UNION ALL (SELECT "id", "unit_code", "unit_label", "unit_name", "workstation_id", "allow_rework", "has_qc", "status" FROM connect_ref_unit EXCEPT SELECT "id", "unit_code", "unit_label", "unit_name", "workstation_id", "allow_rework", "has_qc", "status" FROM ref_unit)) d)
           UNION ALL (SELECT 'ref_unit_step' AS master, id FROM ((SELECT "id", "unit_id", "seq", "process" FROM ref_unit_step EXCEPT SELECT "id", "unit_id", "seq", "process" FROM connect_ref_unit_step)
                  UNION ALL (SELECT "id", "unit_id", "seq", "process" FROM connect_ref_unit_step EXCEPT SELECT "id", "unit_id", "seq", "process" FROM ref_unit_step)) d)
           UNION ALL (SELECT 'prd_line' AS master, id FROM ((SELECT "id", "line_code", "line_label", "line_name", "status" FROM prd_line EXCEPT SELECT "id", "line_code", "line_label", "line_name", "status" FROM connect_prd_line)
@@ -1374,12 +1385,12 @@ export const CHECKS: Check[] = [
                  UNION ALL (SELECT "id", "routing_id", "seq", "unit_id", "is_checkpoint", "is_skippable" FROM connect_prd_routing_step EXCEPT SELECT "id", "routing_id", "seq", "unit_id", "is_checkpoint", "is_skippable" FROM prd_routing_step)) d)
           UNION ALL (SELECT 'prd_rate_version' AS master, id FROM ((SELECT "id", "rate_code", "rate_label", "rate_name", "status" FROM prd_rate_version EXCEPT SELECT "id", "rate_code", "rate_label", "rate_name", "status" FROM connect_prd_rate_version)
                  UNION ALL (SELECT "id", "rate_code", "rate_label", "rate_name", "status" FROM connect_prd_rate_version EXCEPT SELECT "id", "rate_code", "rate_label", "rate_name", "status" FROM prd_rate_version)) d)
-          UNION ALL (SELECT 'prd_rate_version_line' AS master, id FROM ((SELECT "id", "version_id", "unit_id", "rate" FROM prd_rate_version_line EXCEPT SELECT "id", "version_id", "unit_id", "rate" FROM connect_prd_rate_version_line)
-                 UNION ALL (SELECT "id", "version_id", "unit_id", "rate" FROM connect_prd_rate_version_line EXCEPT SELECT "id", "version_id", "unit_id", "rate" FROM prd_rate_version_line)) d)
+          UNION ALL (SELECT 'prd_rate_version_line' AS master, id FROM ((SELECT "id", "rate_version_id", "unit_id", "rate" FROM prd_rate_version_line EXCEPT SELECT "id", "rate_version_id", "unit_id", "rate" FROM connect_prd_rate_version_line)
+                 UNION ALL (SELECT "id", "rate_version_id", "unit_id", "rate" FROM connect_prd_rate_version_line EXCEPT SELECT "id", "rate_version_id", "unit_id", "rate" FROM prd_rate_version_line)) d)
           UNION ALL (SELECT 'prd_bom' AS master, id FROM ((SELECT "id", "bom_code", "bom_label", "bom_name", "item_id", "target_grams", "tolerance_grams", "min_pieces", "max_pieces", "status" FROM prd_bom EXCEPT SELECT "id", "bom_code", "bom_label", "bom_name", "item_id", "target_grams", "tolerance_grams", "min_pieces", "max_pieces", "status" FROM connect_prd_bom)
                  UNION ALL (SELECT "id", "bom_code", "bom_label", "bom_name", "item_id", "target_grams", "tolerance_grams", "min_pieces", "max_pieces", "status" FROM connect_prd_bom EXCEPT SELECT "id", "bom_code", "bom_label", "bom_name", "item_id", "target_grams", "tolerance_grams", "min_pieces", "max_pieces", "status" FROM prd_bom)) d)
-          UNION ALL (SELECT 'prd_bom_component' AS master, id FROM ((SELECT "id", "bom_id", "item_id", "base_qty", "sort_order" FROM prd_bom_component EXCEPT SELECT "id", "bom_id", "item_id", "base_qty", "sort_order" FROM connect_prd_bom_component)
-                 UNION ALL (SELECT "id", "bom_id", "item_id", "base_qty", "sort_order" FROM connect_prd_bom_component EXCEPT SELECT "id", "bom_id", "item_id", "base_qty", "sort_order" FROM prd_bom_component)) d)`,
+          UNION ALL (SELECT 'prd_bom_component' AS master, id FROM ((SELECT "id", "bom_id", "item_id", "base_qty", "seq" FROM prd_bom_component EXCEPT SELECT "id", "bom_id", "item_id", "base_qty", "seq" FROM connect_prd_bom_component)
+                 UNION ALL (SELECT "id", "bom_id", "item_id", "base_qty", "seq" FROM connect_prd_bom_component EXCEPT SELECT "id", "bom_id", "item_id", "base_qty", "seq" FROM prd_bom_component)) d)`,
   },
 ];
 

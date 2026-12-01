@@ -91,4 +91,6 @@ Data produksi dan logistik di Neon perlu dicek sebelum langkah 2–3 (backfill v
 | D2, D3 | **Selesai — P345**: inbox menjadi `connect_prd_issue(_line)` tanpa salinan label Unit / gudang; `prd_receipt` hanya menyimpan miliknya |
 | E1 | **Diterima** (user 30/11/2026: singkatan boleh selama konsisten) |
 | B4, E4, E6 | Diterima, seperti tertulis |
-| B2, B3, C6, C7, D1, E2, E3, E5 | **Terbuka** — dibawa ke review tabel per tabel bersama user (`Connector-Plan.md` langkah 8) |
+| B3, E2 | **Selesai — P354** (E2: hanya `doc_date` → `job_order_date`) |
+| B2, C7, D1, E3 | Diterima (review tabel 01/12/2026) |
+| C6, E5 | **Terbuka** — keputusan user |

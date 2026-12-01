@@ -189,7 +189,7 @@ async function main() {
   const uml = await unit("UML");
   await grade("UML", (b, g) => [{ item_id: b[0].isBjl ? bjl.id : halusB.id, grams: String(g) }]);
   const jo = await persiapan(uml.id, "JobOrder");
-  ok(await postJobOrder({ unit_id: uml.id, doc_date: today, note: "", lines: [{ target_item_id: mould.id, parts: jo.filter((b) => !b.isBjl).map((b) => ({ bucket_id: b.id, qty: b.qty })) }, ...jo.filter((b) => b.isBjl).map((b) => ({ target_item_id: bjl.id, parts: [{ bucket_id: b.id, qty: b.qty }] }))] }, actor), "Job Order UML");
+  ok(await postJobOrder({ unit_id: uml.id, job_order_date: today, note: "", lines: [{ target_item_id: mould.id, parts: jo.filter((b) => !b.isBjl).map((b) => ({ bucket_id: b.id, qty: b.qty })) }, ...jo.filter((b) => b.isBjl).map((b) => ({ target_item_id: bjl.id, parts: [{ bucket_id: b.id, qty: b.qty }] }))] }, actor), "Job Order UML");
   await assign("UML", ani.id);
   await qc("UML");
   await report("UML");

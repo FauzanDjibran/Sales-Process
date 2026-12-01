@@ -1175,7 +1175,7 @@ export const ENTITIES: Entity[] = [
         help: "kelompok unit",
       },
       {
-        name: "allow_reproses",
+        name: "allow_rework",
         label: "Reproses",
         type: "bool",
         span: 4,
@@ -1956,7 +1956,7 @@ export const ENTITIES: Entity[] = [
     key: "connect_ref_unit", slug: "unit", name: "Unit", icon: "gear", code: "unit_code", label: ["unit_label", "Kode Unit"], title: ["unit_name", "Nama Unit"],
     fields: [
       { name: "workstation_id", label: "Workstation", type: "ref", ref: "connect_ref_workstation", span: 4 },
-      { name: "allow_reproses", label: "Reproses", type: "bool", span: 4, caption: "Boleh Reproses" },
+      { name: "allow_rework", label: "Reproses", type: "bool", span: 4, caption: "Boleh Reproses" },
       { name: "has_qc", label: "QC", type: "bool", span: 4, caption: "Ada QC Check" },
     ],
     columns: [{ field: "workstation_id", label: "Workstation", isRef: true, width: "200px", filter: "ref", toolbarFilter: true }],

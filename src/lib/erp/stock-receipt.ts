@@ -124,6 +124,8 @@ export async function takeReceiptSent(tx: Tx, m: Extract<HandoverMessage, { type
 /** One row a source brings: production's No. Stok as sent, or a bonus line. `key`: the shipment line seq or the Receipt Note line id. */
 export type SourceRow = {
   key: number;
+  /** Production's shipment line it is (P354); none for a bonus. */
+  shipmentLineId: number | null;
   itemId: number;
   itemLabel: string;
   itemName: string;
@@ -177,6 +179,7 @@ async function shipmentViews(where: Prisma.ConnectPrdIssueWhereInput, db: Db): P
       const i = items.get(l.item_id)!;
       return {
         key: l.seq,
+        shipmentLineId: l.id,
         itemId: l.item_id,
         itemLabel: i.item_label,
         itemName: i.item_name,
@@ -210,7 +213,7 @@ async function bonusViews(filter: { warehouseIds?: number[] | null; ids?: number
     note: null,
     rows: n.lines.map((l) => {
       const i = items.get(l.itemId)!;
-      return { key: l.key, itemId: l.itemId, itemLabel: i.item_label, itemName: i.item_name, uomLabel: i.base_uom.uom_label, hasExpiry: i.has_expiry, lotNo: l.lotNo, expiry: l.expiry, jobNo: null, qty: l.baseQty, grams: null, value: 0, locationId: l.locationId };
+      return { key: l.key, shipmentLineId: null, itemId: l.itemId, itemLabel: i.item_label, itemName: i.item_name, uomLabel: i.base_uom.uom_label, hasExpiry: i.has_expiry, lotNo: l.lotNo, expiry: l.expiry, jobNo: null, qty: l.baseQty, grams: null, value: 0, locationId: l.locationId };
     }),
   }));
 }
@@ -305,7 +308,7 @@ export type StockReceiptInput = {
 };
 export type StockReceiptResult = { ok: true; id: number; no: string } | { ok: false; errors: Record<string, string> };
 
-type Row = { itemId: number; trackingNo: string; expiry: Date | null; jobNo: string | null; grams: string | null; baseQty: string; value: number; locationId: number | null; statusId: number };
+type Row = { itemId: number; trackingNo: string; expiry: Date | null; shipmentLineId: number | null; grams: string | null; baseQty: string; value: number; locationId: number | null; statusId: number };
 
 async function check(db: Db, input: StockReceiptInput, exceptId: number | null) {
   const errors: Record<string, string> = {};
@@ -358,7 +361,7 @@ async function check(db: Db, input: StockReceiptInput, exceptId: number | null) 
         itemId: r.itemId,
         trackingNo,
         expiry: expiry && DAY.test(expiry) ? asDate(expiry) : null,
-        jobNo: r.jobNo,
+        shipmentLineId: r.shipmentLineId,
         grams: r.grams == null ? null : r.grams.toFixed(6),
         baseQty: r.qty.toFixed(6),
         value: p.valueRule === "zero" ? 0 : r.value,
@@ -382,7 +385,7 @@ async function check(db: Db, input: StockReceiptInput, exceptId: number | null) 
       else if (!/^\d+(\.\d{1,6})?$/.test(String(qty))) errors[`rows.${i}.base_qty`] = "Paling banyak 6 angka desimal.";
       const value = num(g.value);
       if (!(value >= 0) || !Number.isInteger(value)) errors[`rows.${i}.value`] = "Isi nilai dalam rupiah utuh, tidak negatif.";
-      rows.push({ itemId: item?.id ?? 0, trackingNo, expiry: expiry && DAY.test(expiry) ? asDate(expiry) : null, jobNo: null, grams: null, baseQty: qty > 0 ? qty.toFixed(6) : "0", value: value >= 0 ? value : 0, ...place(g, i) });
+      rows.push({ itemId: item?.id ?? 0, trackingNo, expiry: expiry && DAY.test(expiry) ? asDate(expiry) : null, shipmentLineId: null, grams: null, baseQty: qty > 0 ? qty.toFixed(6) : "0", value: value >= 0 ? value : 0, ...place(g, i) });
     });
   }
   // A bonus and a typed receipt bring new No. Stok (W10), each once.
@@ -413,7 +416,7 @@ function linesOf(c: Checked) {
     base_qty: rs.reduce((a, r) => a.add(r.baseQty), new Prisma.Decimal(0)).toFixed(6),
     base_cost_amount: rs.reduce((a, r) => a + r.value, 0),
     trackings: {
-      create: rs.map((r, n) => ({ seq: n + 1, tracking_no: r.trackingNo, expiry_date: r.expiry, job_no: r.jobNo, base_qty: r.baseQty, grams: r.grams, base_cost_amount: r.value, location_id: r.locationId, stock_status_id: r.statusId })),
+      create: rs.map((r, n) => ({ seq: n + 1, tracking_no: r.trackingNo, expiry_date: r.expiry, connect_prd_issue_line_id: r.shipmentLineId, base_qty: r.baseQty, grams: r.grams, base_cost_amount: r.value, location_id: r.locationId, stock_status_id: r.statusId })),
     },
   }));
 }
@@ -425,12 +428,10 @@ async function headerOf(db: Db, c: Checked) {
     receipt_date: c.date,
     warehouse_id: c.warehouseId,
     note: c.note,
-    from_unit_id: s && s.purpose !== "purchase_bonus" ? ((await db.connectPrdIssue.findUnique({ where: { id: s.id }, select: { unit_id: true } }))?.unit_id ?? null) : null,
     connect_prd_issue_id: s && s.purpose !== "purchase_bonus" ? s.id : null,
     source_doc_type_id: s?.purpose === "purchase_bonus" ? await docTypeId(db, "log_receipt_note") : null,
     source_doc_id: s?.purpose === "purchase_bonus" ? s.id : null,
     source_no: s?.no ?? null,
-    value_mode: s?.valueMode ?? null,
     base_cost_amount: c.rows.reduce((a, r) => a + r.value, 0),
   };
 }
@@ -492,7 +493,7 @@ export async function cancelStockReceipt(id: number, reason: string, actorId: nu
 
 // ---------------------------------------------------------- Terima / Posting
 
-const WITH_LINES = { warehouse: true, from_unit: true, shipment: true, lines: { orderBy: { line_no: "asc" as const }, include: { item: { include: { base_uom: true } }, trackings: { orderBy: { seq: "asc" as const } } } } };
+const WITH_LINES = { warehouse: true, shipment: { include: { unit: true } }, lines: { orderBy: { line_no: "asc" as const }, include: { item: { include: { base_uom: true } }, trackings: { orderBy: { seq: "asc" as const }, include: { shipment_line: { select: { job_no: true } } } } } } };
 
 export async function receiveStockReceipt(
   id: number,
@@ -508,7 +509,7 @@ export async function receiveStockReceipt(
   if (date > todayIso()) return { ok: false, errors: { _form: "Tanggal Terima di masa depan: terima pada hari itu atau sesudahnya." } };
   const fromProduction = p.source === "production";
   if (fromProduction && !r.shipment) return { ok: false, errors: { _form: "Kiriman produksinya tidak ditemukan." } };
-  const mode: ProductionValueMode | null = fromProduction ? (r.value_mode === "none" ? "none" : "carried") : null;
+  const mode: ProductionValueMode | null = fromProduction ? (r.shipment?.value_mode === "none" ? "none" : "carried") : null;
   const bonus = purpose === "purchase_bonus" ? (await postedBonuses({ ids: r.source_doc_id ? [r.source_doc_id] : [] }))[0] : null;
   if (purpose === "purchase_bonus" && !bonus) return { ok: false, errors: { _form: "Bonus Receipt Note-nya tidak ditemukan." } };
 
@@ -543,7 +544,7 @@ export async function receiveStockReceipt(
       if (done.count !== 1) throw new Refused({ _form: "Dokumen ini berubah saat diproses. Muat ulang." });
       const source = { docTypeId: await docTypeId(tx), docId: id, no: r.receipt_no };
       const journalLines: JournalLineInput[] = [];
-      const from = fromProduction ? (r.from_unit?.unit_label ?? "") : (r.source_no ?? p.name);
+      const from = fromProduction ? (r.shipment?.unit.unit_label ?? "") : (r.source_no ?? p.name);
       const made = new Set<string>();
       for (const l of r.lines) {
         let value = 0;
@@ -614,15 +615,15 @@ export type StockReceiptRow = {
   cost: number;
 };
 
-type ListRow = Prisma.LogStockReceiptGetPayload<{ include: { from_unit: true; warehouse: true } }>;
+type ListRow = Prisma.LogStockReceiptGetPayload<{ include: { shipment: { include: { unit: true } }; warehouse: true } }>;
 const rowOf = (r: ListRow, lots: number): StockReceiptRow => ({
   id: r.id,
   no: r.receipt_no,
   purpose: stockReceiptPurposeOf(r.purpose),
   date: isoDay(r.receipt_date),
   status: r.status,
-  unitLabel: r.from_unit?.unit_label ?? "",
-  unitName: r.from_unit?.unit_name ?? "",
+  unitLabel: r.shipment?.unit.unit_label ?? "",
+  unitName: r.shipment?.unit.unit_name ?? "",
   sourceId: r.purpose === "purchase_bonus" ? r.source_doc_id : null,
   sourceNo: r.source_no,
   warehouseLabel: r.warehouse.warehouse_label,
@@ -636,7 +637,7 @@ export async function listStockReceipts(warehouses: number[] | null = null): Pro
   const rows = await prisma.logStockReceipt.findMany({
     where: warehouses ? { warehouse_id: { in: warehouses } } : undefined,
     orderBy: [{ receipt_date: "desc" }, { id: "desc" }],
-    include: { from_unit: true, warehouse: true, lines: { select: { _count: { select: { trackings: true } } } } },
+    include: { shipment: { include: { unit: true } }, warehouse: true, lines: { select: { _count: { select: { trackings: true } } } } },
   });
   return rows.map((r) => rowOf(r, r.lines.reduce((a, l) => a + l._count.trackings, 0)));
 }
@@ -693,7 +694,7 @@ export async function getStockReceipt(id: number): Promise<StockReceiptView | nu
     ...rowOf(r, stored.length),
     warehouseId: r.warehouse_id,
     sourceKey,
-    valueMode: r.value_mode === "none" ? "none" : r.value_mode === "carried" ? "carried" : null,
+    valueMode: !r.shipment ? null : r.shipment.value_mode === "none" ? "none" : "carried",
     receivedAt: r.status === "Received" || r.status === "Posted" ? isoDay(r.receipt_date) : null,
     note: r.note,
     statusReason: r.status_reason,
@@ -709,7 +710,7 @@ export async function getStockReceipt(id: number): Promise<StockReceiptView | nu
       hasExpiry: l.item.has_expiry,
       trackingNo: t.tracking_no,
       expiry: t.expiry_date ? isoDay(t.expiry_date) : null,
-      jobNo: t.job_no,
+      jobNo: t.shipment_line?.job_no ?? null,
       qty: t.base_qty.toNumber(),
       grams: t.grams?.toNumber() ?? null,
       value: t.base_cost_amount.toNumber(),

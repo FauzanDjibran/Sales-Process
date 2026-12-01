@@ -103,7 +103,7 @@ async function main() {
     const [stepList, qc] = spec.split("+");
     const legacy = label === "UML" ? [{ unit_label: "UMG" }, { unit_name: "Moulding (grading)" }] : [];
     const known = await prisma.refUnit.findFirst({ where: { OR: [{ unit_label: label }, { unit_name: name }, ...legacy] } });
-    const data = { unit_label: label, unit_name: name, workstation_id: wsId.get(workstation)!, allow_reproses: Boolean(qc), has_qc: Boolean(qc) };
+    const data = { unit_label: label, unit_name: name, workstation_id: wsId.get(workstation)!, allow_rework: Boolean(qc), has_qc: Boolean(qc) };
     const row = known
       ? await prisma.refUnit.update({ where: { id: known.id }, data: { ...data, updated_by: actor } })
       : await prisma.refUnit.create({

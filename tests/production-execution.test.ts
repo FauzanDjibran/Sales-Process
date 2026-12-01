@@ -118,7 +118,7 @@ after(async () => {
   await prisma.prdRouting.deleteMany({ where: { id: { in: ownSegment ? [ids.routing, ids.segment] : [ids.routing] } } });
   await prisma.prdLine.deleteMany({ where: { id: ids.line } });
   await prisma.connectPrdPostingCost.deleteMany({ where: { rate_version_id: ids.version } });
-  await prisma.prdRateVersionLine.deleteMany({ where: { version_id: ids.version } });
+  await prisma.prdRateVersionLine.deleteMany({ where: { rate_version_id: ids.version } });
   await prisma.prdRateVersion.deleteMany({ where: { id: ids.version } });
   await prisma.prdRateVersion.updateMany({ where: { id: { in: activeBefore } }, data: { status: "Active" } });
   await prisma.mEmployee.deleteMany({ where: { id: { in: [ids.ani, ids.budi] } } });

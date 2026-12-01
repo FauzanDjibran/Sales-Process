@@ -30,7 +30,7 @@ async function lotAt(unit: number, qty: number, value: number) {
 }
 
 async function post(over: Partial<JobOrderInput>) {
-  const r = await postJobOrder({ unit_id: ids.m, doc_date: today, note: "", lines: [], ...over }, f.actor);
+  const r = await postJobOrder({ unit_id: ids.m, job_order_date: today, note: "", lines: [], ...over }, f.actor);
   if (r.ok) docs.push(r.id);
   return r;
 }

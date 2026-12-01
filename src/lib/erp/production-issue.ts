@@ -31,8 +31,8 @@ type Db = Tx | typeof prisma;
 
 /** The warehouse each document goes to, for the reports. */
 export async function issueWarehouses(ids: number[]): Promise<Map<number, string>> {
-  const rows = await prisma.prdIssue.findMany({ where: { id: { in: ids } }, select: { id: true, warehouse_name: true } });
-  return new Map(rows.map((i) => [i.id, i.warehouse_name]));
+  const rows = await prisma.prdIssue.findMany({ where: { id: { in: ids } }, select: { id: true, warehouse: { select: { warehouse_name: true } } } });
+  return new Map(rows.map((i) => [i.id, i.warehouse.warehouse_name]));
 }
 
 export type ProductionIssueLineInput = { bucket_id: number | null; qty: number | string };
@@ -123,7 +123,7 @@ export async function sendProductionIssue(input: ProductionIssueInput, actorId: 
       const last = await tx.prdIssue.findFirst({ where: { issue_no: { startsWith: s } }, orderBy: { issue_no: "desc" }, select: { issue_no: true } });
       const no = nextDailyNumber(s, last?.issue_no ?? null);
       const header = await tx.prdIssue.create({
-        data: { issue_no: no, purpose: c.purpose, reason: c.reason, value_mode: c.valueMode, unit_id: c.unit.id, warehouse_code: c.warehouse.code, warehouse_name: c.warehouse.name, issue_date: c.date, note: c.note, created_by: actorId },
+        data: { issue_no: no, purpose: c.purpose, reason: c.reason, value_mode: c.valueMode, unit_id: c.unit.id, warehouse_id: c.warehouse.id, issue_date: c.date, note: c.note, created_by: actorId },
       });
       const source = { docTypeId: await docTypeId(tx, "prd_issue"), docId: header.id, no };
       const made: { row: (typeof c.rows)[number]; value: number; grams: number | null }[] = [];
@@ -249,7 +249,7 @@ export async function listProductionIssues(units: number[] | null = null): Promi
   const rows = await prisma.prdIssue.findMany({
     where: units ? { unit_id: { in: units } } : undefined,
     orderBy: [{ issue_date: "desc" }, { id: "desc" }],
-    include: { unit: true, _count: { select: { lines: true } } },
+    include: { unit: true, warehouse: true, _count: { select: { lines: true } } },
   });
   return rows.map((r) => ({
     id: r.id,
@@ -260,7 +260,7 @@ export async function listProductionIssues(units: number[] | null = null): Promi
     status: r.status,
     unitId: r.unit_id,
     unitLabel: r.unit.unit_label,
-    warehouseName: r.warehouse_name,
+    warehouseName: r.warehouse.warehouse_name,
     lines: r._count.lines,
   }));
 }
@@ -273,7 +273,7 @@ export type ProductionIssueView = ProductionIssueRow & {
 };
 
 export async function getProductionIssue(id: number): Promise<ProductionIssueView | null> {
-  const r = await prisma.prdIssue.findUnique({ where: { id }, include: { unit: true, lines: { orderBy: { line_no: "asc" } } } });
+  const r = await prisma.prdIssue.findUnique({ where: { id }, include: { unit: true, warehouse: true, lines: { orderBy: { line_no: "asc" } } } });
   if (!r) return null;
   const [trackings, jobs, partai] = await Promise.all([
     trackingsByIds(r.lines.map((l) => l.tracking_id)),
@@ -289,7 +289,7 @@ export async function getProductionIssue(id: number): Promise<ProductionIssueVie
     status: r.status,
     unitId: r.unit_id,
     unitLabel: r.unit.unit_label,
-    warehouseName: r.warehouse_name,
+    warehouseName: r.warehouse.warehouse_name,
     lines: r.lines.length,
     valueMode: r.value_mode === "none" ? "none" : "carried",
     receivedAt: isoDay(r.received_at) || null,
@@ -319,6 +319,6 @@ export async function productionIssueNumbersByIds(ids: number[]): Promise<Map<nu
 /** What left production for a warehouse, per No. Stok: read by Telusur (P341). */
 export async function issuedOfTrackings(trackingIds: number[]): Promise<{ trackingId: number; issueNo: string; warehouse: string; date: string; qty: number }[]> {
   if (!trackingIds.length) return [];
-  const rows = await prisma.prdIssueLine.findMany({ where: { tracking_id: { in: trackingIds } }, include: { issue: { select: { issue_no: true, issue_date: true, warehouse_name: true } } } });
-  return rows.map((x) => ({ trackingId: x.tracking_id, issueNo: x.issue.issue_no, warehouse: x.issue.warehouse_name, date: isoDay(x.issue.issue_date), qty: x.base_qty.toNumber() }));
+  const rows = await prisma.prdIssueLine.findMany({ where: { tracking_id: { in: trackingIds } }, include: { issue: { select: { issue_no: true, issue_date: true, warehouse: { select: { warehouse_name: true } } } } } });
+  return rows.map((x) => ({ trackingId: x.tracking_id, issueNo: x.issue.issue_no, warehouse: x.issue.warehouse.warehouse_name, date: isoDay(x.issue.issue_date), qty: x.base_qty.toNumber() }));
 }

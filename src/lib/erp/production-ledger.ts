@@ -244,7 +244,7 @@ async function markUsed(tx: Tx, rows: { table: string; id: number | null }[], da
   const fresh = rows.filter((x): x is { table: string; id: number } => x.id != null && !seen.has(`${x.table}:${x.id}`));
   if (!fresh.length) return;
   for (const x of fresh) seen.add(`${x.table}:${x.id}`);
-  await tx.connectPrdUsage.createMany({ data: fresh.map((x) => ({ source_table: x.table, source_id: x.id, first_used_on: date })), skipDuplicates: true });
+  await tx.connectPrdUsage.createMany({ data: fresh.map((x) => ({ source_table: x.table, source_id: x.id, first_used_date: date })), skipDuplicates: true });
 }
 
 /** The fiscal period a date falls in, from Produksi's copy; asked once per date per posting. */
@@ -801,7 +801,7 @@ export async function chargeUnit(
   const grams = new D(c.grams);
   if (!grams.gt(0)) throw new ProductionRefusal("Gram harus lebih dari 0.");
   if (!(await isLastStep(tx, c.stepId))) return { amount: 0, rate: 0, charge: null };
-  const line = await tx.connectPrdRateVersionLine.findUnique({ where: { version_id_unit_id: { version_id: c.rateVersionId, unit_id: c.unitId } }, select: { rate: true } });
+  const line = await tx.connectPrdRateVersionLine.findUnique({ where: { rate_version_id_unit_id: { rate_version_id: c.rateVersionId, unit_id: c.unitId } }, select: { rate: true } });
   const rate = line ? new D(line.rate) : new D(0);
   const amount = grams.mul(rate).toDecimalPlaces(0, D.ROUND_HALF_UP).toNumber();
   return { amount, rate: rate.toNumber(), charge: { unitId: c.unitId, rateVersionId: c.rateVersionId, lotId: c.lotId, partaiId: c.partaiId ?? null, grams, rate, amount, isRework: c.isRework ?? false } };
@@ -973,13 +973,13 @@ export async function ratesOfBuckets(rows: { id: number; lotId: number; unitId: 
   const versionOf = (r: (typeof rows)[number]) => (r.partaiId ? byPartai.get(r.partaiId) : (byLot.get(r.lotId) ?? active?.id)) ?? null;
   const versions = [...new Set(rows.flatMap((r) => versionOf(r) ?? []))];
   const [lines, steps] = await Promise.all([
-    db.connectPrdRateVersionLine.findMany({ where: { version_id: { in: versions } }, select: { version_id: true, unit_id: true, rate: true } }),
+    db.connectPrdRateVersionLine.findMany({ where: { rate_version_id: { in: versions } }, select: { rate_version_id: true, unit_id: true, rate: true } }),
     db.connectRefUnitStep.findMany({ where: { unit_id: { in: [...new Set(rows.map((r) => r.unitId))] } }, select: { id: true, unit_id: true, seq: true } }),
   ]);
   const lastSeq = new Map<number, number>();
   for (const s of steps) lastSeq.set(s.unit_id, Math.max(lastSeq.get(s.unit_id) ?? 0, s.seq));
   const lastStep = new Set(steps.filter((s) => lastSeq.get(s.unit_id) === s.seq).map((s) => s.id));
-  const rate = new Map(lines.map((l) => [`${l.version_id}:${l.unit_id}`, l.rate.toNumber()]));
+  const rate = new Map(lines.map((l) => [`${l.rate_version_id}:${l.unit_id}`, l.rate.toNumber()]));
   return new Map(rows.map((r) => [r.id, r.stepId != null && lastStep.has(r.stepId) ? (rate.get(`${versionOf(r)}:${r.unitId}`) ?? 0) : 0]));
 }
 

@@ -57,7 +57,7 @@ export async function routingCollections(routingId: number): Promise<{ steps: St
 }
 
 export async function rateCollections(versionId: number): Promise<{ rates: RateDraft[] }> {
-  const rows = await prisma.prdRateVersionLine.findMany({ where: { version_id: versionId }, orderBy: { id: "asc" } });
+  const rows = await prisma.prdRateVersionLine.findMany({ where: { rate_version_id: versionId }, orderBy: { id: "asc" } });
   return { rates: rows.map((r) => ({ id: r.id, key: `r${r.id}`, unit_id: r.unit_id, rate: r.rate.toString() })) };
 }
 
@@ -330,7 +330,7 @@ export async function writeRateCollections(
   actorId: number
 ): Promise<void> {
   if (clean.rates.length) {
-    await tx.prdRateVersionLine.createMany({ data: clean.rates.map((r) => ({ ...r, version_id: versionId })) });
+    await tx.prdRateVersionLine.createMany({ data: clean.rates.map((r) => ({ ...r, rate_version_id: versionId })) });
   }
   const active = await tx.prdRateVersion.findMany({ where: { status: "Active" }, select: { id: true } });
   await tx.prdRateVersion.updateMany({ where: { status: "Active" }, data: { status: "Inactive", updated_by: actorId } });
@@ -345,7 +345,7 @@ export async function writeRateCollections(
 // ------------------------------------------------------------ BoM Packing
 
 export async function bomCollections(bomId: number): Promise<{ components: BomComponentDraft[] }> {
-  const rows = await prisma.prdBomComponent.findMany({ where: { bom_id: bomId }, orderBy: { sort_order: "asc" } });
+  const rows = await prisma.prdBomComponent.findMany({ where: { bom_id: bomId }, orderBy: { seq: "asc" } });
   return { components: rows.map((r) => ({ id: r.id, key: `c${r.id}`, item_id: r.item_id, qty: r.base_qty.toString() })) };
 }
 
@@ -401,5 +401,5 @@ export async function checkBomCollections(values: Record<string, unknown>, bomId
 
 export async function writeBomCollections(tx: Prisma.TransactionClient, bomId: number, clean: BomCollections): Promise<void> {
   await tx.prdBomComponent.deleteMany({ where: { bom_id: bomId } });
-  if (clean.components.length) await tx.prdBomComponent.createMany({ data: clean.components.map((c, i) => ({ bom_id: bomId, item_id: c.item_id, base_qty: c.qty, sort_order: i })) });
+  if (clean.components.length) await tx.prdBomComponent.createMany({ data: clean.components.map((c, i) => ({ bom_id: bomId, item_id: c.item_id, base_qty: c.qty, seq: i })) });
 }

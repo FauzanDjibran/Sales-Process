@@ -224,7 +224,7 @@ async function main() {
         min_pieces: b.min,
         max_pieces: b.max,
         created_by: actor,
-        components: { create: b.aux.map(([l, qty], i) => ({ item_id: aux.find((a) => a.item_label === l)!.id, base_qty: qty, sort_order: i })) },
+        components: { create: b.aux.map(([l, qty], i) => ({ item_id: aux.find((a) => a.item_label === l)!.id, base_qty: qty, seq: i })) },
       },
     });
     await audit("prd_bom", row.id);

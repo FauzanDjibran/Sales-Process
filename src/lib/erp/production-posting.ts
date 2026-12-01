@@ -85,7 +85,7 @@ async function keep(tx: Tx, m: Posted, docTypeId: number): Promise<void> {
       posting_date: asDate(m.date),
       description: m.description,
       base_scrap_amount: m.scrap,
-      moves: { create: m.moves.map((x) => ({ item_id: items.get(x.itemCode)!, base_amount: x.amount })) },
+      moves: { create: m.moves.map((x) => ({ item_id: items.get(x.itemCode)!, base_cost_amount: x.amount })) },
       costs: { create: m.costs.map((c) => {
       const unit_id = unit.get(c.unitLabel);
       const rate_version_id = version.get(c.rateVersionCode);

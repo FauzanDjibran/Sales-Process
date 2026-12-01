@@ -46,7 +46,7 @@ async function activeBoms(db: Db): Promise<BomView[]> {
   const rows = await db.connectPrdBom.findMany({
     where: { status: "Active", item: { status: "Active" } },
     orderBy: { bom_label: "asc" },
-    include: { item: { select: { item_label: true, item_name: true } }, components: { orderBy: { sort_order: "asc" }, include: { item: { select: { item_label: true, item_name: true } } } } },
+    include: { item: { select: { item_label: true, item_name: true } }, components: { orderBy: { seq: "asc" }, include: { item: { select: { item_label: true, item_name: true } } } } },
   });
   return rows.map((b) => ({
     id: b.id,

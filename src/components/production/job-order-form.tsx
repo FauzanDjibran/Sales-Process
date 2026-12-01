@@ -62,7 +62,7 @@ export function JobOrderForm({ options, initialBucketIds }: { options: JobOrderO
 
   async function submit() {
     setBusy(true);
-    const result = await postJobOrderAction({ unit_id: options.unit.id, doc_date: date, note, lines: lines.map((l) => ({ target_item_id: l.targetId, parts: l.parts.map((p) => ({ bucket_id: p.bucketId, qty: p.qty })) })) });
+    const result = await postJobOrderAction({ unit_id: options.unit.id, job_order_date: date, note, lines: lines.map((l) => ({ target_item_id: l.targetId, parts: l.parts.map((p) => ({ bucket_id: p.bucketId, qty: p.qty })) })) });
     setBusy(false);
     setAsking(false);
     if (!result.ok) {
@@ -104,8 +104,8 @@ export function JobOrderForm({ options, initialBucketIds }: { options: JobOrderO
                   </>
                 )}
               </Field>
-              <Field label="Tanggal" span={4} required error={errors.doc_date}>
-                <DateInput value={date} invalid={Boolean(errors.doc_date)} onChange={setDate} />
+              <Field label="Tanggal" span={4} required error={errors.job_order_date}>
+                <DateInput value={date} invalid={Boolean(errors.job_order_date)} onChange={setDate} />
               </Field>
               <Field label="Partai" span={4}>
                 {(() => {
