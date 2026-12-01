@@ -22,7 +22,7 @@ export function StockRevaluationList({ rows, can }: { rows: StockRevaluationList
       module="Persediaan"
       icon="scale"
       title="Stock Revaluation"
-      sub="Nilai persediaan yang dinaikkan atau diturunkan tanpa kuantitas."
+      sub="Koreksi nilai persediaan per barang tanpa mengubah qty."
       base="/inventory/stock-revaluation"
       newLabel="Buat Stock Revaluation"
       canCreate={can.create}
@@ -35,7 +35,7 @@ export function StockRevaluationList({ rows, can }: { rows: StockRevaluationList
         { key: "lines", label: "Baris", width: 54, num: true },
       ]}
       valueLabel="Penyesuaian"
-      empty="Pilih barang dan isi berapa nilainya naik atau turun."
+      empty="Pilih barang yang masih ada stoknya, lalu isi Nilai Barunya."
       rows={rows.map((r) => ({
         id: r.id,
         no: r.no,

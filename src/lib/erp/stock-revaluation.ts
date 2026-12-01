@@ -5,6 +5,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { BASE_CURRENCY_LABEL } from "./currency";
 import { nextDocumentNumber } from "./document-number";
 import { checkTransactionDate, holdPostingPeriod, PeriodShut } from "./fiscal";
+import { formatNumber } from "@/lib/format";
 import { InventoryRefusal, itemPools, lockItemPools, lotTrackedItems, revaluePool } from "./inventory";
 import { accountsForItems } from "./item-account";
 import { PostingDryRun, describeJournalLines, journalNumbersByIds, postJournal, type JournalLineInput, type JournalPreviewResult } from "./journal";
@@ -18,7 +19,10 @@ import { STOCK_REVALUATION_TRANSITIONS, stockRevaluationIsEditable, type StockRe
  * because a value correction is finance's and a count the warehouse's — as SAP's
  * MR22 beside physical inventory, Business Central's Revaluation Journal beside
  * the Item Journal. Its tables are `log_stock_revaluation(_line)`, and nothing
- * else names them. A line is one item and the signed rupiah it adds.
+ * else names them. **A line is one item picked from the valuation balance while
+ * it holds stock (Q > 0)**: its value then (Nilai Lama) and the new value typed
+ * (Nilai Baru, P358); the difference is what Posting adds or takes. A pool whose
+ * value moved since it was picked refuses its line at Simpan and Posting.
  *
  * **Posting**, one transaction: the items' pools are locked, each takes its value
  * with quantity 0 (`revaluePool`, which refuses an empty pool and a value below
@@ -30,8 +34,8 @@ import { STOCK_REVALUATION_TRANSITIONS, stockRevaluationIsEditable, type StockRe
 type Db = Prisma.TransactionClient | typeof prisma;
 
 export type StockRevaluationHeaderInput = { revaluation_date: string; note: string };
-/** `amount`: whole rupiah, + raises the pool, − lowers it. */
-export type StockRevaluationLineInput = { item_id: number | null; amount: number | string; note: string };
+/** `book_value`: the pool's value when picked; `new_value`: whole rupiah typed, empty while not yet. */
+export type StockRevaluationLineInput = { item_id: number | null; book_value: number | string; new_value: number | string; note: string };
 export type StockRevaluationResult = { ok: true; id: number; no: string } | { ok: false; errors: Record<string, string> };
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -78,7 +82,7 @@ export async function stockRevaluationOptions(): Promise<{ items: StockRevaluati
 
 // ------------------------------------------------------------- validation
 
-type CheckedLine = { line_no: number; item_id: number; base_cost_amount: number; note: string | null };
+type CheckedLine = { line_no: number; item_id: number; base_book_amount: number; base_new_amount: number; base_cost_amount: number; note: string | null };
 type Checked = { data: { revaluation_date: Date; note: string; base_cost_amount: number }; lines: CheckedLine[]; itemLabels: Map<number, string> };
 
 async function check(db: Db, header: StockRevaluationHeaderInput, lines: StockRevaluationLineInput[]): Promise<{ ok: true; c: Checked } | { ok: false; errors: Record<string, string> }> {
@@ -90,7 +94,8 @@ async function check(db: Db, header: StockRevaluationHeaderInput, lines: StockRe
   const raw = Array.isArray(lines) ? lines : [];
   if (!raw.length) errors._lines = "Tambahkan barang yang nilainya disesuaikan.";
   const itemIds = [...new Set(raw.flatMap((l) => (Number(l.item_id) ? [Number(l.item_id)] : [])))];
-  const [tracked, items] = await Promise.all([lotTrackedItems(itemIds, db), db.mItem.findMany({ where: { id: { in: itemIds } }, select: { id: true, item_label: true } })]);
+  const [tracked, items, pools] = await Promise.all([lotTrackedItems(itemIds, db), db.mItem.findMany({ where: { id: { in: itemIds } }, select: { id: true, item_label: true } }), itemPools(itemIds, db)]);
+  const labelOf = new Map(items.map((i) => [i.id, i.item_label]));
   const seen = new Set<number>();
   const out: CheckedLine[] = [];
   for (const [i, l] of raw.entries()) {
@@ -104,12 +109,27 @@ async function check(db: Db, header: StockRevaluationHeaderInput, lines: StockRe
       continue;
     }
     seen.add(itemId);
-    const amount = parse(l.amount);
-    if (!Number.isInteger(amount) || amount === 0) {
-      errors[lineKey(i, "amount")] = "Isi penyesuaian dalam rupiah utuh, tidak nol; minus untuk menurunkan.";
+    const pool = pools.get(itemId);
+    if (!pool || pool.qty <= 0) {
+      errors[lineKey(i, "new_value")] = `Stok ${labelOf.get(itemId) ?? "barang ini"} sudah habis. Keluarkan barisnya.`;
       continue;
     }
-    out.push({ line_no: out.length + 1, item_id: itemId, base_cost_amount: amount, note: text(l.note) });
+    const book = parse(l.book_value);
+    if (book !== pool.value) {
+      errors[lineKey(i, "new_value")] = `Nilai ${labelOf.get(itemId)} berubah dari ${formatNumber(book || 0)} menjadi ${formatNumber(pool.value)}. Keluarkan barisnya lalu pilih ulang.`;
+      continue;
+    }
+    const typed = String(l.new_value ?? "").trim();
+    const value = parse(typed);
+    if (!typed || !Number.isInteger(value) || value < 0) {
+      errors[lineKey(i, "new_value")] = "Isi Nilai Baru dalam rupiah utuh, minimal 0.";
+      continue;
+    }
+    if (value === pool.value) {
+      errors[lineKey(i, "new_value")] = "Nilai Baru sama dengan Nilai Lama.";
+      continue;
+    }
+    out.push({ line_no: out.length + 1, item_id: itemId, base_book_amount: pool.value, base_new_amount: value, base_cost_amount: value - pool.value, note: text(l.note) });
   }
   if (!errors._lines && Object.keys(errors).some((k) => k.startsWith("lines."))) errors._lines = "Ada baris yang perlu diperbaiki.";
   if (Object.keys(errors).length) return { ok: false, errors };
@@ -165,7 +185,7 @@ type Stored = Prisma.LogStockRevaluationGetPayload<{ include: typeof WITH_LINES 
 
 const asInput = (r: Stored): { header: StockRevaluationHeaderInput; lines: StockRevaluationLineInput[] } => ({
   header: { revaluation_date: isoDay(r.revaluation_date), note: r.note },
-  lines: r.lines.map((l) => ({ item_id: l.item_id, amount: l.base_cost_amount.toNumber(), note: l.note ?? "" })),
+  lines: r.lines.map((l) => ({ item_id: l.item_id, book_value: l.base_book_amount.toNumber(), new_value: l.base_new_amount.toNumber(), note: l.note ?? "" })),
 });
 
 /** The journal Posting would write: the posting itself, rolled back (P103). */

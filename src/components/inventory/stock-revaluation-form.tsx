@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { Icon } from "@/components/icon";
 import { Amount } from "@/components/ui/amount";
 import { CancelButton } from "@/components/ui/cancel-button";
-import { Combobox } from "@/components/ui/combobox";
 import { DateInput } from "@/components/ui/date-input";
 import { DocumentHeader } from "@/components/ui/document-header";
 import { Field, FormBody, FormRow, FormSection } from "@/components/ui/form";
@@ -13,9 +12,9 @@ import { FormTabs, tabHasError } from "@/components/ui/form-tabs";
 import { JournalReference } from "@/components/ui/journal-reference";
 import { MoneyInput } from "@/components/ui/money-input";
 import { SaveButtons, firstStep, withStep } from "@/components/ui/save-buttons";
-import { Select } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
 import { StockRevaluationActions } from "@/components/inventory/stock-revaluation-actions";
+import { StockRevaluationPicker } from "@/components/inventory/stock-revaluation-picker";
 import { createStockRevaluationAction, updateStockRevaluationAction } from "@/app/actions/stock-revaluation";
 import type { StockRevaluationHeaderInput, StockRevaluationItem, StockRevaluationView } from "@/lib/erp/stock-revaluation";
 import {
@@ -28,12 +27,13 @@ import {
 import { formatDate, formatNumber, todayIso } from "@/lib/format";
 
 /**
- * A Stock Revaluation in its three modes (P356). Each line is one item: the pool
- * as it stands now (quantity, value, average), whether its value goes up or
- * down and by how much, and the average that follows. No quantity is typed.
+ * A Stock Revaluation in its three modes (P356, P358). *Pilih Barang* lists the
+ * items whose pool holds stock; each line shows the pool's value when picked
+ * (Nilai Lama) and takes the new one (Nilai Baru), the difference and the
+ * average that follows beside it. No quantity is typed.
  */
 
-type Line = { key: string; item_id: number | null; dir: "up" | "down"; amount: string; note: string };
+type Line = { key: string; item_id: number; book_value: number; new_value: string; note: string };
 
 let seq = 0;
 const newKey = () => `r${Date.now().toString(36)}${seq++}`;
@@ -47,8 +47,9 @@ export function StockRevaluationForm({ mode, doc, items, can }: { mode: "new" | 
   const itemById = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   const [header, setHeader] = useState<StockRevaluationHeaderInput>(() => doc?.header ?? { revaluation_date: todayIso(), note: "" });
   const [lines, setLines] = useState<Line[]>(() =>
-    (doc?.lines ?? []).map((l) => ({ key: newKey(), item_id: l.item_id, dir: Number(l.amount) < 0 ? "down" : "up", amount: String(Math.abs(Number(l.amount))), note: l.note }))
+    (doc?.lines ?? []).map((l) => ({ key: newKey(), item_id: Number(l.item_id), book_value: Number(l.book_value), new_value: String(l.new_value), note: l.note }))
   );
+  const [picking, setPicking] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -65,15 +66,30 @@ export function StockRevaluationForm({ mode, doc, items, can }: { mode: "new" | 
   };
   const setLine = (key: string, patch: Partial<Line>) => {
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
-    touch("_lines", `lines.${key}.item_id`, `lines.${key}.amount`);
+    touch("_lines", `lines.${key}.item_id`, `lines.${key}.new_value`);
   };
-  const signed = (l: Line) => (l.dir === "down" ? -1 : 1) * (Number(l.amount) || 0);
+  const diffOf = (l: Line) => (l.new_value.trim() === "" ? null : Number(l.new_value) - l.book_value);
+
+  /** The ticked items become the lines: one already on the page keeps its Nilai Baru, an unticked one leaves. */
+  function applyPicked(ids: number[]) {
+    setLines((ls) => {
+      const kept = new Map(ls.map((l) => [l.item_id, l]));
+      return ids.map((id) => {
+        const old = kept.get(id);
+        const value = itemById.get(id)?.value ?? 0;
+        return old && old.book_value === value ? old : { key: newKey(), item_id: id, book_value: value, new_value: "", note: "" };
+      });
+    });
+    touch("_lines");
+    setErrors({});
+    setPicking(false);
+  }
 
   const next = firstStep(availableStockRevaluationActions("Draft", can), STOCK_REVALUATION_TRANSITIONS);
 
   async function onSave(step?: string) {
     setBusy(true);
-    const payload = lines.map((l) => ({ item_id: l.item_id, amount: signed(l), note: l.note }));
+    const payload = lines.map((l) => ({ item_id: l.item_id, book_value: l.book_value, new_value: l.new_value, note: l.note }));
     const result = mode === "edit" ? await updateStockRevaluationAction(doc!.id, header, payload) : await createStockRevaluationAction(header, payload);
     setBusy(false);
     if (!result.ok) {
@@ -92,9 +108,8 @@ export function StockRevaluationForm({ mode, doc, items, can }: { mode: "new" | 
   }
 
   const ro = (node: React.ReactNode) => <div className="ro">{node}</div>;
-  const net = lines.reduce((s, l) => s + signed(l), 0);
-  const errOf = (l: Line) => [errors[`lines.${l.key}.item_id`], errors[`lines.${l.key}.amount`]].find(Boolean);
-  const taken = new Set(lines.map((l) => l.item_id));
+  const net = lines.reduce((s, l) => s + (diffOf(l) ?? 0), 0);
+  const errOf = (l: Line) => [errors[`lines.${l.key}.item_id`], errors[`lines.${l.key}.new_value`]].find(Boolean);
 
   const headerCard = (
     <div className="card">
@@ -152,18 +167,11 @@ export function StockRevaluationForm({ mode, doc, items, can }: { mode: "new" | 
         </span>
         <div className="ct">
           <h3>Barang</h3>
-          <p>{posted ? "Saldo saat ini; perubahan nilai sudah termasuk di dalamnya." : "Saldo dibaca saat halaman dibuka."}</p>
+          <p>{posted ? "Nilai sebelum dan sesudah diposting." : "Nilai Lama dibaca saat barang dipilih."}</p>
         </div>
         {editing && (
-          <button
-            className="btn sm"
-            disabled={busy}
-            onClick={() => {
-              setLines((ls) => [...ls, { key: newKey(), item_id: null, dir: "up", amount: "", note: "" }]);
-              touch("_lines");
-            }}
-          >
-            <Icon name="plus" size={14} /> Tambah Barang
+          <button className="btn sm" disabled={busy} onClick={() => setPicking(true)}>
+            <Icon name="layers" size={14} /> Pilih Barang
           </button>
         )}
       </div>
@@ -182,13 +190,22 @@ export function StockRevaluationForm({ mode, doc, items, can }: { mode: "new" | 
               <tr>
                 <th style={{ width: 40 }}>No</th>
                 <th>Barang</th>
-                <th className="num" style={{ width: 110 }}>Qty Stok</th>
-                <th className="num" style={{ width: 140 }}>Nilai</th>
-                <th className="num" style={{ width: 110 }}>Rata-rata</th>
-                <th style={{ width: 110 }}>Arah</th>
-                <th className="num" style={{ width: 150 }}>Penyesuaian</th>
                 {!posted && (
                   <th className="num" style={{ width: 120 }}>
+                    Qty Stok
+                  </th>
+                )}
+                <th className="num" style={{ width: 150 }}>
+                  Nilai Lama
+                </th>
+                <th className="num" style={{ width: 160 }}>
+                  Nilai Baru
+                </th>
+                <th className="num" style={{ width: 140 }}>
+                  Selisih
+                </th>
+                {!posted && (
+                  <th className="num" style={{ width: 130 }}>
                     Rata-rata Baru
                   </th>
                 )}
@@ -197,38 +214,29 @@ export function StockRevaluationForm({ mode, doc, items, can }: { mode: "new" | 
             </thead>
             <tbody>
               {lines.map((l, i) => {
-                const item = l.item_id ? itemById.get(l.item_id) : undefined;
+                const item = itemById.get(l.item_id);
+                const diff = diffOf(l);
                 const err = errOf(l);
                 return (
                   <tr key={l.key} className={err ? "overrow" : undefined}>
                     <td className="no">{i + 1}</td>
                     <td>
-                      {editing ? (
-                        <Combobox size="sm" value={l.item_id} options={items.filter((x) => (x.active && !taken.has(x.id)) || x.id === l.item_id)} placeholder="Pilih Barang…" onChange={(v) => setLine(l.key, { item_id: v })} />
-                      ) : (
-                        <span className="idc">
-                          <span className="lab">{item?.label}</span>
-                          <span className="nm">{item?.name}</span>
-                        </span>
-                      )}
+                      <span className="idc">
+                        <span className="lab">{item?.label}</span>
+                        <span className="nm">{item?.name}</span>
+                      </span>
                       {err && <span className="overtag">{err}</span>}
                     </td>
-                    <td className="num">{item ? `${qtyText(item.qty)} ${item.uomLabel}` : <span className="dash">—</span>}</td>
-                    <td className="num">{item ? <Amount value={item.value} /> : <span className="dash">—</span>}</td>
-                    <td className="num">{item ? avgText(item.value, item.qty) : <span className="dash">—</span>}</td>
-                    <td>
-                      {editing ? (
-                        <Select size="sm" ariaLabel="Arah" value={l.dir} options={[{ value: "up", label: "Naik" }, { value: "down", label: "Turun" }]} onChange={(v) => setLine(l.key, { dir: v === "down" ? "down" : "up" })} />
-                      ) : l.dir === "down" ? (
-                        "Turun"
-                      ) : (
-                        "Naik"
-                      )}
+                    {!posted && <td className="num">{item ? `${qtyText(item.qty)} ${item.uomLabel}` : <span className="dash">—</span>}</td>}
+                    <td className="num">
+                      <Amount value={l.book_value} />
+                      {!posted && item && <span className="mut"> · {avgText(l.book_value, item.qty)}</span>}
                     </td>
                     <td className="num">
-                      {editing ? <MoneyInput size="sm" value={l.amount} ariaLabel={`Penyesuaian ${item?.label ?? i + 1}`} onChange={(v) => setLine(l.key, { amount: v })} /> : <Amount value={signed(l)} ledger />}
+                      {editing ? <MoneyInput size="sm" value={l.new_value} ariaLabel={`Nilai Baru ${item?.label ?? i + 1}`} onChange={(v) => setLine(l.key, { new_value: v })} /> : <Amount value={Number(l.new_value)} />}
                     </td>
-                    {!posted && <td className="num">{item ? avgText(item.value + signed(l), item.qty) : <span className="dash">—</span>}</td>}
+                    <td className="num">{diff === null ? <span className="dash">—</span> : <Amount value={diff} ledger />}</td>
+                    {!posted && <td className="num">{item && diff !== null ? avgText(l.book_value + diff, item.qty) : <span className="dash">—</span>}</td>}
                     {editing && (
                       <td>
                         <button
@@ -249,8 +257,8 @@ export function StockRevaluationForm({ mode, doc, items, can }: { mode: "new" | 
             </tbody>
             <tfoot>
               <tr>
-                <td colSpan={6} className="num">
-                  Naik − turun
+                <td colSpan={posted ? 4 : 5} className="num">
+                  Total selisih
                 </td>
                 <td className="num">
                   <Amount value={net} ledger />
@@ -263,8 +271,8 @@ export function StockRevaluationForm({ mode, doc, items, can }: { mode: "new" | 
         </div>
       ) : (
         <div className="empty sm">
-          <h4>Belum ada barang</h4>
-          <p>Tambah Barang, lalu isi berapa nilainya naik atau turun.</p>
+          <h4>Belum ada barang dipilih</h4>
+          <p>Pilih Barang menampilkan barang yang masih ada stoknya.</p>
         </div>
       )}
     </div>
@@ -298,6 +306,7 @@ export function StockRevaluationForm({ mode, doc, items, can }: { mode: "new" | 
           <FormTabs tabs={[{ key: "lines", label: "Barang", icon: "scale", count: lines.length, bad: tabHasError(errors, "_lines", "lines.", "line."), content: linesCard }]} />
         </div>
       </div>
+      {picking && <StockRevaluationPicker items={items} current={new Set(lines.map((l) => l.item_id))} onApply={applyPicked} onClose={() => setPicking(false)} />}
     </>
   );
 }

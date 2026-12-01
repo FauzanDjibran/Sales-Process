@@ -5788,12 +5788,17 @@ model LogStockRevaluation {
   @@map("log_stock_revaluation")
 }
 
-/// One item's pool, and the value added (+) or taken (−).
+/// One item's pool: its value when picked and the new value typed.
 model LogStockRevaluationLine {
   id                   Int     @id @default(autoincrement())
   stock_revaluation_id Int
   line_no              Int
   item_id              Int
+  /// The pool value when the item was picked; a pool that moved since refuses the line.
+  base_book_amount     Decimal @db.Decimal(18, 2)
+  /// The value typed; CHECK >= 0.
+  base_new_amount      Decimal @db.Decimal(18, 2)
+  /// new − book, what Posting adds to the pool; CHECK <> 0.
   base_cost_amount     Decimal @db.Decimal(18, 2)
   note                 String?
 

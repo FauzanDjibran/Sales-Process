@@ -1024,7 +1024,7 @@ export const CHECKS: Check[] = [
   },
   {
     area: "stock",
-    name: "a posted Stock Revaluation = its lines = the value-only rows of the valuation book = its journal, and moves no unit; one not posted moved nothing (P356)",
+    name: "a Stock Revaluation line = Nilai Baru − Nilai Lama (P358); a posted one = its lines = the value-only rows of the valuation book = its journal, and moves no unit; one not posted moved nothing (P356)",
     sql: `WITH r AS (SELECT r.id, r.revaluation_no, r.status, r.base_cost_amount, r.journal_id,
                         COALESCE((SELECT SUM(l.base_cost_amount) FROM log_stock_revaluation_line l WHERE l.stock_revaluation_id = r.id), 0) AS lines,
                         COALESCE((SELECT SUM(ABS(l.base_cost_amount)) FROM log_stock_revaluation_line l WHERE l.stock_revaluation_id = r.id), 0) AS gross,
@@ -1035,6 +1035,7 @@ export const CHECKS: Check[] = [
                  FROM log_stock_revaluation r)
           SELECT * FROM r
           WHERE qty <> 0 OR stock_rows <> 0 OR lines <> base_cost_amount
+             OR EXISTS (SELECT 1 FROM log_stock_revaluation_line l WHERE l.stock_revaluation_id = r.id AND l.base_new_amount - l.base_book_amount <> l.base_cost_amount)
              OR (status = 'Posted' AND (moved <> lines OR journal <> gross))
              OR (status <> 'Posted' AND (moved <> 0 OR journal_id IS NOT NULL))`,
   },

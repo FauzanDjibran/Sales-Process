@@ -3385,7 +3385,9 @@ table log_stock_revaluation_line {
   stock_revaluation_id        int [not null, ref: > log_stock_revaluation.id]
   line_no                     int [not null]
   item_id                     int [not null, ref: > m_item.id]
-  base_cost_amount            decimal(18,2) [not null] // + raises the pool, − lowers it; CHECK <> 0
+  base_book_amount            decimal(18,2) [not null] // Nilai Lama, the pool's value when picked (Q > 0)
+  base_new_amount             decimal(18,2) [not null] // Nilai Baru typed; CHECK >= 0
+  base_cost_amount            decimal(18,2) [not null] // new − book, added to the pool at Posting; CHECK <> 0
   note                        varchar
 
   indexes {

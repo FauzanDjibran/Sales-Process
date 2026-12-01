@@ -423,7 +423,7 @@ export const MODULES: NavModule[] = [
             slug: "stock-revaluation",
             name: "Stock Revaluation",
             icon: "scale",
-            desc: "Nilai persediaan sebuah barang dinaikkan atau diturunkan tanpa kuantitas, sehingga rata-ratanya berubah.",
+            desc: "Nilai persediaan barang yang masih ada stoknya diganti ke nilai baru tanpa mengubah qty, sehingga rata-ratanya berubah.",
             permission: "STOCK_REVALUATION_VIEW",
           },
           {
