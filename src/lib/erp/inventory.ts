@@ -610,6 +610,12 @@ export async function increaseValue(tx: Tx, itemId: number, qty: number): Promis
   return pool.value_balance.mul(new D(qty)).div(pool.qty_balance).toDecimalPlaces(0, D.ROUND_HALF_UP).toNumber();
 }
 
+/** Each item's pool now, Q and V; an item the company never held reads 0 / 0. */
+export async function itemPools(itemIds: number[], db: Db = prisma): Promise<Map<number, { qty: number; value: number }>> {
+  const rows = await db.logStockValuationBalance.findMany({ where: { item_id: { in: itemIds } }, select: { item_id: true, qty_balance: true, value_balance: true } });
+  return new Map(rows.map((r) => [r.item_id, { qty: r.qty_balance.toNumber(), value: r.value_balance.toNumber() }]));
+}
+
 // ------------------------------------------------------------ injection
 
 export type InjectionRow = {
@@ -687,9 +693,9 @@ export async function injectStock(rows: InjectionRow[], actorId: number, runDate
 // ---------------------------------------------------- value-only revaluation
 
 /**
- * Adds a whole-rupiah value to an item's pool with quantity 0 — the month-end
- * production close (R12): the part that stays in stock raises the moving
- * average without moving a unit. Writes the valuation book only; the quantity
+ * Adds (or, negative, takes) a whole-rupiah value to an item's pool with
+ * quantity 0 — the Stock Revaluation (P356): the average moves without a unit
+ * moving. Writes the valuation book only; the quantity
  * book has no row, so Σ value of the two books differs by exactly these rows.
  * Refuses an empty pool (nothing carries the value) and a result below zero.
  */

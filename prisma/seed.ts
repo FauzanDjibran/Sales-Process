@@ -178,6 +178,8 @@ const DOC_TYPES: [label: string, table: string][] = [
   ["Stock Adjustment", "log_stock_adjustment"],
   // Customer credit applied to an Invoice (P332).
   ["Penerapan Kredit", "fin_ar_credit_application"],
+  // An item pool's value corrected without moving a unit (P356).
+  ["Stock Revaluation", "log_stock_revaluation"],
 ];
 
 /**

@@ -148,6 +148,8 @@ const TABLE_OWNERS: Record<string, string[]> = {
   prdIssueLine: ["src/lib/erp/production-issue.ts"],
   logStockAdjustment: ["src/lib/erp/stock-adjustment.ts"],
   logStockAdjustmentLine: ["src/lib/erp/stock-adjustment.ts"],
+  logStockRevaluation: ["src/lib/erp/stock-revaluation.ts"],
+  logStockRevaluationLine: ["src/lib/erp/stock-revaluation.ts"],
   logStockTransfer: ["src/lib/erp/stock-transfer.ts"],
   logStockTransferLine: ["src/lib/erp/stock-transfer.ts"],
   logStockTransferTracking: ["src/lib/erp/stock-transfer.ts"],

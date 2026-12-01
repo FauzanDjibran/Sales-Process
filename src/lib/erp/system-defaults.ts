@@ -42,6 +42,7 @@ export type SystemDefaultKey =
   | "cogs_account"
   | "inventory_account"
   | "stock_difference_account"
+  | "stock_revaluation_account"
   | "stock_disposal_account"
   | "stock_sample_account"
   | "stock_other_receipt_account"
@@ -441,6 +442,15 @@ export const SYSTEM_DEFAULTS = [
     help: "lawan Persediaan untuk selisih hitungan Stock Adjustment",
   },
   {
+    key: "stock_revaluation_account",
+    name: "Account Penyesuaian Nilai Persediaan",
+    icon: "scale",
+    type: "ref",
+    ref: "acc_account",
+    group: "delivery",
+    help: "lawan Persediaan untuk Stock Revaluation, nilai berubah tanpa kuantitas",
+  },
+  {
     key: "stock_disposal_account",
     name: "Account Beban Pemusnahan",
     icon: "trash",
@@ -635,6 +645,7 @@ export const EMPTY_SYSTEM_DEFAULTS: SystemDefaultValues = {
   cogs_account: null,
   inventory_account: null,
   stock_difference_account: null,
+  stock_revaluation_account: null,
   stock_disposal_account: null,
   stock_sample_account: null,
   stock_other_receipt_account: null,

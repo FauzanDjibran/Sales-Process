@@ -679,6 +679,7 @@ model MItem {
   stock_transfer_lines         LogStockTransferLine[]
   stock_transfer_receipt_lines LogStockTransferReceiptLine[]
   stock_adjustment_lines       LogStockAdjustmentLine[]
+  stock_revaluation_lines      LogStockRevaluationLine[]
 
   posting_moves ConnectPrdPostingMove[]
 
@@ -5762,6 +5763,56 @@ enum StockAdjustmentStatus {
   Submitted
   Posted
   Rejected
+  Cancelled
+}
+
+/// The Stock Revaluation (P356): an item pool's value raised or lowered without
+/// moving a unit, so its average moves. Named only by `stock-revaluation.ts`.
+model LogStockRevaluation {
+  id                Int                    @id @default(autoincrement())
+  revaluation_no    String                 @unique
+  revaluation_date  DateTime               @db.Date
+  status            StockRevaluationStatus @default(Draft)
+  /// Why the value is corrected; required.
+  note              String
+  /// Σ of the lines, signed.
+  base_cost_amount  Decimal                @default(0) @db.Decimal(18, 2)
+  journal_id        Int?
+  /// Why it was cancelled.
+  status_reason     String?
+
+  created_by Int
+  updated_by Int?
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  lines LogStockRevaluationLine[]
+
+  @@index([status, revaluation_date])
+  @@map("log_stock_revaluation")
+}
+
+/// One item's pool, and the value added (+) or taken (−).
+model LogStockRevaluationLine {
+  id                   Int     @id @default(autoincrement())
+  stock_revaluation_id Int
+  line_no              Int
+  item_id              Int
+  base_cost_amount     Decimal @db.Decimal(18, 2)
+  note                 String?
+
+  revaluation LogStockRevaluation @relation(fields: [stock_revaluation_id], references: [id])
+  item        MItem               @relation(fields: [item_id], references: [id])
+
+  @@unique([stock_revaluation_id, line_no])
+  @@unique([stock_revaluation_id, item_id])
+  @@index([item_id])
+  @@map("log_stock_revaluation_line")
+}
+
+enum StockRevaluationStatus {
+  Draft
+  Posted
   Cancelled
 }
 

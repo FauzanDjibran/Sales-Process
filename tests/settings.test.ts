@@ -108,6 +108,8 @@ describe("the settings catalogue lives in code", () => {
         "inventory_account",
         // The Stock Adjustment's (P318).
         "stock_difference_account",
+        // The Stock Revaluation's (P356).
+        "stock_revaluation_account",
         // The Stock Issue's without a Unit (P324).
         "stock_disposal_account",
         "stock_sample_account",

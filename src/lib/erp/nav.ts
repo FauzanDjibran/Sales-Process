@@ -419,6 +419,14 @@ export const MODULES: NavModule[] = [
             permission: "STOCK_ADJUSTMENT_VIEW",
           },
           {
+            key: "log_stock_revaluation",
+            slug: "stock-revaluation",
+            name: "Stock Revaluation",
+            icon: "scale",
+            desc: "Nilai persediaan sebuah barang dinaikkan atau diturunkan tanpa kuantitas, sehingga rata-ratanya berubah.",
+            permission: "STOCK_REVALUATION_VIEW",
+          },
+          {
             key: "log_delivery_note",
             slug: "delivery-note",
             name: "Delivery Note",

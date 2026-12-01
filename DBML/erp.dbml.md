@@ -3358,6 +3358,49 @@ table log_stock_adjustment_line {
   }
 }
 
+// Stock Revaluation (SRV/YYYY/MM/NNNN, P356): an item pool's value raised or lowered with no unit
+// moving, so its average moves. Value-only rows in log_stock_valuation_ledger (qty_change 0), none in
+// log_stock_ledger. Journal Dr/Cr Persediaan against Account Mapping stock_revaluation_account.
+table log_stock_revaluation {
+  id                          int [pk, increment, not null]
+  revaluation_no              varchar [unique, not null]
+  revaluation_date            date [not null]
+  status                      StockRevaluationStatus [not null, default: 'Draft']
+  note                        varchar [not null] // the reason, required
+  base_cost_amount            decimal(18,2) [not null, default: 0] // Σ lines, signed
+  journal_id                  int // acc_journal.id, no FK
+  status_reason               varchar
+  created_by                  int [not null]
+  updated_by                  int
+  created_at                  timestamptz [not null, default: `now()`]
+  updated_at                  timestamptz [not null, default: `now()`]
+
+  indexes {
+    (status, revaluation_date)
+  }
+}
+
+table log_stock_revaluation_line {
+  id                          int [pk, increment, not null]
+  stock_revaluation_id        int [not null, ref: > log_stock_revaluation.id]
+  line_no                     int [not null]
+  item_id                     int [not null, ref: > m_item.id]
+  base_cost_amount            decimal(18,2) [not null] // + raises the pool, − lowers it; CHECK <> 0
+  note                        varchar
+
+  indexes {
+    (stock_revaluation_id, line_no) [unique]
+    (stock_revaluation_id, item_id) [unique]
+    item_id
+  }
+}
+
+enum StockRevaluationStatus {
+  Draft
+  Posted
+  Cancelled
+}
+
 // Transfer Kirim (TSK/YYYY/MM/NNNN): origin -> Gudang Transit (System Default transit_warehouse). No journal;
 // each pick is issueStock + receiveStock at the same value, so the pool and its average do not move (OD-6).
 table log_stock_transfer {

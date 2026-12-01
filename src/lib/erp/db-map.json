@@ -228,6 +228,8 @@
   "log_user_warehouse": "erp-transfer-stok",
   "log_stock_adjustment": "erp-transfer-stok",
   "log_stock_adjustment_line": "erp-transfer-stok",
+  "log_stock_revaluation": "erp-transfer-stok",
+  "log_stock_revaluation_line": "erp-transfer-stok",
   "log_stock_transfer": "erp-transfer-stok",
   "log_stock_transfer_line": "erp-transfer-stok",
   "log_stock_transfer_tracking": "erp-transfer-stok",
@@ -1390,6 +1392,35 @@
     "sys_item_category",
     "sys_setting",
     "sys_stock_status"
+   ]
+  },
+  "log_stock_revaluation": {
+   "main": "log_stock_revaluation",
+   "w": [
+    "acc_journal",
+    "acc_journal_line",
+    "audit_log",
+    "log_stock_revaluation",
+    "log_stock_revaluation_line",
+    "log_stock_valuation_balance",
+    "log_stock_valuation_ledger"
+   ],
+   "r": [
+    "acc_account",
+    "acc_fiscal_closing",
+    "acc_fiscal_period",
+    "acc_fiscal_period_lock",
+    "acc_fiscal_year",
+    "acc_item_category_account",
+    "m_item",
+    "m_partner",
+    "ref_currency",
+    "ref_uom",
+    "ref_warehouse",
+    "ref_warehouse_location",
+    "sys_doc_type",
+    "sys_item_category",
+    "sys_setting"
    ]
   },
   "log_delivery_note": {

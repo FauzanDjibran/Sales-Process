@@ -892,11 +892,11 @@ export const CHECKS: Check[] = [
   },
   {
     area: "stock",
-    name: "the two stock books move together: per posting and item, the same quantity and value; and each item's pool holds every bucket",
+    name: "the two stock books move together: per posting and item, the same quantity and value (a Stock Revaluation moves value only, P356); and each item's pool holds every bucket",
     sql: `SELECT 'per posting' AS kind, COALESCE(s.source_doc_type_id, v.source_doc_type_id) AS doc_type, COALESCE(s.source_doc_id, v.source_doc_id) AS doc,
                  COALESCE(s.item_id, v.item_id) AS item_id, s.q AS stock_qty, v.q AS valuation_qty, s.v AS stock_value, v.v AS valuation_value
           FROM (SELECT source_doc_type_id, source_doc_id, item_id, SUM(qty_change) q, SUM(value_change) v, COUNT(*) n FROM log_stock_ledger GROUP BY 1, 2, 3) s
-          FULL JOIN (SELECT source_doc_type_id, source_doc_id, item_id, SUM(qty_change) q, SUM(value_change) v, COUNT(*) n FROM log_stock_valuation_ledger GROUP BY 1, 2, 3) v
+          FULL JOIN (SELECT source_doc_type_id, source_doc_id, item_id, SUM(qty_change) q, SUM(value_change) v, COUNT(*) n FROM log_stock_valuation_ledger WHERE source_doc_type_id IS DISTINCT FROM ${docType("log_stock_revaluation")} GROUP BY 1, 2, 3) v
             ON v.source_doc_type_id = s.source_doc_type_id AND v.source_doc_id = s.source_doc_id AND v.item_id = s.item_id
           WHERE s.q IS DISTINCT FROM v.q OR s.v IS DISTINCT FROM v.v OR s.n IS DISTINCT FROM v.n
           UNION ALL
@@ -1021,6 +1021,22 @@ export const CHECKS: Check[] = [
           SELECT * FROM a
           WHERE (status = 'Posted' AND (lines <> base_over_amount - base_short_amount OR moved <> lines OR qty <> diff OR journal <> base_over_amount + base_short_amount))
              OR (status <> 'Posted' AND (moved <> 0 OR qty <> 0 OR journal_id IS NOT NULL))`,
+  },
+  {
+    area: "stock",
+    name: "a posted Stock Revaluation = its lines = the value-only rows of the valuation book = its journal, and moves no unit; one not posted moved nothing (P356)",
+    sql: `WITH r AS (SELECT r.id, r.revaluation_no, r.status, r.base_cost_amount, r.journal_id,
+                        COALESCE((SELECT SUM(l.base_cost_amount) FROM log_stock_revaluation_line l WHERE l.stock_revaluation_id = r.id), 0) AS lines,
+                        COALESCE((SELECT SUM(ABS(l.base_cost_amount)) FROM log_stock_revaluation_line l WHERE l.stock_revaluation_id = r.id), 0) AS gross,
+                        COALESCE((SELECT SUM(v.value_change) FROM log_stock_valuation_ledger v WHERE v.source_doc_type_id = ${docType("log_stock_revaluation")} AND v.source_doc_id = r.id), 0) AS moved,
+                        COALESCE((SELECT SUM(ABS(v.qty_change)) FROM log_stock_valuation_ledger v WHERE v.source_doc_type_id = ${docType("log_stock_revaluation")} AND v.source_doc_id = r.id), 0) AS qty,
+                        (SELECT COUNT(*) FROM log_stock_ledger x WHERE x.source_doc_type_id = ${docType("log_stock_revaluation")} AND x.source_doc_id = r.id) AS stock_rows,
+                        COALESCE((SELECT SUM(j.debit_amount) FROM acc_journal_line j WHERE j.journal_id = r.journal_id), 0) AS journal
+                 FROM log_stock_revaluation r)
+          SELECT * FROM r
+          WHERE qty <> 0 OR stock_rows <> 0 OR lines <> base_cost_amount
+             OR (status = 'Posted' AND (moved <> lines OR journal <> gross))
+             OR (status <> 'Posted' AND (moved <> 0 OR journal_id IS NOT NULL))`,
   },
   {
     area: "production",
