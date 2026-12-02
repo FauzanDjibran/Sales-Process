@@ -229,8 +229,10 @@ export function StockRevaluationForm({ mode, doc, items, can }: { mode: "new" | 
                     </td>
                     {!posted && <td className="num">{item ? `${qtyText(item.qty)} ${item.uomLabel}` : <span className="dash">—</span>}</td>}
                     <td className="num">
-                      <Amount value={l.book_value} />
-                      {!posted && item && <span className="mut"> · {avgText(l.book_value, item.qty)}</span>}
+                      <span className="dstack">
+                        <Amount value={l.book_value} />
+                        {!posted && item && <span className="d2">rata-rata {avgText(l.book_value, item.qty)}</span>}
+                      </span>
                     </td>
                     <td className="num">
                       {editing ? <MoneyInput size="sm" value={l.new_value} ariaLabel={`Nilai Baru ${item?.label ?? i + 1}`} onChange={(v) => setLine(l.key, { new_value: v })} /> : <Amount value={Number(l.new_value)} />}
