@@ -14,8 +14,6 @@ import {
   type AdvanceVariant,
 } from "@/lib/erp/ar-advance-workflow";
 import { AR_ADVANCE_TYPE_TEXT, type ArAdvanceType } from "@/lib/erp/ar-advance-workflow";
-import { Icon } from "@/components/icon";
-import Link from "next/link";
 import { formatMoney, todayIso } from "@/lib/format";
 
 const LIST_TEXT = {
@@ -67,8 +65,7 @@ export function AdvanceList({
 }) {
   const T = LIST_TEXT[variant];
   const today = todayIso();
-  // Uang Muka Penjualan holds two titles of one bill (P361): a Jenis column,
-  // its filter, and a second Buat.
+  // Uang Muka Penjualan holds two titles of one bill (P361): a Jenis column and its filter.
   const typed = variant === "sales";
   return (
     <DocumentRegister
@@ -77,15 +74,8 @@ export function AdvanceList({
       title={T.title}
       sub={T.sub}
       base={T.base}
-      newLabel={typed ? "Buat Uang Muka" : `Buat ${T.title}`}
+      newLabel={`Buat ${T.title}`}
       canCreate={can.create}
-      moreActions={
-        typed && can.create ? (
-          <Link className="btn" href={`${T.base}/new?type=proforma`}>
-            <Icon name="plus" size={15} /> Buat Proforma Invoice
-          </Link>
-        ) : undefined
-      }
       columns={typed ? [{ key: "type", label: "Jenis", width: 130 }] : undefined}
       facets={typed ? [{ key: "type", label: "Jenis", options: TYPES.map((t) => ({ value: t, label: AR_ADVANCE_TYPE_TEXT[t] })) }] : undefined}
       searchHint={`Cari nomor, ${T.source} atau customer…`}

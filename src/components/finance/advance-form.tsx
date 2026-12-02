@@ -125,7 +125,6 @@ export function AdvanceForm({
   can,
   payments = [],
   variant = "sales",
-  advanceType: newType = "Advance",
 }: {
   mode: AdvanceMode;
   advance: SalesAdvanceView | PermitAdvanceView | null;
@@ -133,11 +132,12 @@ export function AdvanceForm({
   can: AdvanceAbilities;
   payments?: AdvancePayment[];
   variant?: AdvanceVariant;
-  /** A new sales bill's type (P361); a saved one keeps its own. */
-  advanceType?: ArAdvanceType;
 }) {
-  // A Proforma Invoice is a sales advance bill under another title and number (P361).
-  const advanceType: ArAdvanceType = (advance && "advanceType" in advance ? advance.advanceType : null) ?? newType;
+  // A Proforma Invoice is a sales advance bill under another title and number
+  // (P361), chosen on the new form and fixed once saved, since it decides the series.
+  const [advanceType, setAdvanceType] = useState<ArAdvanceType>(
+    advance && "advanceType" in advance ? advance.advanceType : "Advance"
+  );
   const proforma = variant === "sales" && advanceType === "Proforma";
   const V = proforma
     ? { ...VARIANT.sales, title: AR_ADVANCE_TYPE_TEXT.Proforma, lead: "Proforma invoice atas pesanan" }
@@ -410,6 +410,34 @@ export function AdvanceForm({
 
         <FormSection title="Tagihan">
           <FormRow>
+            {variant === "sales" && (
+              <Field
+                label="Jenis Tagihan"
+                span={12}
+                locked={mode === "edit"}
+                help={mode === "new" ? "menentukan judul dan nomor tagihan" : undefined}
+              >
+                {mode === "new" ? (
+                  <span className="dtog" role="group" aria-label="Jenis tagihan">
+                    {(["Advance", "Proforma"] as ArAdvanceType[]).map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        className={advanceType === t ? "on" : undefined}
+                        onClick={() => {
+                          setAdvanceType(t);
+                          setDirty(true);
+                        }}
+                      >
+                        {AR_ADVANCE_TYPE_TEXT[t]}
+                      </button>
+                    ))}
+                  </span>
+                ) : (
+                  ro(<span className="bdg t-slate">{AR_ADVANCE_TYPE_TEXT[advanceType]}</span>)
+                )}
+              </Field>
+            )}
             <Field label="Tanggal Tagihan" span={3} required={editing} error={errors.advance_date}>
               {editing ? (
                 <DateInput
