@@ -12,7 +12,7 @@ import { formatDate } from "@/lib/format";
 export type HandoverRow = { id: number; no: string; purpose: string; date: string; status: string; unitLabel: string; warehouseName: string; lines: number };
 
 /** The register of Production Receipt or Production Issue (P317): status tabs, newest first. No prices (P275). */
-export function HandoverList({ title, sub, icon, base, statusText, badge = HANDOVER_STATUS_BADGE, warehouseHead, rows: all }: { title: string; sub: string; icon: IconName; base: string; statusText: Record<string, string>; badge?: Record<string, string>; warehouseHead: string; rows: HandoverRow[] }) {
+export function HandoverList({ title, sub, icon, base, statusText, badge = HANDOVER_STATUS_BADGE, warehouseHead, rows: all, create }: { title: string; sub: string; icon: IconName; base: string; statusText: Record<string, string>; badge?: Record<string, string>; warehouseHead: string; rows: HandoverRow[]; create?: { href: string; label: string } }) {
   const router = useRouter();
   const [query, setQuery] = useState("");
   // The first status is the one waiting for someone; the register opens on it when there is any.
@@ -40,6 +40,13 @@ export function HandoverList({ title, sub, icon, base, statusText, badge = HANDO
             </span>
             {title}
           </h1>
+          {create && (
+            <div className="ph-act">
+              <Link className="btn primary" href={create.href}>
+                <Icon name="plus" size={15} /> {create.label}
+              </Link>
+            </div>
+          )}
         </div>
         <p className="ph-sub">{sub}</p>
       </div>

@@ -13,12 +13,13 @@ export default async function Page() {
   return (
     <HandoverList
       title="Production Receipt"
-      sub="Barang yang dikirim gudang ke Unit. Dibuat dari Penerimaan di Workspace Unit."
+      sub="Barang yang dikirim gudang ke Unit, diterima dari Stock Issue yang masih dalam perjalanan."
       icon="down"
       base={PRODUCTION_RECEIPT_PATH}
       statusText={PRODUCTION_RECEIPT_STATUS_TEXT}
       badge={PRODUCTION_RECEIPT_STATUS_BADGE}
       warehouseHead="Dari Gudang"
+      create={actor.permissions.has("PRODUCTION_RECEIPT_RECEIVE") ? { href: `${PRODUCTION_RECEIPT_PATH}/new`, label: "Buat Production Receipt" } : undefined}
       rows={rows.map((r) => ({ ...r, purpose: PRODUCTION_RECEIPT_PURPOSES[r.purpose] }))}
     />
   );
