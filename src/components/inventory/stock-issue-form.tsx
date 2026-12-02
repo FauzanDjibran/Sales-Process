@@ -338,11 +338,6 @@ export function StockIssueForm({
                 <th>Barang</th>
                 <th style={{ width: 190 }}>No. Stok</th>
                 <th style={{ width: 140 }}>Lokasi</th>
-                {editing && (
-                  <th className="num" style={{ width: 130 }}>
-                    Tersedia
-                  </th>
-                )}
                 <th className={editing ? undefined : "num"} style={{ width: editing ? 170 : 130 }}>
                   Qty
                 </th>
@@ -379,15 +374,6 @@ export function StockIssueForm({
                         </td>
                         <td>{c ? <span className="mono">{c.lotNo}</span> : <span className="overtag">Pilih stok ulang</span>}</td>
                         <td>{c?.locationLabel ?? dash}</td>
-                        <td className="num">
-                          {c ? (
-                            <>
-                              <span className="mny">{qtyText(c.available)}</span> {item?.uomLabel}
-                            </>
-                          ) : (
-                            dash
-                          )}
-                        </td>
                         <td>
                           <div className="qcell">
                             <MoneyInput
@@ -403,6 +389,11 @@ export function StockIssueForm({
                             />
                             <span className="qu">{item?.uomLabel}</span>
                           </div>
+                          {c && (
+                            <span className={over ? "overtag" : "fulltag"}>
+                              tersedia {qtyText(c.available)} {item?.uomLabel}
+                            </span>
+                          )}
                         </td>
                         <td>
                           <button
