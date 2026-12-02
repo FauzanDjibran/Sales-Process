@@ -10,6 +10,7 @@ import {
   numberSettingProblem,
   settingPageOf,
   systemDefaultDef,
+  textSettingValue,
   type SettingsPage,
   type SystemDefaultKey,
 } from "@/lib/erp/system-defaults";
@@ -20,8 +21,8 @@ import {
 } from "@/lib/erp/system-settings";
 
 /**
- * The one write path for both settings pages (P61): System Default and
- * Account Mapping. Each page is written under its own permission and writes
+ * The one write path for the settings pages (P61, P362): System Default,
+ * Account Mapping, Profil Perusahaan and Tanda Tangan Dokumen. Each page is written under its own permission and writes
  * only its own keys, so holding one never edits the other.
  *
  * A default only fills a control in — it decides nothing — so the checking here
@@ -37,6 +38,8 @@ export type SettingsResult =
 const EDIT_PERMISSION: Record<SettingsPage, string> = {
   default: "SYSTEM_DEFAULT_EDIT",
   account: "ACCOUNT_MAPPING_EDIT",
+  company: "COMPANY_PROFILE_EDIT",
+  signature: "DOCUMENT_SIGNATURE_EDIT",
 };
 
 export async function saveSystemDefaults(
@@ -80,7 +83,13 @@ export async function saveSystemDefaults(
         continue;
       }
     }
-    if (def.type === "text" || value === "") {
+    if (def.type === "text") {
+      const checked = textSettingValue(def, value);
+      if ("error" in checked) errors[key] = checked.error;
+      else clean[key] = checked.value;
+      continue;
+    }
+    if (value === "") {
       clean[key] = value || null;
       continue;
     }
@@ -125,6 +134,8 @@ export async function saveSystemDefaults(
   // Defaults are read wherever a form is built, so every form is now stale.
   revalidatePath("/settings/system-default");
   revalidatePath("/accounting/account-mapping");
+  revalidatePath("/settings/company");
+  revalidatePath("/settings/document-signature");
   revalidatePath("/master/cash-bank/new");
   revalidatePath("/dashboard");
 

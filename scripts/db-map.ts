@@ -201,6 +201,8 @@ const MAIN: Record<string, string> = {
   fin_cash_receipt: "fin_cash_bank_tx",
   fin_cash_payment: "fin_cash_bank_tx",
   account_mapping: "sys_setting",
+  company_profile: "sys_setting",
+  document_signature: "sys_setting",
   item_category_account: "acc_item_category_account",
   profile: "sys_user",
   prd_unit: "prd_balance",

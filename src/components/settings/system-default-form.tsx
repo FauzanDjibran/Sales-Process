@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Icon } from "@/components/icon";
+import { Icon, type IconName } from "@/components/icon";
 import { DocumentHeader } from "@/components/ui/document-header";
 import { FormTabs, tabHasError } from "@/components/ui/form-tabs";
 import { CancelButton } from "@/components/ui/cancel-button";
@@ -21,7 +21,7 @@ import {
   type SystemDefaultValues,
 } from "@/lib/erp/system-defaults";
 
-const PAGE_TEXT: Record<SettingsPage, { module: string; title: string; icon: "gear" | "link"; note: string }> = {
+const PAGE_TEXT: Record<SettingsPage, { module: string; title: string; icon: IconName; note: string }> = {
   default: {
     module: "Pengaturan",
     title: "System Default",
@@ -39,6 +39,22 @@ const PAGE_TEXT: Record<SettingsPage, { module: string; title: string; icon: "ge
       "Account Mapping menentukan ke mana posting ditulis. Proses yang membutuhkan sebuah account " +
       "ditolak dengan menyebut namanya selama account-nya belum diisi. Account PPh ada di setiap Jenis " +
       "PPh, dan account barang pada pemetaan Kategori Item.",
+  },
+  company: {
+    module: "Pengaturan",
+    title: "Profil Perusahaan",
+    icon: "build",
+    note:
+      "Profil Perusahaan tercetak di kop setiap dokumen. Nomor rekening untuk pembayaran " +
+      "diambil dari Kas & Bank yang dipilih pada dokumen.",
+  },
+  signature: {
+    module: "Pengaturan",
+    title: "Tanda Tangan Dokumen",
+    icon: "pen",
+    note:
+      "Jumlah kotak tanda tangan ditetapkan oleh format setiap dokumen; di sini hanya diisi siapa " +
+      "yang menandatangani. Kotak yang belum diisi tercetak sebagai garis kosong.",
   },
 };
 

@@ -992,7 +992,7 @@ export const MODULES: NavModule[] = [
     key: "settings",
     name: "Pengaturan",
     icon: "gear",
-    desc: "Pengguna, hak akses, dan akun Anda sendiri.",
+    desc: "Pengguna, hak akses, profil perusahaan, dan akun Anda sendiri.",
     permission: "MENU_SETTINGS_ACCESS",
     groups: [
       {
@@ -1042,6 +1042,22 @@ export const MODULES: NavModule[] = [
             icon: "gear",
             desc: "Konfigurasi seluruh aplikasi: Base Currency dan tarif PPN. Account tujuan posting ada di Accounting › Account Mapping.",
             permission: "MENU_SYSTEM_DEFAULT_ACCESS",
+          },
+          {
+            key: "company_profile",
+            slug: "company",
+            name: "Profil Perusahaan",
+            icon: "build",
+            desc: "Nama, alamat, kontak dan NPWP perusahaan yang tercetak di kop dokumen.",
+            permission: "MENU_COMPANY_PROFILE_ACCESS",
+          },
+          {
+            key: "document_signature",
+            slug: "document-signature",
+            name: "Tanda Tangan Dokumen",
+            icon: "pen",
+            desc: "Jabatan dan nama penanda tangan setiap dokumen yang dicetak, per kotak tanda tangan formatnya.",
+            permission: "MENU_DOCUMENT_SIGNATURE_ACCESS",
           },
         ],
       },

@@ -511,6 +511,13 @@ export const PERMISSIONS = [
     description: "Termasuk tarif PPN yang disalin setiap dokumen kena pajak.",
   },
 
+  { code: "MENU_COMPANY_PROFILE_ACCESS", name: "Akses menu Profil Perusahaan", module: "settings" },
+  { code: "COMPANY_PROFILE_VIEW", name: "Lihat Profil Perusahaan", module: "settings" },
+  { code: "COMPANY_PROFILE_EDIT", name: "Ubah Profil Perusahaan", module: "settings" },
+  { code: "MENU_DOCUMENT_SIGNATURE_ACCESS", name: "Akses menu Tanda Tangan Dokumen", module: "settings" },
+  { code: "DOCUMENT_SIGNATURE_VIEW", name: "Lihat Tanda Tangan Dokumen", module: "settings" },
+  { code: "DOCUMENT_SIGNATURE_EDIT", name: "Ubah Tanda Tangan Dokumen", module: "settings" },
+
   { code: "USER_VIEW", name: "Lihat User", module: "settings" },
   { code: "USER_CREATE", name: "Tambah User", module: "settings" },
   { code: "USER_EDIT", name: "Ubah User", module: "settings" },

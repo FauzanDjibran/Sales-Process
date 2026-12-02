@@ -20,6 +20,12 @@
  *   that posts it is built. PPh accounts stay on each Jenis PPh (P44), and
  *   item accounts on the Kategori Item mapping (C25).
  *
+ * - **Profil Perusahaan** (`page: "company"`) and **Tanda Tangan Dokumen**
+ *   (`page: "signature"`) — the seller's identity a printed document carries,
+ *   and who signs each printed document (P362). A document's signature slots
+ *   are fixed by its format: `DOCUMENT_SIGNATURES` declares them, and the page
+ *   only fills in who stands in each.
+ *
  * Client-safe on purpose — no `server-only`, no database import: the settings
  * forms read the same catalogue the Server Action writes against.
  */
@@ -27,6 +33,24 @@ import type { IconName } from "@/components/icon";
 
 export type SystemDefaultKey =
   | "company_name"
+  | "company_phone"
+  | "company_email"
+  | "company_website"
+  | "company_address"
+  | "company_city"
+  | "company_province"
+  | "company_postal_code"
+  | "company_npwp"
+  | "company_tax_name"
+  | "print_city"
+  | "sign_ar_advance_issuer_title"
+  | "sign_ar_advance_issuer_name"
+  | "sign_permit_advance_issuer_title"
+  | "sign_permit_advance_issuer_name"
+  | "sign_ar_invoice_issuer_title"
+  | "sign_ar_invoice_issuer_name"
+  | "sign_permit_invoice_issuer_title"
+  | "sign_permit_invoice_issuer_name"
   | "fx_account"
   | "accumulated_pl_account"
   | "current_pl_account"
@@ -65,9 +89,17 @@ export type SystemDefaultKey =
 export type SystemDefaultRef = "acc_account" | "ref_warehouse";
 
 /** The page a setting is edited on. */
-export type SettingsPage = "default" | "account";
+export type SettingsPage = "default" | "account" | "company" | "signature";
 
 export type SystemDefaultGroupKey =
+  | "company_identity"
+  | "company_address"
+  | "company_tax"
+  | "sign_general"
+  | "sign_ar_advance"
+  | "sign_permit_advance"
+  | "sign_ar_invoice"
+  | "sign_permit_invoice"
   | "application"
   | "tax"
   | "purchase_rules"
@@ -92,12 +124,75 @@ export type SystemDefaultGroup = {
 /** The cards the two pages are built from, in page order. */
 export const SYSTEM_DEFAULT_GROUPS = [
   {
+    key: "company_identity",
+    page: "company",
+    name: "Identitas",
+    desc: "Nama dan kontak perusahaan yang tercetak di kop setiap dokumen dan di judul laporan yang diunduh.",
+    icon: "build",
+  },
+  {
+    key: "company_address",
+    page: "company",
+    name: "Alamat",
+    desc: "Alamat perusahaan yang tercetak di kop dokumen.",
+    icon: "pin",
+  },
+  {
+    key: "company_tax",
+    page: "company",
+    name: "Pajak",
+    desc: "Identitas pajak perusahaan sebagai penjual, untuk dokumen pajak.",
+    icon: "scale",
+  },
+  {
+    key: "sign_general",
+    page: "signature",
+    name: "Umum",
+    desc: "Kota yang tercetak bersama tanggal di atas tanda tangan setiap dokumen, mis. Klaten, 02/12/2026.",
+    icon: "pin",
+  },
+  {
+    key: "sign_ar_advance",
+    page: "signature",
+    name: "Uang Muka Penjualan",
+    desc:
+      "Penanda tangan yang tercetak pada Uang Muka Penjualan dan Proforma Invoice. Jumlah dan letak kotak tanda " +
+      "tangan mengikuti format dokumen; yang kosong tercetak sebagai garis kosong.",
+    icon: "pen",
+  },
+  {
+    key: "sign_permit_advance",
+    page: "signature",
+    name: "Uang Muka Perizinan",
+    desc:
+      "Penanda tangan yang tercetak pada Uang Muka Perizinan. Jumlah dan letak kotak tanda " +
+      "tangan mengikuti format dokumen; yang kosong tercetak sebagai garis kosong.",
+    icon: "pen",
+  },
+  {
+    key: "sign_ar_invoice",
+    page: "signature",
+    name: "Invoice Penjualan",
+    desc:
+      "Penanda tangan yang tercetak pada Invoice Penjualan. Jumlah dan letak kotak tanda " +
+      "tangan mengikuti format dokumen; yang kosong tercetak sebagai garis kosong.",
+    icon: "pen",
+  },
+  {
+    key: "sign_permit_invoice",
+    page: "signature",
+    name: "Invoice Perizinan",
+    desc:
+      "Penanda tangan yang tercetak pada Invoice Perizinan. Jumlah dan letak kotak tanda " +
+      "tangan mengikuti format dokumen; yang kosong tercetak sebagai garis kosong.",
+    icon: "pen",
+  },
+  {
     key: "application",
     page: "default",
     name: "Aplikasi",
     desc:
-      "Berlaku untuk seluruh pengguna. Nama Perusahaan tampil di judul laporan yang " +
-      "diunduh. Base Currency adalah mata uang tempat seluruh buku diukur; ditetapkan " +
+      "Berlaku untuk seluruh pengguna. Base Currency adalah mata uang tempat seluruh buku diukur; ditetapkan " +
       "sekali dan tidak dapat diubah.",
     icon: "gear",
   },
@@ -232,6 +327,8 @@ export type SystemDefaultDef =
   | (SystemDefaultBase & {
       /** A `text` setting stores what was typed; empty is unset. */
       type: "text";
+      /** When set, only this many digits are stored (separators dropped). */
+      digits?: number;
     })
   | (SystemDefaultBase & {
       /** A `ref` setting stores the referenced row's id as text. */
@@ -251,14 +348,165 @@ export type SystemDefaultDef =
     });
 
 export const SYSTEM_DEFAULTS = [
-  // Only the name for now: the rest of the seller's identity waits for its own
-  // Company Setting menu (P28), which will take this key over.
+  // ------------------------------------------------------ company (P362)
+  //
+  // The seller's identity (Company Setting, P28). `company_name` came from
+  // System Default and keeps its key, so the downloaded reports still read it.
   {
     key: "company_name",
     name: "Nama Perusahaan",
-    help: "judul laporan yang diunduh",
-    icon: "gear",
-    group: "application",
+    help: "kop dokumen dan judul laporan yang diunduh",
+    icon: "build",
+    group: "company_identity",
+    type: "text",
+  },
+  {
+    key: "company_phone",
+    name: "Telepon",
+    help: "nomor kantor yang tercetak di kop",
+    icon: "user",
+    group: "company_identity",
+    type: "text",
+  },
+  {
+    key: "company_email",
+    name: "Email",
+    help: "alamat email yang tercetak di kop",
+    icon: "user",
+    group: "company_identity",
+    type: "text",
+  },
+  {
+    key: "company_website",
+    name: "Website",
+    help: "opsional",
+    icon: "link",
+    group: "company_identity",
+    type: "text",
+  },
+  {
+    key: "company_address",
+    name: "Alamat",
+    help: "nama jalan, nomor, RT/RW",
+    icon: "pin",
+    group: "company_address",
+    type: "text",
+  },
+  {
+    key: "company_city",
+    name: "Kota / Kabupaten",
+    help: "tercetak di baris kedua alamat",
+    icon: "pin",
+    group: "company_address",
+    type: "text",
+  },
+  {
+    key: "company_province",
+    name: "Provinsi",
+    help: "tercetak di baris kedua alamat",
+    icon: "pin",
+    group: "company_address",
+    type: "text",
+  },
+  {
+    key: "company_postal_code",
+    name: "Kode Pos",
+    help: "tercetak di baris kedua alamat",
+    icon: "pin",
+    group: "company_address",
+    type: "text",
+  },
+  {
+    key: "company_npwp",
+    name: "NPWP",
+    help: "16 digit, tanpa titik",
+    icon: "scale",
+    group: "company_tax",
+    type: "text",
+    digits: 16,
+  },
+  {
+    key: "company_tax_name",
+    name: "Nama sesuai NPWP",
+    help: "nama penjual pada dokumen pajak",
+    icon: "scale",
+    group: "company_tax",
+    type: "text",
+  },
+
+  // --------------------------------------------------- signatures (P362)
+  //
+  // One title and one name per slot of `DOCUMENT_SIGNATURES`.
+  {
+    key: "print_city",
+    name: "Kota Penandatanganan",
+    help: "dicetak di depan tanggal, di atas tanda tangan",
+    icon: "pin",
+    group: "sign_general",
+    type: "text",
+  },
+  {
+    key: "sign_ar_advance_issuer_title",
+    name: "Hormat kami — Jabatan",
+    help: "dicetak di bawah nama",
+    icon: "pen",
+    group: "sign_ar_advance",
+    type: "text",
+  },
+  {
+    key: "sign_ar_advance_issuer_name",
+    name: "Hormat kami — Nama",
+    help: "kosong tercetak sebagai garis kosong",
+    icon: "user",
+    group: "sign_ar_advance",
+    type: "text",
+  },
+  {
+    key: "sign_permit_advance_issuer_title",
+    name: "Hormat kami — Jabatan",
+    help: "dicetak di bawah nama",
+    icon: "pen",
+    group: "sign_permit_advance",
+    type: "text",
+  },
+  {
+    key: "sign_permit_advance_issuer_name",
+    name: "Hormat kami — Nama",
+    help: "kosong tercetak sebagai garis kosong",
+    icon: "user",
+    group: "sign_permit_advance",
+    type: "text",
+  },
+  {
+    key: "sign_ar_invoice_issuer_title",
+    name: "Hormat kami — Jabatan",
+    help: "dicetak di bawah nama",
+    icon: "pen",
+    group: "sign_ar_invoice",
+    type: "text",
+  },
+  {
+    key: "sign_ar_invoice_issuer_name",
+    name: "Hormat kami — Nama",
+    help: "kosong tercetak sebagai garis kosong",
+    icon: "user",
+    group: "sign_ar_invoice",
+    type: "text",
+  },
+  {
+    key: "sign_permit_invoice_issuer_title",
+    name: "Hormat kami — Jabatan",
+    help: "dicetak di bawah nama",
+    icon: "pen",
+    group: "sign_permit_invoice",
+    type: "text",
+  },
+  {
+    key: "sign_permit_invoice_issuer_name",
+    name: "Hormat kami — Nama",
+    help: "kosong tercetak sebagai garis kosong",
+    icon: "user",
+    group: "sign_permit_invoice",
     type: "text",
   },
 
@@ -630,6 +878,24 @@ export type SystemDefaultValues = Record<SystemDefaultKey, string | null>;
 
 export const EMPTY_SYSTEM_DEFAULTS: SystemDefaultValues = {
   company_name: null,
+  company_phone: null,
+  company_email: null,
+  company_website: null,
+  company_address: null,
+  company_city: null,
+  company_province: null,
+  company_postal_code: null,
+  company_npwp: null,
+  company_tax_name: null,
+  print_city: null,
+  sign_ar_advance_issuer_title: null,
+  sign_ar_advance_issuer_name: null,
+  sign_permit_advance_issuer_title: null,
+  sign_permit_advance_issuer_name: null,
+  sign_ar_invoice_issuer_title: null,
+  sign_ar_invoice_issuer_name: null,
+  sign_permit_invoice_issuer_title: null,
+  sign_permit_invoice_issuer_name: null,
   fx_account: null,
   accumulated_pl_account: null,
   current_pl_account: null,
@@ -720,4 +986,42 @@ export function numberSettingProblem(
     if (Number.isFinite(num) && n < num) return "Penyebut tidak boleh lebih kecil dari pembilang.";
   }
   return null;
+}
+
+/**
+ * The signature slots each printed document carries (P362), fixed by its
+ * format: the page fills in who stands in a slot, never how many there are.
+ * A printout reads its slots by key; one left empty prints as a blank line.
+ * A slot someone outside the company signs by hand (a customer's *Diterima
+ * oleh*) needs no setting and is drawn by the format alone.
+ */
+export const DOCUMENT_SIGNATURES = {
+  ar_advance: [{ caption: "Hormat kami", title: "sign_ar_advance_issuer_title", name: "sign_ar_advance_issuer_name" }],
+  permit_advance: [{ caption: "Hormat kami", title: "sign_permit_advance_issuer_title", name: "sign_permit_advance_issuer_name" }],
+  ar_invoice: [{ caption: "Hormat kami", title: "sign_ar_invoice_issuer_title", name: "sign_ar_invoice_issuer_name" }],
+  permit_invoice: [{ caption: "Hormat kami", title: "sign_permit_invoice_issuer_title", name: "sign_permit_invoice_issuer_name" }],
+} as const satisfies Record<string, readonly { caption: string; title: SystemDefaultKey; name: SystemDefaultKey }[]>;
+
+export type SignedDocument = keyof typeof DOCUMENT_SIGNATURES;
+
+/** A document's slots as they print: caption, title and name, null when unset. */
+export function documentSigners(values: SystemDefaultValues, doc: SignedDocument) {
+  return DOCUMENT_SIGNATURES[doc].map((slot) => ({
+    caption: slot.caption,
+    title: values[slot.title] || null,
+    name: values[slot.name] || null,
+  }));
+}
+
+/** A `text` setting's value as it is stored, or why it cannot be. */
+export function textSettingValue(
+  def: Extract<SystemDefaultDef, { type: "text" }>,
+  raw: string
+): { value: string | null } | { error: string } {
+  const value = raw.trim();
+  if (!value || !def.digits) return { value: value || null };
+  const digits = value.replace(/[\s.-]/g, "");
+  return digits.length === def.digits && /^\d+$/.test(digits)
+    ? { value: digits }
+    : { error: `Harus ${def.digits} digit angka.` };
 }

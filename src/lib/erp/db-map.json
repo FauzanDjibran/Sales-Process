@@ -333,6 +333,8 @@
     "sal_order_line"
    ],
    "r": [
+    "fin_ar_advance",
+    "fin_ar_item",
     "m_item",
     "m_partner",
     "m_partner_address",
@@ -341,6 +343,7 @@
     "sal_customer_order_line",
     "sal_delivery_order",
     "sal_delivery_order_line",
+    "sys_doc_type",
     "sys_region_city",
     "sys_region_district",
     "sys_region_province",
@@ -2457,6 +2460,32 @@
     "acc_account",
     "log_stock_balance",
     "ref_currency",
+    "ref_warehouse",
+    "ref_warehouse_location"
+   ]
+  },
+  "company_profile": {
+   "main": "sys_setting",
+   "w": [
+    "audit_log",
+    "sys_setting"
+   ],
+   "r": [
+    "acc_account",
+    "log_stock_balance",
+    "ref_warehouse",
+    "ref_warehouse_location"
+   ]
+  },
+  "document_signature": {
+   "main": "sys_setting",
+   "w": [
+    "audit_log",
+    "sys_setting"
+   ],
+   "r": [
+    "acc_account",
+    "log_stock_balance",
     "ref_warehouse",
     "ref_warehouse_location"
    ]

@@ -11,6 +11,9 @@ import {
   numberSettingProblem,
   settingPageOf,
   systemDefaultDef,
+  DOCUMENT_SIGNATURES,
+  documentSigners,
+  textSettingValue,
 } from "../src/lib/erp/system-defaults";
 import {
   checkSystemDefaultValue,
@@ -158,6 +161,40 @@ describe("the settings catalogue lives in code", () => {
         .find((e) => e.slug === slug);
     assert.equal(leaf("settings", "system-default")?.permission, "MENU_SYSTEM_DEFAULT_ACCESS");
     assert.equal(leaf("accounting", "account-mapping")?.permission, "MENU_ACCOUNT_MAPPING_ACCESS");
+  });
+
+  test("Profil Perusahaan and Tanda Tangan Dokumen are pages of Pengaturan (P362)", () => {
+    const leaf = (slug: string) =>
+      MODULES.find((m) => m.key === "settings")?.groups?.flatMap((g) => g.entities).find((e) => e.slug === slug);
+    assert.equal(leaf("company")?.permission, "MENU_COMPANY_PROFILE_ACCESS");
+    assert.equal(leaf("document-signature")?.permission, "MENU_DOCUMENT_SIGNATURE_ACCESS");
+    for (const code of ["COMPANY_PROFILE_VIEW", "COMPANY_PROFILE_EDIT", "DOCUMENT_SIGNATURE_VIEW", "DOCUMENT_SIGNATURE_EDIT"]) {
+      assert.ok(PERMISSION_CODES.includes(code as never), code);
+    }
+    assert.equal(settingPageOf("company_name"), "company");
+    // Every slot a format declares is a pair of text settings on the signature page.
+    for (const slots of Object.values(DOCUMENT_SIGNATURES)) {
+      for (const slot of slots) {
+        for (const key of [slot.title, slot.name]) {
+          assert.equal(settingPageOf(key), "signature", key);
+          assert.equal(systemDefaultDef(key).type, "text", key);
+        }
+      }
+    }
+  });
+
+  test("a document reads its signers by key; an empty slot is null, not refused", () => {
+    const values = { ...EMPTY_SYSTEM_DEFAULTS, sign_ar_invoice_issuer_name: "Indri", sign_ar_invoice_issuer_title: "" };
+    assert.deepEqual(documentSigners(values, "ar_invoice"), [{ caption: "Hormat kami", title: null, name: "Indri" }]);
+    assert.deepEqual(documentSigners(values, "ar_advance"), [{ caption: "Hormat kami", title: null, name: null }]);
+  });
+
+  test("the NPWP is stored as 16 digits, separators dropped", () => {
+    const def = systemDefaultDef("company_npwp") as Parameters<typeof textSettingValue>[0];
+    assert.deepEqual(textSettingValue(def, "0123.4567.8901-2345"), { value: "0123456789012345" });
+    assert.deepEqual(textSettingValue(def, ""), { value: null });
+    assert.ok("error" in textSettingValue(def, "12345"));
+    assert.ok("error" in textSettingValue(def, "0123.4567.8901-234X"));
   });
 
   test("a ref value reads back as a row id, and anything else as nothing", () => {
