@@ -119,6 +119,7 @@
   "audit_log": "shared-login-akses",
   "sys_account_type": "erp-sistem",
   "sys_partner_category": "erp-sistem",
+  "sys_bank": "erp-sistem",
   "sys_item_category": "erp-sistem",
   "acc_item_category_account": "erp-sistem",
   "sys_region_province": "erp-sistem",
@@ -2300,7 +2301,8 @@
    ],
    "r": [
     "acc_account",
-    "ref_currency"
+    "ref_currency",
+    "sys_bank"
    ]
   },
   "ref_warehouse": {

@@ -582,6 +582,24 @@ model RefUom {
 /// Kategori Item — system data, seeded, with no menu (P47). Each belongs to one
 /// Item Type, and an item may only take a category of its own type. The
 /// account mapping per category is its own menu, later.
+/// The banks a Kas & Bank of type Bank names (P363): seeded, no menu.
+model SysBank {
+  id         Int          @id @default(autoincrement())
+  bank_code  String       @unique
+  bank_label String       @unique
+  bank_name  String
+  status     ActiveStatus @default(Active)
+
+  created_by Int
+  updated_by Int?
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  cash_banks MCashBank[]
+
+  @@map("sys_bank")
+}
+
 model SysItemCategory {
   id             Int          @id @default(autoincrement())
   category_code  String       @unique
@@ -1523,6 +1541,10 @@ model MCashBank {
   cash_bank_type  CashBankType
   currency_id     Int
   account_id      Int
+  /// A Bank's bank, account number and holder, printed where a bill says where to pay (P363).
+  bank_id             Int?
+  bank_account_no     String?
+  bank_account_holder String?
   note            String?
   status          ActiveStatus @default(Active)
 
@@ -1533,6 +1555,7 @@ model MCashBank {
 
   currency RefCurrency @relation(fields: [currency_id], references: [id])
   account  AccAccount  @relation(fields: [account_id], references: [id])
+  bank     SysBank?    @relation(fields: [bank_id], references: [id])
 
   ledger        CashBankLedger[]
   book_balance  CashBankBalance?

@@ -24,6 +24,7 @@ const DELEGATES = {
   m_partner: (db: Client) => db.mPartner,
   m_item: (db: Client) => db.mItem,
   sys_item_category: (db: Client) => db.sysItemCategory,
+  sys_bank: (db: Client) => db.sysBank,
   m_cash_bank: (db: Client) => db.mCashBank,
   ref_currency: (db: Client) => db.refCurrency,
   ref_exchange_rate: (db: Client) => db.refExchangeRate,
@@ -200,6 +201,10 @@ export async function optionsFor(
         active: r.status === "Active",
       }));
     }
+    case "sys_bank": {
+      const rows = await prisma.sysBank.findMany({ orderBy: { bank_label: "asc" } });
+      return rows.map((r) => ({ id: r.id, label: r.bank_label, name: r.bank_name, active: r.status === "Active" }));
+    }
     case "ref_payment_term": {
       const rows = await prisma.refPaymentTerm.findMany({ orderBy: { due_days: "asc" } });
       return rows.map((r) => ({
@@ -298,6 +303,7 @@ const LABEL_COLUMN: Record<string, string> = {
   ref_uom: "uom_label",
   ref_payment_term: "term_label",
   sys_item_category: "category_label",
+  sys_bank: "bank_label",
   acc_account_subcategory: "subcategory_label",
   acc_account: "account_label",
 };

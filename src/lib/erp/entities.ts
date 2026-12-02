@@ -138,6 +138,8 @@ export type Field = {
      * from (P122).
      */
     | "partnerIsSupplier"
+    /** Tipe is Bank: a Kas holds no bank account (P363). */
+    | "cashBankIsBank"
     /**
      * The Item is a Barang. Stock and expiry mean nothing for a Jasa, so the
      * flags are not offered and are stored false.
@@ -793,6 +795,28 @@ export const ENTITIES: Entity[] = [
         required: true,
         refFilter: "cashBankAccount",
         help: "account postable di kelompok Kas/Bank",
+      },
+      {
+        name: "bank_id",
+        label: "Bank",
+        type: "ref",
+        ref: "sys_bank",
+        visibleWhen: "cashBankIsBank",
+        help: "tercetak di tagihan sebagai tujuan pembayaran",
+      },
+      {
+        name: "bank_account_no",
+        label: "No. Rekening",
+        type: "text",
+        visibleWhen: "cashBankIsBank",
+        placeholder: "1380002986078",
+      },
+      {
+        name: "bank_account_holder",
+        label: "Atas Nama",
+        type: "text",
+        visibleWhen: "cashBankIsBank",
+        help: "nama pemilik rekening",
       },
       {
         name: "opening_balance",
@@ -2061,6 +2085,9 @@ export function fieldApplies(
   }
   if (field.visibleWhen === "partnerIsSupplier") {
     return refLabelOf?.("category_id", values.category_id) === SUPPLIER_CATEGORY;
+  }
+  if (field.visibleWhen === "cashBankIsBank") {
+    return values.cash_bank_type === "Bank";
   }
   // currencyIsForeign
   const label = refLabelOf?.("currency_id", values.currency_id);

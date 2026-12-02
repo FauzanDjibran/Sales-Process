@@ -218,6 +218,36 @@ const STOCK_STATUSES: [label: string, name: string, issuable: boolean][] = [
   ["DIBLOKIR", "Diblokir", false],
 ];
 
+/** The banks a Kas & Bank may name (P363), matched on label and never overwritten. */
+const BANKS: [label: string, name: string][] = [
+  ["BCA", "Bank Central Asia"],
+  ["MANDIRI", "Bank Mandiri"],
+  ["BNI", "Bank Negara Indonesia"],
+  ["BRI", "Bank Rakyat Indonesia"],
+  ["BTN", "Bank Tabungan Negara"],
+  ["BSI", "Bank Syariah Indonesia"],
+  ["CIMB", "Bank CIMB Niaga"],
+  ["DANAMON", "Bank Danamon"],
+  ["PERMATA", "Bank Permata"],
+  ["OCBC", "Bank OCBC Indonesia"],
+  ["PANIN", "Bank Panin"],
+  ["MAYBANK", "Maybank Indonesia"],
+  ["MEGA", "Bank Mega"],
+  ["UOB", "Bank UOB Indonesia"],
+  ["SMBC", "Bank SMBC Indonesia"],
+  ["HSBC", "HSBC Indonesia"],
+  ["DBS", "Bank DBS Indonesia"],
+  ["SINARMAS", "Bank Sinarmas"],
+  ["KBBANK", "KB Bank"],
+  ["MUAMALAT", "Bank Muamalat"],
+  ["BJB", "Bank BJB"],
+  ["JATENG", "Bank Jateng"],
+  ["JATIM", "Bank Jatim"],
+  ["DKI", "Bank DKI"],
+  ["JAGO", "Bank Jago"],
+  ["SEABANK", "SeaBank Indonesia"],
+];
+
 const ITEM_CATEGORIES: [label: string, name: string, type: "Barang" | "Jasa"][] = [
   ["BHN-BAKU", "Bahan Baku", "Barang"],
   ["BHN-KEMAS", "Bahan Kemas", "Barang"],
@@ -722,6 +752,18 @@ async function ensureReferenceData(
         })
     );
     tally("stock statuses", made);
+  }
+
+  {
+    // Codes continue after the highest one, so a bank added later never takes a used code.
+    let next = (await prisma.sysBank.count()) + 1;
+    for (const [label, name] of BANKS) {
+      const made = await create(
+        () => prisma.sysBank.findUnique({ where: { bank_label: label } }),
+        () => prisma.sysBank.create({ data: { bank_code: code("bank", next++), bank_label: label, bank_name: name, ...audit } })
+      );
+      tally("banks", made);
+    }
   }
 
   for (const [i, [label, name, itemType]] of ITEM_CATEGORIES.entries()) {

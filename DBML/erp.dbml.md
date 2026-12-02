@@ -266,6 +266,24 @@ table sys_partner_category {
   updated_at                  timestamptz [not null, default: `now()`]
 }
 
+// seeded, no menu; the bank a Kas & Bank of type Bank names (P363)
+table sys_bank {
+  id                          int [pk, increment, not null]
+
+  bank_code                   varchar [not null, unique]
+
+  bank_label                  varchar [not null, unique]
+  bank_name                   varchar [not null]
+
+  status                      enum('Active', 'Inactive') [not null, default: 'Active']
+
+  created_by                  int [not null]
+  updated_by                  int
+
+  created_at                  timestamptz [not null, default: `now()`]
+  updated_at                  timestamptz [not null, default: `now()`]
+}
+
 // seeded, no menu; an item takes only a category of its own type (P47)
 table sys_item_category {
   id                          int [pk, increment, not null]
@@ -744,6 +762,11 @@ table m_cash_bank {
 
   currency_id                 int [not null, ref : > ref_currency.id]
   account_id                  int [not null, ref : > acc_account.id]
+
+  // a Bank only: printed where a bill says where to pay (P363)
+  bank_id                     int [ref : > sys_bank.id]
+  bank_account_no             varchar
+  bank_account_holder         varchar
 
   note                        varchar
 

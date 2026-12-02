@@ -11,6 +11,7 @@ import {
   cashBankLedgerReport,
 } from "../src/lib/erp/cash-bank";
 import { CASH_BANK_SUBCATEGORY } from "../src/lib/erp/records";
+import { ENTITIES, fieldApplies } from "../src/lib/erp/entities";
 import {
   FIXTURE_PREFIX,
   cleanupFixtures,
@@ -122,6 +123,22 @@ describe("a resource always has a book", () => {
         `m_cash_bank must not carry ${forbidden} — the balance comes from the book`
       );
     }
+  });
+});
+
+describe("a Bank names where it is paid into (P363)", () => {
+  test("bank, account number and holder apply to a Bank only", () => {
+    const fields = ENTITIES.find((e) => e.key === "m_cash_bank")!.fields.filter((f) => f.visibleWhen === "cashBankIsBank");
+    assert.deepEqual(fields.map((f) => f.name), ["bank_id", "bank_account_no", "bank_account_holder"]);
+    for (const f of fields) {
+      assert.equal(fieldApplies(f, { cash_bank_type: "Bank" }), true);
+      assert.equal(fieldApplies(f, { cash_bank_type: "Cash" }), false);
+    }
+  });
+
+  test("the bank list is seeded system data", async () => {
+    assert.ok(await prisma.sysBank.findUnique({ where: { bank_label: "MANDIRI" } }));
+    assert.ok(await prisma.sysBank.findUnique({ where: { bank_label: "BCA" } }));
   });
 });
 
