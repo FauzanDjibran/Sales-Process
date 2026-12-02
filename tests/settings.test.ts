@@ -195,6 +195,9 @@ describe("the settings catalogue lives in code", () => {
     assert.deepEqual(textSettingValue(def, ""), { value: null });
     assert.ok("error" in textSettingValue(def, "12345"));
     assert.ok("error" in textSettingValue(def, "0123.4567.8901-234X"));
+    const nib = systemDefaultDef("company_nib") as Parameters<typeof textSettingValue>[0];
+    assert.deepEqual(textSettingValue(nib, "1234567890123"), { value: "1234567890123" });
+    assert.ok("error" in textSettingValue(nib, "123456789012"));
   });
 
   test("a ref value reads back as a row id, and anything else as nothing", () => {

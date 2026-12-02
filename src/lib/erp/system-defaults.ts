@@ -42,6 +42,9 @@ export type SystemDefaultKey =
   | "company_postal_code"
   | "company_npwp"
   | "company_tax_name"
+  | "company_nib"
+  | "company_tax_address"
+  | "company_doc_footer"
   | "print_city"
   | "sign_ar_advance_issuer_title"
   | "sign_ar_advance_issuer_name"
@@ -95,6 +98,7 @@ export type SystemDefaultGroupKey =
   | "company_identity"
   | "company_address"
   | "company_tax"
+  | "company_document"
   | "sign_general"
   | "sign_ar_advance"
   | "sign_permit_advance"
@@ -143,6 +147,13 @@ export const SYSTEM_DEFAULT_GROUPS = [
     name: "Pajak",
     desc: "Identitas pajak perusahaan sebagai penjual, untuk dokumen pajak.",
     icon: "scale",
+  },
+  {
+    key: "company_document",
+    page: "company",
+    name: "Dokumen Cetak",
+    desc: "Teks yang tercetak di kaki setiap dokumen.",
+    icon: "print",
   },
   {
     key: "sign_general",
@@ -361,6 +372,15 @@ export const SYSTEM_DEFAULTS = [
     type: "text",
   },
   {
+    key: "company_nib",
+    name: "NIB",
+    help: "Nomor Induk Berusaha, 13 digit",
+    icon: "tags",
+    group: "company_identity",
+    type: "text",
+    digits: 13,
+  },
+  {
     key: "company_phone",
     name: "Telepon",
     help: "nomor kantor yang tercetak di kop",
@@ -431,6 +451,22 @@ export const SYSTEM_DEFAULTS = [
     help: "nama penjual pada dokumen pajak",
     icon: "scale",
     group: "company_tax",
+    type: "text",
+  },
+  {
+    key: "company_tax_address",
+    name: "Alamat sesuai NPWP",
+    help: "kosong berarti sama dengan alamat di atas",
+    icon: "pin",
+    group: "company_tax",
+    type: "text",
+  },
+  {
+    key: "company_doc_footer",
+    name: "Catatan Kaki Dokumen",
+    help: "mis. pembayaran dianggap sah setelah dana diterima",
+    icon: "print",
+    group: "company_document",
     type: "text",
   },
 
@@ -887,6 +923,9 @@ export const EMPTY_SYSTEM_DEFAULTS: SystemDefaultValues = {
   company_postal_code: null,
   company_npwp: null,
   company_tax_name: null,
+  company_nib: null,
+  company_tax_address: null,
+  company_doc_footer: null,
   print_city: null,
   sign_ar_advance_issuer_title: null,
   sign_ar_advance_issuer_name: null,

@@ -58,6 +58,9 @@ const PAGE_TEXT: Record<SettingsPage, { module: string; title: string; icon: Ico
   },
 };
 
+/** Pages shown as one sheet of stacked sections rather than tabs. */
+const SINGLE_PAGE = new Set<SettingsPage>(["company"]);
+
 /**
  * The two settings pages (P61), built from one catalogue: **System Default**
  * for application-wide configuration, **Account Mapping** for where each kind
@@ -160,8 +163,7 @@ export function SystemDefaultForm({
         </div>
       )}
 
-      <FormTabs
-        tabs={settingGroupsOn(page).map((group) => ({
+      {(() => { const sections = settingGroupsOn(page).map((group) => ({
           key: group.key,
           label: group.name,
           icon: group.icon,
@@ -265,8 +267,12 @@ export function SystemDefaultForm({
           </FormBody>
         </div>
           ),
-        }))}
-      />
+        }));
+        // Profil Perusahaan is read as one sheet (the user, P364): its sections stack.
+        return SINGLE_PAGE.has(page)
+          ? sections.map((section) => <div key={section.key}>{section.content}</div>)
+          : <FormTabs tabs={sections} />;
+      })()}
 
       <p className="foot-note">{text.note}</p>
     </>
