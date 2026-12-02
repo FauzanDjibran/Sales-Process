@@ -22,6 +22,7 @@ import {
   advanceTransitionAllowed,
   type AdvanceAction,
   type AdvanceStatus,
+  type ArAdvanceType,
 } from "./ar-advance-workflow";
 
 /**
@@ -46,6 +47,8 @@ import {
 type Db = Prisma.TransactionClient | typeof prisma;
 
 export type SalesAdvanceInput = {
+  /** Uang Muka or Proforma Invoice (P361); read only when the bill is made. */
+  advance_type?: string;
   order_id: number | null;
   advance_date: string;
   due_date: string;
@@ -244,8 +247,11 @@ export async function checkSalesAdvance(
 
 // ------------------------------------------------------------------ writes
 
-async function nextAdvanceNo(db: Db, date: Date, isTaxable: boolean): Promise<string> {
-  return nextDocumentNumber(taxSeriesPrefix("ARA", isTaxable), date, async (series) => {
+/** A Proforma Invoice is numbered in its own series (P361). */
+const ADVANCE_PREFIX: Record<ArAdvanceType, string> = { Advance: "ARA", Proforma: "PFI" };
+
+async function nextAdvanceNo(db: Db, type: ArAdvanceType, date: Date, isTaxable: boolean): Promise<string> {
+  return nextDocumentNumber(taxSeriesPrefix(ADVANCE_PREFIX[type], isTaxable), date, async (series) => {
     const row = await db.finArAdvance.findFirst({
       where: { advance_no: { startsWith: series } },
       orderBy: { id: "desc" },
@@ -299,13 +305,18 @@ export async function createSalesAdvance(input: SalesAdvanceInput, actorId: numb
       const orderId = Number(input.order_id) || null;
       if (orderId) await lockCustomerOrder(tx, orderId);
       const r = await checkSalesAdvance(tx, input, null);
+      const type = input.advance_type ?? "Advance";
+      if (type !== "Advance" && type !== "Proforma") {
+        throw new Refused({ _form: "Pilih jenis tagihan: Uang Muka atau Proforma Invoice." });
+      }
       if (!r.ok) throw new Refused(r.errors);
       const row = await tx.finArAdvance.create({
         data: {
           ...r.c.data,
           ...figureData(r.c.figures),
           ...rateData(r.c.rates),
-          advance_no: await nextAdvanceNo(tx, r.c.data.advance_date, r.c.data.is_taxable),
+          advance_type: type,
+          advance_no: await nextAdvanceNo(tx, type, r.c.data.advance_date, r.c.data.is_taxable),
           created_by: actorId,
         },
       });
@@ -392,6 +403,26 @@ export async function transitionSalesAdvance(
     return { ok: false, errors: { _form: `Tagihan berstatus ini tidak dapat di-${t.label.toLowerCase()}.` } };
   }
 
+  if (action === "close") {
+    const why = String(reason ?? "").trim();
+    if (!why) return { ok: false, errors: { reason: "Alasan penutupan wajib diisi." } };
+    // Closing ends the bill as it stands (P361): what was paid stays on its
+    // Uang Muka item for the Invoice, nothing more is paid. No journal — the
+    // bill never posted. Locked so a receipt posting against it waits.
+    return refusable(async () => {
+      await prisma.$transaction(async (tx) => {
+        await lockSalesAdvances(tx, [id]);
+        const done = await tx.finArAdvance.updateMany({
+          where: { id, status: "Issued" },
+          data: { status: "Closed", status_reason: why, updated_by: actorId },
+        });
+        if (done.count !== 1) throw new Error("Tagihan berubah saat diproses. Muat ulang halaman.");
+        await audit(tx, id, "UPDATE", "close", actorId);
+      });
+      return { ok: true as const };
+    });
+  }
+
   if (action === "cancel") {
     const why = String(reason ?? "").trim();
     if (!why) return { ok: false, errors: { reason: "Alasan pembatalan wajib diisi." } };
@@ -408,7 +439,7 @@ export async function transitionSalesAdvance(
         }
         const done = await tx.finArAdvance.updateMany({
           where: { id, status: bill.status },
-          data: { status: "Cancelled", cancel_reason: why, updated_by: actorId },
+          data: { status: "Cancelled", status_reason: why, updated_by: actorId },
         });
         if (done.count !== 1) throw new Error("Tagihan berubah saat diproses. Muat ulang halaman.");
         await audit(tx, id, "UPDATE", "cancel", actorId);
@@ -445,6 +476,7 @@ export type SalesAdvanceListRow = {
   /** The document's currency, every figure on the row is in (MC3). */
   currency: string;
   advanceNo: string;
+  advanceType: ArAdvanceType;
   advanceDate: string;
   dueDate: string;
   status: AdvanceStatus;
@@ -473,6 +505,7 @@ export async function listSalesAdvances(): Promise<SalesAdvanceListRow[]> {
     orderId: r.customer_order_id,
     currency: r.currency.currency_label,
     advanceNo: r.advance_no,
+    advanceType: r.advance_type,
     advanceDate: isoDay(r.advance_date),
     dueDate: isoDay(r.due_date),
     status: r.status as AdvanceStatus,
@@ -491,10 +524,12 @@ export async function listSalesAdvances(): Promise<SalesAdvanceListRow[]> {
 export type SalesAdvanceView = {
   id: number;
   advanceNo: string;
+  advanceType: ArAdvanceType;
   status: AdvanceStatus;
   input: SalesAdvanceInput;
   bankLabel: string;
   bankName: string;
+  /** Why it was cancelled or closed. */
   cancelReason: string | null;
   /** As stored — the figures the bill was saved or issued with. */
   figures: { amount: number; dpp: number; dppOther: number; ppn: number; total: number };
@@ -510,11 +545,12 @@ export async function getSalesAdvance(id: number): Promise<SalesAdvanceView | nu
   return {
     id: a.id,
     advanceNo: a.advance_no,
+    advanceType: a.advance_type,
     status: a.status as AdvanceStatus,
     input: asInput(a),
     bankLabel: a.cash_bank.cash_bank_label,
     bankName: a.cash_bank.cash_bank_name,
-    cancelReason: a.cancel_reason,
+    cancelReason: a.status_reason,
     figures: {
       amount: a.amount.toNumber(),
       dpp: a.dpp_amount.toNumber(),

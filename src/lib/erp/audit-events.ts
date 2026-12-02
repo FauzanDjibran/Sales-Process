@@ -381,6 +381,7 @@ const SALES_ADVANCE_EVENTS: Record<string, AuditEventLabel> = {
   create: { label: "Tagihan uang muka dibuat", icon: "wallet", tone: "neutral" },
   issue: fromTransition(SALES_ADVANCE_TRANSITIONS.issue, "Diterbitkan"),
   cancel: fromTransition(SALES_ADVANCE_TRANSITIONS.cancel, "Dibatalkan"),
+  close: fromTransition(SALES_ADVANCE_TRANSITIONS.close, "Ditutup"),
 };
 
 /** Uang Muka Pembelian: Draft → Dicatat, or Dibatalkan (P126). */

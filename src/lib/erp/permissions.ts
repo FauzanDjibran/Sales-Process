@@ -408,6 +408,7 @@ export const PERMISSIONS = [
   { code: "SALES_ADVANCE_EDIT", name: "Ubah Uang Muka Penjualan", module: "finance", description: "Hanya selama masih Draft." },
   { code: "SALES_ADVANCE_ISSUE", name: "Terbitkan Uang Muka Penjualan", module: "finance", description: "Mengunci tagihan untuk dikirim ke customer. Tidak memposting journal." },
   { code: "SALES_ADVANCE_CANCEL", name: "Batalkan Uang Muka Penjualan", module: "finance", description: "Draft maupun yang sudah diterbitkan, dengan alasan." },
+  { code: "SALES_ADVANCE_CLOSE", name: "Tutup Uang Muka Penjualan", module: "finance", description: "Menutup tagihan yang sudah diterbitkan, juga yang sudah dibayar sebagian, dengan alasan (P361)." },
   { code: "PERMIT_ADVANCE_VIEW", name: "Lihat Uang Muka Perizinan", module: "finance", description: "Termasuk yang masih Draft dan yang dibatalkan." },
   { code: "PERMIT_ADVANCE_CREATE", name: "Buat Uang Muka Perizinan", module: "finance" },
   { code: "PERMIT_ADVANCE_EDIT", name: "Ubah Uang Muka Perizinan", module: "finance", description: "Hanya selama masih Draft." },

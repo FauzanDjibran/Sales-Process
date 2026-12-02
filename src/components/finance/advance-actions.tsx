@@ -53,7 +53,7 @@ export function AdvanceActions({
 
   const run = async (action: AdvanceAction) => {
     if (TRANSITIONS[action].needsReason && !reason.trim()) {
-      setReasonError("Alasan pembatalan wajib diisi.");
+      setReasonError(action === "close" ? "Alasan penutupan wajib diisi." : "Alasan pembatalan wajib diisi.");
       return;
     }
     setBusy(true);
@@ -122,7 +122,7 @@ export function AdvanceActions({
         buttons.map((b) => b.node)
       ) : (
         <span className="lockchip">
-          <Icon name="lock" size={13} /> {status === "Cancelled" ? "Tagihan dibatalkan" : "Terkunci"}
+          <Icon name="lock" size={13} /> {status === "Cancelled" ? "Tagihan dibatalkan" : status === "Closed" ? "Tagihan ditutup" : "Terkunci"}
         </span>
       )}
 
@@ -166,7 +166,7 @@ export function AdvanceActions({
                   rows={2}
                   value={reason}
                   autoFocus
-                  placeholder="Mengapa tagihan ini dibatalkan…"
+                  placeholder={confirm === "close" ? "Mengapa tagihan ini ditutup…" : "Mengapa tagihan ini dibatalkan…"}
                   onChange={(e) => {
                     setReason(e.target.value);
                     setReasonError("");

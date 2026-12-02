@@ -63,6 +63,7 @@ Dua draf yang belum di-commit juga sudah dipindah dan belum didaftar: `penjualan
 | [Multi-Currency-Plan.md](keuangan/Multi-Currency-Plan.md) | Dokumen mata uang asing |
 | [Multi-Currency-KMK-Plan.md](keuangan/Multi-Currency-KMK-Plan.md) | Kurs KMK per dokumen (Receipt Note, Invoice, Pembayaran), analisa |
 | [One-Doc-One-Item-Plan.md](keuangan/One-Doc-One-Item-Plan.md) | Satu dokumen satu item AR/AP |
+| [Proforma-Invoice-Plan.md](keuangan/Proforma-Invoice-Plan.md) | Proforma Invoice sebagai jenis Uang Muka Penjualan, dan Tutup manual (rencana) |
 
 ## Produksi
 

@@ -8,6 +8,7 @@ import {
   getSalesAdvance,
   salesAdvanceOptions,
   transitionSalesAdvance,
+  unpaidAdvanceIds,
   updateSalesAdvance,
   type SalesAdvanceInput,
 } from "../src/lib/erp/ar-advance";
@@ -369,6 +370,84 @@ describe("where a PO Customer's Uang Muka stands (P360)", () => {
     } finally {
       await prisma.finArItem.delete({ where: { id: item.id } });
     }
+  });
+});
+
+describe("Proforma Invoice and Tutup (P361)", () => {
+  /** Stands in for posted receipts: only the item's paid amount is read. */
+  async function paidItem(billId: number, paid: number) {
+    const bill = await prisma.finArAdvance.findUniqueOrThrow({ where: { id: billId } });
+    const docType = await prisma.sysDocType.findFirstOrThrow({ where: { doc_table: "fin_ar_advance" } });
+    return prisma.finArItem.create({
+      data: {
+        ar_item_no: `TEST/${key("PFI")}${billId}`,
+        item_type: "Advance",
+        direction: "Decrease",
+        partner_id: bill.customer_id,
+        currency_id: bill.currency_id,
+        item_date: bill.advance_date,
+        source_doc_type_id: docType.id,
+        source_doc_id: bill.id,
+        source_no: bill.advance_no,
+        current_balance: 0,
+        paid_amount: paid,
+        base_original_amount: 0,
+        base_current_balance: 0,
+        created_by: actor,
+      },
+    });
+  }
+
+  test("a Proforma Invoice is numbered PFI and keeps its type; an Uang Muka stays ARA", async () => {
+    const order = await openOrder();
+    const um = await create(input({ order_id: order, amount_value: 30 }));
+    const pf = await create(input({ order_id: order, advance_type: "Proforma", amount_value: 70 }));
+    assert.ok(um.ok && pf.ok, JSON.stringify(pf));
+    assert.match(um.advanceNo, /^ARA\//);
+    assert.match(pf.advanceNo, /^PFI\/2026\/09\/\d{4}$/);
+    assert.equal((await getSalesAdvance(pf.id))!.advanceType, "Proforma");
+    const odd = await create(input({ order_id: order, advance_type: "Nota", amount_value: 1 }));
+    assert.ok(!odd.ok && odd.errors._form, "an unknown type is refused");
+    const over = await create(input({ order_id: order, advance_type: "Proforma", amount_type: "Amount", amount_value: 1 }));
+    assert.ok(!over.ok, "the Proforma spends the same room as the Uang Muka");
+  });
+
+  test("Tutup ends an issued bill, paid in part or not; it needs a reason and posts nothing", async () => {
+    const order = await openOrder();
+    const r = await create(input({ order_id: order, advance_type: "Proforma", amount_value: 100 }));
+    assert.ok(r.ok);
+    const closeDraft = await transitionSalesAdvance(r.id, "close", actor, "uji");
+    assert.ok(!closeDraft.ok, "a Draft is cancelled, not closed");
+    assert.deepEqual(await transitionSalesAdvance(r.id, "issue", actor), { ok: true });
+
+    const item = await paidItem(r.id, 1_000_000);
+    try {
+      const cancel = await transitionSalesAdvance(r.id, "cancel", actor, "uji");
+      assert.ok(!cancel.ok, "a bill paid in part refuses Batalkan");
+      const noReason = await transitionSalesAdvance(r.id, "close", actor, " ");
+      assert.ok(!noReason.ok && noReason.errors.reason);
+      assert.ok((await unpaidAdvanceIds()).includes(r.id));
+
+      const journals = await prisma.accJournal.count();
+      assert.deepEqual(await transitionSalesAdvance(r.id, "close", actor, "Sisa ditagih lewat Invoice"), { ok: true });
+      assert.equal(await prisma.accJournal.count(), journals);
+      const a = (await getSalesAdvance(r.id))!;
+      assert.equal(a.status, "Closed");
+      assert.equal(a.cancelReason, "Sisa ditagih lewat Invoice");
+      assert.equal(a.paid, 1_000_000, "what was paid stays on the item");
+      assert.ok(!(await unpaidAdvanceIds()).includes(r.id), "a closed bill is no longer offered for payment");
+      assert.ok(!(await transitionSalesAdvance(r.id, "close", actor, "lagi")).ok, "Ditutup is final");
+      const more = await create(input({ order_id: order, amount_type: "Amount", amount_value: 1 }));
+      assert.ok(!more.ok, "a closed bill keeps its share of the order");
+    } finally {
+      await prisma.finArItem.delete({ where: { id: item.id } });
+    }
+  });
+
+  test("Tutup is offered on an issued bill to whoever may close", () => {
+    const can = salesAdvanceAbilities(["SALES_ADVANCE_ISSUE", "SALES_ADVANCE_CANCEL", "SALES_ADVANCE_CLOSE"]);
+    assert.deepEqual(availableAdvanceActions("Issued", can), ["close", "cancel"]);
+    assert.deepEqual(availableAdvanceActions("Closed", can), []);
   });
 });
 

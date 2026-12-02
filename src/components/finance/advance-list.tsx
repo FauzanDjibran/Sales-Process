@@ -13,6 +13,9 @@ import {
   type AdvanceStatus,
   type AdvanceVariant,
 } from "@/lib/erp/ar-advance-workflow";
+import { AR_ADVANCE_TYPE_TEXT, type ArAdvanceType } from "@/lib/erp/ar-advance-workflow";
+import { Icon } from "@/components/icon";
+import Link from "next/link";
 import { formatMoney, todayIso } from "@/lib/format";
 
 const LIST_TEXT = {
@@ -41,7 +44,8 @@ export function payStateOf(total: number, paid: number): PayState {
 }
 
 const PAY_TAG: Record<PayState, string> = { "Belum Dibayar": "t-warn", Sebagian: "t-info", Lunas: "t-ok" };
-const STATUSES: AdvanceStatus[] = ["Draft", "Issued", "Cancelled"];
+const STATUSES: AdvanceStatus[] = ["Draft", "Issued", "Closed", "Cancelled"];
+const TYPES: ArAdvanceType[] = ["Advance", "Proforma"];
 
 /**
  * The Uang Muka Penjualan and Perizinan registers. An issued bill carries its
@@ -54,7 +58,8 @@ export function AdvanceList({
   can,
   variant = "sales",
 }: {
-  rows: SalesAdvanceListRow[];
+  /** A Perizinan row has no type: only Uang Muka Penjualan has a Proforma (P361). */
+  rows: (Omit<SalesAdvanceListRow, "advanceType"> & { advanceType?: ArAdvanceType })[];
   /** Settled by posted receipts, per bill id. */
   paid: Record<number, number>;
   can: AdvanceAbilities;
@@ -62,6 +67,9 @@ export function AdvanceList({
 }) {
   const T = LIST_TEXT[variant];
   const today = todayIso();
+  // Uang Muka Penjualan holds two titles of one bill (P361): a Jenis column,
+  // its filter, and a second Buat.
+  const typed = variant === "sales";
   return (
     <DocumentRegister
       module="Finance"
@@ -69,10 +77,19 @@ export function AdvanceList({
       title={T.title}
       sub={T.sub}
       base={T.base}
-      newLabel={`Buat ${T.title}`}
+      newLabel={typed ? "Buat Uang Muka" : `Buat ${T.title}`}
       canCreate={can.create}
+      moreActions={
+        typed && can.create ? (
+          <Link className="btn" href={`${T.base}/new?type=proforma`}>
+            <Icon name="plus" size={15} /> Buat Proforma Invoice
+          </Link>
+        ) : undefined
+      }
+      columns={typed ? [{ key: "type", label: "Jenis", width: 130 }] : undefined}
+      facets={typed ? [{ key: "type", label: "Jenis", options: TYPES.map((t) => ({ value: t, label: AR_ADVANCE_TYPE_TEXT[t] })) }] : undefined}
       searchHint={`Cari nomor, ${T.source} atau customer…`}
-      statuses={STATUSES}
+      statuses={typed ? STATUSES : STATUSES.filter((s) => s !== "Closed")}
       statusText={ADVANCE_STATUS_TEXT}
       statusBadge={ADVANCE_STATUS_BADGE}
       partnerLabel="Customer"
@@ -92,6 +109,9 @@ export function AdvanceList({
           overdue: issued && r.dueDate < today && state !== "Lunas",
           partner: { label: r.customerLabel, name: r.customerName },
           source: { no: r.orderNo, href: `${T.sourceBase}/${r.orderId}` },
+          ...(typed && r.advanceType
+            ? { cells: { type: AR_ADVANCE_TYPE_TEXT[r.advanceType] }, facets: { type: r.advanceType } }
+            : {}),
           value: <Amount value={r.total} currency={r.currency} />,
           pay: issued
             ? { state, text: state, tone: PAY_TAG[state], note: paid[r.id] && state !== "Lunas" ? `dibayar ${formatMoney(paid[r.id], r.currency)}` : undefined }

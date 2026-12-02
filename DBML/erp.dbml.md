@@ -1518,10 +1518,11 @@ table fin_ap_ledger {
 table fin_ar_advance {
   id                          int [pk, increment, not null]
 
-  advance_no                  varchar [not null, unique]
+  advance_no                  varchar [not null, unique] // ARA/… or PFI/… (P361)
+  advance_type                enum('Advance', 'Proforma') [not null, default: 'Advance'] // Uang Muka or Proforma Invoice (P361)
   advance_date                date [not null]
   due_date                    date [not null]
-  status                      enum('Draft', 'Issued', 'Cancelled') [not null, default: 'Draft']
+  status                      enum('Draft', 'Issued', 'Closed', 'Cancelled') [not null, default: 'Draft']
 
   customer_order_id           int [not null] // weak: a Customer Order (P107)
   customer_id                 int [not null, ref : > m_partner.id]
@@ -1542,7 +1543,7 @@ table fin_ar_advance {
   ppn_amount                  decimal(18,2) [not null]
   total_amount                decimal(18,2) [not null]
 
-  cancel_reason               varchar
+  status_reason               varchar // why it was cancelled or closed
 
   currency_id                 int [not null, ref : > ref_currency.id] // the document's currency (MC3)
 

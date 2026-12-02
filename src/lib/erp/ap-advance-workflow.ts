@@ -41,6 +41,8 @@ export const PURCHASE_ADVANCE_TRANSITIONS: Record<AdvanceAction, AdvanceTransiti
     needsReason: true,
     done: "Tagihan uang muka supplier dibatalkan",
   },
+  // No Tutup on the AP bill (P361 is the sales side's); from nothing, so never offered.
+  close: { label: "Tutup", permission: "PURCHASE_ADVANCE_CANCEL", from: [], to: "Closed", icon: "lock", tone: "neutral", title: "", body: "", confirmLabel: "", done: "" },
 };
 
 export function advanceTransitionAllowed(action: AdvanceAction, status: AdvanceStatus): boolean {
@@ -54,6 +56,7 @@ export function purchaseAdvanceAbilities(permissions: Iterable<string>): Advance
     edit: held.has("PURCHASE_ADVANCE_EDIT"),
     issue: held.has("PURCHASE_ADVANCE_ISSUE"),
     cancel: held.has("PURCHASE_ADVANCE_CANCEL"),
+    close: false,
   };
 }
 

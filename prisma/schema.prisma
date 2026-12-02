@@ -206,7 +206,16 @@ enum DiscountType {
 enum AdvanceStatus {
   Draft
   Issued
+  /// Closed by hand with a reason (P361): what was paid stays, nothing more
+  /// is paid. Only Uang Muka Penjualan uses it for now.
+  Closed
   Cancelled
+}
+
+/// What an AR advance bill is titled and numbered as (P361).
+enum ArAdvanceType {
+  Advance
+  Proforma
 }
 
 /// How an advance's value was typed: a percentage of its order's value, or a
@@ -3244,8 +3253,12 @@ model LogStockValuationBalance {
 /// computed them at the last save.
 model FinArAdvance {
   id           Int           @id @default(autoincrement())
-  /// `ARA/YYYY/MM/NNNN`, in the series of the bill's own month.
+  /// `ARA/YYYY/MM/NNNN`, or `PFI/…` for a Proforma Invoice, in the series of
+  /// the bill's own month.
   advance_no   String        @unique
+  /// Uang Muka or Proforma Invoice (P361): the same bill, its own title and
+  /// number series. Fixed once saved.
+  advance_type ArAdvanceType @default(Advance)
   advance_date DateTime      @db.Date
   due_date     DateTime      @db.Date
   status       AdvanceStatus @default(Draft)
@@ -3284,7 +3297,8 @@ model FinArAdvance {
   /// What the bill asks for: DPP + PPN.
   total_amount     Decimal @db.Decimal(18, 2)
 
-  cancel_reason String?
+  /// Why it was cancelled or closed.
+  status_reason String?
 
   created_by Int
   updated_by Int?

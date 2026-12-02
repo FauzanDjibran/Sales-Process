@@ -3,6 +3,7 @@
  *
  *   Draft ──issue──> Issued ──cancel──> Cancelled
  *     └──────────cancel─────────────────┘
+ *                      └──close──> Closed   (sales only, P361)
  *
  * Issuing posts nothing: a bill is not a transaction. The money, its journal
  * and the figures of the Faktur Pajak Uang Muka come with the payment, in
@@ -16,9 +17,17 @@ import type { IconName } from "@/components/icon";
 import type { ActionTone } from "./header-actions";
 import type { PermissionCode } from "./permissions";
 
-export type AdvanceStatus = "Draft" | "Issued" | "Cancelled";
+export type AdvanceStatus = "Draft" | "Issued" | "Closed" | "Cancelled";
 
-export type AdvanceAction = "issue" | "cancel";
+export type AdvanceAction = "issue" | "cancel" | "close";
+
+/** What a sales advance bill is titled and numbered as (P361). */
+export type ArAdvanceType = "Advance" | "Proforma";
+
+export const AR_ADVANCE_TYPE_TEXT: Record<ArAdvanceType, string> = {
+  Advance: "Uang Muka",
+  Proforma: "Proforma Invoice",
+};
 
 export type AdvanceTransition = {
   label: string;
@@ -67,6 +76,22 @@ export const SALES_ADVANCE_TRANSITIONS: Record<AdvanceAction, AdvanceTransition>
     needsReason: true,
     done: "Tagihan uang muka dibatalkan",
   },
+  close: {
+    label: "Tutup",
+    permission: "SALES_ADVANCE_CLOSE",
+    from: ["Issued"],
+    to: "Closed",
+    icon: "lock",
+    tone: "neutral",
+    title: "Konfirmasi Tutup Tagihan",
+    body:
+      "Tagihan ditandai Ditutup dan tidak lagi dapat dibayar. Yang sudah dibayar tetap menjadi " +
+      "uang muka customer dan tetap dipotong di Invoice Penjualan. Tidak ada journal karena " +
+      "tagihan tidak pernah memposting. Status Ditutup bersifat final.",
+    confirmLabel: "Ya, Tutup",
+    needsReason: true,
+    done: "Tagihan ditutup",
+  },
 };
 
 export function advanceTransitionAllowed(action: AdvanceAction, status: AdvanceStatus): boolean {
@@ -84,6 +109,7 @@ export type AdvanceAbilities = {
   edit: boolean;
   issue: boolean;
   cancel: boolean;
+  close: boolean;
 };
 
 export function salesAdvanceAbilities(permissions: Iterable<string>): AdvanceAbilities {
@@ -93,11 +119,12 @@ export function salesAdvanceAbilities(permissions: Iterable<string>): AdvanceAbi
     edit: held.has("SALES_ADVANCE_EDIT"),
     issue: held.has("SALES_ADVANCE_ISSUE"),
     cancel: held.has("SALES_ADVANCE_CANCEL"),
+    close: held.has("SALES_ADVANCE_CLOSE"),
   };
 }
 
 export function availableAdvanceActions(status: AdvanceStatus, can: AdvanceAbilities): AdvanceAction[] {
-  return (["issue", "cancel"] as AdvanceAction[]).filter(
+  return (["issue", "close", "cancel"] as AdvanceAction[]).filter(
     (a) => advanceTransitionAllowed(a, status) && can[a]
   );
 }
@@ -105,12 +132,14 @@ export function availableAdvanceActions(status: AdvanceStatus, can: AdvanceAbili
 export const ADVANCE_STATUS_TEXT: Record<AdvanceStatus, string> = {
   Draft: "Draft",
   Issued: "Diterbitkan",
+  Closed: "Ditutup",
   Cancelled: "Dibatalkan",
 };
 
 export const ADVANCE_STATUS_BADGE: Record<AdvanceStatus, string> = {
   Draft: "s-warn",
   Issued: "s-ok",
+  Closed: "s-mute",
   Cancelled: "s-mute",
 };
 
@@ -140,6 +169,8 @@ export const PERMIT_ADVANCE_TRANSITIONS: Record<AdvanceAction, AdvanceTransition
       "tagihan tidak pernah memposting. Status Dibatalkan bersifat final.",
     done: "Uang Muka Perizinan dibatalkan",
   },
+  // Perizinan has no Tutup: nobody holds a permission that names it.
+  close: { ...SALES_ADVANCE_TRANSITIONS.close, permission: "PERMIT_ADVANCE_CANCEL", from: [] },
 };
 
 export function permitAdvanceAbilities(permissions: Iterable<string>): AdvanceAbilities {
@@ -149,6 +180,7 @@ export function permitAdvanceAbilities(permissions: Iterable<string>): AdvanceAb
     edit: held.has("PERMIT_ADVANCE_EDIT"),
     issue: held.has("PERMIT_ADVANCE_ISSUE"),
     cancel: held.has("PERMIT_ADVANCE_CANCEL"),
+    close: false,
   };
 }
 

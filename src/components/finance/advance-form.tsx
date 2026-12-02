@@ -24,8 +24,10 @@ import {
 import {
   ADVANCE_STATUS_BADGE,
   ADVANCE_STATUS_TEXT,
+  AR_ADVANCE_TYPE_TEXT,
   type AdvanceAbilities,
   type AdvanceVariant,
+  type ArAdvanceType,
 } from "@/lib/erp/ar-advance-workflow";
 import type { SalesAdvanceOptions, SalesAdvanceView } from "@/lib/erp/ar-advance";
 import type { PermitAdvanceOptions, PermitAdvanceView } from "@/lib/erp/permit-advance";
@@ -123,6 +125,7 @@ export function AdvanceForm({
   can,
   payments = [],
   variant = "sales",
+  advanceType: newType = "Advance",
 }: {
   mode: AdvanceMode;
   advance: SalesAdvanceView | PermitAdvanceView | null;
@@ -130,8 +133,15 @@ export function AdvanceForm({
   can: AdvanceAbilities;
   payments?: AdvancePayment[];
   variant?: AdvanceVariant;
+  /** A new sales bill's type (P361); a saved one keeps its own. */
+  advanceType?: ArAdvanceType;
 }) {
-  const V = VARIANT[variant];
+  // A Proforma Invoice is a sales advance bill under another title and number (P361).
+  const advanceType: ArAdvanceType = (advance && "advanceType" in advance ? advance.advanceType : null) ?? newType;
+  const proforma = variant === "sales" && advanceType === "Proforma";
+  const V = proforma
+    ? { ...VARIANT.sales, title: AR_ADVANCE_TYPE_TEXT.Proforma, lead: "Proforma invoice atas pesanan" }
+    : VARIANT[variant];
   const descriptionFor = (orderNo: string, poNo: string | null) => `${V.lead} ${orderNo}${poNo ? ` (Ref. ${poNo})` : ""}`;
   // Both sources share the fields the form reads (PermitAdvanceSource mirrors AdvanceSourceOrder).
   const orders = options.orders as SalesAdvanceOptions["orders"];
@@ -201,9 +211,10 @@ export function AdvanceForm({
         ...x,
         order_id: id,
         description: o && auto ? descriptionFor(o.orderNo, o.poNo) : x.description,
-        // A Perizinan advance is usually billed in full (Z11): it starts on all
-        // that is left of the estimate; a sales one starts empty.
-        ...(variant === "permit" && o && o.left > 0
+        // A Perizinan advance is usually billed in full (Z11), and a Proforma
+        // Invoice bills the rest (P361): both start on all that is left; an
+        // Uang Muka starts empty.
+        ...((variant === "permit" || proforma) && o && o.left > 0
           ? o.drawn === 0
             ? { amount_type: "Percent" as const, amount_value: "100" }
             : { amount_type: "Amount" as const, amount_value: String(o.left) }
@@ -240,7 +251,7 @@ export function AdvanceForm({
 
   async function onSave(step?: string) {
     setSaving(true);
-    const input = { ...s, amount_value: typed };
+    const input = { ...s, amount_value: typed, advance_type: advanceType };
     const result =
       variant === "permit"
         ? mode === "edit"
@@ -261,7 +272,7 @@ export function AdvanceForm({
       return;
     }
     setDirty(false);
-    toast("Tagihan uang muka disimpan", `${result.advanceNo} · Draft`, "ok");
+    toast(`${proforma ? "Proforma invoice" : "Tagihan uang muka"} disimpan`, `${result.advanceNo} · Draft`, "ok");
     router.push(withStep(`${V.base}/${result.id}`, step));
   }
 
@@ -496,12 +507,12 @@ export function AdvanceForm({
             </Field>
           </FormRow>
         </FormSection>
-        {advance?.status === "Cancelled" && advance.cancelReason && (
+        {(advance?.status === "Cancelled" || advance?.status === "Closed") && advance.cancelReason && (
           <p className="fnote">
-            <b>Dibatalkan:</b> {advance.cancelReason}
+            <b>{ADVANCE_STATUS_TEXT[advance.status]}:</b> {advance.cancelReason}
           </p>
         )}
-        {!editing && advance?.status !== "Cancelled" && (
+        {!editing && advance?.status !== "Cancelled" && advance?.status !== "Closed" && (
           <p className="fnote">
             {advance?.status === "Draft"
               ? "Tagihan masih Draft — belum dikirim ke customer dan masih dapat diubah. Menerbitkan tagihan tidak membentuk journal."
@@ -518,13 +529,17 @@ export function AdvanceForm({
   // the one value the bill draws from it (P64), the shape the simulation's
   // Uang Muka Perizinan gives its pengajuan.
   const inclusive = Boolean(order?.basis.taxable && order.basis.mode === "Include");
+  // A Proforma Invoice reads as a bill, not an advance (P361); its arithmetic is the same.
+  const drawnWord = proforma ? "Nilai Ditagih" : "Uang Muka Ditarik";
   const valueLabel = !order
-    ? "Nilai Uang Muka"
+    ? proforma ? "Nilai Tagihan" : "Nilai Uang Muka"
     : !order.basis.taxable
-      ? "Uang Muka Ditarik (tanpa PPN)"
+      ? `${drawnWord} (tanpa PPN)`
       : inclusive
-        ? "Uang Muka Ditarik (termasuk PPN)"
-        : "Uang Muka Ditarik (DPP)";
+        ? `${drawnWord} (termasuk PPN)`
+        : `${drawnWord} (DPP)`;
+  const basisTitle = proforma ? "Dasar Tagihan" : "Dasar Uang Muka";
+  const totalTitle = proforma ? "Total Proforma Invoice" : "Total Tagihan Uang Muka";
   const orderValueLabel = !order || !order.basis.taxable ? `nilai ${V.noun}` : inclusive ? `total ${V.noun}` : `DPP ${V.noun}`;
   const roomHelp =
     editing && order
@@ -538,7 +553,7 @@ export function AdvanceForm({
           <Icon name="calc" size={15} />
         </span>
         <div className="ct">
-          <h3>Dasar Uang Muka</h3>
+          <h3>{basisTitle}</h3>
           <p>
             {!order
               ? `Nilai ${V.noun} dari ${V.source} yang dipilih menjadi dasar uang muka.`
@@ -682,7 +697,7 @@ export function AdvanceForm({
                 <div className="impact">
                   <div className="ttl">Estimasi Penerimaan</div>
                   <div className="ir">
-                    <span>Total tagihan uang muka</span>
+                    <span>{totalTitle}</span>
                     <b>{money(figures.total)}</b>
                   </div>
                   {figures.withholdings.map((w) => (
@@ -755,7 +770,7 @@ export function AdvanceForm({
                   </>
                 )}
                 <div className="ir tot">
-                  <span>Total Tagihan Uang Muka</span>
+                  <span>{totalTitle}</span>
                   <b>{money(figures.total)}</b>
                 </div>
                 {!editing && (
@@ -808,7 +823,7 @@ export function AdvanceForm({
           {headerCard}
           <FormTabs
             tabs={[
-              { key: "lines", label: "Dasar Uang Muka", icon: "calc", bad: tabHasError(errors, "amount_value", "description"), content: basisCard },
+              { key: "lines", label: basisTitle, icon: "calc", bad: tabHasError(errors, "amount_value", "description"), content: basisCard },
             ]}
           />
         </div>
