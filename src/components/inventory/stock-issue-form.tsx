@@ -9,14 +9,14 @@ import { DateInput } from "@/components/ui/date-input";
 import { Field, FormBody, FormRow, FormSection } from "@/components/ui/form";
 import { MoneyInput } from "@/components/ui/money-input";
 import { useToast } from "@/components/ui/toast";
-import { DeliveryNoteLotPicker, type LotPick } from "@/components/inventory/delivery-note-lot-picker";
+import { StockIssuePicker, type StockChoice } from "@/components/inventory/stock-issue-picker";
 import { StockIssueActions } from "@/components/inventory/stock-issue-actions";
 import { createStockIssueAction, updateStockIssueAction } from "@/app/actions/stock-issue";
 import { Select } from "@/components/ui/select";
 import { DEFAULT_STOCK_ISSUE_PURPOSE, STOCK_ISSUE_PURPOSES, stockIssuePurpose } from "@/lib/erp/stock-issue-purposes";
 import { STOCK_ISSUE_STATUS_BADGE, STOCK_ISSUE_STATUS_TEXT, type StockIssueAbilities } from "@/lib/erp/stock-issue-workflow";
 import type { StockIssueHeaderInput, StockIssueOptions, StockIssueView } from "@/lib/erp/stock-issue";
-import { formatDate, formatMoney, formatNumber, formatPrice, todayIso } from "@/lib/format";
+import { formatDate, formatMoney, formatPrice, todayIso, formatQty } from "@/lib/format";
 import { DocumentHeader } from "@/components/ui/document-header";
 import { JournalReference } from "@/components/ui/journal-reference";
 import { FormTabs, tabHasError } from "@/components/ui/form-tabs";
@@ -27,23 +27,40 @@ import { availableStockIssueActions, stockIssueTransitions } from "@/lib/erp/sto
  * A Stock Issue in all three modes: `new`, `edit` (Draft only) and `view`
  * (R4).
  *
- * The user names the warehouse the goods leave, the unit they are
- * placed at and the day; then each item in its base unit and, since every item
- * here is kept by lot, the lots it leaves from — the Delivery Note's picker.
- * Changing the warehouse clears the picks, which are lots of that warehouse.
- * Once posted, each line shows the moving-average cost it left at and the value
- * moved to WIP.
+ * The user names the warehouse the goods leave, the unit they are placed at
+ * and the day, then **picks stock straight from the warehouse**: each stock
+ * (an item's lot in a location) is a row of its own with the quantity taken.
+ * The tables keep a line per item with its picks, so the rows are grouped
+ * per item when saved and spread back into rows when read. Changing the
+ * warehouse clears the rows. Once posted, each row shows the moving-average
+ * cost it left at and the value moved to WIP.
  */
 
 export type StockIssueMode = "new" | "edit" | "view";
 
-type LineState = { key: string; item_id: number | null; qty: string; picks: LotPick[] };
+/** One stock taken: `lot_id` null only for a stored Draft line that never had a lot. */
+type RowState = { key: string; item_id: number; lot_id: number | null; location_id: number | null; qty: string };
 
 let seq = 0;
-const newKey = () => `l${Date.now().toString(36)}${seq++}`;
-const qtyText = (n: number) => formatNumber(n, n % 1 ? 2 : 0);
+const newKey = () => `r${Date.now().toString(36)}${seq++}`;
+const qtyText = formatQty;
 const money = (n: number) => formatMoney(n, "IDR");
-const blankLine = (): LineState => ({ key: newKey(), item_id: null, qty: "", picks: [] });
+const bucketOf = (r: { item_id: number; lot_id: number | null; location_id: number | null }) => `${r.item_id}|${r.lot_id}:${r.location_id ?? 0}`;
+
+/** Rows grouped back into the item lines the server takes, in the order the items first appear. */
+function linesOf(rows: RowState[]) {
+  const items = [...new Set(rows.map((r) => r.item_id))];
+  return items.map((itemId) => {
+    const mine = rows.filter((r) => r.item_id === itemId);
+    const qty = mine.reduce((s, r) => s + Math.round((Number(String(r.qty).replace(",", ".")) || 0) * 10_000), 0) / 10_000;
+    return {
+      item_id: itemId,
+      qty: String(qty),
+      note: "",
+      picks: mine.filter((r) => r.lot_id != null).map((r) => ({ tracking_id: r.lot_id!, location_id: r.location_id, qty: r.qty })),
+    };
+  });
+}
 
 export function StockIssueForm({
   mode,
@@ -66,20 +83,17 @@ export function StockIssueForm({
       ? { ...issue.header }
       : { purpose: DEFAULT_STOCK_ISSUE_PURPOSE, warehouse_id: null, unit_id: options.firstUnitId, issue_date: todayIso(), note: "" }
   );
-  const [lines, setLines] = useState<LineState[]>(() =>
-    issue
-      ? issue.lines.map((l) => ({
-          key: newKey(),
-          item_id: Number(l.item_id),
-          qty: String(l.qty),
-          picks: (l.picks ?? []).map((p) => ({ tracking_id: Number(p.tracking_id), location_id: p.location_id ?? null, qty: String(p.qty) })),
-        }))
-      : [blankLine()]
+  const [rows, setRows] = useState<RowState[]>(() =>
+    (issue?.lines ?? []).flatMap((l): RowState[] =>
+      l.picks?.length
+        ? l.picks.map((p) => ({ key: newKey(), item_id: Number(l.item_id), lot_id: Number(p.tracking_id), location_id: p.location_id ?? null, qty: String(p.qty) }))
+        : [{ key: newKey(), item_id: Number(l.item_id), lot_id: null, location_id: null, qty: String(l.qty) }]
+    )
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [lotsFor, setLotsFor] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
 
   /** The goods left: value and journal are fixed. */
   const posted = issue?.status === "InTransit" || issue?.status === "Received" || issue?.status === "Posted";
@@ -87,7 +101,15 @@ export function StockIssueForm({
   const toUnit = purpose?.needsUnit !== false;
   const warehouse = options.warehouses.find((w) => w.id === header.warehouse_id);
   const unit = options.units.find((w) => w.id === header.unit_id);
-  const lotsOf = (itemId: number | null) => (header.warehouse_id && itemId ? (options.lots[header.warehouse_id]?.[itemId] ?? []) : []);
+  /** Every stock of the chosen warehouse, item by item, earliest expiry first. */
+  const choices = useMemo<StockChoice[]>(
+    () =>
+      header.warehouse_id
+        ? options.items.flatMap((i) => (options.lots[header.warehouse_id!]?.[i.id] ?? []).map((o) => ({ ...o, itemId: i.id })))
+        : [],
+    [header.warehouse_id, options]
+  );
+  const choiceOf = (r: RowState) => choices.find((c) => c.itemId === r.item_id && c.id === r.lot_id && c.locationId === r.location_id);
 
   const touch = (...names: string[]) => {
     setDirty(true);
@@ -101,15 +123,22 @@ export function StockIssueForm({
     setHeader((x) => ({ ...x, [k]: v }));
     touch(k);
   };
-  const setLine = (key: string, patch: Partial<LineState>) => {
-    setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
-    touch("_lines");
-  };
-  /** Lots belong to a warehouse: another warehouse clears every pick. */
+  /** Stock belongs to a warehouse: another warehouse clears every row. */
   const pickWarehouse = (id: number | null) => {
     setHeader((x) => ({ ...x, warehouse_id: id }));
-    if (id !== header.warehouse_id) setLines((ls) => ls.map((l) => ({ ...l, picks: [] })));
+    if (id !== header.warehouse_id) setRows([]);
     touch("warehouse_id", "_lines");
+  };
+  /** The ticked stock becomes the rows, in the warehouse's order; a row kept keeps its quantity. */
+  const applyPicked = (picked: StockChoice[]) => {
+    setRows((rs) =>
+      picked.map((c) => {
+        const r = { item_id: c.itemId, lot_id: c.id, location_id: c.locationId };
+        return rs.find((x) => bucketOf(x) === bucketOf(r)) ?? { key: newKey(), ...r, qty: "" };
+      })
+    );
+    touch("_lines");
+    setPicking(false);
   };
 
   // Every editable document is a Draft, so its next step is the Draft's (P309).
@@ -117,19 +146,19 @@ export function StockIssueForm({
 
   async function onSave(step?: string) {
     setSaving(true);
-    const sent = lines;
-    const payload = sent.map((l) => ({ item_id: l.item_id, qty: l.qty, note: "", picks: l.picks }));
+    const payload = linesOf(rows);
     const result = mode === "edit" ? await updateStockIssueAction(issue!.id, header, payload) : await createStockIssueAction(header, payload);
     setSaving(false);
     if (!result.ok) {
+      // A line's error belongs to its item: it is shown on that item's rows.
       const mapped: Record<string, string> = {};
       for (const [k, v] of Object.entries(result.errors)) {
         const m = /^lines\.(\d+)\.(\w+)$/.exec(k);
-        if (m) mapped[`lines.${sent[Number(m[1])]?.key}.${m[2]}`] = v;
+        if (m) mapped[`item.${payload[Number(m[1])]?.item_id}`] ??= v;
         else mapped[k] = v;
       }
       setErrors(mapped);
-      toast(result.errors._form ? "Tidak diizinkan" : "Belum bisa disimpan", result.errors._form ?? result.errors._lines ?? "Periksa kembali isian.", "err");
+      toast(result.errors._form ? "Tidak diizinkan" : "Belum bisa disimpan", result.errors._form ?? result.errors._lines ?? Object.values(mapped)[0] ?? "Periksa kembali isian.", "err");
       return;
     }
     setDirty(false);
@@ -141,7 +170,6 @@ export function StockIssueForm({
   const backHref = issue ? `/inventory/stock-issue/${issue.id}` : "/inventory/stock-issue";
   const ro = (node: React.ReactNode) => <div className="ro">{node}</div>;
   const nil = (t?: string) => <div className={`ro nil${t || editing ? "" : " opt"}`}>{t ?? "tidak diisi"}</div>;
-  const lineErr = (key: string, f: string) => errors[`lines.${key}.${f}`];
   const place = (p: { label: string; name: string } | undefined) =>
     p ? (
       ro(
@@ -244,63 +272,27 @@ export function StockIssueForm({
     </div>
   );
 
+
   // ======================================================== lines card
-  const addButton = (cta?: boolean) => (
+  const dash = <span className="dash">—</span>;
+  const pickButton = (cta?: boolean) => (
     <button
       className={`btn sm primary${cta ? " cta" : ""}`}
-      onClick={() => {
-        setLines((ls) => [...ls, blankLine()]);
-        touch("_lines");
-      }}
+      disabled={!header.warehouse_id}
+      title={header.warehouse_id ? undefined : "Pilih Gudang dulu…"}
+      onClick={() => setPicking(true)}
     >
-      <Icon name="plus" size={14} /> Tambah Baris
+      <Icon name="layers" size={14} /> Pilih Stok
     </button>
   );
-  const viewLines = issue?.lines ?? [];
-
-  const lotCell = (l: LineState, stored?: StockIssueView["lines"][number]) => {
-    const item = l.item_id ? itemById.get(l.item_id) : undefined;
-    if (!item) return <span className="dash">—</span>;
-    const lineQty = Number(String(l.qty).replace(",", ".")) || 0;
-    const picked = l.picks.reduce((s, p) => s + Math.round(Number(p.qty) * 10_000), 0) / 10_000;
-    const full = lineQty > 0 && Math.abs(picked - lineQty) < 1e-9;
-    if (editing) {
-      const why = !header.warehouse_id ? "Pilih Gudang dulu…" : lineQty > 0 ? undefined : "Isi Qty dulu";
-      return (
-        <>
-          <button className="btn sm" disabled={Boolean(why)} title={why} onClick={() => setLotsFor(l.key)}>
-            <Icon name="layers" size={14} /> {l.picks.length ? `${l.picks.length} lot` : "Pilih Lot"}
-          </button>
-          <span className={full ? "fulltag" : "overtag"}>
-            {why ? why.toLowerCase() : `${qtyText(picked)} / ${qtyText(lineQty)} ${item.uomLabel}${full ? "" : " · belum penuh"}`}
-          </span>
-        </>
-      );
-    }
-    const lots = stored?.pickedLots ?? [];
-    if (!lots.length) return <span className="overtag">Belum dipilih</span>;
-    return (
-      <span className="dstack" style={{ gap: 4 }}>
-        {lots.map((p) => (
-          <span key={`${p.lotId}:${p.locationId ?? 0}`} className="dstack">
-            <span className="lab" title={p.lotNo}>
-              {p.lotNo}
-            </span>
-            <span className="d2">
-              {qtyText(p.qty)} {item.uomLabel}
-              {p.expiry ? ` · ED ${formatDate(p.expiry)}` : ""}
-              {p.locationLabel ? ` · ${p.locationLabel}` : ""}
-            </span>
-          </span>
-        ))}
-        {!posted && !full && (
-          <span className="overtag">
-            {qtyText(picked)} dari {qtyText(lineQty)} · belum penuh
-          </span>
-        )}
-      </span>
-    );
-  };
+  /** What was posted: one row per stock, with the cost it left at. */
+  const viewRows = (issue?.lines ?? []).flatMap((l) => {
+    const item = itemById.get(Number(l.item_id));
+    return l.pickedLots.length
+      ? l.pickedLots.map((p) => ({ item, ...p }))
+      : [{ item, lotId: 0, locationId: null, locationLabel: null, lotNo: "", expiry: null, qty: Number(l.qty), cost: 0 }];
+  });
+  const count = editing ? rows.length : viewRows.length;
 
   const linesCard = (
     <div className="card">
@@ -309,16 +301,16 @@ export function StockIssueForm({
           <Icon name="box" size={15} />
         </span>
         <div className="ct">
-          <h3>Barang Keluar</h3>
+          <h3>Stok Keluar</h3>
           <p>
             {editing
-              ? `Pilih barang dan jumlahnya dalam satuan dasar, lalu lot asalnya.${toUnit ? " Lot tetap bernomor sama di tujuannya." : ""}`
+              ? `Pilih stok dari gudang, lalu isi jumlah yang keluar dari tiap stok.${toUnit ? " No. Stok tetap sama di tujuannya." : ""}`
               : posted
-                ? `Jumlah yang keluar dan lotnya, dengan harga pokok rata-rata saat keluar dan nilai yang ${toUnit ? "dipindahkan ke WIP" : "dibebankan"}.`
-                : "Jumlah per barang dalam satuan dasar dan lot yang dipilih."}
+                ? `Stok yang keluar, dengan harga pokok rata-rata saat keluar dan nilai yang ${toUnit ? "dipindahkan ke WIP" : "dibebankan"}.`
+                : "Stok yang dipilih dan jumlahnya dalam satuan dasar."}
           </p>
         </div>
-        {editing && lines.length > 0 && addButton()}
+        {editing && rows.length > 0 && pickButton()}
       </div>
       {errors._lines && (
         <div className="nbox bad slim">
@@ -328,24 +320,32 @@ export function StockIssueForm({
           </div>
         </div>
       )}
-      {lines.length === 0 ? (
+      {count === 0 ? (
         <div className="empty sm">
           <div className="ic">
             <Icon name="box" size={18} />
           </div>
-          <h4>Belum ada barang</h4>
-          <p>Hanya Barang dengan Kelola Stok yang dapat keluar, per lot.</p>
-          {editing && addButton(true)}
+          <h4>Belum ada stok</h4>
+          <p>{header.warehouse_id ? "Pilih stok yang keluar dari gudang ini." : "Pilih Gudang dulu, lalu stok yang keluar."}</p>
+          {editing && pickButton(true)}
         </div>
       ) : (
         <div className="tw">
-          <table className="grid ltab" style={{ minWidth: posted ? 900 : 860 }}>
+          <table className="grid ltab" style={{ minWidth: posted ? 1000 : 880 }}>
             <thead>
               <tr>
                 <th style={{ width: 40 }}>No</th>
                 <th>Barang</th>
-                <th style={{ width: editing ? 220 : 110 }}>Qty</th>
-                <th style={{ width: editing ? 180 : 200 }}>Lot</th>
+                <th style={{ width: 190 }}>No. Stok</th>
+                <th style={{ width: 140 }}>Lokasi</th>
+                {editing && (
+                  <th className="num" style={{ width: 130 }}>
+                    Tersedia
+                  </th>
+                )}
+                <th className={editing ? undefined : "num"} style={{ width: editing ? 170 : 130 }}>
+                  Qty
+                </th>
                 {posted && (
                   <>
                     <th className="num" style={{ width: 120 }}>
@@ -360,98 +360,96 @@ export function StockIssueForm({
               </tr>
             </thead>
             <tbody>
-              {lines.map((l, i) => {
-                const item = l.item_id ? itemById.get(l.item_id) : undefined;
-                const available = lotsOf(l.item_id).reduce((s, x) => s + x.available, 0);
-                const typed = Number(String(l.qty).replace(",", ".")) || 0;
-                const over = Boolean(item && header.warehouse_id && typed > available + 1e-9);
-                const lineError = lineErr(l.key, "item_id") ?? lineErr(l.key, "qty") ?? lineErr(l.key, "picks");
-                const stored = viewLines[i];
-                return (
-                  <tr key={l.key} className={lineError || over ? "overrow" : undefined}>
-                    <td className="no">{i + 1}</td>
-                    <td>
-                      {editing ? (
-                        <Combobox
-                          size="sm"
-                          value={l.item_id}
-                          // Each item once per issue: the others' items are not offered.
-                          options={options.items.filter(
-                            (o) => (o.active || o.id === l.item_id) && (o.id === l.item_id || !lines.some((x) => x.key !== l.key && x.item_id === o.id))
+              {editing
+                ? rows.map((r, i) => {
+                    const item = itemById.get(r.item_id);
+                    const c = choiceOf(r);
+                    const typed = Number(String(r.qty).replace(",", ".")) || 0;
+                    const over = Boolean(c && typed > c.available + 1e-9);
+                    const err = errors[`item.${r.item_id}`];
+                    return (
+                      <tr key={r.key} className={err || over ? "overrow" : undefined}>
+                        <td className="no">{i + 1}</td>
+                        <td>
+                          <span className="idc">
+                            <span className="lab">{item?.label}</span>
+                            <span className="nm">{item?.name}</span>
+                          </span>
+                          {err && <span className="overtag">{err}</span>}
+                        </td>
+                        <td>{c ? <span className="mono">{c.lotNo}</span> : <span className="overtag">Pilih stok ulang</span>}</td>
+                        <td>{c?.locationLabel ?? dash}</td>
+                        <td className="num">
+                          {c ? (
+                            <>
+                              <span className="mny">{qtyText(c.available)}</span> {item?.uomLabel}
+                            </>
+                          ) : (
+                            dash
                           )}
-                          placeholder="Pilih Barang…"
-                          emptyText="Belum ada Barang dengan Kelola Stok."
-                          invalid={Boolean(lineErr(l.key, "item_id"))}
-                          onChange={(v) => setLine(l.key, { item_id: v, picks: [] })}
-                        />
-                      ) : (
-                        <span className="idc">
-                          <span className="lab">{item?.label}</span>
-                          <span className="nm">{item?.name}</span>
-                        </span>
-                      )}
-                      {lineError && <span className="overtag">{lineError}</span>}
-                    </td>
-                    <td>
-                      {editing ? (
-                        <>
+                        </td>
+                        <td>
                           <div className="qcell">
                             <MoneyInput
                               size="sm"
                               decimals={4}
-                              value={l.qty}
+                              value={r.qty}
                               over={over}
-                              ariaLabel={`Qty ${item?.label ?? ""}`}
-                              onChange={(v) => setLine(l.key, { qty: v })}
+                              ariaLabel={`Qty ${c?.lotNo ?? item?.label ?? ""}`}
+                              onChange={(v) => {
+                                setRows((rs) => rs.map((x) => (x.key === r.key ? { ...x, qty: v } : x)));
+                                touch(`item.${r.item_id}`, "_lines");
+                              }}
                             />
                             <span className="qu">{item?.uomLabel}</span>
                           </div>
-                          {item && header.warehouse_id && (
-                            <span className={over ? "overtag" : "fulltag"}>
-                              tersedia {qtyText(available)} {item.uomLabel}
-                            </span>
-                          )}
-                        </>
-                      ) : (
-                        <span className="qview">
-                          <span className="mny">{qtyText(Number(l.qty))}</span>
-                          <span className="lab">{item?.uomLabel}</span>
-                        </span>
-                      )}
-                    </td>
-                    <td>{lotCell(l, stored)}</td>
-                    {posted && (
-                      <>
-                        <td className="num">
-                          <span className="mny">{formatPrice(stored?.unitCost ?? 0)}</span>
                         </td>
-                        <td className="num">
-                          <span className="mny">{money(stored?.cost ?? 0)}</span>
+                        <td>
+                          <button
+                            className="iact del"
+                            title="Hapus baris"
+                            onClick={() => {
+                              setRows((rs) => rs.filter((x) => x.key !== r.key));
+                              touch("_lines");
+                            }}
+                          >
+                            <Icon name="trash" size={14} />
+                          </button>
                         </td>
-                      </>
-                    )}
-                    {editing && (
+                      </tr>
+                    );
+                  })
+                : viewRows.map((r, i) => (
+                    <tr key={i}>
+                      <td className="no">{i + 1}</td>
                       <td>
-                        <button
-                          className="iact del"
-                          title="Hapus baris"
-                          onClick={() => {
-                            setLines((ls) => ls.filter((x) => x.key !== l.key));
-                            touch("_lines");
-                          }}
-                        >
-                          <Icon name="trash" size={14} />
-                        </button>
+                        <span className="idc">
+                          <span className="lab">{r.item?.label}</span>
+                          <span className="nm">{r.item?.name}</span>
+                        </span>
                       </td>
-                    )}
-                  </tr>
-                );
-              })}
+                      <td>{r.lotNo ? <span className="mono">{r.lotNo}</span> : <span className="overtag">Belum dipilih</span>}</td>
+                      <td>{r.locationLabel ?? dash}</td>
+                      <td className="num">
+                        <span className="mny">{qtyText(r.qty)}</span> {r.item?.uomLabel}
+                      </td>
+                      {posted && (
+                        <>
+                          <td className="num">
+                            <span className="mny">{formatPrice(r.qty ? r.cost / r.qty : 0)}</span>
+                          </td>
+                          <td className="num">
+                            <span className="mny">{money(r.cost)}</span>
+                          </td>
+                        </>
+                      )}
+                    </tr>
+                  ))}
             </tbody>
             {posted && (
               <tfoot>
                 <tr className="totrow">
-                  <td colSpan={5} style={{ textAlign: "right" }}>
+                  <td colSpan={6} style={{ textAlign: "right" }}>
                     {toUnit ? "Total ke WIP" : "Total Beban"}
                   </td>
                   <td className="num">
@@ -463,29 +461,15 @@ export function StockIssueForm({
           </table>
         </div>
       )}
-      {lotsFor &&
-        (() => {
-          const l = lines.find((x) => x.key === lotsFor);
-          const item = l?.item_id ? itemById.get(l.item_id) : undefined;
-          if (!l || !item) return null;
-          return (
-            <DeliveryNoteLotPicker
-              line={{ itemLabel: item.label, itemName: item.name, uomLabel: item.uomLabel }}
-              lots={lotsOf(item.id)}
-              lineQty={Number(String(l.qty).replace(",", ".")) || 0}
-              current={l.picks}
-              shipDate={header.issue_date}
-              dateLabel="Tanggal"
-              emptyText="Barang ini tidak punya stok tersedia di gudang yang dipilih."
-              onApply={(picks) => {
-                setLine(l.key, { picks });
-                touch(`lines.${l.key}.picks`);
-                setLotsFor(null);
-              }}
-              onClose={() => setLotsFor(null)}
-            />
-          );
-        })()}
+      {picking && (
+        <StockIssuePicker
+          choices={choices.filter((c) => c.active || rows.some((r) => choiceOf(r) === c))}
+          current={new Set(rows.map((r) => `${r.item_id}|${r.lot_id}:${r.location_id ?? 0}`))}
+          itemById={itemById}
+          onApply={applyPicked}
+          onClose={() => setPicking(false)}
+        />
+      )}
     </div>
   );
 
@@ -517,9 +501,7 @@ export function StockIssueForm({
         <div>
           {headerCard}
           <FormTabs
-            tabs={[
-              { key: "lines", label: "Barang", icon: "box", count: lines.length, bad: tabHasError(errors, "_lines", "lines.", "line."), content: linesCard },
-            ]}
+            tabs={[{ key: "lines", label: "Stok", icon: "box", count, bad: tabHasError(errors, "_lines", "item."), content: linesCard }]}
           />
         </div>
       </div>
