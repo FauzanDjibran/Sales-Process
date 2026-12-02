@@ -9,7 +9,7 @@ import { formatDate, formatNumber } from "@/lib/format";
 const qtyText = (n: number) => formatNumber(n, n % 1 ? 2 : 0);
 
 /**
- * The posted Delivery Note lines of the chosen Customer Order, to tick the ones
+ * The posted Delivery Note lines of the chosen PO Customer, to tick the ones
  * coming back (P287). Each row says which note and when it left, what left,
  * what other returns already hold, what is left, and which Invoice billed it —
  * information only: a billed line is credited later by a Credit Note. A line

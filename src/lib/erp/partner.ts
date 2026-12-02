@@ -246,12 +246,12 @@ export async function checkPartnerCollections(
         isShipping: a.isShipping === true,
       });
     }
-    // A removed address that a Customer Order names is refused.
+    // A removed address that a PO Customer names is refused.
     const kept = new Set(addresses.map((x) => Number(x.id)).filter(Boolean));
     const removedInUse = [...inUse].filter((id) => !kept.has(id));
     if (removedInUse.length) {
       problems.push(
-        `${removedInUse.length} alamat yang dihapus sudah dipakai Customer Order dan tidak dapat dihapus.`
+        `${removedInUse.length} alamat yang dihapus sudah dipakai PO Customer dan tidak dapat dihapus.`
       );
     }
     if (problems.length) errors[ADDRESSES_KEY] = problems.join(" ");

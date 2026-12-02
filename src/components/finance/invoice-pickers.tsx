@@ -19,7 +19,7 @@ function toggled(set: Set<number>, ids: number[], on: boolean): Set<number> {
 }
 
 /**
- * *Pilih Surat Jalan* (U17): the Customer Order's posted Delivery Note lines,
+ * *Pilih Surat Jalan* (U17): the PO Customer's posted Delivery Note lines,
  * grouped by note, to tick the ones this Invoice bills — a whole note at once
  * or line by line. Each line is billed whole, so there is nothing to type. A
  * line another Invoice already bills is shown but cannot be ticked.
@@ -161,7 +161,7 @@ export function InvoiceNotePicker({
 }
 
 /**
- * *Pilih Uang Muka* (U8): the Customer Order's Uang Muka still open, with the
+ * *Pilih Uang Muka* (U8): the PO Customer's Uang Muka still open, with the
  * bill it pays, the receipt that brought it, what is left and what other Draft
  * Invoices reserve. The DPP used is typed on the page after Terapkan; nothing is
  * pre-filled.
@@ -219,7 +219,7 @@ export function InvoiceAdvancePicker({
             <Icon name="wallet" size={18} />
           </div>
           <h4>Tidak ada uang muka terbuka</h4>
-          <p>Customer Order ini tidak punya uang muka yang sudah diterima dan belum terpakai.</p>
+          <p>PO Customer ini tidak punya uang muka yang sudah diterima dan belum terpakai.</p>
         </div>
       ) : (
         <div className="tw">

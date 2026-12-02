@@ -5,7 +5,7 @@
  *     │                   │
  *     └──cancel──> Cancelled   └──reject──> Rejected
  *
- * Approved like a Customer Order (SR4): a return touches revenue and stock, so
+ * Approved like a PO Customer (SR4): a return touches revenue and stock, so
  * someone other than the clerk agrees to it. An Open return may be received by
  * the warehouse on a Receipt Note `sales_return`, which closes it once every
  * line is back; Tutup closes it by hand, releasing what never came. It posts

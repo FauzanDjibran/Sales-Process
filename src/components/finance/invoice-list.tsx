@@ -29,15 +29,15 @@ export function InvoiceList({ rows, can }: { rows: InvoiceListRow[]; can: Invoic
       base="/finance/invoice/sales"
       newLabel="Buat Invoice Penjualan"
       canCreate={can.create}
-      searchHint="Cari nomor invoice, CO atau customer…"
+      searchHint="Cari nomor invoice, PO Customer atau customer…"
       statuses={STATUSES}
       statusText={INVOICE_STATUS_TEXT}
       statusBadge={INVOICE_STATUS_BADGE}
       partnerLabel="Customer"
-      sourceLabel="Customer Order"
+      sourceLabel="PO Customer"
       valueLabel="Nilai"
       payment
-      empty="Invoice dibuat dari Customer Order yang barangnya sudah dikirim."
+      empty="Invoice dibuat dari PO Customer yang barangnya sudah dikirim."
       rows={rows.map((o) => ({
         id: o.id,
         no: o.invoiceNo,

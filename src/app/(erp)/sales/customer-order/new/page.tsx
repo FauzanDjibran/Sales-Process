@@ -6,7 +6,7 @@ import { customerOrderAbilities } from "@/lib/erp/customer-order-workflow";
 export const dynamic = "force-dynamic";
 
 /**
- * A new Customer Order — or, with `?from=<id>`, a Salin of one: a Draft with the
+ * A new PO Customer — or, with `?from=<id>`, a Salin of one: a Draft with the
  * same customer and lines, dated today, without the customer's PO.
  */
 export default async function Page({ searchParams }: { searchParams: Promise<{ from?: string }> }) {

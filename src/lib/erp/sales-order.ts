@@ -20,17 +20,17 @@ import {
  * The Sales Order module (Claude-ERP.md P79): its tables are `sal_order` and
  * `sal_order_line`, and nothing else names them.
  *
- * A Sales Order is one dated part of an Open Customer Order, released to PPIC:
- * a Customer Order of 10.000 PCS delivered over five months becomes five Sales
+ * A Sales Order is one dated part of an Open PO Customer, released to PPIC:
+ * a PO Customer of 10.000 PCS delivered over five months becomes five Sales
  * Orders of 2.000, each with its own delivery date, so planning sees what is
  * due when rather than the whole agreement. It carries quantities and a date
  * only — the price, the tax and every financial document stay with the
- * Customer Order — and it posts nothing.
+ * PO Customer — and it posts nothing.
  *
- * The Customer Order is read through `salesOrderSources` and locked through
+ * The PO Customer is read through `salesOrderSources` and locked through
  * `lockCustomerOrder`, both in its own module. While a Sales Order holds part
- * of a Customer Order line, the Sales Orders on that line never add up to more
- * than the line: checked at save and at Ajukan with the Customer Order's row
+ * of a PO Customer line, the Sales Orders on that line never add up to more
+ * than the line: checked at save and at Ajukan with the PO Customer's row
  * locked, so two orders cannot both take the last of it.
  */
 
@@ -73,7 +73,7 @@ const qtyText = (n: number) => formatNumber(n, n % 1 ? 2 : 0);
 // ------------------------------------------------------------- quantities
 
 /**
- * What the Sales Orders already hold of each Customer Order line — every order
+ * What the Sales Orders already hold of each PO Customer line — every order
  * but a cancelled or rejected one, and but `exceptOrderId`, the one being
  * saved. A running order holds its whole quantity; a **closed** one only what
  * was delivered of it (U14), so closing an order releases the rest.
@@ -147,7 +147,7 @@ export async function addressesOf(db: Db, partnerIds: number[]): Promise<Map<num
   return out;
 }
 
-/** The Customer Orders a Sales Order may be drawn from, with the room left on each line. */
+/** The PO Customer a Sales Order may be drawn from, with the room left on each line. */
 async function sourceOptions(
   db: Db,
   filter: { ids?: number[]; openOnly?: boolean },
@@ -164,14 +164,14 @@ async function sourceOptions(
 }
 
 /**
- * What the form offers: every Open Customer Order. `current` is the Sales Order
- * being edited or shown — its own Customer Order is always included, whatever
+ * What the form offers: every Open PO Customer. `current` is the Sales Order
+ * being edited or shown — its own PO Customer is always included, whatever
  * its status, and its own lines never count against the room.
  */
 export async function salesOrderOptions(
   current: { id: number; customerOrderId: number } | null = null
 ): Promise<SalesOrderOptions> {
-  // A saved Sales Order's Customer Order is locked, so its page needs only that
+  // A saved Sales Order's PO Customer is locked, so its page needs only that
   // one — loading every Open order for a view or edit page grows with the books.
   if (current) return { orders: await sourceOptions(prisma, { ids: [current.customerOrderId] }, current.id) };
   return { orders: await sourceOptions(prisma, { openOnly: true }, null) };
@@ -190,14 +190,14 @@ type Checked = {
     address_id: number;
     note: string | null;
   };
-  /** The Customer Order's Kena PPN: the number series (P109). */
+  /** The PO Customer's Kena PPN: the number series (P109). */
   taxable: boolean;
   lines: CheckedLine[];
 };
 
 /**
  * Every rule a Sales Order must satisfy to be saved — and, run again inside
- * the transaction with the Customer Order locked, to be submitted.
+ * the transaction with the PO Customer locked, to be submitted.
  */
 export async function checkSalesOrder(
   db: Db,
@@ -209,22 +209,22 @@ export async function checkSalesOrder(
 
   const coId = Number(header.customer_order_id) || null;
   const source = coId ? (await sourceOptions(db, { ids: [coId] }, selfId))[0] : undefined;
-  if (!coId) errors.customer_order_id = "Pilih Customer Order.";
-  else if (!source) errors.customer_order_id = "Customer Order tidak ditemukan.";
-  else if (source.status !== "Open") errors.customer_order_id = "Customer Order harus berstatus Open.";
-  else if (!source.customerActive) errors.customer_order_id = "Customer pada Customer Order ini sudah nonaktif.";
+  if (!coId) errors.customer_order_id = "Pilih PO Customer.";
+  else if (!source) errors.customer_order_id = "PO Customer tidak ditemukan.";
+  else if (source.status !== "Open") errors.customer_order_id = "PO Customer harus berstatus Open.";
+  else if (!source.customerActive) errors.customer_order_id = "Customer pada PO Customer ini sudah nonaktif.";
 
   const orderDate = String(header.order_date ?? "").trim();
   const deliveryDate = String(header.delivery_date ?? "").trim();
   if (!DAY.test(orderDate)) errors.order_date = "Tanggal SO wajib diisi.";
-  else if (source && orderDate < source.orderDate) errors.order_date = "Tidak boleh sebelum tanggal Customer Order.";
+  else if (source && orderDate < source.orderDate) errors.order_date = "Tidak boleh sebelum tanggal PO Customer.";
   if (!DAY.test(deliveryDate)) errors.delivery_date = "Tanggal kirim wajib diisi.";
   else if (DAY.test(orderDate) && deliveryDate < orderDate) errors.delivery_date = "Tidak boleh sebelum tanggal SO.";
 
   const addressId = Number(header.address_id) || null;
   if (!addressId) errors.address_id = "Pilih alamat kirim.";
   else if (source && !source.addresses.some((a) => a.id === addressId)) {
-    errors.address_id = "Alamat bukan milik customer Customer Order ini.";
+    errors.address_id = "Alamat bukan milik customer PO Customer ini.";
   }
 
   const raw = Array.isArray(lines) ? lines : [];
@@ -240,7 +240,7 @@ export async function checkSalesOrder(
       continue;
     }
     if (!coLine) {
-      if (source) errors[lineKey(i, "customer_order_line_id")] = "Barang bukan bagian Customer Order ini.";
+      if (source) errors[lineKey(i, "customer_order_line_id")] = "Barang bukan bagian PO Customer ini.";
       continue;
     }
     if (seen.has(lineId)) {
@@ -254,7 +254,7 @@ export async function checkSalesOrder(
     else if (Math.abs(qty * QTY_SCALE - units(qty)) > 1e-6) {
       errors[lineKey(i, "qty")] = "Paling banyak 4 angka desimal.";
     } else if (units(qty) > units(left)) {
-      errors[lineKey(i, "qty")] = `Melebihi sisa Customer Order (${qtyText(left)} ${coLine.uomLabel}).`;
+      errors[lineKey(i, "qty")] = `Melebihi sisa PO Customer (${qtyText(left)} ${coLine.uomLabel}).`;
     } else {
       out.push({
         line_no: out.length + 1,
@@ -362,7 +362,7 @@ export async function updateSalesOrder(
   if (Number(header.customer_order_id) !== current.customer_order_id) {
     return {
       ok: false,
-      errors: { customer_order_id: "Customer Order tidak dapat diganti. Buat Sales Order baru untuk Customer Order lain." },
+      errors: { customer_order_id: "PO Customer tidak dapat diganti. Buat Sales Order baru untuk PO Customer lain." },
     };
   }
 
@@ -410,7 +410,7 @@ export type SalesOrderTransitionResult = { ok: true } | { ok: false; errors: Rec
 /**
  * Runs one lifecycle step (P79).
  *
- * **Ajukan** checks the stored order again with the Customer Order locked —
+ * **Ajukan** checks the stored order again with the PO Customer locked —
  * still Open, and the quantities still within what is left — because another
  * Sales Order may have taken some since this Draft was saved. Setujui and
  * Konfirmasi change only the status. Tolak, Batalkan and Tutup ask for a
@@ -423,7 +423,7 @@ export async function transitionSalesOrder(
   actorId: number,
   reason?: string,
   /**
-   * Run inside the step's transaction, with the Customer Order's row locked,
+   * Run inside the step's transaction, with the PO Customer's row locked,
    * before the order moves; a message refuses the step. Tutup is handed the
    * Delivery Order module's check by the caller (P93), so this module never
    * reads its tables.
@@ -475,8 +475,8 @@ export async function transitionSalesOrder(
 }
 
 /**
- * Why a Customer Order may not be closed yet, or null: a Sales Order drawn
- * from it is still running (P79). Handed to the Customer Order's Tutup Pesanan
+ * Why a PO Customer may not be closed yet, or null: a Sales Order drawn
+ * from it is still running (P79). Handed to the PO Customer's Tutup Pesanan
  * by the action that composes the two, so neither module reads the other's
  * tables.
  */
@@ -511,7 +511,7 @@ export async function listSalesOrders(): Promise<SalesOrderListRow[]> {
     orderBy: [{ order_date: "desc" }, { id: "desc" }],
     include: { customer: true, _count: { select: { lines: true } } },
   });
-  // Numbers only: a list shows which Customer Order, not the order itself.
+  // Numbers only: a list shows which PO Customer, not the order itself.
   const orderNos = await customerOrderNumbersByIds([...new Set(rows.map((r) => r.customer_order_id))]);
   return rows.map((r) => ({
     id: r.id,
@@ -557,14 +557,14 @@ export async function salesOrderNumbersByIds(ids: number[]): Promise<Map<number,
 }
 
 /**
- * A Customer Order's schedule, for its own page (P79): the Sales Orders drawn
- * from it, and how much of each of its lines they hold. The Customer Order's
- * page composes this with its own record; the Customer Order module never
+ * A PO Customer's schedule, for its own page (P79): the Sales Orders drawn
+ * from it, and how much of each of its lines they hold. The PO Customer's
+ * page composes this with its own record; the PO Customer module never
  * reads it.
  */
 export type CustomerOrderSchedule = {
   orders: { id: number; orderNo: string; orderDate: string; deliveryDate: string; status: SalesOrderStatus }[];
-  /** Each Customer Order line, with what every order but a cancelled or rejected one holds of it. */
+  /** Each PO Customer line, with what every order but a cancelled or rejected one holds of it. */
   lines: SoSourceLine[];
 };
 
@@ -592,7 +592,7 @@ export async function customerOrderSchedule(customerOrderId: number): Promise<Cu
 
 /**
  * One line of a Sales Order as a Delivery Order reads it (P93): which Sales
- * Order, when it is due, the Customer Order line's item and unit, and the
+ * Order, when it is due, the PO Customer line's item and unit, and the
  * quantity a Delivery Order may send a part of. A Sales Order's lines are
  * frozen once it is submitted, and only an Open one is shipped from, so what a
  * Delivery Order names does not move.
@@ -622,8 +622,8 @@ export type DeliverySource = Omit<SalesOrderSource, "lines"> & {
 };
 
 /**
- * The Customer Orders a Delivery Order may ship from, each with its **Open**
- * Sales Orders and their lines. With `openOnly`, only Open Customer Orders that
+ * The PO Customer a Delivery Order may ship from, each with its **Open**
+ * Sales Orders and their lines. With `openOnly`, only Open PO Customer that
  * have at least one Open Sales Order. `withLineIds` also brings in the Sales
  * Orders owning those lines, and `withOrderIds` those Sales Orders, whatever
  * their status — a stored Delivery Order keeps reading the lines it named after
@@ -694,7 +694,7 @@ export async function deliveryOrderSources(
  * Records what a posted Delivery Note sent of these Sales Order lines (U14),
  * then closes every Open Sales Order whose lines are now all delivered — closed
  * because fulfilled, so with no reason. Called inside the note's posting
- * transaction, under the Customer Order's lock, through the Delivery Order
+ * transaction, under the PO Customer's lock, through the Delivery Order
  * module; returns the numbers of the orders it closed.
  */
 export async function recordSalesOrderDelivery(
@@ -728,6 +728,6 @@ export async function recordSalesOrderDelivery(
       closed.push(o.order_no);
     }
   }
-  // The Customer Order learns what left too, and closes once all of it has (U21).
+  // The PO Customer learns what left too, and closes once all of it has (U21).
   return [...closed, ...(await recordCustomerOrderDelivery(tx, byCoLine, actorId))];
 }

@@ -21,13 +21,13 @@ import { useInitialAction } from "@/components/ui/save-buttons";
 /** Why a final or waiting order offers no button, for the lock chip. */
 const LOCK_TEXT: Partial<Record<CustomerOrderStatus, string>> = {
   Submitted: "Menunggu persetujuan",
-  Closed: "Customer Order ditutup",
-  Cancelled: "Customer Order dibatalkan",
-  Rejected: "Customer Order ditolak",
+  Closed: "PO Customer ditutup",
+  Cancelled: "PO Customer dibatalkan",
+  Rejected: "PO Customer ditolak",
 };
 
 /**
- * A Customer Order's lifecycle as buttons in the page header: Salin, Ubah (Draft
+ * A PO Customer's lifecycle as buttons in the page header: Salin, Ubah (Draft
  * only), Ajukan, Setujui / Tolak, Batalkan and Tutup Pesanan (P63). What is offered comes from the transition
  * table, so this can never offer a step the Server Action would refuse.
  * Ordered danger → neutral → primary in the markup.

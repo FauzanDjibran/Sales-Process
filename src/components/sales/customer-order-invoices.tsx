@@ -4,7 +4,7 @@ import { INVOICE_STATUS_BADGE, INVOICE_STATUS_TEXT, type InvoiceStatus } from "@
 import { formatDate } from "@/lib/format";
 
 /**
- * The Invoices drawn from a Customer Order (§9), each a link — their figures are
+ * The Invoices drawn from a PO Customer (§9), each a link — their figures are
  * their own, so the order shows only which exist and where they stand. A
  * closed order is still billed for what it sent (U21).
  */
@@ -21,7 +21,7 @@ export function CustomerOrderInvoicesCard({
         </span>
         <div className="ct">
           <h3>Invoice Penjualan</h3>
-          <p>Tagihan atas barang Customer Order ini yang sudah dikirim.</p>
+          <p>Tagihan atas barang PO Customer ini yang sudah dikirim.</p>
         </div>
       </div>
       {invoices.length ? (

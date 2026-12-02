@@ -20,7 +20,7 @@ import {
 import { FIXTURE_PREFIX, cleanupFixtures, disconnect, makePartner, prisma, systemUserId } from "./helpers";
 
 /**
- * The Customer Order (P49–P53, P63): what may be saved, how it is numbered, how
+ * The PO Customer (P49–P53, P63): what may be saved, how it is numbered, how
  * it moves Draft → Diajukan → Open → Ditutup (or Dibatalkan / Ditolak), and
  * that it protects the address it names. It posts nothing, which the journal
  * count proves.
@@ -158,7 +158,7 @@ describe("what the form offers", () => {
     assert.ok(o.customers.find((c) => c.id === f.incomplete)!.problems.length >= 2);
     const ids = o.items.map((i) => i.id);
     assert.ok(ids.includes(f.goods));
-    assert.ok(!ids.includes(f.service), "no Jasa on a Customer Order (Barang) (P49)");
+    assert.ok(!ids.includes(f.service), "no Jasa on a PO Customer (Barang) (P49)");
     assert.ok(!ids.includes(f.unsellable), "only Dapat Dijual");
     const goods = o.items.find((i) => i.id === f.goods)!;
     // Sales sells in the base unit (P108): the BOX conversion serves buying only.
@@ -237,17 +237,17 @@ describe("an order's life", () => {
     const a = await create();
     const b = await create(header({ order_date: "2026-09-11" }));
     assert.ok(a.ok && b.ok);
-    assert.match(a.orderNo, /^CO\/2026\/09\/\d{4}$/);
+    assert.match(a.orderNo, /^POC\/2026\/09\/\d{4}$/);
     assert.equal(Number(b.orderNo.slice(-4)), Number(a.orderNo.slice(-4)) + 1);
   });
 
-  test("an order without PPN is numbered CO-NP; a Draft that changes Kena PPN changes series (P109)", async () => {
+  test("an order without PPN is numbered POC-NP; a Draft that changes Kena PPN changes series (P109)", async () => {
     const np = await create(header({ is_taxable: false }));
     assert.ok(np.ok);
-    assert.match(np.orderNo, /^CO-NP\/2026\/09\/\d{4}$/);
+    assert.match(np.orderNo, /^POC-NP\/2026\/09\/\d{4}$/);
     const flipped = await updateCustomerOrder(np.id, header({ is_taxable: true }), [soLine()], actor);
     assert.ok(flipped.ok);
-    assert.match(flipped.orderNo, /^CO\/2026\/09\/\d{4}$/, "it moved to the PPN series");
+    assert.match(flipped.orderNo, /^POC\/2026\/09\/\d{4}$/, "it moved to the PPN series");
     assert.equal((await getCustomerOrder(np.id))!.orderNo, flipped.orderNo);
     const same = await updateCustomerOrder(np.id, header({ is_taxable: true, note: "x" }), [soLine()], actor);
     assert.ok(same.ok);
@@ -276,7 +276,7 @@ describe("an order's life", () => {
     so = (await getCustomerOrder(r.id))!;
     assert.equal(so.status, "Open");
     assert.equal(so.totals.total, 2_220_000, "Setujui changes nothing but the status");
-    assert.equal(await prisma.accJournal.count(), journals, "a Customer Order posts nothing");
+    assert.equal(await prisma.accJournal.count(), journals, "a PO Customer posts nothing");
 
     const events = (await prisma.auditLog.findMany({ where: { entity_key: "sal_customer_order", row_id: r.id }, orderBy: { id: "asc" } })).map((a) => a.event);
     assert.deepEqual(events, ["create", "update", "submit", "approve"]);
@@ -380,7 +380,7 @@ describe("an order's life", () => {
 });
 // ------------------------------------------------------------- protection
 
-describe("an address a Customer Order names is protected (P53)", () => {
+describe("an address a PO Customer names is protected (P53)", () => {
   test("it cannot be removed from the Partner; another one can", async () => {
     const r = await create(header({ address_id: f.address }));
     assert.ok(r.ok);
@@ -390,7 +390,7 @@ describe("an address a Customer Order names is protected (P53)", () => {
       [CONTACTS_KEY]: "[]",
     });
     const dropUsed = await checkPartnerCollections(keepOnly(f.address2), f.customer);
-    assert.match(dropUsed.errors[ADDRESSES_KEY] ?? "", /dipakai Customer Order/);
+    assert.match(dropUsed.errors[ADDRESSES_KEY] ?? "", /dipakai PO Customer/);
     const dropUnused = await checkPartnerCollections(keepOnly(f.address), f.customer);
     assert.deepEqual(dropUnused.errors, {});
   });

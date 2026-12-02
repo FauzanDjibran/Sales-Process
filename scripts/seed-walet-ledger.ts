@@ -471,9 +471,9 @@ async function deliver() {
       [{ item_id: bmk.id, uom_id: bmk.base_uom_id, qty: 2, price: 1_750_000, discount_type: null, discount_value: null, withholding_tax_id: null, note: "" }],
       actor
     ),
-    "Customer Order"
+    "PO Customer"
   );
-  for (const a of ["submit", "approve"] as const) ok(await transitionCustomerOrder(co.id, a, actor), "Customer Order");
+  for (const a of ["submit", "approve"] as const) ok(await transitionCustomerOrder(co.id, a, actor), "PO Customer");
   const coLine = await prisma.salCustomerOrderLine.findFirstOrThrow({ where: { order_id: co.id } });
   const so = ok(await createSalesOrder({ customer_order_id: co.id, order_date: day(), delivery_date: day(), address_id: address, note: "" }, [{ customer_order_line_id: coLine.id, qty: 2, note: "" }], actor), "Sales Order");
   for (const a of ["submit", "approve", "confirm"] as const) ok(await transitionSalesOrder(so.id, a, actor), "Sales Order");

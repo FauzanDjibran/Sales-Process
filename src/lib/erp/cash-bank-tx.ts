@@ -165,7 +165,7 @@ export type OpenBill = {
   /** The advance bill's or the Invoice's own status. */
   status: string;
   customerId: number;
-  /** The agreement it belongs to — a Customer Order or a Pengajuan Perizinan (P137). */
+  /** The agreement it belongs to — a PO Customer or a Pengajuan Perizinan (P137). */
   scopeTable: "sal_customer_order" | "sal_permit_request";
   orderId: number;
   orderNo: string;
@@ -1323,7 +1323,7 @@ export type ReceiptTaxBasis = {
     docId: number;
     docNo: string;
     docTypeId: number;
-    /** The agreement: a Customer Order or a Pengajuan Perizinan (P137). */
+    /** The agreement: a PO Customer or a Pengajuan Perizinan (P137). */
     scopeTable: "sal_customer_order" | "sal_permit_request";
     orderId: number;
     dppPart: number;

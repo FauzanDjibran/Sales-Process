@@ -74,7 +74,7 @@ async function fixtureCustomer() {
 }
 
 /**
- * An Open Customer Order — 100 PCS of GOODS and 50 PCS of OTHER, each in its
+ * An Open PO Customer — 100 PCS of GOODS and 50 PCS of OTHER, each in its
  * base unit, as sales sells (P108) — one Open Sales Order for all of it, and one issued Delivery Order
  * for all of that. Returns the Delivery Order and its line ids.
  */
@@ -403,11 +403,11 @@ describe("orders close themselves once fully delivered (U14)", () => {
     assert.ok(!refused.ok && new RegExp(draft.dnNo.replace(/\//g, "\\/")).test(refused.errors._form));
   });
 
-  test("the note that sends the rest closes the Delivery Order, the Sales Order and the Customer Order", async () => {
+  test("the note that sends the rest closes the Delivery Order, the Sales Order and the PO Customer", async () => {
     const last = ids.dn[ids.dn.length - 1];
     const r = await transitionDeliveryNote(last, "post", actor);
     assert.ok(r.ok, JSON.stringify(r));
-    assert.equal(r.ok && r.closed?.length, 3, "the Delivery Order, the Sales Order and the Customer Order (U21) named");
+    assert.equal(r.ok && r.closed?.length, 3, "the Delivery Order, the Sales Order and the PO Customer (U21) named");
     // 60 PCS of a pool of 1.060 worth 33.000.000: round(33.000.000 × 60 ÷ 1.060) = 1.867.925; 50 PCS × 1.000.
     assert.equal((await getDeliveryNote(last))!.cost, 1_867_925 + 50_000);
     const dOrder = await prisma.salDeliveryOrder.findUniqueOrThrow({ where: { id: order.doId } });
@@ -442,7 +442,7 @@ describe("orders close themselves once fully delivered (U14)", () => {
     // The Sales Order line held 100 PCS by this Delivery Order; now only the 30 that left.
     assert.deepEqual((await salesOrderDeliveries(second.soId, second.coId)).lines.map((l) => l.held), [30, 0]);
     assert.deepEqual(await transitionSalesOrder(second.soId, "close", actor, "selesai", liveDeliveryOrderRefusal), { ok: true });
-    // And the Customer Order line now holds only the 30 the Sales Order delivered.
+    // And the PO Customer line now holds only the 30 the Sales Order delivered.
     const coLine = await prisma.salCustomerOrderLine.findFirstOrThrow({ where: { order_id: second.coId }, orderBy: { line_no: "asc" } });
     const held = await prisma.salOrderLine.findFirstOrThrow({ where: { customer_order_line_id: coLine.id } });
     assert.equal(held.delivered_qty.toNumber(), 30);

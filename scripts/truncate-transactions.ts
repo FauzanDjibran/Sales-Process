@@ -27,7 +27,7 @@
  *   sal_return_line, sal_return                    Sales Returns
  *   sal_delivery_order_line, sal_delivery_order    Delivery Orders
  *   sal_order_line, sal_order                      Sales Orders
- *   sal_customer_order_line, sal_customer_order    Customer Orders
+ *   sal_customer_order_line, sal_customer_order    PO Customer
  *   audit_log rows belonging to those documents
  *
  * WHAT IT KEEPS
@@ -43,9 +43,9 @@
  *
  * WHY THE SALES DOCUMENTS GO IN THIS ORDER
  *   The foreign keys decide it: an advance bill and a Sales Order name their
- *   Customer Order, a Sales Order line names a Customer Order line, and an
+ *   PO Customer, a Sales Order line names a PO Customer line, and an
  *   order line names its order — so advances and Sales Orders go first, then
- *   the Customer Orders' lines, then the Customer Orders.
+ *   the PO Customer' lines, then the PO Customer.
  *   With them gone, the customer addresses the orders named are free to be
  *   removed again (P53).
  *
@@ -207,7 +207,7 @@ async function main() {
     await tx.cashBankPeriod.deleteMany();
 
     // Sales documents, children before what they name: an advance bill and a
-    // Sales Order name their Customer Order, a line its order.
+    // Sales Order name their PO Customer, a line its order.
     await tx.finArAdvance.deleteMany();
     await tx.salReturnLine.deleteMany();
     await tx.salReturn.deleteMany();

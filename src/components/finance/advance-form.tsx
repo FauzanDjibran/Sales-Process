@@ -41,15 +41,15 @@ import { ADVANCE_TRANSITIONS_OF, availableAdvanceActions } from "@/lib/erp/ar-ad
  * Uang Muka Penjualan — the AR advance bill, in all three modes: `new`,
  * `edit` (Draft only) and `view` (P54–P58).
  *
- * The Customer Order comes first and decides everything the bill follows —
- * customer, address, PO, mode harga, Kena PPN — laid out as the Customer Order's
+ * The PO Customer comes first and decides everything the bill follows —
+ * customer, address, PO, mode harga, Kena PPN — laid out as the PO Customer's
  * own header is, then the bill itself, then its value. The order's lines are
  * not copied onto the bill: a bill shows its own figures and links to the
  * order (S13/S14). The order is one line — the bill's Uraian beside the
  * order's total and DPP — and the value drawn from it is typed below (P64).
  *
  * The value is typed as a percent of the order or a flat value, with the same
- * toggle as a Customer Order line's discount (P55), and read in the order's price
+ * toggle as a PO Customer line's discount (P55), and read in the order's price
  * mode. Every figure is `computeAdvance`, which the Server Action stores from.
  *
  * The AP advance will be this form with the other side's words (P58).
@@ -79,18 +79,18 @@ function addDays(iso: string, days: number): string {
 
 /**
  * The words and routes of each advance bill (P137): Uang Muka Penjualan draws
- * from a Customer Order, Uang Muka Perizinan from a Pengajuan Perizinan's
+ * from a PO Customer, Uang Muka Perizinan from a Pengajuan Perizinan's
  * estimate. Same form, same arithmetic; their own tables and actions.
  */
 const VARIANT = {
   sales: {
     title: "Uang Muka Penjualan",
     base: "/finance/advance/sales",
-    source: "Customer Order",
-    sourceDate: "Tanggal CO",
+    source: "PO Customer",
+    sourceDate: "Tanggal PO Customer",
     sourceRoute: "/sales/customer-order",
-    sourceHelp: "hanya CO berstatus Open",
-    sourceEmpty: "Belum ada Customer Order berstatus Open yang masih punya sisa nilai.",
+    sourceHelp: "hanya PO Customer berstatus Open",
+    sourceEmpty: "Belum ada PO Customer berstatus Open yang masih punya sisa nilai.",
     section: "Pesanan",
     noun: "pesanan",
     lineNoun: "barang",
@@ -132,7 +132,7 @@ export function AdvanceForm({
   variant?: AdvanceVariant;
 }) {
   const V = VARIANT[variant];
-  const descriptionFor = (orderNo: string, poNo: string | null) => `${V.lead} ${orderNo}${poNo ? ` (PO ${poNo})` : ""}`;
+  const descriptionFor = (orderNo: string, poNo: string | null) => `${V.lead} ${orderNo}${poNo ? ` (Ref. ${poNo})` : ""}`;
   // Both sources share the fields the form reads (PermitAdvanceSource mirrors AdvanceSourceOrder).
   const orders = options.orders as SalesAdvanceOptions["orders"];
   const router = useRouter();
@@ -282,7 +282,7 @@ export function AdvanceForm({
 
   // ======================================================= header card
   //
-  // The order's side reads exactly as the Customer Order's own header does —
+  // The order's side reads exactly as the PO Customer's own header does —
   // Customer, Pesanan, Harga & Pajak, the same fields in the same places — so
   // a reader who knows one page finds everything on the other (P64). Only
   // the Tagihan section is the bill's own.
@@ -356,10 +356,10 @@ export function AdvanceForm({
             <Field label={V.sourceDate} span={3}>
               {fromOrder((o) => ro(formatDate(o.orderDate)))}
             </Field>
-            <Field label="No. PO Customer" span={3}>
+            <Field label="No. Referensi Customer" span={3}>
               {fromOrder((o) => (o.poNo ? ro(<span className="mono">{o.poNo}</span>) : null))}
             </Field>
-            <Field label="Tanggal PO" span={3}>
+            <Field label="Tanggal Referensi" span={3}>
               {fromOrder((o) => (o.poDate ? ro(formatDate(o.poDate)) : null))}
             </Field>
             <Field label="Termin Pembayaran" span={3}>
@@ -591,7 +591,7 @@ export function AdvanceForm({
                       )}
                       <span className="d2">
                         {order.orderNo}
-                        {order.poNo ? ` · PO ${order.poNo}` : ""} · {order.lineCount} {V.lineNoun}
+                        {order.poNo ? ` · Ref. ${order.poNo}` : ""} · {order.lineCount} {V.lineNoun}
                       </span>
                     </span>
                     {errors.description && <span className="overtag">{errors.description}</span>}

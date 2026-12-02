@@ -38,7 +38,7 @@ async function authorize(code: string): Promise<Guard> {
 function revalidate(id?: number) {
   revalidatePath("/sales/order");
   if (id) revalidatePath(`/sales/order/${id}`);
-  // The Customer Order's page lists the Sales Orders drawn from it.
+  // The PO Customer's page lists the Sales Orders drawn from it.
   revalidatePath("/sales/customer-order", "layout");
   // A Delivery Order draws on Open Sales Orders.
   revalidatePath("/sales/delivery-order", "layout");

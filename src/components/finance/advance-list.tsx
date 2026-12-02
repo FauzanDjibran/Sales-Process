@@ -19,10 +19,10 @@ const LIST_TEXT = {
   sales: {
     title: "Uang Muka Penjualan",
     base: "/finance/advance/sales",
-    source: "Customer Order",
+    source: "PO Customer",
     sourceBase: "/sales/customer-order",
-    sub: "Tagihan uang muka ke customer atas Customer Order yang Open.",
-    empty: "Buat tagihan uang muka dari Customer Order berstatus Open.",
+    sub: "Tagihan uang muka ke customer atas PO Customer yang Open.",
+    empty: "Buat tagihan uang muka dari PO Customer berstatus Open.",
   },
   permit: {
     title: "Uang Muka Perizinan",

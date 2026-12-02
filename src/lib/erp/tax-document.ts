@@ -116,7 +116,7 @@ export async function createTaxDocsForReceipt(db: Db, receiptId: number, actorId
   const advanceLines = r.lines.filter((l) => (l.kind === "fin_ar_advance" || l.kind === "fin_ar_permit_advance") && l.ppnPart > 0 && l.rates);
   if (advanceLines.length) {
     const items = await advanceItemsReceivedBy(db, { docTypeId: receiptType, docId: r.id });
-    // The agreement each bill belongs to — a Customer Order or a Pengajuan Perizinan (P137) — for its address and number.
+    // The agreement each bill belongs to — a PO Customer or a Pengajuan Perizinan (P137) — for its address and number.
     const idsIn = (table: string) => [...new Set(advanceLines.filter((l) => l.scopeTable === table).map((l) => l.orderId))];
     const orders = new Map<string, { orderNo: string; addressId: number }>([
       ...(await invoiceSourceOrders({ ids: idsIn("sal_customer_order") }, db)).map((o) => [`sal_customer_order:${o.id}`, o] as const),
@@ -229,7 +229,7 @@ export async function createTaxDocsForInvoice(db: Db, invoiceId: number, actorId
       source_no: v.invoiceNo,
       scope_doc_type_id: await docTypeId(db, "sal_customer_order"),
       scope_doc_id: v.orderId,
-      description: `Penjualan barang ${v.orderNo}${v.poNo ? ` (PO ${v.poNo})` : ""}`,
+      description: `Penjualan barang ${v.orderNo}${v.poNo ? ` (Ref. ${v.poNo})` : ""}`,
       ppn_rate: v.rates.rate,
       ppn_dpp_other_numerator: v.rates.otherNum,
       ppn_dpp_other_denominator: v.rates.otherDen,
@@ -475,7 +475,7 @@ export async function listFakturs(): Promise<FakturListRow[]> {
 export type FakturView = FakturListRow & {
   buyer: { taxType: string | null; taxId: string | null; name: string; address: string; label: string };
   ref: { no: string; table: string; id: number } | null;
-  /** The agreement it belongs to: a Customer Order or a Pengajuan Perizinan (Z20). */
+  /** The agreement it belongs to: a PO Customer or a Pengajuan Perizinan (Z20). */
   scope: { table: string; id: number };
   description: string | null;
   rates: { rate: number; otherNum: number; otherDen: number };

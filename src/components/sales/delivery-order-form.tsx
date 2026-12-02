@@ -31,7 +31,7 @@ import { DELIVERY_ORDER_TRANSITIONS, availableDeliveryOrderActions } from "@/lib
  * A Delivery Order in all three modes: `new`, `edit` (Draft only) and `view`
  * (P93).
  *
- * It starts from a Customer Order with at least one Open Sales Order, chosen
+ * It starts from a PO Customer with at least one Open Sales Order, chosen
  * once and locked: the customer and the PO come from it. Its lines are lines of
  * that order's Open Sales Orders, picked in a dialog, each a quantity in the
  * Sales Order line's unit, never more than what other Delivery Orders have left
@@ -62,7 +62,7 @@ export function DeliveryOrderForm({
   order: DeliveryOrderView | null;
   options: DeliveryOrderOptions;
   can: DeliveryOrderAbilities;
-  /** `?co=<id>` — a new Delivery Order started from a Customer Order. */
+  /** `?co=<id>` — a new Delivery Order started from a PO Customer. */
   presetCustomerOrderId?: number | null;
   /** `?so=<id>` — started from a Sales Order's page: its lines start ticked. */
   presetSalesOrderId?: number | null;
@@ -72,7 +72,7 @@ export function DeliveryOrderForm({
   const editing = mode !== "view";
   const orderById = useMemo(() => new Map(options.orders.map((o) => [o.id, o])), [options.orders]);
 
-  // From a Sales Order's page, its Customer Order is found through it.
+  // From a Sales Order's page, its PO Customer is found through it.
   const presetSource = presetSalesOrderId
     ? options.orders.find((o) => o.salesOrders.some((s) => s.id === presetSalesOrderId))
     : presetCustomerOrderId
@@ -196,17 +196,17 @@ export function DeliveryOrderForm({
   const backHref = order ? `/sales/delivery-order/${order.id}` : "/sales/delivery-order";
   const ro = (node: React.ReactNode) => <div className="ro">{node}</div>;
   const nil = (text?: string) => <div className={`ro nil${text || editing ? "" : " opt"}`}>{text ?? "tidak diisi"}</div>;
-  const waitOrder = source ? null : "Pilih Customer Order dulu…";
+  const waitOrder = source ? null : "Pilih PO Customer dulu…";
   const lineErr = (key: string, f: string) => errors[`lines.${key}.${f}`];
 
   // ======================================================= header card
   const headerCard = (
     <div className="card">
       <FormBody>
-        <FormSection title="Customer Order">
+        <FormSection title="PO Customer">
           <FormRow>
             <Field
-              label="Customer Order"
+              label="PO Customer"
               span={4}
               required={mode === "new"}
               locked={mode === "edit"}
@@ -219,8 +219,8 @@ export function DeliveryOrderForm({
                   options={options.orders
                     .filter((o) => o.status === "Open" && o.salesOrders.some((s) => s.status === "Open"))
                     .map((o) => ({ id: o.id, label: o.orderNo, name: o.customerName, active: true }))}
-                  placeholder="Pilih Customer Order…"
-                  emptyText="Belum ada Customer Order yang punya Sales Order berstatus Open."
+                  placeholder="Pilih PO Customer…"
+                  emptyText="Belum ada PO Customer yang punya Sales Order berstatus Open."
                   invalid={Boolean(errors.customer_order_id)}
                   onChange={pickOrder}
                 />
@@ -243,10 +243,10 @@ export function DeliveryOrderForm({
                   </>
                 )
               ) : (
-                nil("menunggu Customer Order")
+                nil("menunggu PO Customer")
               )}
             </Field>
-            <Field label="No. PO Customer" span={3}>
+            <Field label="No. Referensi Customer" span={3}>
               {source?.poNo ? ro(<span className="mono">{source.poNo}</span>) : nil()}
             </Field>
           </FormRow>
@@ -313,7 +313,7 @@ export function DeliveryOrderForm({
                   options={(source?.addresses ?? []).map((a) => ({
                     value: String(a.id),
                     label: a.text,
-                    hint: a.id === source?.addressId ? "alamat Customer Order" : undefined,
+                    hint: a.id === source?.addressId ? "alamat PO Customer" : undefined,
                   }))}
                   placeholder="Pilih Alamat…"
                   waitingFor={waitOrder}
@@ -374,7 +374,7 @@ export function DeliveryOrderForm({
             {editing
               ? "Pilih barang dari Sales Order Open lewat Tambah Item, lalu isi Qty yang dikirim."
               : "Jumlah per barang dari Sales Order, dalam satuannya."}{" "}
-            Harga dan pajak tetap di Customer Order.
+            Harga dan pajak tetap di PO Customer.
           </p>
         </div>
         {editing && source && lines.length > 0 && addButton()}
@@ -392,11 +392,11 @@ export function DeliveryOrderForm({
           <div className="ic">
             <Icon name="box" size={18} />
           </div>
-          <h4>{source ? "Belum ada barang" : "Pilih Customer Order dulu…"}</h4>
+          <h4>{source ? "Belum ada barang" : "Pilih PO Customer dulu…"}</h4>
           <p>
             {source
               ? "Pilih barang Sales Order yang dikirim di Delivery Order ini."
-              : "Barang yang dapat dikirim mengikuti baris Sales Order Open dari Customer Order."}
+              : "Barang yang dapat dikirim mengikuti baris Sales Order Open dari PO Customer."}
           </p>
           {editing && source && addButton(true)}
         </div>

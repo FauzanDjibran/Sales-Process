@@ -56,7 +56,7 @@ export const SALES_ORDER_TRANSITIONS: Record<SalesOrderAction, SalesOrderTransit
     body:
       "Sales Order dikunci dan menunggu persetujuan: tanggal kirim, alamat dan " +
       "jumlah per barang tidak dapat diubah lagi. Jumlahnya tetap memakai sisa " +
-      "Customer Order. Tidak ada journal yang dibuat.",
+      "PO Customer. Tidak ada journal yang dibuat.",
     confirmLabel: "Ya, Ajukan",
     done: "Sales Order diajukan",
   },
@@ -84,7 +84,7 @@ export const SALES_ORDER_TRANSITIONS: Record<SalesOrderAction, SalesOrderTransit
     title: "Tolak Sales Order",
     body:
       "Sales Order ditandai Ditolak dan tidak dapat dipakai lagi; jumlahnya " +
-      "kembali menjadi sisa Customer Order. Status ini final.",
+      "kembali menjadi sisa PO Customer. Status ini final.",
     confirmLabel: "Ya, Tolak",
     reason: "Mengapa Sales Order ini ditolak…",
     done: "Sales Order ditolak",
@@ -113,7 +113,7 @@ export const SALES_ORDER_TRANSITIONS: Record<SalesOrderAction, SalesOrderTransit
     title: "Batalkan Sales Order",
     body:
       "Draft ditandai Dibatalkan dan tidak dapat dipakai lagi; jumlahnya " +
-      "kembali menjadi sisa Customer Order. Status ini final.",
+      "kembali menjadi sisa PO Customer. Status ini final.",
     confirmLabel: "Ya, Batalkan",
     reason: "Mengapa Sales Order ini dibatalkan…",
     done: "Sales Order dibatalkan",
@@ -128,8 +128,8 @@ export const SALES_ORDER_TRANSITIONS: Record<SalesOrderAction, SalesOrderTransit
     title: "Tutup Sales Order",
     body:
       "Sales Order ditutup dan tidak dapat dipakai lagi. Hanya jumlah yang sudah " +
-      "terkirim yang tetap tercatat pada Customer Order; sisanya kembali menjadi " +
-      "sisa Customer Order. Status ini final.",
+      "terkirim yang tetap tercatat pada PO Customer; sisanya kembali menjadi " +
+      "sisa PO Customer. Status ini final.",
     confirmLabel: "Ya, Tutup",
     reason: "Mengapa Sales Order ini ditutup…",
     done: "Sales Order ditutup",
@@ -146,13 +146,13 @@ export function salesOrderIsEditable(status: SalesOrderStatus): boolean {
 }
 
 /**
- * The statuses whose quantity is taken from the Customer Order. A cancelled or
+ * The statuses whose quantity is taken from the PO Customer. A cancelled or
  * rejected order gives its quantity back; a closed one holds only what was
  * delivered of it (U14).
  */
 export const SALES_ORDER_HOLDS_QTY: SalesOrderStatus[] = ["Draft", "Submitted", "PreSO", "Open", "Closed"];
 
-/** The statuses that keep a Customer Order from being closed (P79). */
+/** The statuses that keep a PO Customer from being closed (P79). */
 export const SALES_ORDER_LIVE: SalesOrderStatus[] = ["Draft", "Submitted", "PreSO", "Open"];
 
 /** What the signed-in user may do with Sales Orders — presentation only. */

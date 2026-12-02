@@ -15,23 +15,23 @@ import {
 
 const STATUSES: CustomerOrderStatus[] = ["Draft", "Submitted", "Open", "Closed", "Cancelled", "Rejected"];
 
-/** The Customer Order register. */
+/** The PO Customer register. */
 export function CustomerOrderList({ orders, can }: { orders: CustomerOrderListRow[]; can: CustomerOrderAbilities }) {
   return (
     <DocumentRegister
       module="Penjualan"
       icon="clip"
-      title="Customer Order"
+      title="PO Customer"
       sub="Pesanan barang dari customer, dengan jumlah, harga dan pajaknya."
       base="/sales/customer-order"
-      newLabel="Buat Customer Order"
+      newLabel="Buat PO Customer"
       canCreate={can.create}
-      searchHint="Cari nomor CO, PO atau customer…"
+      searchHint="Cari nomor PO Customer, No. Referensi atau customer…"
       statuses={STATUSES}
       statusText={CUSTOMER_ORDER_STATUS_TEXT}
       statusBadge={CUSTOMER_ORDER_STATUS_BADGE}
       partnerLabel="Customer"
-      sourceLabel="No. PO Customer"
+      sourceLabel="No. Referensi Customer"
       columns={[{ key: "lines", label: "Baris", width: 54, num: true }]}
       valueLabel="Nilai"
       empty="Catat pesanan pertama — mulai dari memilih customer."

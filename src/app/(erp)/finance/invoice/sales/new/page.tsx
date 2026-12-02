@@ -11,7 +11,7 @@ function advanceItemIds(options: Awaited<ReturnType<typeof invoiceOptions>>): nu
   return options.orders.flatMap((o) => o.advances.map((a) => a.id));
 }
 
-/** A new Invoice — with `?co=<id>`, started from that Customer Order's page. */
+/** A new Invoice — with `?co=<id>`, started from that PO Customer's page. */
 export default async function Page({ searchParams }: { searchParams: Promise<{ co?: string }> }) {
   const actor = await requirePermission("SALES_INVOICE_CREATE", "/finance/invoice/sales/new");
   const { co } = await searchParams;

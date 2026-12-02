@@ -39,7 +39,7 @@ import { DELIVERY_NOTE_TRANSITIONS, availableDeliveryNoteActions } from "@/lib/e
  * (C28, U11–U15, P268, P269).
  *
  * Its purpose decides its source and the words around it — for a sale, an
- * issued Delivery Order chosen once and locked, whose Customer Order, customer,
+ * issued Delivery Order chosen once and locked, whose PO Customer, customer,
  * warehouse and address are shown, not chosen. The user sets the day the goods
  * leave, the vehicle and the driver, and picks which source lines leave now and
  * how much.
@@ -236,7 +236,7 @@ export function DeliveryNoteForm({
                 nil()
               )}
             </Field>
-            <Field label="Customer Order" span={4}>
+            <Field label="PO Customer" span={4}>
               {source ? (
                 ro(
                   <Link className="drl" href={`/sales/customer-order/${source.customerOrderId}`}>
@@ -401,7 +401,7 @@ export function DeliveryNoteForm({
               : posted
                 ? "Setiap lot dengan nilai yang dilepas stok saat Posting; baris menunjukkan jumlahnya."
                 : `Jumlah per barang dari ${purpose.sourceNoun} dan lot yang dipilih.`}{" "}
-            Harga jual dan pajak tetap di Customer Order.
+            Harga jual dan pajak tetap di PO Customer.
           </p>
         </div>
         {editing && source && lines.length > 0 && addButton()}

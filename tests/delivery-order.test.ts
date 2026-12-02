@@ -20,7 +20,7 @@ import { FIXTURE_PREFIX, cleanupFixtures, disconnect, makePartner, prisma, syste
 
 /**
  * The Delivery Order (P93): the instruction to one warehouse to send goods of
- * one Customer Order, drawn line by line from that order's Open Sales Orders.
+ * one PO Customer, drawn line by line from that order's Open Sales Orders.
  * What may be saved, that the Delivery Orders on a Sales Order line never take
  * more than the line, how it moves Draft → Diterbitkan → Ditutup (or
  * Dibatalkan), and that a Sales Order cannot be closed while one is running. It
@@ -63,7 +63,7 @@ const coLine = (item: number, qty: number): CustomerOrderLineInput => ({
   note: "",
 });
 
-/** An Open Customer Order of 10.000 GOODS and 500 OTHER. */
+/** An Open PO Customer of 10.000 GOODS and 500 OTHER. */
 async function customerOrder(customer = f.customer) {
   const address = (await prisma.mPartnerAddress.findFirstOrThrow({ where: { partner_id: customer }, orderBy: { id: "asc" } })).id;
   const r = await createCustomerOrder(
@@ -194,7 +194,7 @@ after(async () => {
 // ----------------------------------------------------------------- options
 
 describe("what the form offers", () => {
-  test("Customer Orders with an Open Sales Order, its Open lines, and active warehouses", async () => {
+  test("PO Customer with an Open Sales Order, its Open lines, and active warehouses", async () => {
     const quiet = await customerOrder();
     const draftOnly = await salesOrder(quiet, [10], "Draft");
     const o = await deliveryOrderOptions();
@@ -218,13 +218,13 @@ describe("what the form offers", () => {
 // -------------------------------------------------------------- validation
 
 describe("what a Delivery Order must satisfy", () => {
-  test("a Customer Order with an Open Sales Order, dates in order, an active warehouse", async () => {
+  test("a PO Customer with an Open Sales Order, dates in order, an active warehouse", async () => {
     const quiet = await customerOrder();
     await salesOrder(quiet, [10], "PreSO");
     const noOpen = await checkDeliveryOrder(prisma, header({ customer_order_id: quiet.id }), [line(1)], null);
     assert.ok(!noOpen.ok && /belum punya Sales Order berstatus Open/.test(noOpen.errors.customer_order_id));
     const early = await checkDeliveryOrder(prisma, header({ do_date: "2026-09-01" }), [line(1)], null);
-    assert.ok(!early.ok && /sebelum tanggal Customer Order/.test(early.errors.do_date));
+    assert.ok(!early.ok && /sebelum tanggal PO Customer/.test(early.errors.do_date));
     const back = await checkDeliveryOrder(prisma, header({ delivery_date: "2026-10-09" }), [line(1)], null);
     assert.ok(!back.ok && /sebelum tanggal DO/.test(back.errors.delivery_date));
     const noWh = await checkDeliveryOrder(prisma, header({ warehouse_id: null }), [line(1)], null);
@@ -359,7 +359,7 @@ describe("a Sales Order with a running Delivery Order is not closed", () => {
     // The closed Sales Order still reads. Its Delivery Orders were closed with
     // nothing delivered (no Delivery Note here), so they hold nothing (U14).
     assert.deepEqual((await salesOrderDeliveries(so.id, co.id)).lines.map((l) => l.held), [0, 0]);
-    // And the Customer Order closes once its Sales Orders do.
+    // And the PO Customer closes once its Sales Orders do.
     for (const id of salesOrders) {
       const s = await prisma.salOrder.findUniqueOrThrow({ where: { id }, select: { status: true, customer_order_id: true } });
       if (s.customer_order_id !== co.id) continue;

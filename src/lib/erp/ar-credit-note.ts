@@ -33,7 +33,7 @@ import {
  * figures by cumulative share, so revenue and PPN Keluaran fall by exactly what
  * the Invoice reported for those goods (P113, `tax_concept.md` §5.3).
  *
- * Posting, under the Customer Order's lock, writes Dr Retur Penjualan · Dr PPN
+ * Posting, under the PO Customer's lock, writes Dr Retur Penjualan · Dr PPN
  * Keluaran / Cr Piutang Usaha and a **Retur** AR item (P287 SR2): born at the
  * credit's total, an open customer credit (SR11). Posting never lowers the
  * Invoice: only a document that applies the credit does (P330). The Invoice is
@@ -271,7 +271,7 @@ async function refusable<T>(run: () => Promise<T>): Promise<T | { ok: false; err
   }
 }
 
-/** The Customer Order an Invoice was drawn on — the lock every document on it takes. */
+/** The PO Customer an Invoice was drawn on — the lock every document on it takes. */
 async function lockOf(db: Db, invoiceId: number | null): Promise<number | null> {
   if (!invoiceId) return null;
   const [i] = await creditSourceInvoices({ ids: [invoiceId] }, db);
@@ -348,7 +348,7 @@ export async function creditNotePreview(id: number, actorId: number): Promise<Jo
 }
 
 /**
- * Runs one lifecycle step. **Posting**, under the Customer Order's lock: checks
+ * Runs one lifecycle step. **Posting**, under the PO Customer's lock: checks
  * the stored note again — its figures worked out anew after what other posted
  * Credit Notes took (P112) — creates the Retur item at its total and base, left
  * open whole, then posts the journal at the same base.

@@ -22,10 +22,10 @@ import { availableSalesOrderActions, salesOrderAbilities } from "../src/lib/erp/
 import { FIXTURE_PREFIX, cleanupFixtures, disconnect, makePartner, prisma, systemUserId } from "./helpers";
 
 /**
- * The Sales Order (P79): a dated part of an Open Customer Order. What may be
- * saved, that the Sales Orders on a Customer Order line never take more than
+ * The Sales Order (P79): a dated part of an Open PO Customer. What may be
+ * saved, that the Sales Orders on a PO Customer line never take more than
  * the line, how it moves Draft → Diajukan → Pra-SO → Open → Ditutup (or
- * Dibatalkan / Ditolak), and that a Customer Order cannot be closed while one
+ * Dibatalkan / Ditolak), and that a PO Customer cannot be closed while one
  * is running. It posts nothing, which the journal count proves.
  */
 
@@ -64,7 +64,7 @@ const coLine = (item: number, qty: number): CustomerOrderLineInput => ({
   note: "",
 });
 
-/** A Customer Order of 10.000 GOODS and 500 OTHER, taken to `status`. */
+/** A PO Customer of 10.000 GOODS and 500 OTHER, taken to `status`. */
 async function customerOrder(status: "Draft" | "Open" = "Open", customer = f.customer) {
   const address = (await prisma.mPartnerAddress.findFirstOrThrow({ where: { partner_id: customer }, orderBy: { id: "asc" } })).id;
   const r = await createCustomerOrder(
@@ -164,7 +164,7 @@ after(async () => {
 // ----------------------------------------------------------------- options
 
 describe("what the form offers", () => {
-  test("Open Customer Orders, with their lines and the customer's addresses", async () => {
+  test("Open PO Customer, with their lines and the customer's addresses", async () => {
     const draft = await customerOrder("Draft");
     const o = await salesOrderOptions();
     const mine = o.orders.find((x) => x.id === co.id)!;
@@ -179,12 +179,12 @@ describe("what the form offers", () => {
 // -------------------------------------------------------------- validation
 
 describe("what a Sales Order must satisfy", () => {
-  test("an Open Customer Order, and dates in order", async () => {
+  test("an Open PO Customer, and dates in order", async () => {
     const draft = await customerOrder("Draft");
     const notOpen = await checkSalesOrder(prisma, header({ customer_order_id: draft.id }), [line(1, draft.goodsLine)], null);
     assert.ok(!notOpen.ok && /harus berstatus Open/.test(notOpen.errors.customer_order_id));
     const early = await checkSalesOrder(prisma, header({ order_date: "2026-09-01" }), [line(1)], null);
-    assert.ok(!early.ok && /sebelum tanggal Customer Order/.test(early.errors.order_date));
+    assert.ok(!early.ok && /sebelum tanggal PO Customer/.test(early.errors.order_date));
     const back = await checkSalesOrder(prisma, header({ delivery_date: "2026-09-30" }), [line(1)], null);
     assert.ok(!back.ok && /sebelum tanggal SO/.test(back.errors.delivery_date));
     const noDate = await checkSalesOrder(prisma, header({ delivery_date: "" }), [line(1)], null);
@@ -198,16 +198,16 @@ describe("what a Sales Order must satisfy", () => {
     assert.ok((await checkSalesOrder(prisma, header({ address_id: second }), [line(1)], null)).ok);
   });
 
-  test("lines: of this Customer Order, once each, more than 0, within what is left", async () => {
+  test("lines: of this PO Customer, once each, more than 0, within what is left", async () => {
     const strangerCo = await customerOrder("Open", f.stranger);
     const foreign = await checkSalesOrder(prisma, header(), [line(1, strangerCo.goodsLine)], null);
-    assert.ok(!foreign.ok && /bukan bagian Customer Order ini/.test(foreign.errors["lines.0.customer_order_line_id"]));
+    assert.ok(!foreign.ok && /bukan bagian PO Customer ini/.test(foreign.errors["lines.0.customer_order_line_id"]));
     const twice = await checkSalesOrder(prisma, header(), [line(1), line(2)], null);
     assert.ok(!twice.ok && /lebih dari sekali/.test(twice.errors["lines.1.customer_order_line_id"]));
     const zero = await checkSalesOrder(prisma, header(), [line(0)], null);
     assert.ok(!zero.ok && zero.errors["lines.0.qty"]);
     const tooMuch = await checkSalesOrder(prisma, header(), [line(10_000.0001)], null);
-    assert.ok(!tooMuch.ok && /Melebihi sisa Customer Order/.test(tooMuch.errors["lines.0.qty"]));
+    assert.ok(!tooMuch.ok && /Melebihi sisa PO Customer/.test(tooMuch.errors["lines.0.qty"]));
     const none = await checkSalesOrder(prisma, header(), [], null);
     assert.ok(!none.ok && none.errors._lines);
     assert.ok((await checkSalesOrder(prisma, header(), [line("10000")], null)).ok, "exactly what is left");
@@ -216,7 +216,7 @@ describe("what a Sales Order must satisfy", () => {
 
 // ----------------------------------------------------------- the schedule
 
-describe("Sales Orders split a Customer Order (10.000 as 2.000 a month)", () => {
+describe("Sales Orders split a PO Customer (10.000 as 2.000 a month)", () => {
   test("each takes part of the line, numbered SO-NP/YYYY/MM/NNNN for an order without PPN (P109), and posts nothing", async () => {
     const journals = await prisma.accJournal.count();
     for (const [m, d] of [["10", "15"], ["11", "15"]]) {
@@ -234,7 +234,7 @@ describe("Sales Orders split a Customer Order (10.000 as 2.000 a month)", () => 
     const third = await create(header(), [line(6_000), line(500, co.otherLine)]);
     assert.ok(third.ok, JSON.stringify(third));
     const over = await create(header(), [line(1)]);
-    assert.ok(!over.ok && /Melebihi sisa Customer Order \(0/.test(over.errors["lines.0.qty"]), "nothing left");
+    assert.ok(!over.ok && /Melebihi sisa PO Customer \(0/.test(over.errors["lines.0.qty"]), "nothing left");
     // Editing the third may keep its own 6.000 — it does not count against itself.
     const kept = await updateSalesOrder(third.id, header({ note: "diubah" }), [line(6_000)], actor);
     assert.ok(kept.ok, JSON.stringify(kept));
@@ -271,7 +271,7 @@ describe("Draft → Diajukan → Pra-SO → Open → Ditutup (P79)", () => {
     assert.deepEqual(await transitionSalesOrder(first, "close", actor), { ok: false, errors: { reason: "Alasan wajib diisi." } });
     assert.deepEqual(await transitionSalesOrder(first, "close", actor, "terkirim"), { ok: true });
     // Closed by hand with nothing delivered, it holds only what was delivered —
-    // none — and its 2.000 goes back to the Customer Order (U14).
+    // none — and its 2.000 goes back to the PO Customer (U14).
     assert.deepEqual((await customerOrderSchedule(co.id)).lines.map((l) => l.held), [2_000, 0], "a closed order releases what was not delivered");
   });
 
@@ -290,9 +290,9 @@ describe("Draft → Diajukan → Pra-SO → Open → Ditutup (P79)", () => {
   });
 });
 
-// ------------------------------------------------------ the Customer Order
+// ------------------------------------------------------ the PO Customer
 
-describe("a Customer Order with a running Sales Order is not closed", () => {
+describe("a PO Customer with a running Sales Order is not closed", () => {
   test("Tutup Pesanan is refused, then allowed once none is running", async () => {
     const running = await create(header(), [line(100)]);
     assert.ok(running.ok);

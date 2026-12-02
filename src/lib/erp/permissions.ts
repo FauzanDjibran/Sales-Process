@@ -142,13 +142,13 @@ export const PERMISSIONS = [
   // ---------------------------------------------------------------- accounting
   // -------------------------------------------------------------------- sales
   { code: "MENU_SALES_ACCESS", name: "Akses menu Penjualan", module: "sales" },
-  { code: "CUSTOMER_ORDER_VIEW", name: "Lihat Customer Order", module: "sales", description: "Termasuk yang masih Draft dan yang dibatalkan." },
-  { code: "CUSTOMER_ORDER_CREATE", name: "Buat Customer Order", module: "sales", description: "Membuat Draft baru, termasuk lewat Salin." },
-  { code: "CUSTOMER_ORDER_EDIT", name: "Ubah Customer Order", module: "sales", description: "Hanya selama masih Draft." },
-  { code: "CUSTOMER_ORDER_SUBMIT", name: "Ajukan Customer Order", module: "sales", description: "Mengunci Draft dan mengajukannya untuk disetujui." },
-  { code: "CUSTOMER_ORDER_APPROVE", name: "Setujui / Tolak Customer Order", module: "sales", description: "Menjadikan pesanan yang diajukan Open, atau menolaknya dengan alasan." },
-  { code: "CUSTOMER_ORDER_CANCEL", name: "Batalkan Customer Order", module: "sales", description: "Hanya Draft, dengan alasan." },
-  { code: "CUSTOMER_ORDER_CLOSE", name: "Tutup Customer Order", module: "sales", description: "Menutup pesanan Open walaupun belum seluruhnya dikirim, dengan alasan, bila tidak ada Sales Order yang masih berjalan." },
+  { code: "CUSTOMER_ORDER_VIEW", name: "Lihat PO Customer", module: "sales", description: "Termasuk yang masih Draft dan yang dibatalkan." },
+  { code: "CUSTOMER_ORDER_CREATE", name: "Buat PO Customer", module: "sales", description: "Membuat Draft baru, termasuk lewat Salin." },
+  { code: "CUSTOMER_ORDER_EDIT", name: "Ubah PO Customer", module: "sales", description: "Hanya selama masih Draft." },
+  { code: "CUSTOMER_ORDER_SUBMIT", name: "Ajukan PO Customer", module: "sales", description: "Mengunci Draft dan mengajukannya untuk disetujui." },
+  { code: "CUSTOMER_ORDER_APPROVE", name: "Setujui / Tolak PO Customer", module: "sales", description: "Menjadikan pesanan yang diajukan Open, atau menolaknya dengan alasan." },
+  { code: "CUSTOMER_ORDER_CANCEL", name: "Batalkan PO Customer", module: "sales", description: "Hanya Draft, dengan alasan." },
+  { code: "CUSTOMER_ORDER_CLOSE", name: "Tutup PO Customer", module: "sales", description: "Menutup pesanan Open walaupun belum seluruhnya dikirim, dengan alasan, bila tidak ada Sales Order yang masih berjalan." },
   { code: "PERMIT_REQUEST_VIEW", name: "Lihat Pengajuan Perizinan", module: "sales", description: "Termasuk yang masih Draft dan yang dibatalkan." },
   { code: "PERMIT_REQUEST_CREATE", name: "Buat Pengajuan Perizinan", module: "sales" },
   { code: "PERMIT_REQUEST_EDIT", name: "Ubah Pengajuan Perizinan", module: "sales", description: "Hanya selama masih Draft." },
@@ -157,7 +157,7 @@ export const PERMISSIONS = [
   { code: "PERMIT_REQUEST_REALIZE", name: "Realisasi Perizinan", module: "sales", description: "Mencatat harga sebenarnya setiap perizinan dan merealisasikannya." },
   { code: "PERMIT_REQUEST_CANCEL", name: "Batalkan Pengajuan Perizinan", module: "sales", description: "Draft, atau yang disetujui tanpa Uang Muka Perizinan yang berlaku, dengan alasan." },
   { code: "SALES_ORDER_VIEW", name: "Lihat Sales Order", module: "sales", description: "Termasuk yang masih Draft dan yang dibatalkan." },
-  { code: "SALES_ORDER_CREATE", name: "Buat Sales Order", module: "sales", description: "Membuat Draft dari Customer Order berstatus Open." },
+  { code: "SALES_ORDER_CREATE", name: "Buat Sales Order", module: "sales", description: "Membuat Draft dari PO Customer berstatus Open." },
   { code: "SALES_ORDER_EDIT", name: "Ubah Sales Order", module: "sales", description: "Hanya selama masih Draft." },
   { code: "SALES_ORDER_SUBMIT", name: "Ajukan Sales Order", module: "sales", description: "Mengunci Draft dan mengajukannya untuk disetujui." },
   { code: "SALES_ORDER_APPROVE", name: "Setujui / Tolak Sales Order", module: "sales", description: "Menjadikan Sales Order yang diajukan Pra-SO, atau menolaknya dengan alasan." },
@@ -404,7 +404,7 @@ export const PERMISSIONS = [
 
   // Uang Muka Penjualan — the AR advance bill (P54–P58).
   { code: "SALES_ADVANCE_VIEW", name: "Lihat Uang Muka Penjualan", module: "finance", description: "Termasuk yang masih Draft dan yang dibatalkan." },
-  { code: "SALES_ADVANCE_CREATE", name: "Buat Uang Muka Penjualan", module: "finance", description: "Membuat Draft tagihan dari Customer Order berstatus Open." },
+  { code: "SALES_ADVANCE_CREATE", name: "Buat Uang Muka Penjualan", module: "finance", description: "Membuat Draft tagihan dari PO Customer berstatus Open." },
   { code: "SALES_ADVANCE_EDIT", name: "Ubah Uang Muka Penjualan", module: "finance", description: "Hanya selama masih Draft." },
   { code: "SALES_ADVANCE_ISSUE", name: "Terbitkan Uang Muka Penjualan", module: "finance", description: "Mengunci tagihan untuk dikirim ke customer. Tidak memposting journal." },
   { code: "SALES_ADVANCE_CANCEL", name: "Batalkan Uang Muka Penjualan", module: "finance", description: "Draft maupun yang sudah diterbitkan, dengan alasan." },

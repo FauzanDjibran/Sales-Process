@@ -22,21 +22,21 @@ export function SalesOrderList({ orders, can }: { orders: SalesOrderListRow[]; c
       module="Penjualan"
       icon="cal"
       title="Sales Order"
-      sub="Bagian Customer Order yang dilepas ke PPIC dengan tanggal kirimnya."
+      sub="Bagian PO Customer yang dilepas ke PPIC dengan tanggal kirimnya."
       base="/sales/order"
       newLabel="Buat Sales Order"
       canCreate={can.create}
-      searchHint="Cari nomor SO, CO atau customer…"
+      searchHint="Cari nomor SO, PO Customer atau customer…"
       statuses={STATUSES}
       statusText={SALES_ORDER_STATUS_TEXT}
       statusBadge={SALES_ORDER_STATUS_BADGE}
       partnerLabel="Customer"
-      sourceLabel="Customer Order"
+      sourceLabel="PO Customer"
       columns={[
         { key: "delivery", label: "Tgl Kirim", width: 90 },
         { key: "lines", label: "Baris", width: 54, num: true },
       ]}
-      empty="Sales Order dibuat dari Customer Order berstatus Open."
+      empty="Sales Order dibuat dari PO Customer berstatus Open."
       rows={orders.map((o) => ({
         id: o.id,
         no: o.orderNo,

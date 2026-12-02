@@ -27,7 +27,7 @@ import {
  * covers at least one request line. Request lines of one item and unit are
  * picked into one PO line (B9); its base quantity is shared over them earliest
  * need first, and what is beyond them belongs to no request (B15). The tax
- * arithmetic is the Customer Order's (`sales-tax.ts`, B11). Ajukan writes the
+ * arithmetic is the PO Customer's (`sales-tax.ts`, B11). Ajukan writes the
  * shares onto the request lines through the request module; Tolak and Tutup
  * give back what was never received. It posts nothing.
  */

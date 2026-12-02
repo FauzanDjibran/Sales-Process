@@ -2,6 +2,7 @@ import test, { after, before, describe } from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  advanceStandingByOrders,
   checkSalesAdvance,
   createSalesAdvance,
   getSalesAdvance,
@@ -328,6 +329,48 @@ describe("a bill's life", () => {
 });
 
 // ------------------------------------------------------ the order's side
+
+describe("where a PO Customer's Uang Muka stands (P360)", () => {
+  test("no issued bill, issued and unpaid, paid in full", async () => {
+    const order = await openOrder();
+    const draft = await create(input({ order_id: order }));
+    assert.ok(draft.ok);
+    assert.equal((await advanceStandingByOrders([order]))[order], "none", "a Draft is not a bill yet");
+
+    await transitionSalesAdvance(draft.id, "issue", actor);
+    assert.equal((await advanceStandingByOrders([order]))[order], "unpaid", "issued, no payment, so no item yet");
+
+    const bill = await prisma.finArAdvance.findUniqueOrThrow({ where: { id: draft.id } });
+    const docType = await prisma.sysDocType.findFirstOrThrow({ where: { doc_table: "fin_ar_advance" } });
+    const total = bill.total_amount;
+    // Stands in for a posted receipt: only the item's paid amount is read.
+    const item = await prisma.finArItem.create({
+      data: {
+        ar_item_no: `TEST/${key("ARI")}`,
+        item_type: "Advance",
+        direction: "Decrease",
+        partner_id: bill.customer_id,
+        currency_id: bill.currency_id,
+        item_date: bill.advance_date,
+        source_doc_type_id: docType.id,
+        source_doc_id: bill.id,
+        source_no: bill.advance_no,
+        current_balance: 0,
+        paid_amount: total,
+        base_original_amount: 0,
+        base_current_balance: 0,
+        created_by: actor,
+      },
+    });
+    try {
+      assert.equal((await advanceStandingByOrders([order]))[order], "paid");
+      await prisma.finArItem.update({ where: { id: item.id }, data: { paid_amount: total.minus(1) } });
+      assert.equal((await advanceStandingByOrders([order]))[order], "unpaid", "paid in part");
+    } finally {
+      await prisma.finArItem.delete({ where: { id: item.id } });
+    }
+  });
+});
 
 describe("a closed order takes no new bill (P63)", () => {
   test("its issued bill stands; a new one is refused", async () => {

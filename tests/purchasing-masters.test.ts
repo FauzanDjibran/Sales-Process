@@ -68,7 +68,7 @@ describe("a Jenis PPh belongs to one side (P122)", () => {
     assert.equal(usage.createOnly, true);
   });
 
-  test("a Customer Order offers and accepts sales Jenis PPh only", async () => {
+  test("a PO Customer offers and accepts sales Jenis PPh only", async () => {
     const options = await customerOrderOptions();
     const buy = await prisma.refWithholdingTax.findFirstOrThrow({ where: { wht_label: "PPH23-BELI" } });
     assert.ok(!options.withholdingTaxes.some((t) => t.id === buy.id), "not offered");

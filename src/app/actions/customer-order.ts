@@ -16,7 +16,7 @@ import { CUSTOMER_ORDER_TRANSITIONS, type CustomerOrderAction } from "@/lib/erp/
 import { liveSalesOrderRefusal } from "@/lib/erp/sales-order";
 
 /**
- * The Customer Order's write path. The permission is checked here; every rule is
+ * The PO Customer's write path. The permission is checked here; every rule is
  * in `lib/erp/customer-order.ts`, where the tests can reach it.
  */
 

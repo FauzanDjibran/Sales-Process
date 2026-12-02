@@ -6,7 +6,7 @@ import { salesReturnAbilities } from "@/lib/erp/sales-return-workflow";
 
 export const dynamic = "force-dynamic";
 
-/** A new Sales Return — `?co=<id>` loads that Customer Order's posted deliveries. */
+/** A new Sales Return — `?co=<id>` loads that PO Customer's posted deliveries. */
 export default async function Page({ searchParams }: { searchParams: Promise<{ co?: string }> }) {
   const actor = await requirePermission("SALES_RETURN_CREATE", "/sales/return/new");
   const co = Number((await searchParams).co) || null;

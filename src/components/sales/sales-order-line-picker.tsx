@@ -9,7 +9,7 @@ import { formatNumber } from "@/lib/format";
 const qtyText = (n: number) => formatNumber(n, n % 1 ? 2 : 0);
 
 /**
- * The Customer Order's lines, to tick the ones this Sales Order delivers
+ * The PO Customer's lines, to tick the ones this Sales Order delivers
  * (P81). What helps choose — the ordered quantity, what other Sales Orders
  * already hold, what is left — lives here, so the page's lines hold only the
  * quantity to type. A line with nothing left is shown but cannot be ticked;
@@ -44,7 +44,7 @@ export function SalesOrderLinePicker({
     <Dialog
       open
       icon="box"
-      title="Pilih Barang dari Customer Order"
+      title="Pilih Barang dari PO Customer"
       subtitle={`${orderNo} · centang barang yang dikirim di Sales Order ini`}
       width={760}
       onClose={onClose}
@@ -76,7 +76,7 @@ export function SalesOrderLinePicker({
               </th>
               <th>Barang</th>
               <th className="num" style={{ width: 120 }}>
-                Qty CO
+                Qty PO Customer
               </th>
               <th className="num" style={{ width: 120 }}>
                 Sudah di-SO

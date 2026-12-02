@@ -9,7 +9,7 @@ import { formatDate, formatNumber } from "@/lib/format";
 const qtyText = (n: number) => formatNumber(n, n % 1 ? 2 : 0);
 
 /**
- * The Open Sales Orders' lines of the chosen Customer Order, to tick the ones
+ * The Open Sales Orders' lines of the chosen PO Customer, to tick the ones
  * this Delivery Order sends (P93). Each row says which Sales Order and when it
  * is due, with the quantity, what other Delivery Orders already hold and what
  * is left, so the page's lines hold only the quantity to type. A line with

@@ -19,7 +19,7 @@ import { FIXTURE_PREFIX, disconnect, partnerCategoryId, prisma, systemUserId } f
 /**
  * The Purchase Order (P124, Purchasing-Concept.md B9–B16): one supplier, one
  * kind, lines only from Open requests, shared over them earliest need first,
- * the Customer Order's tax arithmetic, PPh doubled without an NPWP, approval,
+ * the PO Customer's tax arithmetic, PPh doubled without an NPWP, approval,
  * and quantity given back to the requests on Tolak and Tutup.
  */
 

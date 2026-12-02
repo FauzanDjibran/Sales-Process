@@ -37,10 +37,10 @@ import { SaveButtons, firstStep, withStep } from "@/components/ui/save-buttons";
 import { CUSTOMER_ORDER_TRANSITIONS, availableCustomerOrderActions } from "@/lib/erp/customer-order-workflow";
 
 /**
- * The Customer Order, in all three modes: `new` (also a Salin), `edit` (Draft
+ * The PO Customer, in all three modes: `new` (also a Salin), `edit` (Draft
  * only) and `view`.
  *
- * Built the way the simulation's SO screen reads (the Customer Order since
+ * Built the way the simulation's SO screen reads (the PO Customer since
  * P78): the customer first — its Termin and mode harga fill in from it (P51) —
  * then the order, then the lines.
  * Kena PPN is asked before the mode harga, which only a taxable order asks
@@ -315,7 +315,7 @@ export function CustomerOrderForm({
       return;
     }
     setDirty(false);
-    toast("Customer Order disimpan", `${result.orderNo} · Draft`, "ok");
+    toast("PO Customer disimpan", `${result.orderNo} · Draft`, "ok");
     router.push(withStep(`/sales/customer-order/${result.id}`, step));
   }
 
@@ -432,7 +432,7 @@ export function CustomerOrderForm({
 
         <FormSection title="Pesanan">
           <FormRow>
-            <Field label="Tanggal CO" span={3} required={editing} error={errors.order_date}>
+            <Field label="Tanggal PO Customer" span={3} required={editing} error={errors.order_date}>
               {editing ? (
                 <DateInput
                   value={header.order_date}
@@ -443,7 +443,7 @@ export function CustomerOrderForm({
                 ro(formatDate(header.order_date))
               )}
             </Field>
-            <Field label="No. PO Customer" span={3} help={editing ? "jika ada" : undefined} error={errors.po_no}>
+            <Field label="No. Referensi Customer" span={3} help={editing ? "jika ada" : undefined} error={errors.po_no}>
               {editing ? (
                 <input
                   className="inp idf"
@@ -458,7 +458,7 @@ export function CustomerOrderForm({
                 nil()
               )}
             </Field>
-            <Field label="Tanggal PO" span={3} error={errors.po_date}>
+            <Field label="Tanggal Referensi" span={3} error={errors.po_date}>
               {editing ? (
                 <DateInput
                   value={header.po_date}
@@ -661,7 +661,7 @@ export function CustomerOrderForm({
             <Icon name="box" size={18} />
           </div>
           <h4>Belum ada barang</h4>
-          <p>Customer Order memerlukan minimal satu barang yang dapat dijual.</p>
+          <p>PO Customer memerlukan minimal satu barang yang dapat dijual.</p>
           {editing && (
             <button className="btn primary sm cta" onClick={addLine}>
               <Icon name="plus" size={14} /> Tambah Baris
@@ -860,7 +860,7 @@ export function CustomerOrderForm({
           <div className="impact">
             <div className="ttl">Estimasi Penerimaan</div>
             <div className="ir">
-              <span>Total Customer Order</span>
+              <span>Total PO Customer</span>
               <b>{money(totals.total)}</b>
             </div>
             {totals.withholdings.map((w) => (
@@ -927,7 +927,7 @@ export function CustomerOrderForm({
             </div>
           )}
           <div className="ir tot">
-            <span>Total Customer Order</span>
+            <span>Total PO Customer</span>
             <b>{money(totals.total)}</b>
           </div>
           {scale !== 1 && rateNum > 0 && (
@@ -946,10 +946,10 @@ export function CustomerOrderForm({
     <>
       <DocumentHeader
         module="Penjualan"
-        trail={[{ label: "Customer Order", href: "/sales/customer-order" }]}
+        trail={[{ label: "PO Customer", href: "/sales/customer-order" }]}
         icon="clip"
         number={order?.orderNo}
-        placeholder="Customer Order Baru"
+        placeholder="PO Customer Baru"
         status={status}
         statusLabel={{ text: CUSTOMER_ORDER_STATUS_TEXT[status], tone: CUSTOMER_ORDER_STATUS_BADGE[status] }}
         editing={mode === "edit"}

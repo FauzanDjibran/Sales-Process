@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/icon";
 import { CancelButton } from "@/components/ui/cancel-button";
-import { Combobox } from "@/components/ui/combobox";
 import { DateInput } from "@/components/ui/date-input";
 import { Field, FormBody, FormRow, FormSection } from "@/components/ui/form";
 import { MoneyInput } from "@/components/ui/money-input";
@@ -13,6 +12,8 @@ import { Select } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
 import { SalesOrderActions } from "@/components/sales/sales-order-actions";
 import { SalesOrderLinePicker } from "@/components/sales/sales-order-line-picker";
+import { ADVANCE_STANDING, SalesOrderSourcePicker } from "@/components/sales/sales-order-source-picker";
+import type { AdvanceStanding } from "@/lib/erp/ar-advance";
 import { createSalesOrderAction, updateSalesOrderAction } from "@/app/actions/sales-order";
 import {
   SALES_ORDER_REASON_TEXT,
@@ -31,12 +32,12 @@ import { SALES_ORDER_TRANSITIONS, availableSalesOrderActions } from "@/lib/erp/s
  * A Sales Order in all three modes: `new`, `edit` (Draft only) and `view`
  * (P79).
  *
- * It starts from an Open Customer Order, chosen once and locked: the customer,
+ * It starts from an Open PO Customer, chosen once and locked: the customer,
  * the PO and the items come from it, and its address is where the goods go
  * unless another of the customer's addresses is picked. Each line takes a
- * quantity of one of the Customer Order's lines, in that line's unit, never
+ * quantity of one of the PO Customer's lines, in that line's unit, never
  * more than what other Sales Orders have left of it. No price and no tax:
- * those stay on the Customer Order, which every financial document is drawn
+ * those stay on the PO Customer, which every financial document is drawn
  * from.
  */
 
@@ -56,6 +57,7 @@ export function SalesOrderForm({
   options,
   can,
   presetCustomerOrderId = null,
+  advanceStanding = {},
 }: {
   /** Tabs the page composes from other modules (§3.1). */
   extraTabs?: FormTab[];
@@ -63,8 +65,10 @@ export function SalesOrderForm({
   order: SalesOrderView | null;
   options: SalesOrderOptions;
   can: SalesOrderAbilities;
-  /** `?co=<id>` — a new Sales Order started from a Customer Order's page. */
+  /** `?co=<id>` — a new Sales Order started from a PO Customer's page. */
   presetCustomerOrderId?: number | null;
+  /** Where each offered PO Customer's Uang Muka stands — composed by the page from Finance (§3.1). */
+  advanceStanding?: Record<number, AdvanceStanding>;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -115,7 +119,10 @@ export function SalesOrderForm({
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
     touch("_lines");
   };
+  const [sourceOpen, setSourceOpen] = useState(false);
   const pickOrder = (id: number | null) => {
+    setSourceOpen(false);
+    if (id === header.customer_order_id) return;
     const o = id ? orderById.get(id) : undefined;
     setHeader((x) => ({ ...x, customer_order_id: id, address_id: o?.addressId ?? null }));
     setLines([]);
@@ -171,34 +178,42 @@ export function SalesOrderForm({
   const backHref = order ? `/sales/order/${order.id}` : "/sales/order";
   const ro = (node: React.ReactNode) => <div className="ro">{node}</div>;
   const nil = (text?: string) => <div className={`ro nil${text || editing ? "" : " opt"}`}>{text ?? "tidak diisi"}</div>;
-  const waitOrder = source ? null : "Pilih Customer Order dulu…";
+  const waitOrder = source ? null : "Pilih PO Customer dulu…";
   const lineErr = (key: string, f: string) => errors[`lines.${key}.${f}`];
 
   // ======================================================= header card
   const headerCard = (
     <div className="card">
       <FormBody>
-        <FormSection title="Customer Order">
+        <FormSection title="PO Customer">
           <FormRow>
             <Field
-              label="Customer Order"
+              label="PO Customer"
               span={4}
               required={mode === "new"}
               locked={mode === "edit"}
-              help={mode === "new" ? "hanya CO berstatus Open" : undefined}
+              help={mode === "new" ? "hanya PO Customer berstatus Open" : undefined}
               error={errors.customer_order_id}
             >
               {mode === "new" ? (
-                <Combobox
-                  value={header.customer_order_id}
-                  options={options.orders
-                    .filter((o) => o.status === "Open")
-                    .map((o) => ({ id: o.id, label: o.orderNo, name: o.customerName, active: true }))}
-                  placeholder="Pilih Customer Order…"
-                  emptyText="Belum ada Customer Order berstatus Open."
-                  invalid={Boolean(errors.customer_order_id)}
-                  onChange={pickOrder}
-                />
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <button type="button" className="btn" onClick={() => setSourceOpen(true)}>
+                    {source ? <span className="mono">{source.orderNo}</span> : "Pilih PO Customer…"}
+                  </button>
+                  {source ? (
+                    <span className={`bdg ${ADVANCE_STANDING[advanceStanding[source.id] ?? "none"].tone}`}>
+                      {ADVANCE_STANDING[advanceStanding[source.id] ?? "none"].text}
+                    </span>
+                  ) : null}
+                  {sourceOpen && (
+                    <SalesOrderSourcePicker
+                      orders={options.orders.filter((o) => o.status === "Open")}
+                      standing={advanceStanding}
+                      onPick={pickOrder}
+                      onClose={() => setSourceOpen(false)}
+                    />
+                  )}
+                </div>
               ) : source ? (
                 ro(
                   <Link className="drl" href={`/sales/customer-order/${source.id}`}>
@@ -218,10 +233,10 @@ export function SalesOrderForm({
                   </>
                 )
               ) : (
-                nil("menunggu Customer Order")
+                nil("menunggu PO Customer")
               )}
             </Field>
-            <Field label="No. PO Customer" span={3}>
+            <Field label="No. Referensi Customer" span={3}>
               {source?.poNo ? ro(<span className="mono">{source.poNo}</span>) : nil()}
             </Field>
           </FormRow>
@@ -256,7 +271,7 @@ export function SalesOrderForm({
               label="Alamat Kirim"
               span={6}
               required={editing}
-              help={editing ? "mulai dari alamat Customer Order" : undefined}
+              help={editing ? "mulai dari alamat PO Customer" : undefined}
               error={errors.address_id}
             >
               {editing ? (
@@ -265,7 +280,7 @@ export function SalesOrderForm({
                   options={(source?.addresses ?? []).map((a) => ({
                     value: String(a.id),
                     label: a.text,
-                    hint: a.id === source?.addressId ? "alamat Customer Order" : undefined,
+                    hint: a.id === source?.addressId ? "alamat PO Customer" : undefined,
                   }))}
                   placeholder="Pilih Alamat…"
                   waitingFor={waitOrder}
@@ -321,9 +336,9 @@ export function SalesOrderForm({
           <h3>Barang Dikirim</h3>
           <p>
             {editing
-              ? "Pilih barang dari Customer Order lewat Tambah Item, lalu isi Qty yang dikirim pada tanggal ini."
-              : "Jumlah per barang dari Customer Order, dalam satuannya."}{" "}
-            Harga dan pajak tetap di Customer Order.
+              ? "Pilih barang dari PO Customer lewat Tambah Item, lalu isi Qty yang dikirim pada tanggal ini."
+              : "Jumlah per barang dari PO Customer, dalam satuannya."}{" "}
+            Harga dan pajak tetap di PO Customer.
           </p>
         </div>
         {editing && source && lines.length > 0 && addButton()}
@@ -341,11 +356,11 @@ export function SalesOrderForm({
           <div className="ic">
             <Icon name="box" size={18} />
           </div>
-          <h4>{source ? "Belum ada barang" : "Pilih Customer Order dulu…"}</h4>
+          <h4>{source ? "Belum ada barang" : "Pilih PO Customer dulu…"}</h4>
           <p>
             {source
-              ? "Pilih barang Customer Order yang dikirim di Sales Order ini."
-              : "Barang yang dapat dikirim mengikuti baris Customer Order."}
+              ? "Pilih barang PO Customer yang dikirim di Sales Order ini."
+              : "Barang yang dapat dikirim mengikuti baris PO Customer."}
           </p>
           {editing && source && addButton(true)}
         </div>

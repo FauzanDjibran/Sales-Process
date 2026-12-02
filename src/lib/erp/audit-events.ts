@@ -108,13 +108,13 @@ const JOURNAL_EVENTS: Record<string, AuditEventLabel> = {
 };
 
 /**
- * Customer Order: Draft → Diajukan → Open → Ditutup, or Dibatalkan / Ditolak
+ * PO Customer: Draft → Diajukan → Open → Ditutup, or Dibatalkan / Ditolak
  * (P63). `confirm` is the step orders took before P63, kept so their history
  * still reads.
  */
 const CUSTOMER_ORDER_EVENTS: Record<string, AuditEventLabel> = {
   ...COMMON,
-  create: { label: "Customer Order dibuat", icon: "clip", tone: "neutral" },
+  create: { label: "PO Customer dibuat", icon: "clip", tone: "neutral" },
   confirm: { label: "Dikonfirmasi", icon: "check", tone: "primary" },
   submit: fromTransition(CUSTOMER_ORDER_TRANSITIONS.submit, "Diajukan"),
   approve: fromTransition(CUSTOMER_ORDER_TRANSITIONS.approve, "Disetujui"),

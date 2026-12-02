@@ -75,7 +75,7 @@ import {
  * tables are `fin_ar_invoice`, `fin_ar_invoice_line` and
  * `fin_ar_invoice_advance_deduction`, and nothing else names them.
  *
- * An Invoice bills **one Customer Order** (U16) for goods already sent: its lines
+ * An Invoice bills **one PO Customer** (U16) for goods already sent: its lines
  * are whole lines of that order's posted Delivery Notes (U17), each billed by
  * at most one live Invoice, priced from the order line in the order's price mode
  * and PPN snapshot (U18, U20). The user picks which of the order's Uang Muka
@@ -144,7 +144,7 @@ async function billedNoteLines(db: Db, lineIds: number[], exceptId: number | nul
 }
 
 /**
- * What posted Invoices billed of each Customer Order line. The cumulative split
+ * What posted Invoices billed of each PO Customer line. The cumulative split
  * (P112) counts in posting order, so only posted Invoices are "before": a
  * Draft's figures are provisional and are worked out again when it posts.
  */
@@ -185,7 +185,7 @@ export type InvoiceOrderOption = InvoiceSourceOrder & {
   addresses: { id: number; text: string; isBilling: boolean }[];
   noteLines: InvoiceNoteLine[];
   advances: InvoiceAdvance[];
-  /** Per Customer Order line, what posted Invoices billed — where the cumulative split continues from (P112). */
+  /** Per PO Customer line, what posted Invoices billed — where the cumulative split continues from (P112). */
   billedBefore: Record<number, { qty: number }>;
 };
 
@@ -253,7 +253,7 @@ async function orderOptions(
 }
 
 /**
- * The Customer Orders with a posted note line no live Invoice bills — found
+ * The PO Customer with a posted note line no live Invoice bills — found
  * from ids alone, so a new Invoice's form loads only those orders in full
  * rather than every order the company ever billed. Their status is checked by
  * `invoiceSourceOrders` and the form's own filter.
@@ -265,7 +265,7 @@ async function ordersWithUnbilledLines(): Promise<number[]> {
 }
 
 /**
- * What the form offers: every Open or Closed Customer Order with a posted,
+ * What the form offers: every Open or Closed PO Customer with a posted,
  * unbilled Delivery Note line, and the rupiah banks to print. `current` is the
  * Invoice being edited or shown — its own order is always included, and its own
  * lines and Uang Muka never count against it.
@@ -281,7 +281,7 @@ export async function invoiceOptions(
       include: { currency: true },
     }),
   ]);
-  // A saved Invoice's Customer Order is locked: its page needs only that one.
+  // A saved Invoice's PO Customer is locked: its page needs only that one.
   const orders = current
     ? await orderOptions(prisma, await invoiceSourceOrders({ ids: [current.orderId] }), current.id, { lineIds: current.lineIds, itemIds: current.itemIds })
     : (await orderOptions(prisma, all.filter((o) => o.status === "Open" || o.status === "Closed"), null)).filter((o) =>
@@ -378,10 +378,10 @@ export async function checkInvoice(
   const orderId = Number(header.customer_order_id) || null;
   const [source] = orderId ? await invoiceSourceOrders({ ids: [orderId] }, db) : [];
   const [order] = source ? await orderOptions(db, [source], selfId, keep) : [];
-  if (!orderId) errors.customer_order_id = "Pilih Customer Order.";
-  else if (!order) errors.customer_order_id = "Customer Order tidak ditemukan.";
-  else if (order.status !== "Open" && order.status !== "Closed") errors.customer_order_id = "Customer Order harus berstatus Open atau Ditutup.";
-  else if (!order.customerActive) errors.customer_order_id = "Customer pada Customer Order ini sudah nonaktif.";
+  if (!orderId) errors.customer_order_id = "Pilih PO Customer.";
+  else if (!order) errors.customer_order_id = "PO Customer tidak ditemukan.";
+  else if (order.status !== "Open" && order.status !== "Closed") errors.customer_order_id = "PO Customer harus berstatus Open atau Ditutup.";
+  else if (!order.customerActive) errors.customer_order_id = "Customer pada PO Customer ini sudah nonaktif.";
 
   // ---- lines: whole Delivery Note lines of this order's posted notes (U17)
   const raw = Array.isArray(lines) ? lines : [];
@@ -395,7 +395,7 @@ export async function checkInvoice(
     const key = `lines.${i}.delivery_note_line_id`;
     const n = id ? noteById.get(id) : undefined;
     if (!id) errors[key] = "Pilih barang.";
-    else if (!n) errors[key] = order ? "Barang bukan bagian Delivery Note Customer Order ini." : "Pilih Customer Order dulu…";
+    else if (!n) errors[key] = order ? "Barang bukan bagian Delivery Note PO Customer ini." : "Pilih PO Customer dulu…";
     else if (n.status !== "Posted") errors[key] = `${n.dnNo} belum diposting.`;
     else if (n.billedBy) errors[key] = `Sudah ditagih dengan ${n.billedBy.no}.`;
     else if (n.qty <= 0) errors[key] = `${n.itemLabel} (${n.dnNo}) sudah diretur seluruhnya.`;
@@ -422,7 +422,7 @@ export async function checkInvoice(
     const b = await db.mCashBank.findUnique({ where: { id: bankId }, include: { currency: true } });
     if (!b) errors.cash_bank_id = "Rekening tidak ditemukan.";
     else if (b.cash_bank_type !== "Bank") errors.cash_bank_id = "Pilih rekening bank, bukan kas.";
-    else if (order && b.currency.currency_label !== order.currency) errors.cash_bank_id = `Rekening harus dalam ${order.currency}, currency Customer Order.`;
+    else if (order && b.currency.currency_label !== order.currency) errors.cash_bank_id = `Rekening harus dalam ${order.currency}, currency PO Customer.`;
     else if (b.status !== "Active") errors.cash_bank_id = "Rekening tersebut sudah nonaktif.";
   }
 
@@ -462,7 +462,7 @@ export async function checkInvoice(
     const key = `deductions.${i}.dpp_used`;
     const item = id ? itemById.get(id) : undefined;
     if (!id || !item) {
-      errors[`deductions.${i}.ar_item_id`] = "Uang muka bukan milik Customer Order ini.";
+      errors[`deductions.${i}.ar_item_id`] = "Uang muka bukan milik PO Customer ini.";
       continue;
     }
     if (seenItems.has(id)) {
@@ -670,7 +670,7 @@ export async function updateInvoice(
     return { ok: false, errors: { _form: "Invoice yang sudah diposting atau dibatalkan tidak dapat diubah." } };
   }
   if (Number(header.customer_order_id) !== current.customer_order_id) {
-    return { ok: false, errors: { customer_order_id: "Customer Order tidak dapat diganti. Buat Invoice baru untuk Customer Order lain." } };
+    return { ok: false, errors: { customer_order_id: "PO Customer tidak dapat diganti. Buat Invoice baru untuk PO Customer lain." } };
   }
   const keep = { lineIds: current.lines.map((l) => l.delivery_note_line_id), itemIds: current.deductions.map((d) => d.ar_item_id) };
   return refusable(async () => {
@@ -1005,7 +1005,7 @@ export async function listInvoices(): Promise<InvoiceListRow[]> {
     orderBy: [{ invoice_date: "desc" }, { id: "desc" }],
     include: { customer: true, currency: true, _count: { select: { lines: true } } },
   });
-  // Numbers only: a list shows which Customer Order, not the order itself.
+  // Numbers only: a list shows which PO Customer, not the order itself.
   const [orders, pay] = await Promise.all([
     customerOrderNumbersByIds([...new Set(rows.map((r) => r.customer_order_id))]),
     invoicePayStates(rows.filter((r) => r.status === "Posted").map((r) => r.id)),
@@ -1124,7 +1124,7 @@ export async function deliveryNoteBilling(lineIds: number[]): Promise<Record<num
   );
 }
 
-/** A Customer Order's Invoices, for its page. */
+/** A PO Customer's Invoices, for its page. */
 export async function customerOrderInvoices(
   customerOrderId: number
 ): Promise<{ id: number; invoiceNo: string; invoiceDate: string; status: InvoiceStatus; total: number }[]> {

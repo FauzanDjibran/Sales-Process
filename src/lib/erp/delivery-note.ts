@@ -43,7 +43,7 @@ import {
  * `sales_delivery`, described below; a purchase return will be the next.
  *
  * A Delivery Note is the document the goods leave on. It is made from one
- * issued Delivery Order — whose Customer Order, customer, warehouse and address
+ * issued Delivery Order — whose PO Customer, customer, warehouse and address
  * it copies — and takes a quantity of some of its lines; a Delivery Order may
  * be sent in several notes, never more than its lines in total. A Barang with
  * Kelola Stok is picked by bucket on the note (U15): lot, location and stock
@@ -57,7 +57,7 @@ import {
  * note's lines whole.
  *
  * The Delivery Order is read through `deliveryNoteSources` and told what left
- * through `recordDeliveryOrderDelivery`; its Customer Order is locked through
+ * through `recordDeliveryOrderDelivery`; its PO Customer is locked through
  * `lockDeliveryOrderScope`, the same lock every document on the order takes.
  */
 
@@ -259,7 +259,7 @@ type Checked = {
 
 /**
  * Every rule a Delivery Note must satisfy to be saved — and, run again inside
- * the posting transaction with the Customer Order locked and `forPosting`, to
+ * the posting transaction with the PO Customer locked and `forPosting`, to
  * be posted. A Draft may be picked in part; posting needs every lot-tracked
  * line picked in full (U15).
  */
@@ -473,7 +473,7 @@ export async function createDeliveryNote(
       const row = await tx.logDeliveryNote.create({
         data: {
           ...r.c.data,
-          // A sale's note follows its Customer Order's series (P109).
+          // A sale's note follows its PO Customer's series (P109).
           dn_no: await nextDnNo(tx, r.c.data.dn_date, r.c.source.isTaxable),
           created_by: actorId,
           lines: { create: r.c.lines.map(({ picks, ...l }) => ({ ...l, trackings: { create: picks } })) },
@@ -561,7 +561,7 @@ function asInput(n: StoredNote): {
 
 /**
  * The journal Posting would write now, for the Posting dialog (P103):
- * `transitionDeliveryNote` run as a **dry run** — the Customer Order lock, the
+ * `transitionDeliveryNote` run as a **dry run** — the PO Customer lock, the
  * recheck, every stock issue through the inventory module and the journal —
  * then rolled back. So the costs shown are what the inventory module returns
  * at posting, and a note that cannot post (short stock, lots not picked in
@@ -589,7 +589,7 @@ export type DeliveryNoteTransitionResult =
 /**
  * Runs one lifecycle step.
  *
- * **Posting**, in one transaction with the Customer Order locked: checks the
+ * **Posting**, in one transaction with the PO Customer locked: checks the
  * stored note again (Delivery Order still issued, quantities still within
  * what is left), issues every line through the inventory module and stores the
  * cost it returns, writes the journal Dr HPP / Cr Persediaan dated Tanggal
@@ -818,7 +818,7 @@ export async function listDeliveryNotes(): Promise<DeliveryNoteListRow[]> {
     include: { partner: true, warehouse: true, _count: { select: { lines: true } } },
   });
   // Numbers only: a list shows which orders, not the orders themselves. A note
-  // names its Delivery Order; the Customer Order behind it is asked for (P106).
+  // names its Delivery Order; the PO Customer behind it is asked for (P106).
   const coOf = await customerOrderIdsOfDeliveryOrders([
     ...new Set(rows.filter((r) => r.purpose === SALES_DELIVERY).map((r) => r.source_doc_id)),
   ]);
@@ -962,9 +962,9 @@ export async function deliveryOrderNotes(deliveryOrderId: number): Promise<Deliv
 
 /**
  * A Delivery Note line as an Invoice Penjualan reads it (U17): a quantity that
- * left, of one Customer Order line, on a posted note with its Tanggal Kirim.
+ * left, of one PO Customer line, on a posted note with its Tanggal Kirim.
  * The Invoice takes the line whole; it names it by id and prices it from the
- * Customer Order line. A posted note never changes, so what an Invoice bills
+ * PO Customer line. A posted note never changes, so what an Invoice bills
  * does not move.
  */
 export type InvoiceSourceLine = {
@@ -995,7 +995,7 @@ export type InvoiceSourceLine = {
  * named, whatever their note's status, for a stored Invoice.
  */
 /**
- * Every posted note line, as ids only, with its Customer Order — cheap enough
+ * Every posted note line, as ids only, with its PO Customer — cheap enough
  * to read whole, so the Invoice form can find the orders that still have
  * something to bill before it loads any order in full.
  */

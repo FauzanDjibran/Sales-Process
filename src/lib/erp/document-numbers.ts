@@ -32,7 +32,7 @@ export async function attachDocumentNumbers(entries: LedgerEntryRow[]): Promise<
 
 type Agreement = { scopeTable: string | null; scopeId: number | null };
 
-/** Each AR / AP item's agreement number by `table:id`: a Customer Order, a Pengajuan Perizinan or a Purchase Order. */
+/** Each AR / AP item's agreement number by `table:id`: a PO Customer, a Pengajuan Perizinan or a Purchase Order. */
 export async function agreementNumbers(rows: Agreement[]): Promise<Record<string, string>> {
   const ids = (table: string) => [...new Set(rows.filter((r) => r.scopeTable === table && r.scopeId).map((r) => r.scopeId!))];
   const tables = [

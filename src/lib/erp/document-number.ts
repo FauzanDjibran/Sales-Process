@@ -51,7 +51,7 @@ export function nextDailyNumber(series: string, last: string | null): string {
 
 /**
  * A document without PPN is numbered in its own series, its prefix marked
- * `-NP` (P109): `CO` -> `CO-NP/2026/10/0001`. The Customer Order decides it
+ * `-NP` (P109): `CO` -> `CO-NP/2026/10/0001`. The PO Customer decides it
  * and every document that follows its tax status takes the same side. The two
  * series never meet: `CO/2026/10/` is not a prefix of `CO-NP/2026/10/`.
  */

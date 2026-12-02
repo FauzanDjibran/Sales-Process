@@ -226,7 +226,7 @@ after(async () => {
 });
 
 describe("what the form offers", () => {
-  test("the Customer Order with a posted Delivery Note, and that note's line with what left", async () => {
+  test("the PO Customer with a posted Delivery Note, and that note's line with what left", async () => {
     const o = await salesReturnOptions(flow.coId);
     assert.ok(o.orders.some((x) => x.id === flow.coId), "the order is offered");
     assert.deepEqual(
@@ -353,7 +353,7 @@ describe("a Receipt Note sales_return brings the goods back", () => {
     const r = await createReceiptNote(head(), [{ source_doc_line_id: srLine, qty: 4, note: "", lots: [lot(4, f.available)] }], actor);
     assert.ok(r.ok, JSON.stringify(r));
     ids.rn.push(r.id);
-    assert.match(r.rnNo, /^RN\/\d{4}\/\d{2}\/\d{4,}$/, "the Customer Order has PPN, so the plain series (P109)");
+    assert.match(r.rnNo, /^RN\/\d{4}\/\d{2}\/\d{4,}$/, "the PO Customer has PPN, so the plain series (P109)");
     assert.match((await prisma.$transaction((tx) => liveReturnReceiptRefusal(tx, srId))) ?? "", /Receipt Note Draft/);
     const partial = await transitionReceiptNote(r.id, "post", actor);
     assert.ok(partial.ok, JSON.stringify(partial));
@@ -792,7 +792,7 @@ describe("a Penerapan Kredit takes open credit off an open Invoice", () => {
     assert.ok(used.some((u) => u.id === a.id && u.status === "Posted" && u.amount === 3_550 && u.invoiceId === invoice()));
   });
 
-  test("in USD, across Customer Orders: both legs of Piutang at their own base, the rest selisih kurs", async () => {
+  test("in USD, across PO Customer: both legs of Piutang at their own base, the rest selisih kurs", async () => {
     const usd = await prisma.refCurrency.findFirst({ where: { currency_label: "USD" } });
     assert.ok(usd, "USD is seeded");
     const sub = (await prisma.accAccountSubcategory.findFirstOrThrow({ where: { subcategory_label: { startsWith: "5" } }, orderBy: { id: "asc" } })).subcategory_label;
@@ -802,7 +802,7 @@ describe("a Penerapan Kredit takes open credit off an open Invoice", () => {
     const coType = await docType("sal_customer_order");
     const inv = await prisma.finArInvoice.findUniqueOrThrow({ where: { id: invoice() } });
     const cn = await prisma.finArCreditNote.findUniqueOrThrow({ where: { id: credit() } });
-    // The Invoice: 100 USD at 16.000, of another Customer Order; the credit: 40 USD at 15.000.
+    // The Invoice: 100 USD at 16.000, of another PO Customer; the credit: 40 USD at 15.000.
     const invRow = await prisma.finArInvoice.create({ data: { ...inv, id: undefined, invoice_no: key("INVUSD"), currency_id: usd.id, customer_order_id: flow.coId + 1_000_000, total_amount: 100, ar_item_id: null, journal_id: null } });
     ids.inv.push(invRow.id);
     const cnRow = await prisma.finArCreditNote.create({ data: { ...cn, id: undefined, credit_no: key("CNUSD"), currency_id: usd.id, total_amount: 40, ar_item_id: null, journal_id: null } });

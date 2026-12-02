@@ -37,7 +37,7 @@ import { INVOICE_TRANSITIONS, availableInvoiceActions } from "@/lib/erp/ar-invoi
  * An Invoice Penjualan in all three modes: `new`, `edit` (Draft only) and `view`
  * (`Sales-Process-Concept.md` §9, U16–U22).
  *
- * It starts from one Customer Order, chosen once and locked: the customer,
+ * It starts from one PO Customer, chosen once and locked: the customer,
  * Termin, price mode and Kena PPN are the order's and shown, not chosen. Its
  * lines are whole lines of the order's posted Delivery Notes, picked with
  * *Pilih Surat Jalan*; their price comes from the order. The Uang Muka used is
@@ -269,7 +269,7 @@ export function InvoiceForm({
   const backHref = invoice ? `/finance/invoice/sales/${invoice.id}` : "/finance/invoice/sales";
   const ro = (node: React.ReactNode) => <div className="ro">{node}</div>;
   const nil = (t?: string) => <div className={`ro nil${t || editing ? "" : " opt"}`}>{t ?? "tidak diisi"}</div>;
-  const waitOrder = "menunggu Customer Order";
+  const waitOrder = "menunggu PO Customer";
   const address = order?.addresses.find((a) => a.id === header.address_id);
   const bank = options.banks.find((b) => b.id === header.cash_bank_id);
 
@@ -277,10 +277,10 @@ export function InvoiceForm({
   const headerCard = (
     <div className="card">
       <FormBody>
-        <FormSection title="Customer Order">
+        <FormSection title="PO Customer">
           <FormRow>
             <Field
-              label="Customer Order"
+              label="PO Customer"
               span={4}
               required={mode === "new"}
               locked={mode === "edit"}
@@ -291,8 +291,8 @@ export function InvoiceForm({
                 <Combobox
                   value={header.customer_order_id}
                   options={options.orders.map((o) => ({ id: o.id, label: o.orderNo, name: o.customerName, active: true }))}
-                  placeholder="Pilih Customer Order…"
-                  emptyText="Belum ada Customer Order dengan Delivery Note yang belum ditagih."
+                  placeholder="Pilih PO Customer…"
+                  emptyText="Belum ada PO Customer dengan Delivery Note yang belum ditagih."
                   invalid={Boolean(errors.customer_order_id)}
                   onChange={pickOrder}
                 />
@@ -318,22 +318,22 @@ export function InvoiceForm({
                 nil(waitOrder)
               )}
             </Field>
-            <Field label="No. PO" span={3}>
+            <Field label="No. Referensi Customer" span={3}>
               {order?.poNo ? ro(<span className="mono">{order.poNo}</span>) : nil(order ? undefined : waitOrder)}
             </Field>
           </FormRow>
         </FormSection>
         <FormSection title="Harga & Pajak">
           <FormRow>
-            <Field label="PPN" span={4} help={editing ? "dari Customer Order" : undefined}>
+            <Field label="PPN" span={4} help={editing ? "dari PO Customer" : undefined}>
               {order ? ro(<span className={`bdg ${order.taxable ? "t-info" : "t-slate"}`}>{order.taxable ? "Kena PPN" : "Tidak Kena PPN"}</span>) : nil(waitOrder)}
             </Field>
             {order?.taxable && (
-              <Field label="Mode Harga" span={4} help={editing ? "dari Customer Order" : undefined}>
+              <Field label="Mode Harga" span={4} help={editing ? "dari PO Customer" : undefined}>
                 {ro(<span className="bdg t-slate">{MODE_TEXT[order.mode]}</span>)}
               </Field>
             )}
-            <Field label="Termin Pembayaran" span={4} help={editing ? "dari Customer Order" : undefined}>
+            <Field label="Termin Pembayaran" span={4} help={editing ? "dari PO Customer" : undefined}>
               {order ? ro(<span className="lab">{order.termLabel}</span>) : nil(waitOrder)}
             </Field>
           </FormRow>
@@ -360,7 +360,7 @@ export function InvoiceForm({
                   options={(order?.addresses ?? []).map((a) => ({
                     value: String(a.id),
                     label: a.text,
-                    hint: a.isBilling ? "alamat penagihan" : a.id === order?.addressId ? "alamat Customer Order" : undefined,
+                    hint: a.isBilling ? "alamat penagihan" : a.id === order?.addressId ? "alamat PO Customer" : undefined,
                   }))}
                   placeholder="Pilih Alamat…"
                   waitingFor={order ? undefined : waitOrder}
@@ -482,7 +482,7 @@ export function InvoiceForm({
         <div className="ct">
           <h3>Barang Ditagih</h3>
           <p>
-            Baris Delivery Note yang sudah diposting, ditagih utuh dengan harga Customer Order
+            Baris Delivery Note yang sudah diposting, ditagih utuh dengan harga PO Customer
             {order ? ` (${order.taxable ? MODE_TEXT[order.mode] : "tidak kena PPN"})` : ""}.
           </p>
         </div>
@@ -501,7 +501,7 @@ export function InvoiceForm({
           <div className="ic">
             <Icon name="truck" size={18} />
           </div>
-          <h4>{order ? "Belum ada barang" : "Pilih Customer Order dulu…"}</h4>
+          <h4>{order ? "Belum ada barang" : "Pilih PO Customer dulu…"}</h4>
           <p>{order ? "Pilih baris Delivery Note yang ditagih dengan Invoice ini." : "Invoice hanya menagih barang yang sudah dikirim dengan Delivery Note."}</p>
           {editing && order && pickNotes(true)}
         </div>
@@ -630,7 +630,7 @@ export function InvoiceForm({
         </span>
         <div className="ct">
           <h3>Uang Muka Dipakai</h3>
-          <p>Uang muka Customer Order ini yang sudah diterima, dipotong dari DPP invoice. Isi DPP yang dipakai dari tiap uang muka.</p>
+          <p>Uang muka PO Customer ini yang sudah diterima, dipotong dari DPP invoice. Isi DPP yang dipakai dari tiap uang muka.</p>
         </div>
         {editing && order && deds.length > 0 && pickAdvances()}
       </div>
@@ -650,10 +650,10 @@ export function InvoiceForm({
           <h4>{editing ? "Tidak ada uang muka dipotong" : "Tanpa uang muka"}</h4>
           <p>
             {!order
-              ? "Pilih Customer Order dulu…"
+              ? "Pilih PO Customer dulu…"
               : order.advances.length
-                ? `${order.advances.length} uang muka Customer Order ini masih terbuka.`
-                : "Customer Order ini tidak punya uang muka yang terbuka."}
+                ? `${order.advances.length} uang muka PO Customer ini masih terbuka.`
+                : "PO Customer ini tidak punya uang muka yang terbuka."}
           </p>
           {editing && order && order.advances.length > 0 && pickAdvances(true)}
         </div>

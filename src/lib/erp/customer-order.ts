@@ -25,10 +25,10 @@ import {
 } from "./customer-order-workflow";
 
 /**
- * The Customer Order module (Claude-ERP.md P49–P53): its tables are `sal_customer_order`
+ * The PO Customer module (Claude-ERP.md P49–P53): its tables are `sal_customer_order`
  * and `sal_customer_order_line`, and nothing else names them.
  *
- * A Customer Order posts nothing. It is a record of what the customer ordered,
+ * A PO Customer posts nothing. It is a record of what the customer ordered,
  * at what price, under which tax treatment (P78) — the basis the advance bill
  * and, later, the Invoice draw from, and the order the Sales Orders release to
  * PPIC in dated parts (P79). Everything the form shows as a figure comes
@@ -97,7 +97,7 @@ export type SoCustomerOption = {
   isPkp: boolean;
   taxIdType: string | null;
   taxId: string | null;
-  /** What keeps this customer off a Customer Order, in words. Empty when usable. */
+  /** What keeps this customer off a PO Customer, in words. Empty when usable. */
   problems: string[];
 };
 
@@ -263,7 +263,7 @@ export type CustomerOrderCheck =
   | { ok: false; errors: Record<string, string> };
 
 /**
- * Every rule a Customer Order must satisfy to be saved — and, run again against
+ * Every rule a PO Customer must satisfy to be saved — and, run again against
  * what was stored, to be submitted. The form narrows the same choices; this is
  * what enforces them.
  */
@@ -276,10 +276,10 @@ export async function checkCustomerOrder(
   // ---- dates
   const orderDate = String(header.order_date ?? "").trim();
   const poDate = String(header.po_date ?? "").trim();
-  if (!DAY.test(orderDate)) errors.order_date = "Tanggal CO wajib diisi.";
-  if (poDate && !DAY.test(poDate)) errors.po_date = "Tanggal PO tidak valid.";
+  if (!DAY.test(orderDate)) errors.order_date = "Tanggal PO Customer wajib diisi.";
+  if (poDate && !DAY.test(poDate)) errors.po_date = "Tanggal Referensi tidak valid.";
   else if (poDate && DAY.test(orderDate) && poDate > orderDate) {
-    errors.po_date = "Tidak boleh setelah tanggal CO.";
+    errors.po_date = "Tidak boleh setelah tanggal PO Customer.";
   }
 
   // ---- currency and rate (MC3, MC6)
@@ -455,7 +455,7 @@ export async function checkCustomerOrder(
 // ------------------------------------------------------------------ writes
 
 async function nextOrderNo(db: Db, date: Date, isTaxable: boolean): Promise<string> {
-  return nextDocumentNumber(taxSeriesPrefix("CO", isTaxable), date, async (series) => {
+  return nextDocumentNumber(taxSeriesPrefix("POC", isTaxable), date, async (series) => {
     const row = await db.salCustomerOrder.findFirst({
       where: { order_no: { startsWith: series } },
       orderBy: { id: "desc" },
@@ -528,9 +528,9 @@ export async function updateCustomerOrder(
   actorId: number
 ): Promise<CustomerOrderResult> {
   const current = await prisma.salCustomerOrder.findUnique({ where: { id }, select: { status: true, order_no: true, is_taxable: true } });
-  if (!current) return { ok: false, errors: { _form: "Customer Order tidak ditemukan." } };
+  if (!current) return { ok: false, errors: { _form: "PO Customer tidak ditemukan." } };
   if (!customerOrderIsEditable(current.status as CustomerOrderStatus)) {
-    return { ok: false, errors: { _form: "Hanya Customer Order berstatus Draft yang dapat diubah." } };
+    return { ok: false, errors: { _form: "Hanya PO Customer berstatus Draft yang dapat diubah." } };
   }
 
   const c = await checkCustomerOrder(header, lines);
@@ -630,13 +630,13 @@ export async function transitionCustomerOrder(
   guard?: (tx: Prisma.TransactionClient, id: number) => Promise<string | null>
 ): Promise<CustomerOrderTransitionResult> {
   const order = await prisma.salCustomerOrder.findUnique({ where: { id }, include: { lines: true } });
-  if (!order) return { ok: false, errors: { _form: "Customer Order tidak ditemukan." } };
+  if (!order) return { ok: false, errors: { _form: "PO Customer tidak ditemukan." } };
   const t = CUSTOMER_ORDER_TRANSITIONS[action];
   if (!customerOrderTransitionAllowed(action, order.status as CustomerOrderStatus)) {
-    return { ok: false, errors: { _form: `Customer Order berstatus ini tidak dapat di-${t.label.toLowerCase()}.` } };
+    return { ok: false, errors: { _form: `PO Customer berstatus ini tidak dapat di-${t.label.toLowerCase()}.` } };
   }
   const from = order.status;
-  const moved = "Customer Order berubah saat diproses. Muat ulang halaman.";
+  const moved = "PO Customer berubah saat diproses. Muat ulang halaman.";
 
   if (t.reason) {
     const why = String(reason ?? "").trim();
@@ -839,7 +839,7 @@ export async function customerOrderNumbersByIds(ids: number[]): Promise<Map<numb
 // ------------------------------------------------------ for the advance bill
 
 /**
- * A Customer Order as an advance bill reads it (P54): who it is for, where it is
+ * A PO Customer as an advance bill reads it (P54): who it is for, where it is
  * billed, and the basis the advance is drawn from — the order's DPP, total,
  * mode and, per Jenis PPh on its lines, the DPP that Jenis PPh covers. The
  * advance module takes this rather than reading `sal_customer_order` itself.
@@ -949,7 +949,7 @@ export async function advanceSourceOrders(
 // ------------------------------------------------------------- for the Invoice
 
 /**
- * A Customer Order as an Invoice Penjualan reads it (U16, U18, U20): whose it
+ * A PO Customer as an Invoice Penjualan reads it (U16, U18, U20): whose it
  * is, its Termin, its price mode, Kena PPN and PPN snapshot, and per line the
  * price and discount an Invoice bills at, with the line's Jenis PPh. The Invoice
  * module takes this rather than reading `sal_customer_order` itself; a
@@ -1093,10 +1093,10 @@ export async function lockCustomerOrder(tx: Prisma.TransactionClient, id: number
 // -------------------------------------------------------- for the Sales Order
 
 /**
- * A Customer Order as a Sales Order reads it (P79): whose it is, where it
+ * A PO Customer as a Sales Order reads it (P79): whose it is, where it
  * delivers by default, and its lines — the item, the unit and the quantity a
  * Sales Order may take a part of. The Sales Order module takes this rather
- * than reading `sal_customer_order` itself; a Customer Order's lines are
+ * than reading `sal_customer_order` itself; a PO Customer's lines are
  * frozen once it is submitted, so what a Sales Order names does not move.
  */
 export type SalesOrderSource = {
@@ -1110,7 +1110,7 @@ export type SalesOrderSource = {
   customerActive: boolean;
   /** Kena PPN — which number series the documents drawn from it take (P109). */
   isTaxable: boolean;
-  /** The Customer Order's own address — where a Sales Order delivers unless told otherwise. */
+  /** The PO Customer's own address — where a Sales Order delivers unless told otherwise. */
   addressId: number;
   poNo: string | null;
   lines: {

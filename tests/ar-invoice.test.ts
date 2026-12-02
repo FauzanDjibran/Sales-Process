@@ -46,7 +46,7 @@ import {
  * due date from the latest Tanggal Kirim. Posting: Dr Piutang (net) · Dr Uang
  * Muka (DPP used) / Cr Penjualan (full DPP) · Cr PPN Keluaran (on the net
  * DPP), the Invoice AR item, and *Dipakai Invoice* on each Uang Muka used.
- * And the Customer Order closes itself once fully delivered (U21).
+ * And the PO Customer closes itself once fully delivered (U21).
  *
  * The order: line A 10 PCS × 100.000 less a nominal 10.000 (PPh 1,5 %), line B
  * 4 PCS × 50.000; Exclude, Kena PPN 12 % × 11/12. An advance bill of Nominal
@@ -541,7 +541,7 @@ describe("Posting recognises Piutang, revenue and PPN once", () => {
 // ------------------------------------------------- the rest of the order
 
 describe("the order is finished when its delivery is; billing comes after (U21)", () => {
-  test("the note that sends the rest closes the Customer Order", async () => {
+  test("the note that sends the rest closes the PO Customer", async () => {
     const second = await postedNote([[order.doLines[0], 6]]);
     notes.second = second.id;
     notes.secondLines = second.lines;

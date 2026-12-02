@@ -22,16 +22,16 @@ import {
  * The Sales Return module (Claude-ERP.md P287, `Sales-Return-Plan.md` §4): its
  * tables are `sal_return` and `sal_return_line`, and nothing else names them.
  *
- * A Sales Return is goods of one Customer Order the customer sends back. Its
- * header names the Customer Order; each line takes a base quantity of one line
+ * A Sales Return is goods of one PO Customer the customer sends back. Its
+ * header names the PO Customer; each line takes a base quantity of one line
  * of that order's **posted** Delivery Notes. Quantity only, and it posts
  * nothing: the Receipt Note `sales_return` brings the goods in at the value
  * they left at, and a Credit Note Penjualan reverses what was billed.
  *
  * The Delivery Notes are read through `invoiceSourceLines` in their own module,
- * and the Customer Order is locked through `lockCustomerOrder`. The returns on a
+ * and the PO Customer is locked through `lockCustomerOrder`. The returns on a
  * Delivery Note line never add up to more than what left on it: checked at save
- * and at Ajukan with the Customer Order's row locked.
+ * and at Ajukan with the PO Customer's row locked.
  */
 
 type Db = Prisma.TransactionClient | typeof prisma;
@@ -70,7 +70,7 @@ const units = (n: number) => Math.round(n * QTY_SCALE);
 const fromUnits = (u: number) => u / QTY_SCALE;
 const qtyText = (n: number) => formatNumber(n, n % 1 ? 2 : 0);
 
-/** Customer Orders goods may come back on: approved ones, still running or closed. */
+/** PO Customer goods may come back on: approved ones, still running or closed. */
 const RETURNABLE_ORDER: CustomerOrderStatus[] = ["Open", "Closed"];
 
 // ------------------------------------------------------------- quantities
@@ -131,7 +131,7 @@ export type ReturnSource = {
 };
 
 /**
- * One Customer Order with its posted Delivery Note lines and what is left of
+ * One PO Customer with its posted Delivery Note lines and what is left of
  * each to return. `exceptId` is the return being edited or shown, whose own
  * lines never count against the room.
  */
@@ -163,7 +163,7 @@ async function sourceOf(db: Db, customerOrderId: number, exceptId: number | null
 export type ReturnOrderOption = { id: number; orderNo: string; customerName: string };
 
 export type SalesReturnOptions = {
-  /** Approved Customer Orders with a posted Delivery Note — the picker's list, headers only. */
+  /** Approved PO Customer with a posted Delivery Note — the picker's list, headers only. */
   orders: ReturnOrderOption[];
   /** The order chosen, in full. */
   source: ReturnSource | null;
@@ -214,14 +214,14 @@ type Checked = {
     customer_return_date: Date | null;
     note: string | null;
   };
-  /** The Customer Order's Kena PPN: the number series (P109). */
+  /** The PO Customer's Kena PPN: the number series (P109). */
   taxable: boolean;
   lines: CheckedLine[];
 };
 
 /**
  * Every rule a Sales Return must satisfy to be saved — and, run again inside
- * the transaction with the Customer Order locked, to be submitted.
+ * the transaction with the PO Customer locked, to be submitted.
  */
 export async function checkSalesReturn(
   db: Db,
@@ -233,20 +233,20 @@ export async function checkSalesReturn(
 
   const coId = Number(header.customer_order_id) || null;
   const source = coId ? await sourceOf(db, coId, selfId) : undefined;
-  if (!coId) errors.customer_order_id = "Pilih Customer Order.";
-  else if (!source) errors.customer_order_id = "Customer Order tidak ditemukan.";
-  else if (!RETURNABLE_ORDER.includes(source.status)) errors.customer_order_id = "Customer Order harus berstatus Open atau Ditutup.";
-  else if (!source.customerActive) errors.customer_order_id = "Customer pada Customer Order ini sudah nonaktif.";
-  else if (!source.lines.length) errors.customer_order_id = "Customer Order ini belum punya Delivery Note yang diposting.";
+  if (!coId) errors.customer_order_id = "Pilih PO Customer.";
+  else if (!source) errors.customer_order_id = "PO Customer tidak ditemukan.";
+  else if (!RETURNABLE_ORDER.includes(source.status)) errors.customer_order_id = "PO Customer harus berstatus Open atau Ditutup.";
+  else if (!source.customerActive) errors.customer_order_id = "Customer pada PO Customer ini sudah nonaktif.";
+  else if (!source.lines.length) errors.customer_order_id = "PO Customer ini belum punya Delivery Note yang diposting.";
 
   const returnDate = String(header.return_date ?? "").trim();
   if (!DAY.test(returnDate)) errors.return_date = "Tanggal retur wajib diisi.";
-  else if (source && returnDate < source.orderDate) errors.return_date = "Tidak boleh sebelum tanggal Customer Order.";
+  else if (source && returnDate < source.orderDate) errors.return_date = "Tidak boleh sebelum tanggal PO Customer.";
 
   const addressId = Number(header.address_id) || null;
   if (!addressId) errors.address_id = "Pilih alamat.";
   else if (source && !source.addresses.some((a) => a.id === addressId)) {
-    errors.address_id = "Alamat bukan milik customer Customer Order ini.";
+    errors.address_id = "Alamat bukan milik customer PO Customer ini.";
   }
 
   const reason = String(header.reason ?? "").trim();
@@ -278,7 +278,7 @@ export async function checkSalesReturn(
       continue;
     }
     if (!dn) {
-      if (source) errors[lineKey(i, "delivery_note_line_id")] = "Barang bukan bagian Delivery Note posted dari Customer Order ini.";
+      if (source) errors[lineKey(i, "delivery_note_line_id")] = "Barang bukan bagian Delivery Note posted dari PO Customer ini.";
       continue;
     }
     if (seen.has(lineId)) {
@@ -408,7 +408,7 @@ export async function updateSalesReturn(
   if (Number(header.customer_order_id) !== current.customer_order_id) {
     return {
       ok: false,
-      errors: { customer_order_id: "Customer Order tidak dapat diganti. Buat Sales Return baru untuk Customer Order lain." },
+      errors: { customer_order_id: "PO Customer tidak dapat diganti. Buat Sales Return baru untuk PO Customer lain." },
     };
   }
 
@@ -458,7 +458,7 @@ export type SalesReturnTransitionResult = { ok: true } | { ok: false; errors: Re
 
 /**
  * Runs one lifecycle step (P287). **Ajukan** checks the stored return again
- * with the Customer Order locked, because another return may have taken some
+ * with the PO Customer locked, because another return may have taken some
  * of the same Delivery Note line since this Draft was saved. Batalkan, Tolak
  * and Tutup ask for a reason, stored in `status_reason`. Every step is
  * conditional on the status just read, so two people acting at once cannot
@@ -470,7 +470,7 @@ export async function transitionSalesReturn(
   actorId: number,
   reason?: string,
   /**
-   * Run inside the step's transaction, with the Customer Order locked, before
+   * Run inside the step's transaction, with the PO Customer locked, before
    * the return moves; a message refuses the step. Tutup will be handed the
    * Receipt Note module's check by the caller (step 2).
    */
@@ -579,7 +579,7 @@ export async function getSalesReturn(id: number): Promise<SalesReturnView | null
 
 /**
  * An approved Sales Return as a returning Receipt Note reads it: its customer,
- * its Customer Order's Kena PPN (the note's number series, P109) and its lines
+ * its PO Customer's Kena PPN (the note's number series, P109) and its lines
  * with what posted receipts already brought back.
  */
 export type ReturnReceiptSource = {
@@ -644,7 +644,7 @@ export async function returnReceiptSources(filter: { ids?: number[]; openOnly?: 
   }));
 }
 
-/** The lock every document on this return's Customer Order takes. */
+/** The lock every document on this return's PO Customer takes. */
 export async function lockSalesReturn(tx: Prisma.TransactionClient, id: number): Promise<void> {
   const row = await tx.salReturn.findUnique({ where: { id }, select: { customer_order_id: true } });
   if (row) await lockCustomerOrder(tx, row.customer_order_id);

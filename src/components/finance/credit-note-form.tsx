@@ -192,7 +192,7 @@ export function CreditNoteForm({
                 nil("menunggu Invoice")
               )}
             </Field>
-            <Field label="Customer Order" span={3}>
+            <Field label="PO Customer" span={3}>
               {invoice ? (
                 ro(
                   <Link className="drl" href={`/sales/customer-order/${invoice.customerOrderId}`}>

@@ -1,6 +1,6 @@
 /**
  * The Purchase Order's lifecycle, written once and read by both sides (P124,
- * Purchasing-Concept.md B16) — the Customer Order's shape.
+ * Purchasing-Concept.md B16) — the PO Customer's shape.
  *
  *   Draft ──submit──> Submitted ──approve──> Open ──close──> Closed
  *     │                   │

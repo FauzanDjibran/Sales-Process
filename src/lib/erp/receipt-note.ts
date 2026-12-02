@@ -987,7 +987,7 @@ export async function checkReturnReceipt(
 }
 
 /**
- * Posting a return (P288), in one transaction under the Customer Order's lock:
+ * Posting a return (P288), in one transaction under the PO Customer's lock:
  * each lot comes back into the stock books under its own No. Stok at the value
  * it left at — its cumulative share of the Delivery Note tracking row's cost
  * after what posted returns brought back of it (P112, P114) — so HPP is

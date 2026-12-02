@@ -7,9 +7,9 @@ import { formatDate, formatNumber } from "@/lib/format";
 const qtyText = (n: number) => formatNumber(n, n % 1 ? 2 : 0);
 
 /**
- * How much of a Customer Order has been released to PPIC (P79): per line, what
+ * How much of a PO Customer has been released to PPIC (P79): per line, what
  * the Sales Orders hold and what is left, then the Sales Orders themselves by
- * delivery date, each a link. The quantities are the Customer Order's own
+ * delivery date, each a link. The quantities are the PO Customer's own
  * state — how far it is scheduled — not another document's figures.
  */
 export function CustomerOrderScheduleCard({
@@ -27,7 +27,7 @@ export function CustomerOrderScheduleCard({
         </span>
         <div className="ct">
           <h3>Jadwal Sales Order</h3>
-          <p>Bagian Customer Order yang sudah dilepas ke PPIC. Sales Order yang dibatalkan atau ditolak tidak dihitung.</p>
+          <p>Bagian PO Customer yang sudah dilepas ke PPIC. Sales Order yang dibatalkan atau ditolak tidak dihitung.</p>
         </div>
       </div>
       <div className="tw">
@@ -108,7 +108,7 @@ export function CustomerOrderScheduleCard({
         </div>
       ) : (
         <p className="fnote">
-          {open ? "Belum ada Sales Order dari Customer Order ini." : "Sales Order dibuat dari Customer Order berstatus Open."}
+          {open ? "Belum ada Sales Order dari PO Customer ini." : "Sales Order dibuat dari PO Customer berstatus Open."}
         </p>
       )}
     </div>

@@ -233,7 +233,7 @@ describe("the tax arithmetic in a currency's minor unit (MC5)", () => {
 });
 
 describe("sales in USD (stages 3–4)", () => {
-  test("the Customer Order keeps its rate and a base per line, summed into its header", async () => {
+  test("the PO Customer keeps its rate and a base per line, summed into its header", async () => {
     const co = await createCustomerOrder(
       { order_date: today, currency_id: f.usd, exchange_rate: 16_000, customer_id: f.customer, address_id: f.address, term_id: f.term, price_mode: "Exclude", is_taxable: true, po_no: "", po_date: "", salesperson: "", note: "" },
       [{ item_id: f.item, uom_id: f.pcs, qty: 10, price: 100, discount_type: null, discount_value: null, withholding_tax_id: f.wht, note: "" }],

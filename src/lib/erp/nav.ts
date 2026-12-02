@@ -76,7 +76,7 @@ export const MODULES: NavModule[] = [
           {
             key: "sal_customer_order",
             slug: "customer-order",
-            name: "Customer Order",
+            name: "PO Customer",
             icon: "clip",
             desc: "Pesanan barang dari customer: jumlah dan nilai komersialnya. Tidak memposting apa pun; menjadi dasar uang muka, invoice dan Sales Order.",
             permission: "CUSTOMER_ORDER_VIEW",
@@ -86,7 +86,7 @@ export const MODULES: NavModule[] = [
             slug: "order",
             name: "Sales Order",
             icon: "cal",
-            desc: "Bagian Customer Order yang dilepas ke PPIC dengan tanggal kirim. Hanya jumlah; tidak memposting apa pun.",
+            desc: "Bagian PO Customer yang dilepas ke PPIC dengan tanggal kirim. Hanya jumlah; tidak memposting apa pun.",
             permission: "SALES_ORDER_VIEW",
           },
           {
@@ -94,7 +94,7 @@ export const MODULES: NavModule[] = [
             slug: "delivery-order",
             name: "Delivery Order",
             icon: "truck",
-            desc: "Perintah kirim ke gudang: barang dari Sales Order Open satu Customer Order, ke satu alamat. Tidak memposting apa pun.",
+            desc: "Perintah kirim ke gudang: barang dari Sales Order Open satu PO Customer, ke satu alamat. Tidak memposting apa pun.",
             permission: "DELIVERY_ORDER_VIEW",
           },
           {
@@ -108,7 +108,7 @@ export const MODULES: NavModule[] = [
         ],
       },
       {
-        // The Perizinan flow (P137): its own route, not a Customer Order.
+        // The Perizinan flow (P137): its own route, not a PO Customer.
         key: "permit",
         name: "Perizinan",
         entities: [
@@ -492,7 +492,7 @@ export const MODULES: NavModule[] = [
             slug: "advance/sales",
             name: "Uang Muka Penjualan",
             icon: "wallet",
-            desc: "Tagihan uang muka ke customer atas Customer Order. Tidak memposting apa pun; pembayarannya dicatat di Penerimaan Kas & Bank.",
+            desc: "Tagihan uang muka ke customer atas PO Customer. Tidak memposting apa pun; pembayarannya dicatat di Penerimaan Kas & Bank.",
             permission: "SALES_ADVANCE_VIEW",
           },
           {
@@ -641,7 +641,7 @@ export const MODULES: NavModule[] = [
             slug: "report/customer-advance",
             name: "Uang Muka Customer",
             icon: "wallet",
-            desc: "Uang muka diterima yang belum dipakai invoice, per customer dan Customer Order.",
+            desc: "Uang muka diterima yang belum dipakai invoice, per customer dan PO Customer.",
             permission: "REPORT_CUSTOMER_ADVANCE_VIEW",
           },
           {
@@ -949,7 +949,7 @@ export const MODULES: NavModule[] = [
             slug: "exchange-rate",
             name: "Kurs",
             icon: "coin",
-            desc: "Kurs mata uang asing ke IDR per tanggal. Hanya usulan untuk Customer Order dan Purchase Order; dokumen menyimpan kursnya sendiri.",
+            desc: "Kurs mata uang asing ke IDR per tanggal. Hanya usulan untuk PO Customer dan Purchase Order; dokumen menyimpan kursnya sendiri.",
             permission: "EXCHANGE_RATE_VIEW",
           },
           {

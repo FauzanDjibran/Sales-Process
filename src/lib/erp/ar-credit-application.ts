@@ -27,7 +27,7 @@ import { postingAccounts } from "./system-settings";
  *
  * The only way customer credit lowers an Invoice. One customer, one currency;
  * each line applies part of a Credit Note's open Retur item to an open Invoice
- * Penjualan, whatever Customer Order either is of (SR14). A Draft holds its
+ * Penjualan, whatever PO Customer either is of (SR14). A Draft holds its
  * amounts against other applications and refunds. Posting moves both items and
  * writes no journal in rupiah: both sides are Piutang Usaha of one customer. In
  * a foreign currency both legs are booked at their own base, with selisih kurs.

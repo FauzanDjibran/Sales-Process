@@ -29,7 +29,7 @@ import {
  * is `fin_ar_advance`, and nothing else names it.
  *
  * A bill, not a transaction: it posts nothing at any step. It is drawn from one
- * Open Customer Order, whose customer, address, price mode and Kena PPN it
+ * Open PO Customer, whose customer, address, price mode and Kena PPN it
  * follows, and asks for one value typed as a percent of the order or a flat
  * value. The figures come from `sales-tax.ts`, which the form previews from.
  *
@@ -177,15 +177,15 @@ export async function checkSalesAdvance(
 
   const orderId = Number(input.order_id) || null;
   const [order] = orderId ? await advanceSourceOrders({ ids: [orderId] }, db) : [];
-  if (!orderId) errors.order_id = "Pilih Customer Order.";
-  else if (!order) errors.order_id = "Customer Order tidak ditemukan.";
-  else if (order.status !== "Open") errors.order_id = "Customer Order harus berstatus Open.";
-  else if (!order.customerActive) errors.order_id = "Customer pada Customer Order ini sudah nonaktif.";
+  if (!orderId) errors.order_id = "Pilih PO Customer.";
+  else if (!order) errors.order_id = "PO Customer tidak ditemukan.";
+  else if (order.status !== "Open") errors.order_id = "PO Customer harus berstatus Open.";
+  else if (!order.customerActive) errors.order_id = "Customer pada PO Customer ini sudah nonaktif.";
 
   const date = String(input.advance_date ?? "").trim();
   const due = String(input.due_date ?? "").trim();
   if (!DAY.test(date)) errors.advance_date = "Tanggal tagihan wajib diisi.";
-  else if (order && date < order.orderDate) errors.advance_date = "Tidak boleh sebelum tanggal Customer Order.";
+  else if (order && date < order.orderDate) errors.advance_date = "Tidak boleh sebelum tanggal PO Customer.";
   if (!DAY.test(due)) errors.due_date = "Jatuh tempo wajib diisi.";
   else if (DAY.test(date) && due < date) errors.due_date = "Tidak boleh sebelum tanggal tagihan.";
 
@@ -195,7 +195,7 @@ export async function checkSalesAdvance(
     const b = await db.mCashBank.findUnique({ where: { id: bankId }, include: { currency: true } });
     if (!b) errors.cash_bank_id = "Rekening tidak ditemukan.";
     else if (b.cash_bank_type !== "Bank") errors.cash_bank_id = "Pilih rekening bank, bukan kas.";
-    else if (order && b.currency.currency_label !== order.currency) errors.cash_bank_id = `Rekening harus dalam ${order.currency}, currency Customer Order.`;
+    else if (order && b.currency.currency_label !== order.currency) errors.cash_bank_id = `Rekening harus dalam ${order.currency}, currency PO Customer.`;
     else if (b.status !== "Active") errors.cash_bank_id = "Rekening tersebut sudah nonaktif.";
   }
 
@@ -330,7 +330,7 @@ export async function updateSalesAdvance(
     return { ok: false, errors: { _form: "Tagihan yang sudah diterbitkan atau dibatalkan tidak dapat diubah." } };
   }
   if (Number(input.order_id) !== current.customer_order_id) {
-    return { ok: false, errors: { order_id: "Customer Order tidak dapat diganti. Buat tagihan baru untuk Customer Order lain." } };
+    return { ok: false, errors: { order_id: "PO Customer tidak dapat diganti. Buat tagihan baru untuk PO Customer lain." } };
   }
 
   return refusable(async () => {
@@ -465,7 +465,7 @@ export async function listSalesAdvances(): Promise<SalesAdvanceListRow[]> {
     orderBy: [{ advance_date: "desc" }, { id: "desc" }],
     include: { customer: true, currency: true },
   });
-  // The Customer Order is another module's document (P107): its number is asked for.
+  // The PO Customer is another module's document (P107): its number is asked for.
   const orderNos = await customerOrderNumbersByIds([...new Set(rows.map((r) => r.customer_order_id))]);
   const paidOf = await arPaidByDocument(prisma, "fin_ar_advance", rows.map((r) => r.id));
   return rows.map((r) => ({
@@ -594,6 +594,30 @@ export type SettlementAdvance = {
   /** What posted payments settled of it before — a payment's `before`, read from its item (P214). */
   paid: number;
 };
+
+/** Where a PO Customer's advance bills stand — information only, it decides nothing (P360). */
+export type AdvanceStanding = "none" | "unpaid" | "paid";
+
+/**
+ * Per PO Customer: no issued advance bill → `none`; else its bills' items paid
+ * in full → `paid`, otherwise `unpaid`. A bill no payment reached has no item
+ * yet (P133), so it reads as paid nothing.
+ */
+export async function advanceStandingByOrders(orderIds: number[], db: Db = prisma): Promise<Record<number, AdvanceStanding>> {
+  const bills = await db.finArAdvance.findMany({
+    where: { status: "Issued", customer_order_id: { in: orderIds } },
+    select: { id: true, customer_order_id: true, total_amount: true },
+  });
+  const paidOf = await arPaidByDocument(db, "fin_ar_advance", bills.map((b) => b.id));
+  const out: Record<number, AdvanceStanding> = {};
+  for (const id of orderIds) out[id] = "none";
+  for (const b of bills) {
+    const settled = (paidOf.get(b.id) ?? 0) >= b.total_amount.toNumber();
+    if (!settled) out[b.customer_order_id] = "unpaid";
+    else if (out[b.customer_order_id] === "none") out[b.customer_order_id] = "paid";
+  }
+  return out;
+}
 
 /** Issued bills not yet paid in full, ids only — so a payment can offer them before reading any in full. */
 export async function unpaidAdvanceIds(db: Db = prisma): Promise<number[]> {

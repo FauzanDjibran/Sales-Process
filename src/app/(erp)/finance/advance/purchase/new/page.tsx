@@ -5,7 +5,7 @@ import { purchaseAdvanceAbilities } from "@/lib/erp/ap-advance-workflow";
 
 export const dynamic = "force-dynamic";
 
-/** A new advance bill, drawn from a confirmed Customer Order (P126). */
+/** A new advance bill, drawn from a confirmed PO Customer (P126). */
 export default async function Page() {
   const actor = await requirePermission("PURCHASE_ADVANCE_CREATE", "/finance/advance/purchase/new");
   return (

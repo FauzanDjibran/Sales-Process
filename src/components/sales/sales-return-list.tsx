@@ -26,17 +26,17 @@ export function SalesReturnList({ rows, can }: { rows: SalesReturnListRow[]; can
       base="/sales/return"
       newLabel="Buat Sales Return"
       canCreate={can.create}
-      searchHint="Cari nomor retur, CO atau customer…"
+      searchHint="Cari nomor retur, PO Customer atau customer…"
       statuses={STATUSES}
       statusText={SALES_RETURN_STATUS_TEXT}
       statusBadge={SALES_RETURN_STATUS_BADGE}
       partnerLabel="Customer"
-      sourceLabel="Customer Order"
+      sourceLabel="PO Customer"
       columns={[
         { key: "reason", label: "Alasan", width: 150 },
         { key: "lines", label: "Baris", width: 54, num: true },
       ]}
-      empty="Sales Return dibuat dari Customer Order yang barangnya sudah dikirim."
+      empty="Sales Return dibuat dari PO Customer yang barangnya sudah dikirim."
       rows={rows.map((o) => ({
         id: o.id,
         no: o.returnNo,

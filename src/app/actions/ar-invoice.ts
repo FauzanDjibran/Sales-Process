@@ -41,7 +41,7 @@ async function authorize(code: string): Promise<Guard> {
 function revalidate(id?: number) {
   revalidatePath("/finance/invoice/sales");
   if (id) revalidatePath(`/finance/invoice/sales/${id}`);
-  // The Delivery Note shows what is billed, the Customer Order its Invoices,
+  // The Delivery Note shows what is billed, the PO Customer its Invoices,
   // and posting moves the AR reports.
   revalidatePath("/inventory/delivery-note", "layout");
   revalidatePath("/sales/customer-order", "layout");

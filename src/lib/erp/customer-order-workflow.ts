@@ -1,5 +1,5 @@
 /**
- * The Customer Order's lifecycle, written once and read by both sides (P63).
+ * The PO Customer's lifecycle, written once and read by both sides (P63).
  *
  *   Draft ──submit──> Submitted ──approve──> Open ──close──> Closed
  *     │                   │
@@ -9,7 +9,7 @@
  * back: it is approved or rejected, and a rejected one is copied with Salin.
  * Closing is by hand for now, even with quantity still to deliver, and is
  * refused while a Sales Order drawn from the order is still running (P79); the
- * delivery documents may close it once they exist (C28). A Customer Order
+ * delivery documents may close it once they exist (C28). A PO Customer
  * posts nothing at any step.
  *
  * Every transition names the status it may start from, the status it produces
@@ -53,13 +53,13 @@ export const CUSTOMER_ORDER_TRANSITIONS: Record<CustomerOrderAction, CustomerOrd
     to: "Submitted",
     icon: "send",
     tone: "primary",
-    title: "Ajukan Customer Order",
+    title: "Ajukan PO Customer",
     body:
       "Pesanan dikunci dan menunggu persetujuan: customer, alamat, Kena PPN, " +
       "mode harga dan seluruh baris tidak dapat diubah lagi, dan tidak dapat " +
       "ditarik kembali. Tidak ada journal atau dokumen pajak yang dibuat.",
     confirmLabel: "Ya, Ajukan",
-    done: "Customer Order diajukan",
+    done: "PO Customer diajukan",
   },
   approve: {
     label: "Setujui",
@@ -68,12 +68,12 @@ export const CUSTOMER_ORDER_TRANSITIONS: Record<CustomerOrderAction, CustomerOrd
     to: "Open",
     icon: "check",
     tone: "primary",
-    title: "Setujui Customer Order",
+    title: "Setujui PO Customer",
     body:
       "Pesanan menjadi Open: siap ditagihkan uang muka dan dijadwalkan " +
       "pengirimannya dengan Sales Order. Tidak ada journal atau dokumen pajak yang dibuat.",
     confirmLabel: "Ya, Setujui",
-    done: "Customer Order disetujui",
+    done: "PO Customer disetujui",
   },
   reject: {
     label: "Tolak",
@@ -82,13 +82,13 @@ export const CUSTOMER_ORDER_TRANSITIONS: Record<CustomerOrderAction, CustomerOrd
     to: "Rejected",
     icon: "block",
     tone: "danger",
-    title: "Tolak Customer Order",
+    title: "Tolak PO Customer",
     body:
       "Pesanan ditandai Ditolak dan tidak dapat dipakai lagi. Status ini " +
       "final; untuk mengajukan ulang, Salin pesanan ini menjadi Draft baru.",
     confirmLabel: "Ya, Tolak",
     reason: "Mengapa pesanan ini ditolak…",
-    done: "Customer Order ditolak",
+    done: "PO Customer ditolak",
   },
   cancel: {
     label: "Batalkan",
@@ -97,13 +97,13 @@ export const CUSTOMER_ORDER_TRANSITIONS: Record<CustomerOrderAction, CustomerOrd
     to: "Cancelled",
     icon: "block",
     tone: "danger",
-    title: "Batalkan Customer Order",
+    title: "Batalkan PO Customer",
     body:
       "Draft ditandai Dibatalkan dan tidak dapat dipakai lagi. Status ini " +
       "final. Nomornya tetap tersimpan sebagai jejak.",
     confirmLabel: "Ya, Batalkan",
     reason: "Mengapa pesanan ini dibatalkan…",
-    done: "Customer Order dibatalkan",
+    done: "PO Customer dibatalkan",
   },
   close: {
     label: "Tutup",
@@ -112,7 +112,7 @@ export const CUSTOMER_ORDER_TRANSITIONS: Record<CustomerOrderAction, CustomerOrd
     to: "Closed",
     icon: "lock",
     tone: "neutral",
-    title: "Tutup Customer Order",
+    title: "Tutup PO Customer",
     body:
       "Pesanan ditutup walaupun belum seluruhnya dikirim: tidak ada Sales " +
       "Order atau tagihan uang muka baru yang dapat dibuat darinya. Tagihan " +
@@ -120,7 +120,7 @@ export const CUSTOMER_ORDER_TRANSITIONS: Record<CustomerOrderAction, CustomerOrd
       "Order yang berjalan. Status ini final.",
     confirmLabel: "Ya, Tutup",
     reason: "Mengapa pesanan ini ditutup…",
-    done: "Customer Order ditutup",
+    done: "PO Customer ditutup",
   },
 };
 
@@ -136,7 +136,7 @@ export function customerOrderIsEditable(status: CustomerOrderStatus): boolean {
   return status === "Draft";
 }
 
-/** What the signed-in user may do with Customer Orders — presentation only. */
+/** What the signed-in user may do with PO Customer — presentation only. */
 export type CustomerOrderAbilities = {
   create: boolean;
   edit: boolean;

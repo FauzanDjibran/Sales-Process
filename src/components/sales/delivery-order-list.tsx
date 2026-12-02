@@ -26,18 +26,18 @@ export function DeliveryOrderList({ orders, can }: { orders: DeliveryOrderListRo
       base="/sales/delivery-order"
       newLabel="Buat Delivery Order"
       canCreate={can.create}
-      searchHint="Cari nomor DO, CO, customer atau gudang…"
+      searchHint="Cari nomor DO, PO Customer, customer atau gudang…"
       statuses={STATUSES}
       statusText={DELIVERY_ORDER_STATUS_TEXT}
       statusBadge={DELIVERY_ORDER_STATUS_BADGE}
       partnerLabel="Customer"
-      sourceLabel="Customer Order"
+      sourceLabel="PO Customer"
       columns={[
         { key: "delivery", label: "Tgl Kirim", width: 90 },
         { key: "warehouse", label: "Gudang", width: 90 },
         { key: "lines", label: "Baris", width: 54, num: true },
       ]}
-      empty="Delivery Order dibuat dari Customer Order yang Sales Order-nya Open."
+      empty="Delivery Order dibuat dari PO Customer yang Sales Order-nya Open."
       rows={orders.map((o) => ({
         id: o.id,
         no: o.doNo,

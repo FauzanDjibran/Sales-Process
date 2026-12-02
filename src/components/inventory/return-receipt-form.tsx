@@ -210,7 +210,7 @@ export function ReturnReceiptForm({
                 nil()
               )}
             </Field>
-            <Field label="Customer Order" span={3}>
+            <Field label="PO Customer" span={3}>
               {source ? ro(<span className="mono">{source.customerOrderNo}</span>) : nil("menunggu Sales Return")}
             </Field>
             <Field label="Customer" span={3}>

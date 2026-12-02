@@ -28,16 +28,16 @@ import {
  * them.
  *
  * A Delivery Order is the instruction to one warehouse to send goods of one
- * Customer Order to one address on one date. Its header names the Customer
+ * PO Customer to one address on one date. Its header names the Customer
  * Order; each line takes a quantity of one line of that order's **Open** Sales
  * Orders, so one Delivery Order may ship from several Sales Orders. Quantity
  * only, and it posts nothing: the Delivery Note, which the goods actually
  * leave on, comes next (C28).
  *
  * The Sales Orders are read through `deliveryOrderSources`, in their own
- * module, and the Customer Order is locked through `lockCustomerOrder`. The
+ * module, and the PO Customer is locked through `lockCustomerOrder`. The
  * Delivery Orders on a Sales Order line never add up to more than the line:
- * checked at save and at Terbitkan with the Customer Order's row locked, so two
+ * checked at save and at Terbitkan with the PO Customer's row locked, so two
  * Delivery Orders cannot both take the last of it.
  */
 
@@ -135,15 +135,15 @@ async function sourceOptions(
 }
 
 /**
- * What the form offers: every Open Customer Order with an Open Sales Order, and
+ * What the form offers: every Open PO Customer with an Open Sales Order, and
  * the active warehouses. `current` is the Delivery Order being edited or shown —
- * its own Customer Order, the lines it names and its warehouse are always
+ * its own PO Customer, the lines it names and its warehouse are always
  * included, and its own lines never count against the room.
  */
 export async function deliveryOrderOptions(
   current: { id: number; customerOrderId: number; lineIds: number[]; warehouseId: number | null } | null = null
 ): Promise<DeliveryOrderOptions> {
-  // A saved Delivery Order's Customer Order is locked: its page needs only that one.
+  // A saved Delivery Order's PO Customer is locked: its page needs only that one.
   const orders = current
     ? await sourceOptions(prisma, { ids: [current.customerOrderId], withLineIds: current.lineIds }, current.id)
     : await sourceOptions(prisma, { openOnly: true }, null);
@@ -176,14 +176,14 @@ type Checked = {
     address_id: number;
     note: string | null;
   };
-  /** The Customer Order's Kena PPN: the number series (P109). */
+  /** The PO Customer's Kena PPN: the number series (P109). */
   taxable: boolean;
   lines: CheckedLine[];
 };
 
 /**
  * Every rule a Delivery Order must satisfy to be saved — and, run again inside
- * the transaction with the Customer Order locked, to be issued.
+ * the transaction with the PO Customer locked, to be issued.
  */
 export async function checkDeliveryOrder(
   db: Db,
@@ -195,18 +195,18 @@ export async function checkDeliveryOrder(
 
   const coId = Number(header.customer_order_id) || null;
   const source = coId ? (await sourceOptions(db, { ids: [coId] }, selfId))[0] : undefined;
-  if (!coId) errors.customer_order_id = "Pilih Customer Order.";
-  else if (!source) errors.customer_order_id = "Customer Order tidak ditemukan.";
-  else if (source.status !== "Open") errors.customer_order_id = "Customer Order harus berstatus Open.";
-  else if (!source.customerActive) errors.customer_order_id = "Customer pada Customer Order ini sudah nonaktif.";
+  if (!coId) errors.customer_order_id = "Pilih PO Customer.";
+  else if (!source) errors.customer_order_id = "PO Customer tidak ditemukan.";
+  else if (source.status !== "Open") errors.customer_order_id = "PO Customer harus berstatus Open.";
+  else if (!source.customerActive) errors.customer_order_id = "Customer pada PO Customer ini sudah nonaktif.";
   else if (!source.salesOrders.some((o) => o.status === "Open")) {
-    errors.customer_order_id = "Customer Order ini belum punya Sales Order berstatus Open.";
+    errors.customer_order_id = "PO Customer ini belum punya Sales Order berstatus Open.";
   }
 
   const doDate = String(header.do_date ?? "").trim();
   const deliveryDate = String(header.delivery_date ?? "").trim();
   if (!DAY.test(doDate)) errors.do_date = "Tanggal DO wajib diisi.";
-  else if (source && doDate < source.orderDate) errors.do_date = "Tidak boleh sebelum tanggal Customer Order.";
+  else if (source && doDate < source.orderDate) errors.do_date = "Tidak boleh sebelum tanggal PO Customer.";
   if (!DAY.test(deliveryDate)) errors.delivery_date = "Tanggal kirim wajib diisi.";
   else if (DAY.test(doDate) && deliveryDate < doDate) errors.delivery_date = "Tidak boleh sebelum tanggal DO.";
 
@@ -222,7 +222,7 @@ export async function checkDeliveryOrder(
   const addressId = Number(header.address_id) || null;
   if (!addressId) errors.address_id = "Pilih alamat kirim.";
   else if (source && !source.addresses.some((a) => a.id === addressId)) {
-    errors.address_id = "Alamat bukan milik customer Customer Order ini.";
+    errors.address_id = "Alamat bukan milik customer PO Customer ini.";
   }
 
   const raw = Array.isArray(lines) ? lines : [];
@@ -238,7 +238,7 @@ export async function checkDeliveryOrder(
       continue;
     }
     if (!so) {
-      if (source) errors[lineKey(i, "sales_order_line_id")] = "Barang bukan bagian Sales Order dari Customer Order ini.";
+      if (source) errors[lineKey(i, "sales_order_line_id")] = "Barang bukan bagian Sales Order dari PO Customer ini.";
       continue;
     }
     if (so.salesOrderStatus !== "Open") {
@@ -365,7 +365,7 @@ export async function updateDeliveryOrder(
   if (Number(header.customer_order_id) !== current.customer_order_id) {
     return {
       ok: false,
-      errors: { customer_order_id: "Customer Order tidak dapat diganti. Buat Delivery Order baru untuk Customer Order lain." },
+      errors: { customer_order_id: "PO Customer tidak dapat diganti. Buat Delivery Order baru untuk PO Customer lain." },
     };
   }
 
@@ -414,8 +414,8 @@ export type DeliveryOrderTransitionResult = { ok: true } | { ok: false; errors: 
 /**
  * Runs one lifecycle step (P93).
  *
- * **Terbitkan** checks the stored order again with the Customer Order locked —
- * the Customer Order and every Sales Order still Open, the warehouse still
+ * **Terbitkan** checks the stored order again with the PO Customer locked —
+ * the PO Customer and every Sales Order still Open, the warehouse still
  * active, and the quantities still within what is left — because another
  * Delivery Order may have taken some since this Draft was saved. Batalkan and
  * Tutup ask for a reason, stored in `status_reason`. Every step is conditional
@@ -427,7 +427,7 @@ export async function transitionDeliveryOrder(
   actorId: number,
   reason?: string,
   /**
-   * Run inside the step's transaction, with the Customer Order's row locked,
+   * Run inside the step's transaction, with the PO Customer's row locked,
    * before the order moves; a message refuses the step. Tutup is handed the
    * Delivery Note module's check by the caller, so this module never reads its
    * tables.
@@ -515,7 +515,7 @@ export async function listDeliveryOrders(): Promise<DeliveryOrderListRow[]> {
     orderBy: [{ do_date: "desc" }, { id: "desc" }],
     include: { customer: true, warehouse: true, _count: { select: { lines: true } } },
   });
-  // Numbers only: a list shows which Customer Order, not the order itself.
+  // Numbers only: a list shows which PO Customer, not the order itself.
   const orderNos = await customerOrderNumbersByIds([...new Set(rows.map((r) => r.customer_order_id))]);
   return rows.map((r) => ({
     id: r.id,
@@ -562,7 +562,7 @@ export async function deliveryOrderNumbersByIds(ids: number[]): Promise<Map<numb
 }
 
 /**
- * The Customer Order of each Delivery Order named. A Delivery Note names only
+ * The PO Customer of each Delivery Order named. A Delivery Note names only
  * its Delivery Order (P106); whoever needs the order behind it asks here.
  */
 export async function customerOrderIdsOfDeliveryOrders(ids: number[], db: Db = prisma): Promise<Map<number, number>> {
@@ -571,7 +571,7 @@ export async function customerOrderIdsOfDeliveryOrders(ids: number[], db: Db = p
   return new Map(rows.map((r) => [r.id, r.customer_order_id]));
 }
 
-/** Every Delivery Order of the Customer Orders named, any status. */
+/** Every Delivery Order of the PO Customer named, any status. */
 export async function deliveryOrderIdsOfCustomerOrders(customerOrderIds: number[], db: Db = prisma): Promise<number[]> {
   if (!customerOrderIds.length) return [];
   const rows = await db.salDeliveryOrder.findMany({ where: { customer_order_id: { in: customerOrderIds } }, select: { id: true } });
@@ -579,8 +579,8 @@ export async function deliveryOrderIdsOfCustomerOrders(customerOrderIds: number[
 }
 
 /**
- * Takes the lock every document on this Delivery Order's Customer Order takes,
- * for a Delivery Note's save and posting. A Delivery Order's Customer Order
+ * Takes the lock every document on this Delivery Order's PO Customer takes,
+ * for a Delivery Note's save and posting. A Delivery Order's PO Customer
  * never changes, so reading it before the lock is safe.
  */
 export async function lockDeliveryOrderScope(tx: Prisma.TransactionClient, deliveryOrderId: number): Promise<void> {
@@ -623,7 +623,7 @@ export async function salesOrderDeliveries(salesOrderId: number, customerOrderId
 
 /**
  * An issued Delivery Order as a Delivery Note reads it (C28): its header —
- * Customer Order, customer, warehouse, address — and its lines with the item,
+ * PO Customer, customer, warehouse, address — and its lines with the item,
  * the unit and its factor, the quantity ordered and what has been delivered.
  * An issued order's lines are frozen, so what a note names does not move.
  */
@@ -651,7 +651,7 @@ export type DeliveryNoteSource = {
   status: DeliveryOrderStatus;
   customerOrderId: number;
   customerOrderNo: string;
-  /** The Customer Order's Kena PPN: the Delivery Note's number series (P109). */
+  /** The PO Customer's Kena PPN: the Delivery Note's number series (P109). */
   isTaxable: boolean;
   poNo: string | null;
   customerId: number;
@@ -734,7 +734,7 @@ export async function deliveryNoteSources(
  * (U14): the Delivery Order closes itself once every line is delivered, and
  * the same quantities are recorded on the Sales Order lines, which close their
  * orders when complete. Called inside the note's posting transaction, under the
- * Customer Order's lock. Returns the numbers of the orders it closed.
+ * PO Customer's lock. Returns the numbers of the orders it closed.
  */
 export async function recordDeliveryOrderDelivery(
   tx: Prisma.TransactionClient,

@@ -54,7 +54,7 @@ export const AR_SIGN: Record<ArItemType, 1 | -1> = { Invoice: 1, Advance: -1, Re
 const asDate = (d: string) => new Date(`${d}T00:00:00Z`);
 const isoDay = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : "");
 
-/** An item's scope as its readers see it; `orderId` only for a Customer Order. */
+/** An item's scope as its readers see it; `orderId` only for a PO Customer. */
 function scopeOf(i: { scope_doc_id: number | null; scope_doc_type: { doc_table: string } | null }) {
   const scopeTable = i.scope_doc_type?.doc_table ?? null;
   const scopeId = i.scope_doc_id;
@@ -76,7 +76,7 @@ export type NewArItem = {
   /** The posting that creates it — named by the Create entry only. */
   createdBy: { docTypeId: number; docId: number; no: string };
   /**
-   * The agreement it is settled within — a Customer Order or a Pengajuan
+   * The agreement it is settled within — a PO Customer or a Pengajuan
    * Perizinan (P73, P78, P137) — by its document type and id.
    */
   scope?: { docTypeId: number; docId: number } | null;

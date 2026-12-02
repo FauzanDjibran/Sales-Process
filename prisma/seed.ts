@@ -114,13 +114,13 @@ const DOC_TYPES: [label: string, table: string][] = [
   // An Invoice and a Pembayaran name the order they come from through the weak
   // (doc_type_id, doc_id) pair (§3.1). Called "Sales Order" until P78, when
   // the migration renamed this row in place.
-  ["Customer Order", "sal_customer_order"],
+  ["PO Customer", "sal_customer_order"],
   // Pembayaran will name the advance bill it settles the same way.
   ["Uang Muka Penjualan", "fin_ar_advance"],
   // A posted Penerimaan / Pengeluaran names itself on its journal and its
   // Cash Bank Book entry.
   ["Transaksi Kas & Bank", "fin_cash_bank_tx"],
-  // The Customer Order's child that releases quantity to PPIC (P79); the
+  // The PO Customer's child that releases quantity to PPIC (P79); the
   // Delivery Order will name it line by line (C28).
   ["Sales Order", "sal_order"],
   // The warehouse instruction drawn from Open Sales Orders (P93); the Delivery

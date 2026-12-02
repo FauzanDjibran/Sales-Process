@@ -6,7 +6,7 @@ import type { PermissionCode } from "./permissions";
  * The Pengajuan Perizinan's lifecycle (P137, Perizinan-Concept.md Z6–Z7):
  * Draft → Ajukan → Diajukan → Setujui → Disetujui → Realisasikan →
  * Terealisasi → (its Invoice Perizinan posted) → Selesai. The approval is the
- * Customer Order's (QZ6). Client-safe: the form and the header buttons read it.
+ * PO Customer's (QZ6). Client-safe: the form and the header buttons read it.
  */
 
 export type PermitRequestStatus = "Draft" | "Submitted" | "Open" | "Realized" | "Done" | "Cancelled" | "Rejected";

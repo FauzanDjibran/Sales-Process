@@ -309,7 +309,7 @@ export function computeSalesTotals(input: {
 // ================================================================ advance
 
 /**
- * The advance bill's arithmetic (P55): one value drawn from a Customer Order,
+ * The advance bill's arithmetic (P55): one value drawn from a PO Customer,
  * typed in the order's price mode — as a percent of the order's value or as a
  * flat value — and the DPP, DPP Nilai Lain and PPN that follow from it by the
  * same chain as a line. The AP advance will draw on the same function (P58).
@@ -373,7 +373,7 @@ export function advanceAmountProblem(type: AdvanceAmountType, typed: number, val
   if (type === "Percent" && v > 100) return "Persentase tidak boleh lebih dari 100%.";
   const amount = advanceAmountOf(type, v, value, scale);
   if (!(amount > 0)) return "Nilai uang muka terlalu kecil.";
-  if (Math.round(amount * scale) > Math.round(left * scale)) return "Melebihi sisa nilai Customer Order yang dapat ditagih.";
+  if (Math.round(amount * scale) > Math.round(left * scale)) return "Melebihi sisa nilai PO Customer yang dapat ditagih.";
   return null;
 }
 
@@ -517,7 +517,7 @@ export function settledProblem(settled: number, open: number, scale = 1): string
 /**
  * The Invoice Penjualan's arithmetic (`Sales-Process-Concept.md` §9).
  *
- * An Invoice line bills one Delivery Note line: a quantity of one Customer Order
+ * An Invoice line bills one Delivery Note line: a quantity of one PO Customer
  * line at that line's unrounded unit price and its discount. **Gross and
  * discount are split cumulatively** (P112, `tax_concept.md` §7.5): a line takes
  * the order line's figure for everything billed up to and including it, rounded
@@ -539,7 +539,7 @@ export function settledProblem(settled: number, open: number, scale = 1): string
 export type InvoiceLineInput = {
   /** What this Invoice bills, in the order line's unit. */
   qty: number;
-  /** The Customer Order line: its quantity, gross and discount as stored. */
+  /** The PO Customer line: its quantity, gross and discount as stored. */
   orderQty: number;
   orderGross: number;
   orderDiscount: number;

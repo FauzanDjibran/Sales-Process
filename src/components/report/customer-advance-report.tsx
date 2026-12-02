@@ -26,7 +26,7 @@ export function CustomerAdvanceReport({
   rows: ArItemRow[];
   gl: AdvanceReconciliation;
   /**
-   * The agreement's number by `table:id` — a Customer Order or a Pengajuan
+   * The agreement's number by `table:id` — a PO Customer or a Pengajuan
    * Perizinan (P137) — composed by the page (each is another module's).
    */
   orderNos: Record<string, string>;
@@ -79,7 +79,7 @@ export function CustomerAdvanceReport({
                     <th style={{ width: 150 }}>AR Item</th>
                     <th style={{ width: 150 }}>Tagihan</th>
                     <th style={{ width: 150 }}>Penerimaan</th>
-                    <th>Customer Order / Pengajuan</th>
+                    <th>PO Customer / Pengajuan</th>
                     <th className="num" style={{ width: 130 }}>Diterima (DPP)</th>
                     <th className="num" style={{ width: 130 }}>Terpakai</th>
                     <th className="num" style={{ width: 130 }}>Sisa</th>

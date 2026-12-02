@@ -505,7 +505,7 @@ export const ENTITIES: Entity[] = [
         help: "Instansi Pemerintah: faktur kode 02, PPN disetor sendiri oleh pembeli",
       },
 
-      // ---- tab Penjualan: what a new Customer Order starts from (P51).
+      // ---- tab Penjualan: what a new PO Customer starts from (P51).
       {
         name: "default_term_id",
         label: "Termin Pembayaran Default",
@@ -513,7 +513,7 @@ export const ENTITIES: Entity[] = [
         ref: "ref_payment_term",
         tab: "sales",
         visibleWhen: "partnerIsCustomer",
-        help: "diisikan ke Customer Order baru, tetap dapat diubah",
+        help: "diisikan ke PO Customer baru, tetap dapat diubah",
       },
       {
         name: "default_price_mode",
@@ -532,7 +532,7 @@ export const ENTITIES: Entity[] = [
         ref: "ref_currency",
         tab: "sales",
         visibleWhen: "partnerIsCustomer",
-        help: "kosong = IDR; diisikan ke Customer Order baru",
+        help: "kosong = IDR; diisikan ke PO Customer baru",
       },
 
       // ---- tab Pembelian: what a new Purchase Order starts from (B2, P122).
@@ -591,7 +591,7 @@ export const ENTITIES: Entity[] = [
         key: "sales",
         label: "Penjualan",
         icon: "tags",
-        desc: "Nilai awal Customer Order baru untuk customer ini. Semuanya dapat diubah pada Customer Order.",
+        desc: "Nilai awal PO Customer baru untuk customer ini. Semuanya dapat diubah pada PO Customer.",
         kind: "fields",
       },
       {
@@ -885,8 +885,8 @@ export const ENTITIES: Entity[] = [
     module: "master",
     name: "Kurs",
     icon: "coin",
-    desc: "Kurs mata uang asing ke IDR per tanggal. Hanya usulan untuk Customer Order dan Purchase Order; dokumen menyimpan kursnya sendiri.",
-    emptyHint: "Tanpa kurs di sini, kurs Customer Order dan Purchase Order valas diketik sendiri.",
+    desc: "Kurs mata uang asing ke IDR per tanggal. Hanya usulan untuk PO Customer dan Purchase Order; dokumen menyimpan kursnya sendiri.",
+    emptyHint: "Tanpa kurs di sini, kurs PO Customer dan Purchase Order valas diketik sendiri.",
     codeField: "rate_code",
     codePrefix: "kurs",
     titleRefs: ["currency_id"],

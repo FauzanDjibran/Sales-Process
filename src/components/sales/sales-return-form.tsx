@@ -33,7 +33,7 @@ import { SALES_RETURN_TRANSITIONS, availableSalesReturnActions } from "@/lib/erp
  * A Sales Return in all three modes: `new`, `edit` (Draft only) and `view`
  * (P287, `Sales-Return-Plan.md` §4).
  *
- * It starts from an approved Customer Order with a posted Delivery Note,
+ * It starts from an approved PO Customer with a posted Delivery Note,
  * chosen once and locked — choosing it reloads the page on `?co=`, so only that
  * order's deliveries are read. Its lines are lines of those Delivery Notes,
  * picked in a dialog, each a base quantity never more than what left less what
@@ -166,10 +166,10 @@ export function SalesReturnForm({
   const headerCard = (
     <div className="card">
       <FormBody>
-        <FormSection title="Customer Order">
+        <FormSection title="PO Customer">
           <FormRow>
             <Field
-              label="Customer Order"
+              label="PO Customer"
               span={4}
               required={mode === "new"}
               locked={mode === "edit"}
@@ -180,8 +180,8 @@ export function SalesReturnForm({
                 <Combobox
                   value={header.customer_order_id}
                   options={options.orders.map((o) => ({ id: o.id, label: o.orderNo, name: o.customerName, active: true }))}
-                  placeholder="Pilih Customer Order…"
-                  emptyText="Belum ada Customer Order dengan Delivery Note yang diposting."
+                  placeholder="Pilih PO Customer…"
+                  emptyText="Belum ada PO Customer dengan Delivery Note yang diposting."
                   invalid={Boolean(errors.customer_order_id)}
                   onChange={(id) => router.replace(id ? `/sales/return/new?co=${id}` : "/sales/return/new")}
                 />
@@ -204,10 +204,10 @@ export function SalesReturnForm({
                   </>
                 )
               ) : (
-                nil("menunggu Customer Order")
+                nil("menunggu PO Customer")
               )}
             </Field>
-            <Field label="No. PO Customer" span={3}>
+            <Field label="No. Referensi Customer" span={3}>
               {source?.poNo ? ro(<span className="mono">{source.poNo}</span>) : nil()}
             </Field>
           </FormRow>
@@ -259,7 +259,7 @@ export function SalesReturnForm({
               label="Alamat Pengambilan"
               span={12}
               required={editing}
-              help={editing ? "mulai dari alamat Customer Order" : undefined}
+              help={editing ? "mulai dari alamat PO Customer" : undefined}
               error={errors.address_id}
             >
               {editing ? (
@@ -268,10 +268,10 @@ export function SalesReturnForm({
                   options={(source?.addresses ?? []).map((a) => ({
                     value: String(a.id),
                     label: a.text,
-                    hint: a.id === source?.addressId ? "alamat Customer Order" : undefined,
+                    hint: a.id === source?.addressId ? "alamat PO Customer" : undefined,
                   }))}
                   placeholder="Pilih Alamat…"
-                  waitingFor={source ? null : "Pilih Customer Order dulu…"}
+                  waitingFor={source ? null : "Pilih PO Customer dulu…"}
                   invalid={Boolean(errors.address_id)}
                   listWidth="wide"
                   onChange={(v) => set("address_id", v ? Number(v) : null)}
@@ -372,11 +372,11 @@ export function SalesReturnForm({
           <div className="ic">
             <Icon name="box" size={18} />
           </div>
-          <h4>{source ? "Belum ada barang" : "Pilih Customer Order dulu…"}</h4>
+          <h4>{source ? "Belum ada barang" : "Pilih PO Customer dulu…"}</h4>
           <p>
             {source
               ? "Pilih barang Delivery Note yang dikembalikan customer."
-              : "Barang yang dapat diretur mengikuti Delivery Note yang sudah diposting pada Customer Order."}
+              : "Barang yang dapat diretur mengikuti Delivery Note yang sudah diposting pada PO Customer."}
           </p>
           {editing && source && addButton(true)}
         </div>

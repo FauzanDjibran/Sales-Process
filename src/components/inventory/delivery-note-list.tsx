@@ -26,7 +26,7 @@ export function DeliveryNoteList({ orders, can }: { orders: DeliveryNoteListRow[
       base="/inventory/delivery-note"
       newLabel="Buat Delivery Note"
       canCreate={can.create}
-      searchHint="Cari nomor SJ, DO, CO, customer atau gudang…"
+      searchHint="Cari nomor SJ, DO, PO Customer, customer atau gudang…"
       statuses={STATUSES}
       statusText={DELIVERY_NOTE_STATUS_TEXT}
       statusBadge={DELIVERY_NOTE_STATUS_BADGE}

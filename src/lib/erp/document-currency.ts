@@ -8,7 +8,7 @@ import { taxScale, type SalesTotals } from "./sales-tax";
 
 /**
  * A document's currency and its rate (Multi-Currency-Plan MC3, MC6): what a
- * Customer Order or a Purchase Order offers, suggests and checks. The rate
+ * PO Customer or a Purchase Order offers, suggests and checks. The rate
  * suggested is the Kurs master's latest Transaction rate on or before the
  * document's date; the document keeps the rate it was saved with.
  */

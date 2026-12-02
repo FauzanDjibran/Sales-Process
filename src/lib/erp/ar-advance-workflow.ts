@@ -60,7 +60,7 @@ export const SALES_ADVANCE_TRANSITIONS: Record<AdvanceAction, AdvanceTransition>
     tone: "danger",
     title: "Konfirmasi Batalkan Tagihan Uang Muka",
     body:
-      "Tagihan ditandai Dibatalkan dan nilainya kembali menjadi sisa Customer Order yang " +
+      "Tagihan ditandai Dibatalkan dan nilainya kembali menjadi sisa PO Customer yang " +
       "dapat ditagih. Tidak ada journal atau pajak yang terpengaruh karena tagihan " +
       "tidak pernah memposting. Status Dibatalkan bersifat final.",
     confirmLabel: "Ya, Batalkan",
