@@ -11,7 +11,7 @@ import { DocumentHeader } from "@/components/ui/document-header";
 import { Field, FormBody, FormRow, FormSection } from "@/components/ui/form";
 import { FormTabs, tabHasError } from "@/components/ui/form-tabs";
 import { JournalReference } from "@/components/ui/journal-reference";
-import { MoneyInput } from "@/components/ui/money-input";
+import { MoneyInput, qtyDecimals } from "@/components/ui/money-input";
 import { SaveButtons, firstStep, withStep } from "@/components/ui/save-buttons";
 import { useToast } from "@/components/ui/toast";
 import { StockAdjustmentActions } from "@/components/inventory/stock-adjustment-actions";
@@ -25,7 +25,7 @@ import {
   availableStockAdjustmentActions,
   type StockAdjustmentAbilities,
 } from "@/lib/erp/stock-adjustment-workflow";
-import { formatDate, formatNumber, todayIso } from "@/lib/format";
+import { formatDate, todayIso, formatQty } from "@/lib/format";
 
 /**
  * A Stock Adjustment in its three modes (P318, P357). The user picks the
@@ -39,7 +39,7 @@ type Choice = StockChoices["rows"][number];
 
 let seq = 0;
 const newKey = () => `a${Date.now().toString(36)}${seq++}`;
-const qtyText = (n: number) => formatNumber(n, n % 1 ? 4 : 0);
+const qtyText = formatQty;
 const num = (v: string) => Number(v.replace(",", "."));
 
 export function StockAdjustmentForm({ mode, doc, options, can }: { mode: "new" | "edit" | "view"; doc: StockAdjustmentView | null; options: StockAdjustmentOptions; can: StockAdjustmentAbilities }) {
@@ -282,7 +282,7 @@ export function StockAdjustmentForm({ mode, doc, options, can }: { mode: "new" |
                     </td>
                     <td className="num">
                       {editing ? (
-                        <MoneyInput size="sm" decimals={4} value={l.counted_qty} ariaLabel={`Qty Baru ${l.tracking_no}`} onChange={(v) => setLine(l.key, { counted_qty: v })} />
+                        <MoneyInput size="sm" decimals={qtyDecimals(l.counted_qty)} value={l.counted_qty} ariaLabel={`Qty Baru ${l.tracking_no}`} onChange={(v) => setLine(l.key, { counted_qty: v })} />
                       ) : l.counted_qty.trim() === "" ? (
                         <span className="dash">—</span>
                       ) : (

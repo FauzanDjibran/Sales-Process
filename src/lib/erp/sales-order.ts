@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
 import { nextDocumentNumber, taxSeriesPrefix } from "./document-number";
 import { formatAddress } from "./partner-shape";
-import { formatNumber } from "@/lib/format";
+import { formatQty } from "@/lib/format";
 import { customerOrderNumbersByIds, lockCustomerOrder, recordCustomerOrderDelivery, salesOrderSources, type SalesOrderSource } from "./customer-order";
 import {
   SALES_ORDER_HOLDS_QTY,
@@ -68,7 +68,7 @@ const lineKey = (i: number, field: string) => `lines.${i}.${field}`;
 const QTY_SCALE = 10_000;
 const units = (n: number) => Math.round(n * QTY_SCALE);
 const fromUnits = (u: number) => u / QTY_SCALE;
-const qtyText = (n: number) => formatNumber(n, n % 1 ? 2 : 0);
+const qtyText = formatQty;
 
 // ------------------------------------------------------------- quantities
 

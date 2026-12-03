@@ -3,7 +3,7 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
 import { dailySeries, documentSeries, nextDailyNumber, nextDocumentNumber } from "./document-number";
-import { formatNumber } from "@/lib/format";
+import { formatQty } from "@/lib/format";
 import { BASE_CURRENCY_LABEL } from "./currency";
 import { checkTransactionDate, holdPostingPeriod, PeriodShut } from "./fiscal";
 import { PostingDryRun, describeJournalLines, journalNumbersByIds, postJournal, type JournalLineInput, type JournalPreviewResult } from "./journal";
@@ -85,7 +85,7 @@ const text = (v: string | null | undefined) => String(v ?? "").trim() || null;
 const QTY_SCALE = 10_000;
 const units = (n: number) => Math.round(n * QTY_SCALE);
 const fromUnits = (u: number) => u / QTY_SCALE;
-const qtyText = (n: number) => formatNumber(n, n % 1 ? 2 : 0);
+const qtyText = formatQty;
 
 async function docTypeId(db: Db, table: string): Promise<number> {
   const row = await db.sysDocType.findFirst({ where: { doc_table: table }, select: { id: true } });

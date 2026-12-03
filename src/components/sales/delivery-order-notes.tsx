@@ -2,9 +2,9 @@ import Link from "next/link";
 import { Icon } from "@/components/icon";
 import type { DeliveryOrderNotes } from "@/lib/erp/delivery-note";
 import { DELIVERY_NOTE_STATUS_BADGE, DELIVERY_NOTE_STATUS_TEXT } from "@/lib/erp/delivery-note-workflow";
-import { formatDate, formatNumber } from "@/lib/format";
+import { formatDate, formatQty } from "@/lib/format";
 
-const qtyText = (n: number) => formatNumber(n, n % 1 ? 2 : 0);
+const qtyText = formatQty;
 
 /**
  * How much of a Delivery Order has left the warehouse (C28): per line, what the

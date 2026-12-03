@@ -382,7 +382,7 @@ async function check(db: Db, input: StockReceiptInput, exceptId: number | null) 
       else if (item?.has_expiry && !expiry) errors[`rows.${i}.expiry_date`] = `${item.item_label} memiliki kadaluarsa: isi tanggalnya.`;
       const qty = num(g.base_qty);
       if (!(qty > 0)) errors[`rows.${i}.base_qty`] = "Isi jumlah lebih dari 0.";
-      else if (!/^\d+(\.\d{1,6})?$/.test(String(qty))) errors[`rows.${i}.base_qty`] = "Paling banyak 6 angka desimal.";
+      else if (!/^\d+(\.\d{1,4})?$/.test(String(qty))) errors[`rows.${i}.base_qty`] = "Paling banyak 4 angka desimal.";
       const value = num(g.value);
       if (!(value >= 0) || !Number.isInteger(value)) errors[`rows.${i}.value`] = "Isi nilai dalam rupiah utuh, tidak negatif.";
       rows.push({ itemId: item?.id ?? 0, trackingNo, expiry: expiry && DAY.test(expiry) ? asDate(expiry) : null, shipmentLineId: null, grams: null, baseQty: qty > 0 ? qty.toFixed(6) : "0", value: value >= 0 ? value : 0, ...place(g, i) });

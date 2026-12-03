@@ -1,3 +1,4 @@
+import { startProcess } from "../src/lib/erp/production-ledger";
 import { takeInShipment } from "../src/lib/erp/production-receipt";
 import { createStockReceipt } from "../src/lib/erp/stock-receipt";
 import { cleanupStock, makeAccount, prisma, stockIn, systemUserId } from "./helpers";
@@ -166,4 +167,17 @@ export async function lotNoOf(lotId: number): Promise<string> {
 export async function journalsOfDocs(table: string, ids: number[]): Promise<number[]> {
   const t = await prisma.sysDocType.findFirstOrThrow({ where: { doc_table: table }, select: { id: true } });
   return (await prisma.accJournal.findMany({ where: { source_doc_type_id: t.id, source_doc_id: { in: ids } }, select: { id: true } })).map((j) => j.id);
+}
+
+/**
+ * Mulai Proses on everything in a Unit's Persiapan (Workspace-Alur-Proses-Plan): tests stage goods
+ * with `enterProduction` or a Terima, which put them in Persiapan; a process document takes them
+ * from the Unit's first process.
+ */
+export async function startAll(unitId: number, actor: number, date = new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`)) {
+  const source = await sourceOf("prd_transfer", "MPS/TEST");
+  const prep = await prisma.prdBalance.findMany({ where: { unit_id: unitId, stage: "Preparation", auxiliary: false, qty_balance: { gt: 0 } }, select: { id: true, qty_balance: true } });
+  await prisma.$transaction(async (t) => {
+    for (const b of prep) await startProcess(t, { bucketId: b.id, baseQty: b.qty_balance, date, source, actorId: actor });
+  });
 }

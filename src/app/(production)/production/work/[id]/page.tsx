@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
 
 const clock = (iso: string) => `${formatDate(iso.slice(0, 10))} ${iso.slice(11, 16)}`;
 
-/** A Pengerjaan and the state of each of its lines. Selesai and Batal Mulai are on the Workspace (P282). */
+/** A Pengerjaan and the state of each of its lines. Selesai is on the Workspace (P282); a line cancelled before Batal Mulai was removed still reads so. */
 export default async function Page({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const actor = await requirePermission("PRODUCTION_WORK_VIEW", "/production/work");

@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { Icon, type IconName } from "@/components/icon";
 import { Pager, usePaging } from "@/components/ui/pager";
 import { SearchField } from "@/components/ui/search-field";
-import { formatDate, formatMoney, formatNumber } from "@/lib/format";
+import { formatDate, formatMoney, formatQty } from "@/lib/format";
 import { PROD_DOC_STATUS_BADGE, PROD_DOC_STATUS_TEXT, type ProdDocStatus } from "@/lib/erp/production-doc-workflow";
 
 /** One register row: what every production document shows, then its own places and value. */
@@ -183,7 +183,7 @@ export function ProdDocList({
                       ))}
                       {hasPartai && <td className="mono">{o.partai ?? <span className="dash">—</span>}</td>}
                       <td className="num">{o.lines}</td>
-                      {hasGrams && <td className="num">{o.grams != null ? formatNumber(o.grams, o.grams % 1 ? 2 : 0) : <span className="dash">—</span>}</td>}
+                      {hasGrams && <td className="num">{o.grams != null ? formatQty(o.grams) : <span className="dash">—</span>}</td>}
                       {valueColumn && (
                         <td className="num">
                           {o.status === "Posted" && o.value != null ? <span className="mny">{formatMoney(o.value, "IDR")}</span> : <span className="dash">—</span>}

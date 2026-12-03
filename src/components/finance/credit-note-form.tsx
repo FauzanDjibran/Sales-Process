@@ -22,7 +22,7 @@ import {
 } from "@/lib/erp/ar-credit-note-workflow";
 import type { CnSource, CnSourceLine, CreditNoteHeaderInput, CreditNoteView } from "@/lib/erp/ar-credit-note";
 import { taxScale } from "@/lib/erp/sales-tax";
-import { formatDate, formatMoney, formatNumber, todayIso } from "@/lib/format";
+import { formatDate, formatMoney, todayIso, formatQty } from "@/lib/format";
 import { FormTabs, tabHasError } from "@/components/ui/form-tabs";
 import { SaveButtons, firstStep, withStep } from "@/components/ui/save-buttons";
 import { CREDIT_NOTE_TRANSITIONS, availableCreditNoteActions } from "@/lib/erp/ar-credit-note-workflow";
@@ -54,7 +54,7 @@ const USAGE_STATUS: Record<string, [string, string]> = { Draft: ["Draft", "s-war
 
 type LineState = { invoice_line_id: number; qty: string };
 
-const qtyText = (n: number) => formatNumber(n, n % 1 ? 2 : 0);
+const qtyText = formatQty;
 const roomOf = (l: CnSourceLine) => Math.max(0, Math.round((l.returnedAfter - l.held) * 10_000) / 10_000);
 const startLines = (inv: CnSource | undefined): LineState[] =>
   (inv?.lines ?? []).filter((l) => roomOf(l) > 0).map((l) => ({ invoice_line_id: l.id, qty: String(roomOf(l)) }));

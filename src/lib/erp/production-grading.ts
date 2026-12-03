@@ -3,7 +3,7 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
 import { holdProductionPeriod } from "./production-period";
-import { shareByWeight, shareGrading, shareQty } from "./production-execution";
+import { shareByWeight, shareEntry, shareGrading, shareQty } from "./production-execution";
 import {
   Refused,
   asDate,
@@ -93,7 +93,7 @@ async function check(db: Db, input: GradingInput, strict: boolean, selfId: numbe
 
   const rawItems = Array.isArray(input.items) ? input.items : [];
   if (!rawItems.length) errors._items = "Pilih minimal satu No. Job atau No. Stok.";
-  const held = unitId && step ? (await availableBuckets({ unitIds: [unitId], stage: "Preparation" }, db)).filter((b) => b.stepId === step.id && !b.auxiliary && b.qty > 0) : [];
+  const held = unitId && step ? (await availableBuckets({ unitIds: [unitId], stage: "Working" }, db)).filter((b) => b.stepId === step.id && !b.auxiliary && b.qty > 0) : [];
   const allOutputs = rawItems.flatMap((it) => (Array.isArray(it.outputs) ? it.outputs : []).flatMap((o) => (o.item_id ? [Number(o.item_id)] : [])));
   const items = await outputItems(allOutputs, db);
 
@@ -113,7 +113,7 @@ async function check(db: Db, input: GradingInput, strict: boolean, selfId: numbe
       const twin = job && !strict ? await db.prdGradingInput.findFirst({ where: { job_id: jobId, grading: { status: "Draft", ...(selfId ? { id: { not: selfId } } : {}) } }, select: { grading: { select: { grading_no: true } } } }) : null;
       if (!job) errors[key("job_id")] = "No. Job tidak ditemukan.";
       else if (seenJobs.has(jobId)) errors[key("job_id")] = `No. Job ${job.no} dipilih lebih dari sekali.`;
-      else if (!rows.length) errors[key("job_id")] = `No. Job ${job.no} tidak ada di Persiapan Grading unit ini.`;
+      else if (!rows.length) errors[key("job_id")] = `No. Job ${job.no} tidak ada di Proses Grading unit ini.`;
       else if (new Set(rows.map((b) => b.partaiId)).size > 1) errors[key("job_id")] = `No. Job ${job.no} memegang beberapa partai; satu No. Grading satu partai.`;
       else if (twin) errors[key("job_id")] = `No. Job ${job.no} sudah ada di Draft ${twin.grading.grading_no}.`;
       else {
@@ -125,7 +125,7 @@ async function check(db: Db, input: GradingInput, strict: boolean, selfId: numbe
     } else {
       const bucket = held.find((b) => b.id === Number(it.bucket_id)) ?? null;
       const qty = parseQty(it.qty);
-      if (!bucket) errors[key("bucket_id")] = "Pilih barang dari Persiapan Grading unit ini.";
+      if (!bucket) errors[key("bucket_id")] = "Pilih barang dari Proses Grading unit ini.";
       else if (bucket.jobId) errors[key("bucket_id")] = `No. Stok ${bucket.lotNo} ada di No. Job ${bucket.jobNo}: grading mengambil Job itu utuh.`;
       else if (seenBuckets.has(bucket.id)) errors[key("bucket_id")] = `No. Stok ${bucket.lotNo} dipilih lebih dari sekali.`;
       else if (!(qty > 0)) errors[key("qty")] = "Isi jumlah yang diambil.";
@@ -291,7 +291,7 @@ export async function transitionGrading(id: number, action: ProdDocAction, actor
       // Each input leaves at its value and pays gram × its own locked rate (V1, W66).
       const moves: ValueMove[] = [];
       const costs: (CostCharge | null)[] = [];
-      type Taken = { bucketId: number; lotId: number; grams: number; value: number; cost: number; rate: number; rateVersionId: number; routingId: number | null };
+      type Taken = { bucketId: number; lotId: number; grams: number; entry: number; value: number; cost: number; rate: number; rateVersionId: number; routingId: number | null };
       const takenBy = new Map<number, Taken[]>();
       let partaiId: number | null = null;
       for (const grp of c.groups) {
@@ -300,10 +300,11 @@ export async function transitionGrading(id: number, action: ProdDocAction, actor
           const t = await consumeBucket(tx, { bucketId: i.bucket_id, baseQty: i.qty, ...common });
           const grams = await gramsOf(tx, { lotId: t.lotId, itemId: t.itemId, qty: i.qty });
           const locked = await lockRateVersion(tx, { lotId: t.lotId, partaiId: t.partaiId, actorId });
-          const cost = await chargeUnit(tx, { unitId: c.data.unit_id, stepId: c.step.id, rateVersionId: locked.rateVersionId, lotId: t.lotId, partaiId: t.partaiId, grams, isRework: t.qcCheckId != null, date });
+          // The Unit rate multiplies the gram the goods entered the processes with, at the last process (§2.3).
+          const cost = await chargeUnit(tx, { unitId: c.data.unit_id, stepId: c.step.id, rateVersionId: locked.rateVersionId, lotId: t.lotId, partaiId: t.partaiId, grams: t.entry, isRework: t.qcCheckId != null, date });
           costs.push(cost.charge);
           moves.push({ itemId: t.itemId, amount: -t.value });
-          list.push({ bucketId: i.bucket_id, lotId: t.lotId, grams: grams.toNumber(), value: t.value, cost: cost.amount, rate: Number(cost.rate), ...locked });
+          list.push({ bucketId: i.bucket_id, lotId: t.lotId, grams: grams.toNumber(), entry: t.entry, value: t.value, cost: cost.amount, rate: Number(cost.rate), ...locked });
           partaiId = t.partaiId;
         }
         takenBy.set(grp.group_no, list);
@@ -325,6 +326,7 @@ export async function transitionGrading(id: number, action: ProdDocAction, actor
         const total = taken.reduce((x, t) => x + t.value + t.cost, 0) + auxShare[gi];
         const flagged = grp.outputs.map((o) => ({ ...o, isBjl: c.items.get(o.item_id)!.is_bjl }));
         const share = shareGrading(total, flagged);
+        const entries = shareEntry(taken.reduce((x, t) => x + t.entry, 0), flagged);
         scrapTotal += share.scrap;
         const weights = taken.map((t) => t.grams);
         for (const [i, o] of flagged.entries()) {
@@ -347,6 +349,7 @@ export async function transitionGrading(id: number, action: ProdDocAction, actor
             jobId: null,
             baseQty: o.qty,
             value: share.values[i],
+            entry: entries[i],
             ...common,
           });
           // Every output comes from every input of its line (W97), shared by the inputs gram.

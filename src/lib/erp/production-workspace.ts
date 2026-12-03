@@ -1,7 +1,7 @@
 import "server-only";
 
 import { prisma } from "@/lib/prisma";
-import { availableBuckets, unitStageTotals, type UnitStageTotal, type UnitStep } from "./production-ledger";
+import { availableBuckets, type UnitStep } from "./production-ledger";
 import { endsLine, nextStep, routeMap, type RouteMap } from "./production-route";
 import { gradingDraftBucketIds } from "./production-grading";
 import { resultNotesOfJobs, assignDraftBucketIds } from "./production-assign";
@@ -53,6 +53,8 @@ function placesOf(map: RouteMap, unitId: number) {
     pre: on.some((r) => r.lineId === null),
     lineIds: [...new Set(on.flatMap((r) => (r.lineId ? [r.lineId] : [])))],
     checkpoint: on.some((r) => r.steps.some((s) => s.unitId === unitId && s.checkpoint)),
+    // The BSTB leaving the last Unit of the segment before the partai forms the partai (W73).
+    formsPartai: on.some((r) => r.lineId === null && r.steps[r.steps.length - 1]?.unitId === unitId),
     // Its Stand By goes to Finish Goods (P303).
     endsLine: endsLine(map, unitId),
     // Past the checkpoint a Job may hold several partai (W103).
@@ -63,14 +65,13 @@ function placesOf(map: RouteMap, unitId: number) {
   };
 }
 
-export type CardUnit = WorkspaceUnit & { pre: boolean; lineIds: number[] };
-export type WorkspaceCards = { units: CardUnit[]; lines: RouteMap["lines"]; totals: UnitStageTotal[] };
+export type CardUnit = WorkspaceUnit & { pre: boolean; lineIds: number[]; checkpoint: boolean; formsPartai: boolean };
+export type WorkspaceCards = { units: CardUnit[]; lines: RouteMap["lines"] };
 
-/** Active Units, where each sits, and what each holds per stage and line. `only`: the actor's Units, or null for all (P260). */
+/** Active Units and where each sits: information cards, no counts (Workspace-Alur-Proses-Plan §2.4). `only`: the actor's Units, or null for all (P260). */
 export async function unitCards(only: number[] | null = null): Promise<WorkspaceCards> {
-  const [units, totals, map] = await Promise.all([
+  const [units, map] = await Promise.all([
     prisma.connectRefUnit.findMany({ where: { status: "Active", ...(only ? { id: { in: only } } : {}) }, orderBy: { unit_code: "asc" }, include: { workstation: true, steps: true } }),
-    unitStageTotals(),
     routeMap(),
   ]);
   const order = new Map<number, number>();
@@ -80,7 +81,6 @@ export async function unitCards(only: number[] | null = null): Promise<Workspace
       .map((u) => ({ ...toUnit(u), ...placesOf(map, u.id) }))
       .sort((a, b) => (order.get(a.id) ?? 999) - (order.get(b.id) ?? 999)),
     lines: map.lines,
-    totals,
   };
 }
 

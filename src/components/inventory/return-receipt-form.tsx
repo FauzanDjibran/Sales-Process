@@ -18,7 +18,7 @@ import { ReturnLotDialog, type ReturnLot } from "@/components/inventory/return-l
 import { createReceiptNoteAction, updateReceiptNoteAction } from "@/app/actions/receipt-note";
 import { SALES_RETURN, type ReceiptNoteAbilities } from "@/lib/erp/receipt-note-workflow";
 import type { ReceiptNoteHeaderInput, ReceiptNoteView, ReturnReceiptOptions, RrSourceLine, RrSourceOption } from "@/lib/erp/receipt-note";
-import { formatDate, formatNumber, todayIso } from "@/lib/format";
+import { formatDate, todayIso, formatQty } from "@/lib/format";
 import { FormTabs, tabHasError } from "@/components/ui/form-tabs";
 import { SaveButtons, firstStep, withStep } from "@/components/ui/save-buttons";
 import { RECEIPT_NOTE_TRANSITIONS, availableReceiptNoteActions } from "@/lib/erp/receipt-note-workflow";
@@ -39,7 +39,7 @@ type LineState = { key: string; source_doc_line_id: number; qty: string; lots: L
 
 let seq = 0;
 const newKey = () => `r${Date.now().toString(36)}${seq++}`;
-const qtyText = (n: number) => formatNumber(n, n % 1 ? 2 : 0);
+const qtyText = formatQty;
 const left = (l: RrSourceLine) => Math.max(0, l.qty - l.held);
 
 /** A return line starting on all that is left, spread over its lots as far as each still holds. */

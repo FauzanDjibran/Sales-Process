@@ -22,7 +22,7 @@ import {
   type StockTransferReceiptAbilities,
 } from "@/lib/erp/stock-transfer-workflow";
 import type { ReceiptSource, TransferReceiptView } from "@/lib/erp/stock-transfer-receipt";
-import { formatDate, formatNumber, todayIso } from "@/lib/format";
+import { formatDate, todayIso, formatQty } from "@/lib/format";
 import { DocumentHeader } from "@/components/ui/document-header";
 import { FormTabs, tabHasError } from "@/components/ui/form-tabs";
 import { SaveButtons, firstStep, withStep } from "@/components/ui/save-buttons";
@@ -42,7 +42,7 @@ type LineState = { key: string; transfer_line_id: number; qty: string; lots: Tra
 
 let seq = 0;
 const newKey = () => `r${Date.now().toString(36)}${seq++}`;
-const qtyText = (n: number) => formatNumber(n, n % 1 ? 2 : 0);
+const qtyText = formatQty;
 const units = (v: string | number) => Math.round((Number(String(v).replace(",", ".")) || 0) * 10_000);
 
 function startLines(source: ReceiptSource): LineState[] {

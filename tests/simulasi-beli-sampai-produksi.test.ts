@@ -10,7 +10,7 @@ import { sendTransfer } from "../src/lib/erp/production-transfer";
 import { availableBuckets, wipByItem } from "../src/lib/erp/production-ledger";
 import { getPurchaseOrder } from "../src/lib/erp/purchase-order";
 import { cleanupFiscalYear, cleanupFixtures, cleanupStock, disconnect, makeAccount, openFiscalYear, prisma } from "./helpers";
-import { cleanupProduction, takeIn } from "./production-helpers";
+import { cleanupProduction, startAll, takeIn } from "./production-helpers";
 import { purchasingWorld, type PurchasingWorld } from "./purchasing-helpers";
 
 /**
@@ -37,7 +37,7 @@ let employee = 0;
 const items: number[] = [];
 
 const unit = (label: string) => prisma.refUnit.findFirstOrThrow({ where: { unit_label: label } });
-const at = (unitId: number, stage: "Preparation" | "QcCheck" | "StandBy") => availableBuckets({ unitIds: [unitId], stage }).then((r) => r.filter((b) => items.includes(b.itemId) && !b.auxiliary));
+const at = (unitId: number, stage: "Preparation" | "Working" | "QcCheck" | "StandBy") => availableBuckets({ unitIds: [unitId], stage }).then((r) => r.filter((b) => items.includes(b.itemId) && !b.auxiliary));
 
 before(async () => {
   await openFiscalYear();
@@ -166,7 +166,7 @@ describe("dari beli sampai dikerjakan di produksi", () => {
     assert.equal(held.qty, 3_000);
     assert.equal(held.value, 120_000, "3.000 g × Rp 40");
     assert.ok(held.jobId, "No. Job pertama lahir saat Terima");
-    assert.equal(held.stepProcess, "Grading", "masuk Persiapan proses pertama UGH");
+    assert.equal(held.stepProcess, null, "masuk Persiapan UGH, belum di proses mana pun");
     ids.job = held.jobId!;
     const stock = await prisma.logStockValuationBalance.findFirstOrThrow({ where: { item_id: ids.raw } });
     assert.deepEqual([stock.qty_balance.toNumber(), stock.value_balance.toNumber()], [2_000, 80_000], "sisa di gudang");
@@ -175,6 +175,7 @@ describe("dari beli sampai dikerjakan di produksi", () => {
 
   test("4. No. Grading di UGH: satu Job menjadi tiga No. Stok baru, biaya unit Rp 10/g masuk", async () => {
     const ugh = await unit("UGH");
+    await startAll(ugh.id, w.actor); // Mulai Proses: Persiapan → proses Grading
     const ng = await createGrading(
       {
         unit_id: ugh.id,
@@ -225,7 +226,7 @@ describe("dari beli sampai dikerjakan di produksi", () => {
     assert.equal(r.status, "Received");
     const arrived = await at(upc.id, "Preparation");
     assert.equal(arrived.length, 3);
-    assert.ok(arrived.every((b) => b.stepProcess === "Assign" && b.jobId), "tiap ambilan mendapat No. Job");
+    assert.ok(arrived.every((b) => b.stepProcess === null && b.jobId), "tiap ambilan mendapat No. Job, di Persiapan UPC");
     assert.equal(new Set(arrived.map((b) => b.jobId)).size, 3);
     assert.equal((await at(ugh.id, "StandBy")).length, 0);
     say("Push", `${r.no}: 3 baris UGH → Persiapan UPC, ${arrived.map((b) => b.jobNo).join(", ")}`);
@@ -233,7 +234,8 @@ describe("dari beli sampai dikerjakan di produksi", () => {
 
   test("7. Assign di UPC: gram tetap, biaya Rp 5/g menambah nilai, hasil menunggu QC", async () => {
     const upc = await unit("UPC");
-    const rows = await at(upc.id, "Preparation");
+    await startAll(upc.id, w.actor);
+    const rows = await at(upc.id, "Working");
     const valueBefore = rows.reduce((a, b) => a + b.value, 0);
     const kj = await createAssign({ unit_id: upc.id, assign_date: today, result_note: "Bersih, bulu halus", note: "", lines: rows.map((b) => ({ bucket_id: b.id, qty: b.qty, employee_id: employee })), aux: [] }, w.actor);
     assert.ok(kj.ok, JSON.stringify(kj));

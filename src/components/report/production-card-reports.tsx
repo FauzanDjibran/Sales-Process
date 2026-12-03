@@ -18,8 +18,9 @@ import { formatDate } from "@/lib/format";
 
 /**
  * Saldo Produksi and Kartu Produksi in two levels, never more: a block per item
- * or per Unit and its rows. The stage is a column each, the Unit step, partai,
- * job and No. Stok columns beside them, and a block's figures speak of its own
+ * or per Unit and its rows. Where goods are is one Lokasi column, read like a
+ * warehouse location — the Unit, its stage and step under it — and the No. Stok
+ * sits under its item (P366). A block's figures speak of its own
  * subject only. Quantities only — the Produksi application shows no prices
  * (P275). A Unit adds its goods up within one unit of measure: production's own
  * exception to P135, without which a document's susut cannot be said.
@@ -41,14 +42,31 @@ const Mono = ({ text }: { text: string | null }) => (text ? <span className="mon
 
 // ----------------------------------------------------------- Saldo Produksi
 
-/** The stages of one No. Stok that share every other column stand on one row. */
-function pivot(rows: WipRow[]): WipRow[][] {
-  const at = new Map<string, WipRow[]>();
-  for (const r of rows) {
-    const k = [r.unit.id, r.item.id, r.lotNo, r.partai?.id, r.jobNo, r.qcReturn, r.auxiliary, r.process, r.to].join("|");
-    at.set(k, [...(at.get(k) ?? []), r]);
-  }
-  return [...at.values()];
+/** A place in production reads like a location: the Unit, its stage and step small under it, `UGH` / `Persiapan Grading`. */
+function Place({ unit, stage, process }: { unit: string; stage: ProductionStage; process: string | null }) {
+  const name = STAGES.find((st) => st.key === stage)?.name ?? stage;
+  return (
+    <>
+      <span className="lab">{unit}</span>
+      <span className="rsub">{(stage === "Preparation" || stage === "Working") && process ? `${name} ${process}` : name}</span>
+    </>
+  );
+}
+
+/** An item with its No. Stok small under it; the No. Stok opens its Kartu Produksi. */
+function ItemLot({ item, lotNo, withItem = true }: { item: { label: string; name: string }; lotNo: string; withItem?: boolean }) {
+  return (
+    <>
+      {withItem && (
+        <>
+          <span className="lab">{item.label}</span> <span className="nm">{item.name}</span>
+        </>
+      )}
+      <Link className={withItem ? "rsub" : "lab"} href={lotHref(lotNo)} title="Buka Kartu Produksi No. Stok ini">
+        {lotNo}
+      </Link>
+    </>
+  );
 }
 
 export function WipBalanceBody({ rows, groupBy, asOf }: { rows: WipRow[]; groupBy: ProductionGroupBy; asOf: string }) {
@@ -69,14 +87,12 @@ export function WipBalanceBody({ rows, groupBy, asOf }: { rows: WipRow[]; groupB
     return <ReportEmpty icon="layers" title="Tidak ada barang di produksi" body={`Pada ${formatDate(asOf)} tidak ada barang di produksi menurut filter ini.`} />;
   }
   const cardHref = (r: WipRow) => reportHref("production-card", { group: groupBy, units: r.unit.id, items: r.item.id, from: `${asOf.slice(0, 8)}01`, to: asOf });
-  // One set of columns for every block.
-  const stages = STAGES.filter((st) => rows.some((r) => r.stage === st.key));
   const travels = rows.some((r) => r.to);
   const marked = rows.some((r) => r.qcReturn || r.auxiliary);
   // A column no row fills is left out.
   const inPartai = rows.some((r) => r.partai);
   const inJob = rows.some((r) => r.jobNo);
-  const lead = 3 + [inPartai, inJob, marked].filter(Boolean).length;
+  const lead = 2 + [travels, inPartai, inJob, marked].filter(Boolean).length;
 
   return (
     <>
@@ -84,7 +100,7 @@ export function WipBalanceBody({ rows, groupBy, asOf }: { rows: WipRow[]; groupB
       {list.map((g) => {
         const goods = g.rows.filter((r) => !r.auxiliary || !isUnit);
         const uoms = [...new Set(goods.map((r) => r.item.uomLabel))];
-        const lines = pivot(g.rows);
+        const lines = g.rows;
         const limit = shown[g.id] ?? ENTRY_PAGE_SIZE;
         const figures: ReportFigure[] = [
           ...(isUnit ? [{ label: "Barang", value: String(new Set(goods.map((r) => r.item.id)).size) }] : []),
@@ -100,54 +116,40 @@ export function WipBalanceBody({ rows, groupBy, asOf }: { rows: WipRow[]; groupB
                 <table className="grid" style={{ minWidth: 900 }}>
                   <thead>
                     <tr>
-                      <th>{isUnit ? "Barang" : "Unit"}</th>
-                      <th style={{ width: 180 }}>No. Stok</th>
-                      <th style={{ width: 90 }}>Proses</th>
+                      <th>{isUnit ? "Barang" : "No. Stok"}</th>
+                      <th style={{ width: 160 }}>Lokasi</th>
+                      {travels && <th style={{ width: 100 }}>Tujuan</th>}
                       {inPartai && <th style={{ width: 130 }}>Partai</th>}
                       {inJob && <th style={{ width: 150 }}>No. Job</th>}
                       {marked && <th style={{ width: 120 }}>Tanda</th>}
-                      {stages.map((st) => (
-                        <th key={st.key} className="num" style={{ width: 88 }}>{st.name}</th>
-                      ))}
-                      {travels && <th style={{ width: 100 }}>Tujuan</th>}
-                      <th className="num" style={{ width: 90 }}>Jumlah</th>
+                      <th className="num" style={{ width: 90 }}>Qty</th>
                       <th style={{ width: 66 }}>Satuan</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {lines.slice(0, limit).map((line) => {
-                      const r = line[0];
-                      const s = isUnit ? r.item : r.unit;
+                    {lines.slice(0, limit).map((r) => {
                       return (
                         <tr key={r.bucketId} style={{ cursor: "default" }}>
+                          <td><ItemLot item={r.item} lotNo={r.lotNo} withItem={isUnit} /></td>
                           <td>
                             <Drill href={cardHref(r)} title="Buka Kartu Produksi barang ini di unit ini">
-                              <span className="lab">{s.label}</span> <span className="nm">{s.name}</span>
+                              <Place unit={r.unit.label} stage={r.stage} process={r.process} />
                             </Drill>
                           </td>
-                          <td>
-                            <Link className="lab" href={lotHref(r.lotNo)} title="Buka Kartu Produksi No. Stok ini">
-                              {r.lotNo}
-                            </Link>
-                          </td>
-                          <td>{r.process ?? <span className="dash">—</span>}</td>
+                          {travels && <td>{r.to ? <span className="lab">{r.to}</span> : <span className="dash">—</span>}</td>}
                           {inPartai && <td><Mono text={r.partai?.no ?? null} /></td>}
                           {inJob && <td><Mono text={r.jobNo} /></td>}
                           {marked && (
                             <td>{r.qcReturn ? <span className="bdg s-warn">Balik QC</span> : r.auxiliary ? <span className="bdg s-mute">Bahan Penolong</span> : null}</td>
                           )}
-                          {stages.map((st) => (
-                            <td key={st.key} className="num"><Figure n={sumOf(line.filter((x) => x.stage === st.key), (x) => x.qty)} /></td>
-                          ))}
-                          {travels && <td>{r.to ? <span className="lab">{r.to}</span> : <span className="dash">—</span>}</td>}
-                          <td className="num"><b><Figure n={sumOf(line, (x) => x.qty)} /></b></td>
+                          <td className="num"><b><Figure n={r.qty} /></b></td>
                           <td><span className="lab">{r.item.uomLabel}</span></td>
                         </tr>
                       );
                     })}
                     {lines.length > limit && (
                       <tr>
-                        <td colSpan={lead + stages.length + (travels ? 3 : 2)} style={{ textAlign: "center" }}>
+                        <td colSpan={lead + 2} style={{ textAlign: "center" }}>
                           <button type="button" className="btn sm" onClick={() => setShown({ ...shown, [g.id]: limit + ENTRY_PAGE_SIZE })}>
                             Tampilkan {Math.min(ENTRY_PAGE_SIZE, lines.length - limit)} baris berikutnya ({lines.length - limit} tersisa)
                           </button>
@@ -161,10 +163,6 @@ export function WipBalanceBody({ rows, groupBy, asOf }: { rows: WipRow[]; groupB
                       return (
                         <tr className="totrow" key={u}>
                           <td colSpan={lead}>Jumlah</td>
-                          {stages.map((st) => (
-                            <td key={st.key} className="num"><Figure n={sumOf(of.filter((r) => r.stage === st.key), (r) => r.qty)} /></td>
-                          ))}
-                          {travels && <td />}
                           <td className="num"><b><Figure n={sumOf(of, (r) => r.qty)} /></b></td>
                           <td><span className="lab">{u}</span></td>
                         </tr>
@@ -193,12 +191,6 @@ function Source({ s }: { s: ProductionCardEntry["source"] }) {
   ) : (
     <span className="lab">{s.no}</span>
   );
-}
-
-/** Into a stage is green with its sign; out of it is in brackets. */
-function Move({ n }: { n: number }) {
-  if (!n) return null;
-  return <span className={`mny${n > 0 ? " in" : ""}`}>{n > 0 ? `+${qty(n)}` : qty(n)}</span>;
 }
 
 /** A block's headline figures. A Unit says what crossed its border; an item or a No. Stok only where it stands, since a move between Units would count on both sides. */
@@ -313,33 +305,37 @@ function CardTable({
   onMore: () => void;
 }) {
   const entries = have?.entries ?? [];
-  const stages = STAGES.filter((st) => c.figures.some((x) => x.stageOpening[st.key] || x.stageClosing[st.key]) || entries.some((e) => e.stages[st.key]));
   const shrinks = c.figures.some((x) => x.shrinkage !== null);
   const uoms = new Set([...c.figures.map((x) => x.uomLabel), ...entries.map((e) => e.uomLabel)]);
   const manyUoms = uoms.size > 1;
   // A column no row fills is left out.
   const inPartai = entries.some((e) => e.partaiNo);
   const inJob = entries.some((e) => e.jobNo);
-  const lead = 6 + [inPartai, inJob].filter(Boolean).length;
-  const cols = lead + stages.length + 2 + (shrinks ? 1 : 0) + (manyUoms ? 1 : 0);
+  const lead = 5 + [inPartai, inJob].filter(Boolean).length;
+  const cols = lead + 3 + (shrinks ? 1 : 0) + (manyUoms ? 1 : 0);
+  // The opening and closing stand in the Saldo column; a row moves its own place only.
+  const tail = (n: number) => (
+    <>
+      <td colSpan={2} />
+      <td className="num"><b><Figure n={n} /></b></td>
+      {shrinks && <td />}
+    </>
+  );
   return (
     <>
-      <table className="grid" style={{ minWidth: 940 }}>
+      <table className="grid" style={{ minWidth: 900 }}>
         <thead>
           <tr>
             <th style={{ width: 84 }}>Tanggal</th>
             <th style={{ width: 160 }}>Dokumen</th>
             <th>Keterangan</th>
-            <th style={{ width: 84 }}>{kind === "unit" ? "Barang" : "Unit"}</th>
-            <th style={{ width: 160 }}>{kind === "lot" ? "Barang" : "No. Stok"}</th>
-            <th style={{ width: 84 }}>Proses</th>
+            <th style={{ width: 200 }}>{kind === "lot" ? "Barang" : "Barang / No. Stok"}</th>
+            <th style={{ width: 150 }}>Lokasi</th>
             {inPartai && <th style={{ width: 120 }}>Partai</th>}
             {inJob && <th style={{ width: 130 }}>No. Job</th>}
-            {stages.map((st) => (
-              <th key={st.key} className="num" style={{ width: 80 }}>{st.name}</th>
-            ))}
             <th className="num" style={{ width: 72 }}>Masuk</th>
             <th className="num" style={{ width: 72 }}>Keluar</th>
+            <th className="num" style={{ width: 80 }}>Saldo</th>
             {shrinks && <th className="num" style={{ width: 64 }}>Susut</th>}
             {manyUoms && <th style={{ width: 60 }}>Satuan</th>}
           </tr>
@@ -348,10 +344,7 @@ function CardTable({
           {c.figures.map((x) => (
             <tr className="totrow" key={x.uomLabel}>
               <td colSpan={lead}>Saldo per {formatDate(range.from)}</td>
-              {stages.map((st) => (
-                <td key={st.key} className="num"><Figure n={x.stageOpening[st.key]} /></td>
-              ))}
-              <td colSpan={2 + (shrinks ? 1 : 0)} />
+              {tail(x.opening)}
               {manyUoms && <td><span className="lab">{x.uomLabel}</span></td>}
             </tr>
           ))}
@@ -360,24 +353,19 @@ function CardTable({
               <td className="mono mut" style={{ fontSize: "11.5px" }}>{formatDate(e.date)}</td>
               <td><Source s={e.source} /></td>
               <td>{e.auxiliary ? `${e.text} · bahan penolong` : e.text}</td>
-              <td><span className="lab">{kind === "unit" ? e.itemLabel : e.unitLabel}</span></td>
               <td>
                 {kind === "lot" ? (
                   <span className="lab">{e.itemLabel}</span>
                 ) : (
-                  <Link className="lab" href={lotHref(e.lotNo)} title="Buka Kartu Produksi No. Stok ini">
-                    {e.lotNo}
-                  </Link>
+                  <ItemLot item={{ label: e.itemLabel, name: "" }} lotNo={e.lotNo} />
                 )}
               </td>
-              <td>{e.process || <span className="dash">—</span>}</td>
+              <td><Place unit={e.unitLabel} stage={e.stage} process={e.process} /></td>
               {inPartai && <td><Mono text={e.partaiNo} /></td>}
               {inJob && <td><Mono text={e.jobNo} /></td>}
-              {stages.map((st) => (
-                <td key={st.key} className="num"><Move n={e.stages[st.key]} /></td>
-              ))}
-              <td className="num">{e.crossed > 0 && <Figure n={e.crossed} />}</td>
-              <td className="num">{e.crossed < 0 && <Figure n={-e.crossed} />}</td>
+              <td className="num">{e.qty > 0 && <Figure n={e.qty} />}</td>
+              <td className="num">{e.qty < 0 && <Figure n={-e.qty} />}</td>
+              <td />
               {shrinks && <td className="num">{e.shrinkage !== null && <span className="mny">{e.shrinkage ? qty(e.shrinkage) : "0"}</span>}</td>}
               {manyUoms && <td><span className="lab">{e.uomLabel}</span></td>}
             </tr>
@@ -395,11 +383,8 @@ function CardTable({
           {c.figures.map((x) => (
             <tr className="totrow" key={x.uomLabel}>
               <td colSpan={lead}>Saldo per {formatDate(range.to)}</td>
-              {stages.map((st) => (
-                <td key={st.key} className="num"><Figure n={x.stageClosing[st.key]} /></td>
-              ))}
-              <td className="num"><Figure n={x.totalIn} /></td>
-              <td className="num"><Figure n={x.totalOut} /></td>
+              <td colSpan={2} />
+              <td className="num"><b><Figure n={x.closing} /></b></td>
               {shrinks && <td className="num"><Figure n={x.shrinkage ?? 0} /></td>}
               {manyUoms && <td><span className="lab">{x.uomLabel}</span></td>}
             </tr>

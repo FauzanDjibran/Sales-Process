@@ -5,9 +5,9 @@ import { Icon } from "@/components/icon";
 import { Dialog } from "@/components/ui/dialog";
 import { TAX_MODULE_HIDDEN } from "@/lib/erp/nav";
 import type { InvoiceAdvance, InvoiceNoteLine } from "@/lib/erp/ar-invoice";
-import { formatDate, formatMoney, formatNumber } from "@/lib/format";
+import { formatDate, formatMoney, formatQty } from "@/lib/format";
 
-const qtyText = (n: number) => formatNumber(n, n % 1 ? 2 : 0);
+const qtyText = formatQty;
 
 function toggled(set: Set<number>, ids: number[], on: boolean): Set<number> {
   const next = new Set(set);

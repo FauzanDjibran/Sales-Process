@@ -398,7 +398,7 @@ function checkLots(
     if (lotNo) seen.add(key);
     const qty = num(p.qty);
     if (!Number.isFinite(qty) || !(qty > 0)) return { ok: false, error: "Isi jumlah setiap lot lebih dari 0." };
-    // Six, because a weighed line's quantity may carry six.
+    // Six is what a column holds; who may use more than four is checked below.
     if (Math.abs(qty - fromFine(fine(qty))) > 1e-9) return { ok: false, error: "Jumlah lot paling banyak 6 angka desimal." };
     const expiry = String(p.expiry_date ?? "").trim();
     if (expiry && !DAY.test(expiry)) return { ok: false, error: "Tanggal kadaluarsa tidak valid." };
@@ -407,6 +407,12 @@ function checkLots(
     lots.push({ seq: lots.length + 1, tracking_no: lotNo, expiry_date: expiry ? asDate(expiry) : null, location_id: locationId, stock_status_id: statusId, qty: fromFine(fine(qty)) });
   }
   if (total > fine(lineQty)) return { ok: false, error: `Jumlah lot (${qtyText(fromFine(total))}) melebihi yang diterima (${qtyText(lineQty)} ${line.uomLabel}).` };
+  // Four decimals are typed (P359); only the one lot taking the rest of a
+  // calculated line quantity may carry more.
+  const finer = lots.filter((x) => Math.abs(x.qty * QTY_SCALE - units(x.qty)) > 1e-6).length;
+  if (finer > 1 || (finer === 1 && total !== fine(lineQty))) {
+    return { ok: false, error: "Jumlah lot paling banyak 4 angka desimal; hanya lot yang mengambil sisa baris boleh lebih." };
+  }
   if (forPosting && total !== fine(lineQty)) {
     return { ok: false, error: `${line.itemLabel}: lot baru ${qtyText(fromFine(total))} dari ${qtyText(lineQty)} ${line.uomLabel}. Lengkapi lotnya.` };
   }

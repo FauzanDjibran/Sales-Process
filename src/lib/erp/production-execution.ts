@@ -62,6 +62,17 @@ export function shareGrading(total: number, outputs: GradingOutputShare[]): { va
   return { values: shareByWeight(total, weights), scrap: 0 };
 }
 
+/**
+ * The input gram a process passes on to its outputs (Workspace-Alur-Proses-Plan §2.3): shared like
+ * value, over the non-BJL outputs by gram, to six decimals with the largest absorbing the rest.
+ * BJL alone receives none: its value went to Beban Pemusnahan, so there is nothing to charge later.
+ */
+export function shareEntry(total: number, outputs: GradingOutputShare[]): number[] {
+  if (!outputs.some((o) => !o.isBjl && o.grams > 0)) return outputs.map(() => 0);
+  const micro = shareByWeight(Math.round(total * 1_000_000), outputs.map((o) => (o.isBjl ? 0 : o.grams)));
+  return micro.map((m) => m / 1_000_000);
+}
+
 export type AssignLineShare = { key: string; grams: number; isBjl: boolean; input: number; cost: number };
 
 /**

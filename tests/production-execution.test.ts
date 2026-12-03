@@ -2,12 +2,12 @@ import test, { after, before, describe } from "node:test";
 import assert from "node:assert/strict";
 
 import { shareGrading, shareAssign } from "../src/lib/erp/production-execution";
-import { availableBuckets, enterProduction, formPartai, issueJob, transferBucket } from "../src/lib/erp/production-ledger";
+import { availableBuckets, enterProduction, formPartai, issueJob, startProcess, transferBucket } from "../src/lib/erp/production-ledger";
 import { createGrading, getGrading, transitionGrading, updateGrading, type GradingInput, type GradingItemInput } from "../src/lib/erp/production-grading";
 import { createAssign, getAssign, resultNotesOfJobs, transitionAssign, type AssignInput } from "../src/lib/erp/production-assign";
 import { createQcCheck, getQcCheck, qcOptions, transitionQcCheck } from "../src/lib/erp/production-qc";
 import { cleanupFiscalYear, cleanupFixtures, disconnect, makeAccount, openFiscalYear, prisma } from "./helpers";
-import { cleanupProduction, makeProductionFixture, sourceOf, type ProductionFixture } from "./production-helpers";
+import { cleanupProduction, makeProductionFixture, sourceOf, type ProductionFixture, startAll } from "./production-helpers";
 
 /**
  * The documents of assign at a Unit (menus 9–11): Dokumen Grading gives new No.
@@ -48,7 +48,12 @@ async function assign(over: Partial<AssignInput>) {
   if (r.ok) docs.assign.push(r.id);
   return r;
 }
-const persiapan = (unit: number) => availableBuckets({ unitIds: [unit], stage: "Preparation" });
+/** What a process document takes: Mulai Proses on the Unit's Persiapan first (Workspace-Alur-Proses-Plan). */
+const persiapan = async (unit: number) => {
+  await startAll(unit, f.actor);
+  return availableBuckets({ unitIds: [unit], stage: "Working" });
+};
+const prep = (unit: number) => availableBuckets({ unitIds: [unit], stage: "Preparation" });
 const inQc = (unit: number) => availableBuckets({ unitIds: [unit], stage: "QcCheck" });
 const standBy = (unit: number) => availableBuckets({ unitIds: [unit], stage: "StandBy" });
 
@@ -256,8 +261,8 @@ describe("QC Check", () => {
     const [ret, ...pass] = product;
     const qc = await decide(f.wsA, [[ret.id, "Return"], ...pass.map((b) => [b.id, "Pass"] as [number, "Pass"]), ...bjl.map((b) => [b.id, "Pass"] as [number, "Pass"])]);
     assert.equal((await inQc(f.wsA)).length, 0);
-    const back = (await persiapan(f.wsA)).find((b) => b.lotId === ret.lotId);
-    assert.equal(back?.qcCheckId, qc);
+    const back = (await prep(f.wsA)).find((b) => b.lotId === ret.lotId);
+    assert.equal(back?.qcCheckId, qc, "back in the Unit's Persiapan");
     assert.equal(back?.value, ret.value);
     assert.equal((await getQcCheck(qc))!.lines.find((l) => l.bucketId === ret.id)?.decision, "Return");
     assert.equal(await prisma.accJournal.count({ where: { description: { startsWith: (await getQcCheck(qc))!.no } } }), 0);
@@ -283,7 +288,9 @@ describe("Assign", () => {
     return tx(async (t) => {
       const job = await issueJob(t, { unitId: f.wsA, lotId: b.lotId, partaiId, date, source: s, actorId: f.actor });
       const moved = await transferBucket(t, { bucketId: b.id, baseQty: Math.min(50, b.qty), toUnitId: f.wsB, partaiId, jobId: job.id, date, source: s, actorId: f.actor });
-      return { ...moved, jobId: job.id };
+      // Mulai Proses: the Assign takes goods from its process, not the Persiapan.
+      const started = await startProcess(t, { bucketId: moved.toBucketId, baseQty: Math.min(50, b.qty), date, source: s, actorId: f.actor });
+      return { ...moved, toBucketId: started.toBucketId, jobId: job.id };
     });
   };
 
@@ -342,7 +349,7 @@ describe("Assign", () => {
   });
 
   test("a grading drops the No. Job; the partai stays (W92, T2)", async () => {
-    const b = (await availableBuckets({ unitIds: [f.wsB], stage: "Preparation" })).find((x) => !x.auxiliary)!;
+    const b = (await persiapan(f.wsB)).find((x) => !x.auxiliary)!;
     const standing = await tx(async (t) => {
       const j = await issueJob(t, { unitId: f.wsB, lotId: b.lotId, partaiId: b.partaiId, date, source: s, actorId: f.actor });
       const w = await createAssign({ unit_id: f.wsB, assign_date: today, result_note: "", note: "", lines: [{ bucket_id: b.id, qty: b.qty, employee_id: ids.ani }], aux: [] }, f.actor);
@@ -354,6 +361,7 @@ describe("Assign", () => {
     const ready = (await standBy(f.wsB)).find((x) => x.partaiId === b.partaiId)!;
     const moved = await tx((t) => transferBucket(t, { bucketId: ready.id, baseQty: ready.qty, toUnitId: ids.releaser, date, source: s, actorId: f.actor }));
     assert.ok(moved.toBucketId && ready.jobId, "goods arrive with their Job");
+    await startAll(ids.releaser, f.actor);
     const r = await grade({ unit_id: ids.releaser, job_id: ready.jobId, outputs: [{ item_id: f.product, grams: ready.qty }] });
     assert.ok(r.ok);
     assert.ok((await transitionGrading(r.id, "post", f.actor)).ok);
@@ -416,6 +424,7 @@ describe("No. Grading per Job (W97)", () => {
     };
     const one = await mk("MJ1", 40);
     const two = await mk("MJ2", 60);
+    await startAll(f.wsA, f.actor);
     const input: GradingInput = {
       unit_id: ids.grader,
       grading_date: today,

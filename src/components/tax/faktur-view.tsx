@@ -11,10 +11,10 @@ import { setFakturNsfpAction } from "@/app/actions/tax";
 import { documentHref } from "@/lib/erp/document-links";
 import type { FakturView as Faktur } from "@/lib/erp/tax-document";
 import { FAKTUR_KIND_TEXT, fakturLate, normalizeNsfp, type TaxAbilities } from "@/lib/erp/tax-document-workflow";
-import { formatDate, formatMoney, formatNumber, formatPct, formatPrice } from "@/lib/format";
+import { formatDate, formatMoney, formatPct, formatPrice, formatQty } from "@/lib/format";
 
 const money = (n: number) => formatMoney(n, "IDR");
-const qtyText = (n: number) => formatNumber(n, n % 1 ? 2 : 0);
+const qtyText = formatQty;
 const ro = (node: React.ReactNode) => <div className="ro">{node}</div>;
 const nil = (t = "tidak diisi") => <div className="ro nil">{t}</div>;
 

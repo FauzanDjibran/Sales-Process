@@ -4,9 +4,10 @@ import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
 import { holdProductionPeriod } from "./production-period";
 import { DAY, Refused, asDate, docTypeId, fourDecimals, fromUnits, isoDay, nextDailyNumber, parseQty, refusable, text, unitSeries, units as scaled } from "./production-doc";
-import { availableBuckets, bucketsByIds, formPartai, issueJob, joinPartai, partaiHoldings, sendInTransit, transferBucket, trackingsByIds, unitStepsOf, type BucketView } from "./production-ledger";
+import { availableBuckets, bucketsByIds, formPartai, issueJob, joinPartai, partaiHoldings, sendInTransit, startProcess, transferBucket, trackingsByIds, unitStepsOf, type BucketView } from "./production-ledger";
 import { routeMap, type RouteMap } from "./production-route";
 import type { TransferKind, TransferStatus } from "./production-transfer-shape";
+import { STEP_PROCESS_LABEL } from "./production-master-shape";
 
 /**
  * Dokumen Push and BSTB between Units (P277, W64, T8). Goods leave a Unit from
@@ -265,6 +266,96 @@ export async function receiveTransfer(id: number, actorId: number): Promise<{ ok
       return { ok: true as const, no: t.transfer_no };
     })
   );
+}
+
+// ------------------------------------------------------------- Mulai Proses
+
+export type StartInput = { unit_id: number | null; transfer_date: string; note: string; lines: TransferLineInput[] };
+
+/**
+ * Mulai Proses (Workspace-Alur-Proses-Plan §2.2): a `prd_transfer` of kind Start inside one Unit,
+ * `MPS_<unit>_…`, posted at once with no journal. Goods leave the Unit's Persiapan for its first
+ * process: a Job whole with all its No. Stok; a No. Stok without a Job by the quantity typed, each
+ * pickup a new No. Job (W31). A Unit that starts with Pengerjaan uses Mulai Kerja instead.
+ */
+export async function startProcessDoc(input: StartInput, actorId: number): Promise<TransferResult> {
+  const checkStart = async (db: Db) => {
+    const errors: Record<string, string> = {};
+    const unitId = Number(input.unit_id) || null;
+    const unit = unitId ? await db.connectRefUnit.findUnique({ where: { id: unitId } }) : null;
+    const first = unit ? (await unitStepsOf(db, unit.id))[0] : undefined;
+    if (!unit) errors.unit_id = "Pilih Unit.";
+    else if (unit.status !== "Active") errors.unit_id = `Unit ${unit.unit_label} nonaktif.`;
+    else if (!first) errors.unit_id = `${unit.unit_label} belum punya proses.`;
+    else if (first.process === "Work") errors.unit_id = `${unit.unit_label} memulai dengan Pengerjaan: pakai Mulai Kerja.`;
+    if (!DAY.test(input.transfer_date)) errors.transfer_date = "Isi tanggal.";
+    const raw = Array.isArray(input.lines) ? input.lines : [];
+    if (!raw.length) errors._lines = "Pilih barang yang masuk proses.";
+    const buckets = await bucketsByIds(raw.flatMap((l) => (l.bucket_id ? [Number(l.bucket_id)] : [])), db);
+    const rows: { line_no: number; bucket: BucketView; qty: number }[] = [];
+    const seen = new Set<number>();
+    raw.forEach((l, i) => {
+      const key = (f: string) => `lines.${i}.${f}`;
+      const b = buckets.get(Number(l.bucket_id));
+      if (!b || b.unitId !== unit?.id || b.stage !== "Preparation" || b.auxiliary || !(b.qty > 0)) return void (errors[key("bucket_id")] = "Barang ini tidak lagi di Persiapan unit ini.");
+      if (seen.has(b.id)) return void (errors[key("bucket_id")] = `No. Stok ${b.lotNo} dipilih lebih dari sekali.`);
+      seen.add(b.id);
+      const qty = b.jobId ? b.qty : parseQty(l.qty);
+      if (!(qty > 0)) errors[key("qty")] = "Isi jumlah lebih dari 0.";
+      else if (!fourDecimals(qty)) errors[key("qty")] = "Paling banyak 4 angka desimal.";
+      else if (scaled(qty) > scaled(b.qty)) errors[key("qty")] = `Melebihi saldo (${b.qty} ${b.uomLabel}).`;
+      else rows.push({ line_no: rows.length + 1, bucket: b, qty: b.jobId ? b.qty : fromUnits(scaled(qty)) });
+    });
+    if (!unit || Object.keys(errors).length) return { ok: false as const, errors };
+    // A Job starts whole (W96).
+    const jobIds = [...new Set(rows.flatMap((r) => (r.bucket.jobId ? [r.bucket.jobId] : [])))];
+    if (jobIds.length) {
+      const held = (await availableBuckets({ unitIds: [unit.id], stage: "Preparation" }, db)).filter((b) => b.jobId && jobIds.includes(b.jobId) && !b.auxiliary && b.qty > 0);
+      const short = held.find((b) => !rows.some((r) => r.bucket.id === b.id));
+      if (short) return { ok: false as const, errors: { _lines: `No. Job ${short.jobNo} masuk proses utuh: ${short.lotNo} belum ikut.` } };
+    }
+    const partais = new Set(rows.map((r) => r.bucket.partaiId));
+    return { ok: true as const, unit, rows, partaiId: partais.size === 1 ? rows[0].bucket.partaiId : null, date: asDate(input.transfer_date), note: text(input.note) };
+  };
+  const first = await checkStart(prisma);
+  if (!first.ok) return first;
+  return refusable(async () =>
+    prisma.$transaction(async (tx) => {
+      await holdProductionPeriod(tx, input.transfer_date);
+      const c = await checkStart(tx);
+      if (!c.ok) throw new Refused(c.errors);
+      const no = await nextNo(tx, unitSeries("MPS", c.unit.unit_label, c.date));
+      const header = await tx.prdTransfer.create({
+        data: { transfer_no: no, kind: "Start", transfer_date: c.date, from_unit_id: c.unit.id, to_unit_id: c.unit.id, partai_id: c.partaiId, status: "Received", received_at: c.date, received_by: actorId, note: c.note, created_by: actorId },
+      });
+      const source = { docTypeId: await docTypeId(tx, "prd_transfer"), docId: header.id, no };
+      for (const r of c.rows) {
+        const b = r.bucket;
+        let jobId = b.jobId;
+        let isNew = false;
+        if (!jobId) {
+          jobId = (await issueJob(tx, { unitId: c.unit.id, lotId: b.lotId, partaiId: b.partaiId, date: c.date, source, actorId })).id;
+          isNew = true;
+        }
+        const moved = await startProcess(tx, { bucketId: b.id, baseQty: r.qty, jobId, date: c.date, source, actorId });
+        await tx.prdTransferLine.create({
+          data: { transfer_id: header.id, line_no: r.line_no, from_bucket_id: b.id, tracking_id: b.lotId, job_id: jobId, is_new_job: isNew, base_qty: r.qty, grams: b.gramsEach != null ? r.qty * b.gramsEach : null, base_cost_amount: moved.value, to_bucket_id: moved.toBucketId },
+        });
+      }
+      await audit(tx, header.id, "TAMBAH", "create", actorId);
+      return { ok: true as const, id: header.id, no, kind: "Start" as const, status: "Received" as const };
+    })
+  );
+}
+
+/** What a Unit holds in Persiapan, for the Mulai Proses form: shaped like Kirim's options, with the Unit's first process as its one route. */
+export async function startOptions(unitId: number): Promise<TransferOptions | null> {
+  const unit = await prisma.connectRefUnit.findUnique({ where: { id: unitId }, select: { id: true, unit_label: true, unit_name: true } });
+  if (!unit) return null;
+  const [held, steps] = await Promise.all([availableBuckets({ unitIds: [unitId], stage: "Preparation" }), unitStepsOf(prisma, unitId)]);
+  const buckets = held.filter((b) => !b.auxiliary && b.qty > 0);
+  const first = steps[0] ? `Proses ${STEP_PROCESS_LABEL[steps[0].process]}` : "belum ada proses";
+  return { unit: { id: unit.id, label: unit.unit_label, name: unit.unit_name }, buckets, routes: [{ toUnitId: unit.id, toLabel: first, kind: "Start", routingId: null, line: null }] };
 }
 
 // -------------------------------------------------------------------- reads

@@ -140,3 +140,10 @@ export function displayAmount(value: string, decimals = 0): string {
 }
 
 const onlyDigits = (s: string) => s.replace(/[^0-9]/g, "");
+
+/**
+ * `decimals` for a quantity field: four are typed (P359). A calculated quantity
+ * carrying six — a weighed line's, what is left of one — is still shown whole,
+ * never cut to four on screen.
+ */
+export const qtyDecimals = (value: string) => ((value.split(".")[1]?.length ?? 0) > 4 ? 6 : 4);

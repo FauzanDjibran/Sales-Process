@@ -2,9 +2,9 @@ import Link from "next/link";
 import { Icon } from "@/components/icon";
 import type { CustomerOrderSchedule } from "@/lib/erp/sales-order";
 import { SALES_ORDER_STATUS_BADGE, SALES_ORDER_STATUS_TEXT } from "@/lib/erp/sales-order-workflow";
-import { formatDate, formatNumber } from "@/lib/format";
+import { formatDate, formatQty } from "@/lib/format";
 
-const qtyText = (n: number) => formatNumber(n, n % 1 ? 2 : 0);
+const qtyText = formatQty;
 
 /**
  * How much of a PO Customer has been released to PPIC (P79): per line, what

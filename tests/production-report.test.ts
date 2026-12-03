@@ -2,7 +2,7 @@ import test, { after, before, describe } from "node:test";
 import assert from "node:assert/strict";
 
 import { issueStock } from "../src/lib/erp/inventory";
-import { advanceToStandBy, consumeBucket, enterProduction, produceIntoBucket, sendInTransit, transferBucket } from "../src/lib/erp/production-ledger";
+import { advanceToStandBy, consumeBucket, startProcess, enterProduction, produceIntoBucket, sendInTransit, transferBucket } from "../src/lib/erp/production-ledger";
 import { uncostedPeriodRefusal } from "../src/lib/erp/production-close";
 import { productionBooksReconcile, productionCardEntriesPage, productionCardReport, productionLots, traceReport, wipBalanceReport } from "../src/lib/erp/production-report";
 import { cleanupFiscalYear, cleanupFixtures, disconnect, openFiscalYear, prisma } from "./helpers";
@@ -53,7 +53,7 @@ describe("Kartu Produksi", () => {
     const { cards } = await productionCardReport("unit", filter(), { from: today, to: today });
     assert.deepEqual(cards.map((c) => [c.id, c.entryCount, c.figures.map((x) => [x.uomLabel, x.opening, x.totalIn, x.totalOut, x.closing, x.shrinkage])]), [[f.wsA, 1, [["GR", 0, 500, 0, 500, null]]]]);
     const { entries } = await productionCardEntriesPage("unit", f.wsA, filter(), { from: today, to: today }, null);
-    assert.deepEqual(entries.map((e) => [e.text, e.process, e.crossed, e.stages.Preparation]), [["Dari gudang", "Assign", 500, 500]]);
+    assert.deepEqual(entries.map((e) => [e.text, e.process, e.crossed, e.stages.Preparation]), [["Dari gudang", "", 500, 500]]);
   });
 
   test("a No. Stok typed in any case; one that does not exist names nothing", async () => {
@@ -89,7 +89,6 @@ describe("Saldo Produksi with a backdated movement", () => {
 describe("Kartu Produksi reads moves off the stage columns", () => {
   const range = { from: yesterday, to: today };
   const page = (kind: "unit" | "item" | "lot", id: number) => productionCardEntriesPage(kind, id, kind === "unit" ? filter() : { unitIds: [], itemIds: [], lotIds: [] }, range, null);
-  const moved = (e: { stages: Record<string, number> }) => Object.entries(e.stages).filter(([, n]) => n);
 
   test("a stage move crosses nothing; a move between Units is out of one and into the other", async () => {
     const bucket = await prisma.prdBalance.findFirstOrThrow({ where: { tracking_id: f.lot, unit_id: f.wsA } });
@@ -113,11 +112,13 @@ describe("Kartu Produksi reads moves off the stage columns", () => {
         assert.equal(rows.filter((r) => r.stage === stage).reduce((s, r) => s + r.qty, 0), c.figures[0].stageClosing[stage], "each stage closes on Saldo Produksi");
       }
     }
-    assert.deepEqual((await page("unit", f.wsA)).entries.map((e) => [e.text, e.crossed, moved(e)]), [
-      ["Dari gudang", 10, [["Preparation", 10]]],
-      ["Dari gudang", 500, [["Preparation", 500]]],
-      ["Persiapan → Stand By", 0, [["Preparation", -200], ["StandBy", 200]]],
-      [`Ke ${f.key("WSB")}`, -150, [["StandBy", -150]]],
+    // A row is one place: a stage move is out of one and into the other.
+    assert.deepEqual((await page("unit", f.wsA)).entries.map((e) => [e.text, e.crossed, e.stage, e.qty]), [
+      ["Dari gudang", 10, "Preparation", 10],
+      ["Dari gudang", 500, "Preparation", 500],
+      ["Pindah tahap", 0, "Preparation", -200],
+      ["Pindah tahap", 0, "StandBy", 200],
+      [`Ke ${f.key("WSB")}`, -150, "StandBy", -150],
     ]);
     assert.deepEqual((await page("unit", f.wsB)).entries.map((e) => [e.text, e.crossed]), [[`Dari ${f.key("WSA")}`, 150]]);
   });
@@ -125,11 +126,11 @@ describe("Kartu Produksi reads moves off the stage columns", () => {
   test("an item and a No. Stok read across Units, a row in each; a page resumes after its cursor", async () => {
     for (const [kind, id] of [["item", f.material], ["lot", f.lot]] as const) {
       const { cards } = await productionCardReport(kind, { unitIds: [], itemIds: kind === "item" ? [id] : [], lotIds: kind === "lot" ? [id] : [] }, range);
-      assert.deepEqual(cards.map((c) => [c.id, c.entryCount, c.figures.map((x) => [x.opening, x.closing])]), [[id, 5, [[0, 510]]]]);
+      assert.deepEqual(cards.map((c) => [c.id, c.entryCount, c.figures.map((x) => [x.opening, x.closing])]), [[id, 6, [[0, 510]]]]);
       const { entries } = await page(kind, id);
-      assert.deepEqual(entries.slice(3).map((e) => [e.unitLabel, e.crossed]), [[f.key("WSA"), -150], [f.key("WSB"), 150]]);
-      const rest = await productionCardEntriesPage(kind, id, { unitIds: [], itemIds: [], lotIds: [] }, range, { date: entries[2].date, id: entries[2].id });
-      assert.deepEqual(rest.entries.map((e) => e.id), entries.slice(3).map((e) => e.id));
+      assert.deepEqual(entries.slice(4).map((e) => [e.unitLabel, e.crossed]), [[f.key("WSA"), -150], [f.key("WSB"), 150]]);
+      const rest = await productionCardEntriesPage(kind, id, { unitIds: [], itemIds: [], lotIds: [] }, range, { date: entries[3].date, id: entries[3].id });
+      assert.deepEqual(rest.entries.map((e) => e.id), entries.slice(4).map((e) => e.id));
       if (kind === "lot") assert.equal(cards[0].lot!.now.length, 3, "Persiapan and Stand By at A, Persiapan at B");
     }
   });
@@ -147,15 +148,17 @@ describe("Kartu Produksi reads moves off the stage columns", () => {
       },
     });
     await prisma.$transaction(async (tx) => {
-      const taken = await consumeBucket(tx, { bucketId: bucket.id, baseQty: 100, date, source: work, actorId: f.actor });
+      // Mulai Proses and the Assign in one go, so the document is one subject of the card.
+      const started = await startProcess(tx, { bucketId: bucket.id, baseQty: 100, date, source: work, actorId: f.actor });
+      const taken = await consumeBucket(tx, { bucketId: started.toBucketId, baseQty: 100, date, source: work, actorId: f.actor });
       await produceIntoBucket(tx, { lotId: child.id, itemId: f.product, unitId: f.wsB, afterStepId: taken.stepId!, partaiId: null, jobId: null, baseQty: 97, value: taken.value, date, source: work, actorId: f.actor });
     });
     const all = { unitIds: [f.wsB], itemIds: [], lotIds: [] };
     const { cards } = await productionCardReport("unit", all, range);
     assert.deepEqual(cards[0].figures.map((x) => [x.opening, x.totalIn, x.totalOut, x.shrinkage, x.converted, x.closing]), [[0, 150, 0, 3, 0, 147]]);
     const { entries } = await productionCardEntriesPage("unit", f.wsB, all, range, null);
-    assert.deepEqual(entries.map((e) => [e.lotNo === f.key("ANAK"), e.crossed, e.shrinkage]), [[false, 150, null], [false, 0, null], [true, 0, 3]]);
-    const rest = await productionCardEntriesPage("unit", f.wsB, all, range, { date: entries[1].date, id: entries[1].id });
+    assert.deepEqual(entries.map((e) => [e.lotNo === f.key("ANAK"), e.crossed, e.shrinkage]), [[false, 150, null], [false, 0, null], [false, 0, null], [true, 0, 3]]);
+    const rest = await productionCardEntriesPage("unit", f.wsB, all, range, { date: entries[2].date, id: entries[2].id });
     assert.deepEqual(rest.entries.map((e) => e.shrinkage), [3], "a page that splits the document still knows its susut");
     // Part of the document is hidden by an item filter, so nothing is said.
     const narrowed = await productionCardReport("unit", { ...all, itemIds: [f.product] }, range);
@@ -168,8 +171,10 @@ describe("Kartu Produksi reads moves off the stage columns", () => {
     await prisma.$transaction((tx) => sendInTransit(tx, { bucketId: bucket.id, baseQty: 20, date, source: bstb, doc: bstb, actorId: f.actor }));
     const rows = await wipBalanceReport(today, only());
     assert.deepEqual(rows.filter((r) => r.stage === "InTransit").map((r) => r.qty), [20]);
-    const sent = (await page("unit", f.wsA)).entries.at(-1)!;
-    assert.deepEqual([sent.text, sent.crossed, moved(sent)], ["Stand By → Dalam Perjalanan", 0, [["StandBy", -20], ["InTransit", 20]]]);
+    const sent = (await page("unit", f.wsA)).entries.slice(-2);
+    assert.deepEqual(sent.map((e) => [e.text, e.crossed, e.stage, e.qty]), [["Pindah tahap", 0, "StandBy", -20], ["Pindah tahap", 0, "InTransit", 20]]);
+    const { cards } = await productionCardReport("unit", filter(), range);
+    assert.deepEqual(cards.find((c) => c.id === f.wsA)!.figures.map((x) => [x.totalIn, x.totalOut]), [[510, 150]], "a stage move does not cross the Unit's border");
   });
 });
 

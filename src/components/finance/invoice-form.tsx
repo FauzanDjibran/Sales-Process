@@ -26,7 +26,7 @@ import type { InvoiceHeaderInput, InvoiceOptions, InvoiceView, InvoiceNoteLine, 
 import { advancePpnUsed, computeInvoice, taxScale, withholdingsOf, type InvoiceFigures, type InvoiceLineInput as TaxLine, type PriceMode } from "@/lib/erp/sales-tax";
 import { TAX_MODULE_HIDDEN } from "@/lib/erp/nav";
 import type { TaxDocRefs } from "@/lib/erp/tax-document-workflow";
-import { formatDate, formatMoney, formatNumber, formatPct, todayIso, formatPrice } from "@/lib/format";
+import { formatDate, formatMoney, formatPct, todayIso, formatPrice, formatQty } from "@/lib/format";
 import { DocumentHeader } from "@/components/ui/document-header";
 import { JournalReference } from "@/components/ui/journal-reference";
 import { FormTabs, tabHasError } from "@/components/ui/form-tabs";
@@ -53,7 +53,7 @@ type DedState = { key: string; ar_item_id: number; dpp_used: string };
 
 let seq = 0;
 const newKey = () => `d${Date.now().toString(36)}${seq++}`;
-const qtyText = (n: number) => formatNumber(n, n % 1 ? 2 : 0);
+const qtyText = formatQty;
 const MODE_TEXT: Record<PriceMode, string> = { Exclude: "Exclude PPN", Include: "Include PPN" };
 
 function addDays(iso: string, days: number): string {

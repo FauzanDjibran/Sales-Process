@@ -22,7 +22,7 @@ import { createStockIssue, transitionStockIssue } from "../src/lib/erp/stock-iss
 import { createGrading, transitionGrading, type GradingItemInput } from "../src/lib/erp/production-grading";
 import { createQcCheck, transitionQcCheck } from "../src/lib/erp/production-qc";
 import { createAssign, transitionAssign } from "../src/lib/erp/production-assign";
-import { receiveTransfer, sendTransfer } from "../src/lib/erp/production-transfer";
+import { receiveTransfer, sendTransfer, startProcessDoc } from "../src/lib/erp/production-transfer";
 import { closeWork, startWork } from "../src/lib/erp/production-work";
 import { postJobOrder } from "../src/lib/erp/production-job-order";
 import { closeBox } from "../src/lib/erp/production-box";
@@ -44,9 +44,16 @@ const goods = (b: BucketView[]) => b.filter((x) => !x.auxiliary && x.qty > 0);
 async function stepId(unitId: number, process: string) {
   return (await unitStepsOf(prisma, unitId)).find((s) => s.process === process)!.id;
 }
+/** What waits for `process`: the Persiapan for Pengerjaan, else the goods in it, after Mulai Proses on the Persiapan. */
 async function persiapan(unitId: number, process: string) {
+  const prep = goods(await availableBuckets({ unitIds: [unitId], stage: "Preparation" }));
+  if (process === "Work") return prep;
+  if (prep.length) {
+    const lines = [...new Map(prep.map((b) => [b.jobId ? `j${b.jobId}` : `b${b.id}`, b])).values()].map((b) => ({ bucket_id: b.id, qty: b.qty }));
+    ok(await startProcessDoc({ unit_id: unitId, transfer_date: today, note: "", lines }, actor), "Mulai Proses");
+  }
   const id = await stepId(unitId, process);
-  return goods(await availableBuckets({ unitIds: [unitId], stage: "Preparation" })).filter((b) => b.stepId === id);
+  return goods(await availableBuckets({ unitIds: [unitId], stage: "Working" })).filter((b) => b.stepId === id);
 }
 async function report(label: string) {
   const u = await unit(label);

@@ -19,7 +19,7 @@ import { todayIso } from "@/lib/format";
 /**
  * Mulai Pengerjaan (P282, T13): the Jobs picked from the Persiapan of the Pengerjaan step,
  * each with one karyawan. Mulai makes the document and moves them into Sedang
- * Dikerjakan; Selesai and Batal Mulai are on the Workspace. No prices (P275).
+ * Dikerjakan; Selesai is on the Workspace. No prices (P275).
  */
 
 type Row = { key: string; jobNo: string | null; partaiId: number | null; partaiNo: string | null; buckets: BucketView[] };
@@ -209,7 +209,7 @@ export function WorkForm({ options, initialBucketIds }: { options: WorkOptions; 
         tone="brand"
         title={`Mulai ${rows.length} Job?`}
         subject={options.unit.label}
-        body="Job pindah ke Sedang Dikerjakan dan jam mulainya dicatat. Biaya Unit dibebankan saat Selesai; Batal Mulai mengembalikannya tanpa biaya."
+        body="Job masuk proses Pengerjaan dan jam mulainya dicatat. Biaya Unit dibebankan saat Selesai. Setelah dimulai, Job hanya kembali ke Persiapan lewat QC Balik."
         confirmLabel="Ya, Mulai"
         busy={busy}
         onConfirm={submit}

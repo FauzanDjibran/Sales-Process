@@ -3,7 +3,7 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
 import { nextDocumentNumber, taxSeriesPrefix } from "./document-number";
-import { formatNumber } from "@/lib/format";
+import { formatQty } from "@/lib/format";
 import { customerOrderNumbersByIds, lockCustomerOrder, salesOrderSources } from "./customer-order";
 import type { CustomerOrderStatus } from "./customer-order-workflow";
 import { addressesOf } from "./sales-order";
@@ -68,7 +68,7 @@ const lineKey = (i: number, field: string) => `lines.${i}.${field}`;
 const QTY_SCALE = 10_000;
 const units = (n: number) => Math.round(n * QTY_SCALE);
 const fromUnits = (u: number) => u / QTY_SCALE;
-const qtyText = (n: number) => formatNumber(n, n % 1 ? 2 : 0);
+const qtyText = formatQty;
 
 /** PO Customer goods may come back on: approved ones, still running or closed. */
 const RETURNABLE_ORDER: CustomerOrderStatus[] = ["Open", "Closed"];

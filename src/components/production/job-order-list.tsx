@@ -7,7 +7,7 @@ import { Icon } from "@/components/icon";
 import { Pager, usePaging } from "@/components/ui/pager";
 import { SearchField } from "@/components/ui/search-field";
 import type { JobOrderRow } from "@/lib/erp/production-job-order";
-import { formatDate, formatNumber } from "@/lib/format";
+import { formatDate, formatQty } from "@/lib/format";
 
 /** The register of Job Order: newest first. Posted in one step, so no status tabs. No prices (P275). */
 export function JobOrderList({ rows: all }: { rows: JobOrderRow[] }) {
@@ -73,7 +73,7 @@ export function JobOrderList({ rows: all }: { rows: JobOrderRow[] }) {
                       <td className="num">
                         {r.lines}
                       </td>
-                      <td className="num">{r.grams ? formatNumber(r.grams, r.grams % 1 ? 2 : 0) : <span className="dash">—</span>}</td>
+                      <td className="num">{r.grams ? formatQty(r.grams) : <span className="dash">—</span>}</td>
                     </tr>
                   ))}
                 </tbody>

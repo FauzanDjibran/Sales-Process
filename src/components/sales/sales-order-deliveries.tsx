@@ -2,9 +2,9 @@ import Link from "next/link";
 import { Icon } from "@/components/icon";
 import type { SalesOrderDeliveries } from "@/lib/erp/delivery-order";
 import { DELIVERY_ORDER_STATUS_BADGE, DELIVERY_ORDER_STATUS_TEXT } from "@/lib/erp/delivery-order-workflow";
-import { formatDate, formatNumber } from "@/lib/format";
+import { formatDate, formatQty } from "@/lib/format";
 
-const qtyText = (n: number) => formatNumber(n, n % 1 ? 2 : 0);
+const qtyText = formatQty;
 
 /**
  * How much of a Sales Order has been instructed to the warehouse (P93): per

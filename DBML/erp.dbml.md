@@ -4137,8 +4137,8 @@ table prd_balance {
 
   tracking_id                 int [not null, ref : > prd_tracking.id] // Produksi's register
   unit_id                     int [not null, ref : > connect_ref_unit.id]
-  stage                       enum('Preparation', 'Working', 'QcCheck', 'StandBy', 'InTransit') [not null, default: 'Preparation'] // Persiapan of a step, Sedang Dikerjakan (Pengerjaan), QC Check (P281), Stand By, Dalam Perjalanan (T4)
-  unit_step_id                int [ref : > connect_ref_unit_step.id] // the step goods wait at; set exactly when stage is Preparation or Working
+  stage                       enum('Preparation', 'Working', 'QcCheck', 'StandBy', 'InTransit') [not null, default: 'Preparation'] // Persiapan of the Unit, a process of it (Working), QC Check (P281), Stand By, Dalam Perjalanan (T4)
+  unit_step_id                int [ref : > connect_ref_unit_step.id] // the process goods are in; set exactly when stage is Working (Workspace-Alur-Proses-Plan)
   partai_id                   int [ref : > prd_partai.id]
   job_id                      int [ref : > prd_job.id]
   item_id                     int [not null, ref : > connect_m_item.id]
@@ -4146,6 +4146,7 @@ table prd_balance {
 
   qty_balance                 decimal(18,6) [not null, default: 0]
   value_balance               decimal(18,2) [not null, default: 0] // CHECK ≥ 0; 0 when the bucket is empty
+  entry_grams_balance         decimal(18,6) [not null, default: 0] // gram as the goods entered the processes, carried like value; non-zero only while Working
   auxiliary                   boolean [not null, default: false] // bahan penolong (V8)
   qc_check_id                 int // the QC Check that turned it back (W66)
   transit_doc_type_id         int // the document an InTransit row travels on, weak (T4)
@@ -4190,6 +4191,7 @@ table prd_ledger {
   qty_balance                 decimal(18,6) [not null]
   value_change                decimal(18,2) [not null]
   value_balance               decimal(18,2) [not null]
+  entry_grams_change          decimal(18,6) [not null, default: 0] // the input gram this row moved
 
   created_by                  int [not null]
   created_at                  timestamptz [not null, default: `now()`]
@@ -4456,9 +4458,9 @@ table prd_issue_line {
 table prd_transfer {
   id                          int [pk, increment, not null]
   transfer_no                 varchar [not null, unique] // PSH_<from>_ddmmyy_NNNNN, BST_<to>_ddmmyy_NNNNN
-  kind                        enum('Push', 'Bstb', 'BstbPartai') [not null]
+  kind                        enum('Push', 'Bstb', 'BstbPartai', 'Start') [not null] // Start: Mulai Proses inside one Unit, MPS_<unit>_…
   transfer_date               date [not null]
-  from_unit_id                int [not null, ref : > connect_ref_unit.id] // CHECK differs from to_unit_id
+  from_unit_id                int [not null, ref : > connect_ref_unit.id] // CHECK differs from to_unit_id, except a Start (Mulai Proses) inside one Unit
   to_unit_id                  int [not null, ref : > connect_ref_unit.id]
   partai_id                   int [ref : > prd_partai.id] // born at Terima for BstbPartai
   line_id                     int [ref : > connect_prd_line.id]

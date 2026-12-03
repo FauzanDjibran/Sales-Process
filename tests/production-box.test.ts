@@ -5,7 +5,7 @@ import { availableBuckets, enterProduction } from "../src/lib/erp/production-led
 import { closeBox, getBox, type BoxInput } from "../src/lib/erp/production-box";
 import { nearestBox, recommend } from "../src/lib/erp/production-box-shape";
 import { cleanupFiscalYear, cleanupFixtures, disconnect, makeAccount, openFiscalYear, prisma } from "./helpers";
-import { cleanupProduction, journalsOfDocs, makeProductionFixture, sourceOf, type ProductionFixture } from "./production-helpers";
+import { cleanupProduction, journalsOfDocs, makeProductionFixture, sourceOf, startAll, type ProductionFixture } from "./production-helpers";
 
 /**
  * Kotak at Packing 95 (P284). Unit P assembles; its rate is Rp 10 a gram of pieces.
@@ -27,7 +27,8 @@ async function piece(grams: number, value: number) {
     data: { tracking_no: f.key(`P${Math.random().toString(36).slice(2, 7)}`), tracking_date: date, item_id: f.material, source_no: s.no, created_by: f.actor },
   });
   await prisma.$transaction((t) => enterProduction(t, { lotId: lot.id, itemId: f.material, unitId: ids.p, baseQty: grams, value, date, source: s, actorId: f.actor }));
-  return (await availableBuckets({ unitIds: [ids.p], stage: "Preparation" })).find((b) => b.lotId === lot.id)!;
+  await startAll(ids.p, f.actor);
+  return (await availableBuckets({ unitIds: [ids.p], stage: "Working" })).find((b) => b.lotId === lot.id)!;
 }
 
 async function close(over: Partial<BoxInput>) {
@@ -106,7 +107,7 @@ describe("Tutup Kotak", () => {
   });
 
   test("makes one No. Stok kotak in Stand By: pieces + Unit rate per gram + bahan penolong", async () => {
-    const pieces = (await availableBuckets({ unitIds: [ids.p], stage: "Preparation" })).filter((b) => !b.auxiliary);
+    const pieces = (await availableBuckets({ unitIds: [ids.p], stage: "Working" })).filter((b) => !b.auxiliary);
     const caiq = (i: number) => `${f.key("CQ")}${i}`;
     const r = await close({ pieces: pieces.map((x, i) => ({ bucket_id: x.id, caiq: caiq(i), manual: i === 0 })) });
     assert.ok(r.ok, JSON.stringify(r));

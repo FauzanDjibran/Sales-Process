@@ -21,7 +21,7 @@ import type {
   StockSourceRef,
   StockWarehouseRef,
 } from "@/lib/erp/stock-report";
-import { formatDate, formatNumber } from "@/lib/format";
+import { formatDate, formatQty } from "@/lib/format";
 
 /**
  * Kartu Stok and Saldo Stok in two levels, never more: a block per item
@@ -35,7 +35,7 @@ import { formatDate, formatNumber } from "@/lib/format";
  */
 
 export const qty = (n: number) => {
-  const text = formatNumber(Math.abs(n), Number.isInteger(n) ? 0 : 4);
+  const text = formatQty(Math.abs(n));
   return n === 0 ? "—" : n < 0 ? `(${text})` : text;
 };
 /** A quantity holds six decimals; adding them as numbers must not leave a tail. */

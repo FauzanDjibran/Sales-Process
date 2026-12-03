@@ -38,7 +38,7 @@ import { closeWork, startWork } from "../src/lib/erp/production-work";
 import { availableBuckets, unitStepsOf, type BucketView } from "../src/lib/erp/production-ledger";
 import { createQcCheck, transitionQcCheck } from "../src/lib/erp/production-qc";
 import { takeInShipment } from "../src/lib/erp/production-receipt";
-import { receiveTransfer, sendTransfer } from "../src/lib/erp/production-transfer";
+import { receiveTransfer, sendTransfer, startProcessDoc } from "../src/lib/erp/production-transfer";
 import { createAssign, transitionAssign } from "../src/lib/erp/production-assign";
 import { createPurchaseOrder, transitionPurchaseOrder } from "../src/lib/erp/purchase-order";
 import { createPurchaseRequest, transitionPurchaseRequest } from "../src/lib/erp/purchase-request";
@@ -187,13 +187,23 @@ function outputsOf(label: string, b: BucketView): Share[] {
   return [[b.itemLabel, 1]];
 }
 
+/** Mulai Proses: the batch's goods in the Unit's Persiapan (or only `rows`) into its first process. */
+async function start(label: string, batch: string, rows?: BucketView[]) {
+  const take = rows ?? (await at(label, "Preparation", batch));
+  if (!take.length) return;
+  // A Job moves whole: one line names it through its first bucket.
+  const lines = [...new Map(take.map((b) => [b.jobId ? `j${b.jobId}` : `b${b.id}`, b])).values()].map((b) => ({ bucket_id: b.id, qty: b.qty }));
+  ok(await startProcessDoc({ unit_id: (await unit(label)).id, transfer_date: day(), note: "", lines }, actor), `Mulai Proses ${label}`);
+}
+
 /** Runs the Unit's processes in their order over the batch, then its QC. */
 async function assign(label: string, batch: string, opts: { qcReturn?: boolean; qc?: boolean } = {}) {
   const u = await unit(label);
   const ani = (await prisma.mEmployee.findFirstOrThrow({ where: { employee_label: "ANI" } })).id;
   const budi = (await prisma.mEmployee.findFirstOrThrow({ where: { employee_label: "BUDI" } })).id;
+  await start(label, batch);
   for (const step of await unitStepsOf(prisma, u.id)) {
-    const rows = (await at(label, "Preparation", batch)).filter((b) => b.stepId === step.id);
+    const rows = (await at(label, "Working", batch)).filter((b) => b.stepId === step.id);
     if (!rows.length) continue;
     if (step.process === "Grading") {
       const groups = new Map<string, BucketView[]>();
@@ -379,8 +389,10 @@ function plan() {
     const bom = await prisma.prdBom.findFirstOrThrow({ where: { bom_label: "BMK50-V1" } });
     for (let k = 0; k < 4; k++) {
       const ten = (await at("UP5", "Preparation", A)).filter((b) => b.itemLabel === "PCS-A");
-      // Five of each weight, so the box weighs 50 g.
-      const pick = [...ten.filter((b) => b.grams === 4.9).slice(0, 5), ...ten.filter((b) => b.grams === 5.1).slice(0, 5)];
+      // Five of each weight, so the box weighs 50 g; only those start the Assembly process.
+      await start("UP5", A, [...ten.filter((b) => b.grams === 4.9).slice(0, 5), ...ten.filter((b) => b.grams === 5.1).slice(0, 5)]);
+      const working = (await at("UP5", "Working", A)).filter((b) => b.itemLabel === "PCS-A");
+      const pick = [...working.filter((b) => b.grams === 4.9).slice(0, 5), ...working.filter((b) => b.grams === 5.1).slice(0, 5)];
       ok(await closeBox({ unit_id: up5.id, box_date: day(), bom_id: bom.id, pieces: pick.map((p, i) => ({ bucket_id: p.id, caiq: `CQ-WL-${k + 1}-${i + 1}`, manual: false })) }, actor), "Kotak");
     }
   });

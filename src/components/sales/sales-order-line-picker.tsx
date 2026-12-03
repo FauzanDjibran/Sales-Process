@@ -4,9 +4,9 @@ import { useState } from "react";
 import { Icon } from "@/components/icon";
 import { Dialog } from "@/components/ui/dialog";
 import type { SoSourceLine } from "@/lib/erp/sales-order";
-import { formatNumber } from "@/lib/format";
+import { formatQty } from "@/lib/format";
 
-const qtyText = (n: number) => formatNumber(n, n % 1 ? 2 : 0);
+const qtyText = formatQty;
 
 /**
  * The PO Customer's lines, to tick the ones this Sales Order delivers

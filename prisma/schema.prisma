@@ -983,6 +983,8 @@ enum PrdTransferKind {
   Push
   Bstb
   BstbPartai
+  /// Mulai Proses: Persiapan → the Unit's first process, inside one Unit (Workspace-Alur-Proses-Plan §2.2).
+  Start
 }
 
 /// A step of a Unit (P274, T1): the ordered work done there. Goods received enter
@@ -4707,7 +4709,7 @@ model PrdBalance {
   tracking_id         Int
   unit_id             Int
   stage               PrdStage  @default(Preparation)
-  /// The step goods wait at: set exactly when stage is Preparation or Working.
+  /// The process goods are in: set exactly when stage is Working (Workspace-Alur-Proses-Plan §2.1).
   unit_step_id        Int?
   partai_id           Int?
   job_id              Int?
@@ -4716,6 +4718,9 @@ model PrdBalance {
   uom_id              Int
   qty_balance         Decimal   @default(0) @db.Decimal(18, 6)
   value_balance       Decimal   @default(0) @db.Decimal(18, 2)
+  /// Gram as the goods entered the Unit's processes, carried like value; the last process charges
+  /// the Unit rate on it. Non-zero only while Working (Workspace-Alur-Proses-Plan §2.3).
+  entry_grams_balance Decimal   @default(0) @db.Decimal(18, 6)
   /// Bahan penolong: a balance of the Unit, not goods being worked (V8).
   auxiliary           Boolean   @default(false)
   /// The QC Check that turned these goods back: their own row in Persiapan (W66).
@@ -5205,6 +5210,8 @@ model PrdLedger {
   /// Whole rupiah.
   value_change       Decimal     @db.Decimal(18, 2)
   value_balance      Decimal     @db.Decimal(18, 2)
+  /// The input gram this row moved (Workspace-Alur-Proses-Plan §2.3).
+  entry_grams_change Decimal     @default(0) @db.Decimal(18, 6)
   created_by         Int
   created_at         DateTime    @default(now()) @db.Timestamptz(6)
 

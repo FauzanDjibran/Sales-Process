@@ -4,9 +4,9 @@ import { useState } from "react";
 import { Icon } from "@/components/icon";
 import { Dialog } from "@/components/ui/dialog";
 import type { DnSourceLine } from "@/lib/erp/delivery-note";
-import { formatNumber } from "@/lib/format";
+import { formatQty } from "@/lib/format";
 
-const qtyText = (n: number) => formatNumber(n, n % 1 ? 2 : 0);
+const qtyText = formatQty;
 
 /**
  * The Delivery Order's lines, to tick the ones leaving on this note. Each row

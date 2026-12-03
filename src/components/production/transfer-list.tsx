@@ -8,7 +8,7 @@ import { Pager, usePaging } from "@/components/ui/pager";
 import { SearchField } from "@/components/ui/search-field";
 import { TRANSFER_KIND_TEXT, TRANSFER_STATUS_TEXT, type TransferStatus } from "@/lib/erp/production-transfer-shape";
 import type { TransferRow } from "@/lib/erp/production-transfer";
-import { formatDate, formatNumber } from "@/lib/format";
+import { formatDate, formatQty } from "@/lib/format";
 
 /** The register of Push and BSTB: status tabs with their counts, newest first. No prices (P275). */
 const TABS: [TransferStatus | "", string][] = [
@@ -92,7 +92,7 @@ export function TransferList({ rows: all, canCreate }: { rows: TransferRow[]; ca
                         <span className="lab">{r.fromLabel}</span> → <span className="lab">{r.toLabel}</span>
                       </td>
                       <td className="num">{r.lines}</td>
-                      <td className="num">{r.grams ? formatNumber(r.grams, r.grams % 1 ? 2 : 0) : <span className="dash">—</span>}</td>
+                      <td className="num">{r.grams ? formatQty(r.grams) : <span className="dash">—</span>}</td>
                     </tr>
                   ))}
                 </tbody>

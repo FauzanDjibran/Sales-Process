@@ -174,6 +174,11 @@ describe("receiving by weight", () => {
   test("boxes by weight: 41,666667 then the rest, adding up to the order", async () => {
     await setRule(0.5, 1);
     const po = await w.openPO([{ item: w.f.stock, qty: 100, price: 1_000_000, uom: w.f.box }]);
+    // Four decimals are typed; only the lot taking the rest of a calculated quantity carries six (P359).
+    for (const lots of [[10.000001, 31.666666], [10.000001]]) {
+      const fine = await create(po.id, [line(po.lineIds[0], 100, 250, lots, "Z")]);
+      assert.ok(!fine.ok && /paling banyak 4 angka desimal/.test(fine.errors["lines.0.lots"]), JSON.stringify(fine));
+    }
     const a = await create(po.id, [line(po.lineIds[0], 100, 250, [10, 31.666667], "X")]);
     assert.ok(a.ok, JSON.stringify(a));
     assert.deepEqual(await transitionReceiptNote(a.id, "post", w.actor), { ok: true, closed: [] });

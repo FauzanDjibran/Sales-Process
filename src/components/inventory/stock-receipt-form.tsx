@@ -414,7 +414,7 @@ export function StockReceiptForm({
                         <td className="num">
                           {typed ? (
                             <div className="qcell">
-                              <MoneyInput size="sm" decimals={6} value={r.base_qty} invalid={Boolean(err("base_qty"))} ariaLabel={`Qty baris ${i + 1}`} onChange={(v) => setRow(r.k, i, { base_qty: v })} />
+                              <MoneyInput size="sm" decimals={4} value={r.base_qty} invalid={Boolean(err("base_qty"))} ariaLabel={`Qty baris ${i + 1}`} onChange={(v) => setRow(r.k, i, { base_qty: v })} />
                               <span className="qu">{item?.uomLabel}</span>
                             </div>
                           ) : (

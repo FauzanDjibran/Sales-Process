@@ -5,9 +5,9 @@ import { Icon } from "@/components/icon";
 import { Dialog } from "@/components/ui/dialog";
 import { MoneyInput } from "@/components/ui/money-input";
 import type { LotOption } from "@/lib/erp/inventory";
-import { formatDate, formatNumber } from "@/lib/format";
+import { formatDate, formatQty } from "@/lib/format";
 
-const qtyText = (n: number) => formatNumber(n, n % 1 ? 2 : 0);
+const qtyText = formatQty;
 const SCALE = 10_000;
 const units = (v: string | number) => Math.round((Number(String(v).replace(",", ".")) || 0) * SCALE);
 

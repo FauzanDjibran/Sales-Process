@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Icon } from "@/components/icon";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, FormRow } from "@/components/ui/form";
-import { MoneyInput } from "@/components/ui/money-input";
+import { MoneyInput, qtyDecimals } from "@/components/ui/money-input";
 import { receivedBaseQty } from "@/lib/erp/receipt-note-workflow";
 import { WEIGHING_RESULT_TEXT, weigh, type WeighingRule } from "@/lib/erp/receipt-weighting";
 import type { RnSourceLine } from "@/lib/erp/receipt-note";
@@ -84,7 +84,7 @@ export function ReceiptWeighDialog({
           error={over ? `Melebihi sisa Purchase Order (${formatQty(left)} ${line.uomLabel}).` : undefined}
         >
           {editing ? (
-            <MoneyInput value={sj} currencyLabel={line.uomLabel} decimals={6} invalid={over} onChange={setSj} />
+            <MoneyInput value={sj} currencyLabel={line.uomLabel} decimals={qtyDecimals(sj)} invalid={over} onChange={setSj} />
           ) : (
             <div className="ro">
               <span className="mny">{fig(qty, line.uomLabel)}</span>

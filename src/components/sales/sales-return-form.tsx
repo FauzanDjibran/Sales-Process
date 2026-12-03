@@ -24,7 +24,7 @@ import {
   type SalesReturnAbilities,
 } from "@/lib/erp/sales-return-workflow";
 import type { SalesReturnHeaderInput, SalesReturnOptions, SalesReturnView } from "@/lib/erp/sales-return";
-import { formatDate, formatNumber, todayIso } from "@/lib/format";
+import { formatDate, todayIso, formatQty } from "@/lib/format";
 import { FormTabs, tabHasError, type FormTab } from "@/components/ui/form-tabs";
 import { SaveButtons, firstStep, withStep } from "@/components/ui/save-buttons";
 import { SALES_RETURN_TRANSITIONS, availableSalesReturnActions } from "@/lib/erp/sales-return-workflow";
@@ -46,7 +46,7 @@ type LineState = { key: string; delivery_note_line_id: number | null; qty: strin
 
 let seq = 0;
 const newKey = () => `l${Date.now().toString(36)}${seq++}`;
-const qtyText = (n: number) => formatNumber(n, n % 1 ? 2 : 0);
+const qtyText = formatQty;
 
 export function SalesReturnForm({
   extraTabs,

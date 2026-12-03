@@ -4,10 +4,10 @@ import { useState } from "react";
 import { Icon } from "@/components/icon";
 import { Dialog } from "@/components/ui/dialog";
 import type { StockAdjustmentOptions, StockChoices } from "@/lib/erp/stock-adjustment";
-import { formatNumber } from "@/lib/format";
+import { formatQty } from "@/lib/format";
 
 type Choice = StockChoices["rows"][number];
-const qtyText = (n: number) => formatNumber(n, n % 1 ? 4 : 0);
+const qtyText = formatQty;
 
 /** One bucket: lot · location · status. */
 export const placeKey = (l: { tracking_no: string; location_id: number | null; stock_status_id: number }) => `${l.tracking_no}|${l.location_id ?? 0}|${l.stock_status_id}`;

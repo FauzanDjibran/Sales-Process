@@ -29,7 +29,7 @@ import type {
   DeliveryNoteView,
   DnSourceLine,
 } from "@/lib/erp/delivery-note";
-import { formatDate, formatNumber, formatPrice, todayIso } from "@/lib/format";
+import { formatDate, formatPrice, todayIso, formatQty } from "@/lib/format";
 import { FormTabs, tabHasError } from "@/components/ui/form-tabs";
 import { SaveButtons, firstStep, withStep } from "@/components/ui/save-buttons";
 import { DELIVERY_NOTE_TRANSITIONS, availableDeliveryNoteActions } from "@/lib/erp/delivery-note-workflow";
@@ -60,7 +60,7 @@ type LineState = { key: string; source_doc_line_id: number | null; qty: string; 
 
 let seq = 0;
 const newKey = () => `l${Date.now().toString(36)}${seq++}`;
-const qtyText = (n: number) => formatNumber(n, n % 1 ? 2 : 0);
+const qtyText = formatQty;
 const SCALE = 10_000;
 const units = (v: string | number) => Math.round((Number(String(v).replace(",", ".")) || 0) * SCALE);
 

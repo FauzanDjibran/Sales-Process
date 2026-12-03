@@ -71,8 +71,8 @@ async function check(db: Db, input: JobOrderInput) {
     const parts: { bucket: BucketView; qty: number }[] = [];
     for (const [k, p] of (Array.isArray(l.parts) ? l.parts : []).entries()) {
       const b = buckets.get(Number(p.bucket_id));
-      if (!b || b.unitId !== unit?.id || b.stage !== "Preparation" || b.stepId !== step?.id || b.auxiliary || !(b.qty > 0)) {
-        errors[`lines.${i}.parts.${k}`] = "Barang ini tidak lagi di Persiapan Job Order unit ini.";
+      if (!b || b.unitId !== unit?.id || b.stage !== "Working" || b.stepId !== step?.id || b.auxiliary || !(b.qty > 0)) {
+        errors[`lines.${i}.parts.${k}`] = "Barang ini tidak lagi di Proses Job Order unit ini.";
         continue;
       }
       const qty = parseQty(p.qty);
@@ -125,7 +125,7 @@ export async function postJobOrder(input: JobOrderInput, actorId: number): Promi
           const grams = (await gramsOf(tx, { lotId: t.lotId, itemId: t.itemId, qty: p.qty })).toNumber();
           const locked = await lockRateVersion(tx, { lotId: t.lotId, partaiId: t.partaiId, actorId });
           moves.push({ itemId: t.itemId, amount: -t.value });
-          taken.push({ bucketId: p.bucket.id, lotId: t.lotId, qty: p.qty, grams, value: t.value, ...locked });
+          taken.push({ bucketId: p.bucket.id, lotId: t.lotId, qty: p.qty, grams, entry: t.entry, value: t.value, ...locked });
         }
         // The new No. Stok is numbered from the input that gave the most gram (T7).
         const parent = taken.reduce((a, b) => (b.grams > a.grams ? b : a));
@@ -134,7 +134,9 @@ export async function postJobOrder(input: JobOrderInput, actorId: number): Promi
         const made = await registerDerivedStock(tx, { parentLotId: parent.lotId, itemId: l.targetId, ...common });
         await recordTrackingInfo(tx, { lotId: made.id, grams, form: "Bulk", rateVersionId: parent.rateVersionId, routingId: parent.routingId, actorId });
         const job = await issueJob(tx, { unitId: c.unit.id, lotId: made.id, partaiId: c.partaiId, ...common });
-        const placed = await produceIntoBucket(tx, { lotId: made.id, itemId: l.targetId, unitId: c.unit.id, afterStepId: c.step.id, partaiId: c.partaiId, jobId: job.id, baseQty: grams, value, ...common });
+        // The input gram of the parts goes on with the mix, to the Unit's last process (§2.3).
+        const entry = taken.reduce((a, t) => a + t.entry, 0);
+        const placed = await produceIntoBucket(tx, { lotId: made.id, itemId: l.targetId, unitId: c.unit.id, afterStepId: c.step.id, partaiId: c.partaiId, jobId: job.id, baseQty: grams, value, entry, ...common });
         for (const t of taken) await linkTracking(tx, { fromBucketId: t.bucketId, fromLotId: t.lotId, toLotId: made.id, qty: t.qty, value: t.value, source });
         moves.push({ itemId: l.targetId, amount: value });
         await tx.prdJobOrderLine.create({
@@ -234,7 +236,7 @@ export async function jobOrderOptions(unitId: number): Promise<JobOrderOptions |
   const step = (await unitStepsOf(prisma, unitId)).find((s) => s.process === "JobOrder");
   if (!step) return null;
   const [buckets, targets] = await Promise.all([
-    availableBuckets({ unitIds: [unitId], stage: "Preparation" }),
+    availableBuckets({ unitIds: [unitId], stage: "Working" }),
     prisma.connectMItem.findMany({ where: { status: "Active", item_type: "Barang", track_stock: true, is_bjl: false, base_uom: { uom_label: GRAM } }, orderBy: { item_label: "asc" }, select: { id: true, item_label: true, item_name: true } }),
   ]);
   return {

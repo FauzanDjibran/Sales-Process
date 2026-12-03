@@ -2,7 +2,7 @@ import "server-only";
 
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
-import { formatNumber } from "@/lib/format";
+import { formatQty } from "@/lib/format";
 import { nextDocumentNumber } from "./document-number";
 import { checkTransactionDate, holdPostingPeriod, PeriodShut } from "./fiscal";
 import { InventoryRefusal, issueStock, locationLabelsByIds, lotOptions, lotTrackedItems, receiveStock, type LotOption } from "./inventory";
@@ -64,7 +64,7 @@ const text = (v: string | null | undefined) => String(v ?? "").trim() || null;
 const QTY_SCALE = 10_000;
 const units = (n: number) => Math.round(n * QTY_SCALE);
 const fromUnits = (u: number) => u / QTY_SCALE;
-const qtyText = (n: number) => formatNumber(n, n % 1 ? 2 : 0);
+const qtyText = formatQty;
 const parseQty = (v: unknown) => Number(String(v ?? "").replace(",", "."));
 
 async function docTypeId(db: Db, table: string): Promise<number> {

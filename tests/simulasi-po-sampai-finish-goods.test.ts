@@ -12,9 +12,9 @@ import { closeBox } from "../src/lib/erp/production-box";
 import { receiveTransfer, sendTransfer } from "../src/lib/erp/production-transfer";
 import { sendProductionIssue } from "../src/lib/erp/production-issue";
 import { getStockReceipt, receiveStockReceipt } from "../src/lib/erp/stock-receipt";
-import { availableBuckets, unitStepsOf, type BucketView } from "../src/lib/erp/production-ledger";
+import { availableBuckets, startProcess, unitStepsOf, type BucketView } from "../src/lib/erp/production-ledger";
 import { cleanupFiscalYear, cleanupFixtures, cleanupStock, disconnect, makeAccount, openFiscalYear, prisma } from "./helpers";
-import { cleanupProduction, stockReceiptOf, takeIn } from "./production-helpers";
+import { cleanupProduction, sourceOf, startAll, stockReceiptOf, takeIn } from "./production-helpers";
 import { purchasingWorld, type PurchasingWorld } from "./purchasing-helpers";
 
 /**
@@ -56,8 +56,11 @@ const gramsOf = (rows: BucketView[]) => rows.reduce((a, b) => a + (b.grams ?? 0)
 /** Every process of a Unit in its order, then its QC Check: what the floor does there. */
 async function workAt(label: string) {
   const u = await unit(label);
-  for (const step of await unitStepsOf(prisma, u.id)) {
-    const rows = (await at(u.id, "Preparation")).filter((b) => b.stepId === step.id);
+  const steps = await unitStepsOf(prisma, u.id);
+  // Mulai Proses, unless the Unit starts with Pengerjaan, whose Mulai takes the Persiapan itself.
+  if (steps[0]?.process !== "Work") await startAll(u.id, w.actor);
+  for (const step of steps) {
+    const rows = step.process === "Work" ? await at(u.id, "Preparation") : (await at(u.id, "Working")).filter((b) => b.stepId === step.id);
     if (!rows.length) continue;
     if (step.process === "Grading") {
       // One row per Job taken whole, a No. Stok without a Job taken all of it; one output each.
@@ -272,7 +275,13 @@ describe("simulasi 7.8: dari PO sampai Gudang Finish Goods", () => {
 
   test("4. UP5: Kotak 10 keping 50 g; BSTB ke Finish Goods; keping sisa keluar Tanpa nilai", async () => {
     const up5 = await unit("UP5");
-    const pieces = await at(up5.id, "Preparation");
+    const waiting = await at(up5.id, "Preparation");
+    // Only the ten for the kotak start the Assembly process; the eleventh stays in Persiapan.
+    const s = await sourceOf("prd_transfer", "MPS/TEST/UP5");
+    await prisma.$transaction(async (t) => {
+      for (const p of waiting.slice(0, 10)) await startProcess(t, { bucketId: p.id, baseQty: p.qty, date: new Date(`${today}T00:00:00Z`), source: s, actorId: w.actor });
+    });
+    const pieces = await at(up5.id, "Working");
     const box = await closeBox({ unit_id: up5.id, box_date: today, bom_id: ids.bom, pieces: pieces.slice(0, 10).map((p, i) => ({ bucket_id: p.id, caiq: w.key(`CAIQ${i}`), manual: true })) }, w.actor);
     assert.ok(box.ok, JSON.stringify(box));
     docs.box.push(box.id);

@@ -7,7 +7,7 @@ import { Icon } from "@/components/icon";
 import { Pager, usePaging } from "@/components/ui/pager";
 import { SearchField } from "@/components/ui/search-field";
 import type { BoxRow } from "@/lib/erp/production-box";
-import { formatDate, formatNumber } from "@/lib/format";
+import { formatDate, formatQty } from "@/lib/format";
 
 /** The register of Kotak: newest first. Posted at Tutup Kotak, so no status tabs. No prices (P275). */
 export function BoxList({ rows: all }: { rows: BoxRow[] }) {
@@ -71,7 +71,7 @@ export function BoxList({ rows: all }: { rows: BoxRow[] }) {
                         <span className="lab">{r.itemLabel}</span> {r.itemName}
                       </td>
                       <td className="num">{r.pieces}</td>
-                      <td className="num">{r.grams ? formatNumber(r.grams, r.grams % 1 ? 2 : 0) : <span className="dash">—</span>}</td>
+                      <td className="num">{r.grams ? formatQty(r.grams) : <span className="dash">—</span>}</td>
                     </tr>
                   ))}
                 </tbody>

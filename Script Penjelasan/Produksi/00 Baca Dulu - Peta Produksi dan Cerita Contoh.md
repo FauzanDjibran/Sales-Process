@@ -26,6 +26,7 @@ semua bagian, jadi bagian mana pun bisa dicocokkan dengan bagian lain.
 | **09** | Kotak (Packing 95) | keping menjadi kotak |
 | **10** | BSTB ke Finish Goods dan BSTB Pengeluaran | barang keluar produksi |
 | **11** | Nilai dan jurnal ujung ke ujung, query, cek | menelusuri angka |
+| **12** | Alur Unit UGH: Terima, Grading, QC, Push (kode terkini, untuk tim Workspace) | membangun Workspace UGH |
 
 Yang paling penting dipahami: **bagian 02**. Semua dokumen produksi hanya cara
 yang berbeda untuk memanggil buku yang sama.

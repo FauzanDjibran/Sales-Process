@@ -244,6 +244,7 @@ export function lineAmount(l: Pick<SalesLineInput, "qty" | "price" | "discountTy
  */
 export function lineProblem(l: Pick<SalesLineInput, "qty" | "price" | "discountType" | "discountValue">): string | null {
   if (!(Number(l.qty) > 0)) return "Qty harus lebih dari nol.";
+  if (Math.abs(Number(l.qty) * 10_000 - Math.round(Number(l.qty) * 10_000)) > 1e-6) return "Qty paling banyak 4 angka desimal.";
   if (!(Number(l.price) > 0)) return "Harga satuan harus lebih dari nol.";
   const v = l.discountValue == null ? 0 : Number(l.discountValue);
   if (l.discountType && (!Number.isFinite(v) || v < 0)) return "Diskon tidak boleh negatif.";

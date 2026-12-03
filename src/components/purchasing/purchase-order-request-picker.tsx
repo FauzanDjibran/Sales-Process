@@ -5,9 +5,9 @@ import { Icon } from "@/components/icon";
 import { Dialog } from "@/components/ui/dialog";
 import { SearchField } from "@/components/ui/search-field";
 import type { PoSourceLine } from "@/lib/erp/purchase-request";
-import { formatDate, formatNumber } from "@/lib/format";
+import { formatDate, formatQty } from "@/lib/format";
 
-const qtyText = (n: number) => formatNumber(n, n % 1 ? 2 : 0);
+const qtyText = formatQty;
 
 /**
  * The Open Purchase Request lines of the order's kind, to tick the ones this

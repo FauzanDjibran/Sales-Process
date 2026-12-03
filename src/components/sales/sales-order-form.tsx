@@ -22,7 +22,7 @@ import {
   type SalesOrderAbilities,
 } from "@/lib/erp/sales-order-workflow";
 import type { SalesOrderHeaderInput, SalesOrderOptions, SalesOrderView } from "@/lib/erp/sales-order";
-import { formatDate, formatNumber, todayIso } from "@/lib/format";
+import { formatDate, todayIso, formatQty } from "@/lib/format";
 import { DocumentHeader } from "@/components/ui/document-header";
 import { FormTabs, tabHasError, type FormTab } from "@/components/ui/form-tabs";
 import { SaveButtons, firstStep, withStep } from "@/components/ui/save-buttons";
@@ -47,7 +47,7 @@ type LineState = { key: string; customer_order_line_id: number | null; qty: stri
 
 let seq = 0;
 const newKey = () => `l${Date.now().toString(36)}${seq++}`;
-const qtyText = (n: number) => formatNumber(n, n % 1 ? 2 : 0);
+const qtyText = formatQty;
 
 
 export function SalesOrderForm({

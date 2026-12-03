@@ -116,8 +116,9 @@ punya perbandingan sendiri. Bila jumlah qty lot = qty baris, jumlah qty stok lot
 = qty stok baris, tepat. Fungsinya `lotBaseQtys`, dipakai modal dan server; server
 tidak membaca qty stok dari form.
 
-Qty lot boleh sampai **6 desimal**, karena qty baris yang ditimbang bisa 6 desimal.
-Tambah Lot mengisi lot baru dengan sisa persisnya. Modal menampilkan `= n PCS` di
+Qty yang **diketik** paling banyak **4 desimal** (P359). Qty baris hasil hitungan
+(ditimbang, atau sisa PO) bisa 6 desimal, jadi hanya **satu lot yang mengambil
+sisa baris** boleh lebih dari 4: Tambah Lot mengisinya dengan sisa persisnya. Modal menampilkan `= n PCS` di
 bawah tiap lot, disembunyikan bila satuan PO = satuan dasar. Lot yang qty stoknya
 terbulat menjadi 0 ditolak. Penerimaan retur tetap dalam satuan dasar.
 
@@ -137,7 +138,7 @@ terbulat menjadi 0 ditolak. Penerimaan retur tetap dalam satuan dasar.
 - Tanggal Terima tidak sebelum tanggal PO.
 - Qty lebih dari 0, paling banyak 4 desimal, dan tidak melebihi sisa baris PO.
 - Lot hanya untuk barang Kelola Stok. Jumlah qty lot tidak melebihi qty baris
-  (satuan PO), paling banyak 6 desimal; boleh belum lengkap.
+  (satuan PO), diketik paling banyak 4 desimal (§2b); boleh belum lengkap.
 - Gudang yang punya lokasi: lokasi harus milik gudang itu dan aktif. Satu nomor
   lot boleh dipecah ke beberapa lokasi, sekali per lokasi.
 

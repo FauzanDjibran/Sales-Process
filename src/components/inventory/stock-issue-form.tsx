@@ -326,7 +326,7 @@ export function StockIssueForm({
             <Icon name="box" size={18} />
           </div>
           <h4>Belum ada stok</h4>
-          <p>{header.warehouse_id ? "Pilih stok yang keluar dari gudang ini." : "Pilih Gudang dulu, lalu stok yang keluar."}</p>
+          <p>{header.warehouse_id ? "Pilih stok yang keluar dari gudang ini." : "Pilih Gudang dulu…"}</p>
           {editing && pickButton(true)}
         </div>
       ) : (

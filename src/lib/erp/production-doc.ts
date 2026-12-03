@@ -84,11 +84,11 @@ async function optionsOf(buckets: BucketView[], db: Db): Promise<BucketOption[]>
 }
 
 /**
- * What the Units may work: goods in the Persiapan of one process (a document works
- * the step of its own kind, T1), and any row a stored document names.
+ * What the Units may work: goods in one process (a document works the process of its
+ * own kind, T1; they got there by Mulai Proses), and any row a stored document names.
  */
 export async function persiapanOptions(unitIds: number[], keep: number[] = [], db: Db = prisma, process?: BucketView["stepProcess"]): Promise<BucketOption[]> {
-  const rows = await availableBuckets({ unitIds, stage: "Preparation", withIds: keep }, db);
+  const rows = await availableBuckets({ unitIds, stage: "Working", withIds: keep }, db);
   return optionsOf(rows.filter((b) => !b.auxiliary && (!process || b.stepProcess === process || keep.includes(b.id))), db);
 }
 

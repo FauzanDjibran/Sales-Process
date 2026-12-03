@@ -2,7 +2,7 @@ import test, { after, before, describe } from "node:test";
 import assert from "node:assert/strict";
 
 import { advanceToStandBy, availableBuckets, enterProduction, issueJob } from "../src/lib/erp/production-ledger";
-import { getTransfer, incomingTransfers, receiveTransfer, sendTransfer, transferOptions, type TransferInput } from "../src/lib/erp/production-transfer";
+import { getTransfer, incomingTransfers, receiveTransfer, sendTransfer, startProcessDoc, transferOptions, type TransferInput } from "../src/lib/erp/production-transfer";
 import { cleanupFiscalYear, cleanupFixtures, disconnect, openFiscalYear, prisma } from "./helpers";
 import { cleanupProduction, makeProductionFixture, sourceOf, type ProductionFixture } from "./production-helpers";
 
@@ -92,6 +92,40 @@ after(async () => {
   await cleanupFixtures();
   await cleanupFiscalYear();
   await disconnect();
+});
+
+describe("Mulai Proses (Workspace-Alur-Proses-Plan §2.2)", () => {
+  test("takes a Job whole and part of a loose No. Stok from Persiapan into the first process, gram as input gram", async () => {
+    const lot = await prisma.prdTracking.create({ data: { tracking_no: f.key("MPS1"), tracking_date: date, item_id: f.material, source_no: s.no, created_by: f.actor } });
+    const loose = await prisma.prdTracking.create({ data: { tracking_no: f.key("MPS2"), tracking_date: date, item_id: f.material, source_no: s.no, created_by: f.actor } });
+    await tx(async (t) => {
+      const j = await issueJob(t, { unitId: ids.c, lotId: lot.id, date, source: s, actorId: f.actor });
+      await enterProduction(t, { lotId: lot.id, itemId: f.material, unitId: ids.c, baseQty: 40, value: 40_000, jobId: j.id, date, source: s, actorId: f.actor });
+      await enterProduction(t, { lotId: loose.id, itemId: f.material, unitId: ids.c, baseQty: 100, value: 100_000, date, source: s, actorId: f.actor });
+    });
+    const held = await persiapan(ids.c);
+    const job = held.find((b) => b.lotId === lot.id)!;
+    const free = held.find((b) => b.lotId === loose.id)!;
+    const r = await startProcessDoc({ unit_id: ids.c, transfer_date: today, note: "", lines: [{ bucket_id: job.id, qty: 10 }, { bucket_id: free.id, qty: 30 }] }, f.actor);
+    assert.ok(r.ok, JSON.stringify(r));
+    transfers.push(r.id);
+    assert.ok(r.no.startsWith(`MPS_${f.key("C")}_`), r.no);
+    assert.equal(r.kind, "Start");
+    const working = await availableBuckets({ unitIds: [ids.c], stage: "Working" });
+    const w1 = working.find((b) => b.lotId === lot.id)!;
+    const w2 = working.find((b) => b.lotId === loose.id)!;
+    assert.deepEqual([w1.jobId, w1.qty], [job.jobId, 40], "a Job is taken whole, whatever is typed, and keeps its number");
+    assert.ok(w2.jobId, "a loose pickup gets a new No. Job");
+    assert.deepEqual([w2.qty, w2.value], [30, 30_000]);
+    assert.equal((await persiapan(ids.c)).find((b) => b.lotId === loose.id)?.qty, 70, "the rest stays in Persiapan");
+    const bal = await prisma.prdBalance.findUniqueOrThrow({ where: { id: w2.id } });
+    assert.equal(bal.entry_grams_balance.toNumber(), 30, "input gram = gram entering the process");
+    assert.equal(await prisma.accJournal.count({ where: { description: { startsWith: r.no } } }), 0, "no journal");
+    // The rest starts too, so later tests find this Unit's Persiapan empty.
+    const rest = await startProcessDoc({ unit_id: ids.c, transfer_date: today, note: "", lines: [{ bucket_id: free.id, qty: 70 }] }, f.actor);
+    assert.ok(rest.ok, JSON.stringify(rest));
+    transfers.push(rest.id);
+  });
 });
 
 describe("Dokumen Push inside a Workstation", () => {

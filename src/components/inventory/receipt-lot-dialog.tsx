@@ -5,7 +5,7 @@ import { Icon } from "@/components/icon";
 import { Combobox } from "@/components/ui/combobox";
 import { DateInput } from "@/components/ui/date-input";
 import { Dialog } from "@/components/ui/dialog";
-import { MoneyInput } from "@/components/ui/money-input";
+import { MoneyInput, qtyDecimals } from "@/components/ui/money-input";
 import type { WarehouseLocationOption } from "@/lib/erp/inventory";
 import { lotBaseQtys } from "@/lib/erp/receipt-note-workflow";
 import { formatQty } from "@/lib/format";
@@ -130,7 +130,7 @@ export function ReceiptLotDialog({
                 )}
                 <td>
                   <div className="qcell">
-                    <MoneyInput size="sm" decimals={6} value={lot.qty} ariaLabel={`Qty lot ${i + 1}`} onChange={(v) => set(lot.key, { qty: v })} />
+                    <MoneyInput size="sm" decimals={qtyDecimals(lot.qty)} value={lot.qty} ariaLabel={`Qty lot ${i + 1}`} onChange={(v) => set(lot.key, { qty: v })} />
                     <span className="qu">{uomLabel}</span>
                   </div>
                   {converts && units(lot.qty) > 0 && rest >= 0 && (

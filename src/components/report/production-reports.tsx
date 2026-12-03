@@ -2,9 +2,9 @@ import Link from "next/link";
 import { Icon } from "@/components/icon";
 import type { TraceNode, TraceReport } from "@/lib/erp/production-report";
 import { reportHref } from "@/lib/erp/reports";
-import { formatDate, formatNumber } from "@/lib/format";
+import { formatDate, formatQty } from "@/lib/format";
 
-const qty = (n: number) => formatNumber(n, n % 1 ? 2 : 0);
+const qty = formatQty;
 
 /*
  * Telusur Produksi; Saldo and Kartu Produksi are in `production-card-reports.tsx`.

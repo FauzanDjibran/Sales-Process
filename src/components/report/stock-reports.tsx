@@ -8,7 +8,7 @@ import type {
   ValuationRow,
 } from "@/lib/erp/stock-report";
 import { Amount } from "@/components/ui/amount";
-import { formatDate, formatReport, formatNumber, formatPrice } from "@/lib/format";
+import { formatDate, formatReport, formatPrice, formatQty } from "@/lib/format";
 
 /**
  * The bodies of the two valuation reports (P120); Kartu Stok and Saldo Stok,
@@ -19,7 +19,7 @@ import { formatDate, formatReport, formatNumber, formatPrice } from "@/lib/forma
  */
 
 const qty = (n: number) => {
-  const text = formatNumber(Math.abs(n), Number.isInteger(n) ? 0 : 4);
+  const text = formatQty(Math.abs(n));
   return n === 0 ? "—" : n < 0 ? `(${text})` : text;
 };
 const money = (n: number) => formatReport(n, "IDR");

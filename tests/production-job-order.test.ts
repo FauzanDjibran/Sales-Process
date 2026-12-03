@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { availableBuckets, enterProduction } from "../src/lib/erp/production-ledger";
 import { getJobOrder, postJobOrder, type JobOrderInput } from "../src/lib/erp/production-job-order";
 import { cleanupFiscalYear, cleanupFixtures, disconnect, openFiscalYear, prisma } from "./helpers";
-import { cleanupProduction, makeProductionFixture, sourceOf, type ProductionFixture } from "./production-helpers";
+import { cleanupProduction, makeProductionFixture, sourceOf, startAll, type ProductionFixture } from "./production-helpers";
 
 /**
  * Job Order (P283, T7). Unit M does Job Order › Assign: goods wait at Persiapan Job
@@ -19,13 +19,15 @@ let s: Awaited<ReturnType<typeof sourceOf>>;
 const ids = {} as Record<string, number>;
 const docs: number[] = [];
 
-const prep = (unit: number) => availableBuckets({ unitIds: [unit], stage: "Preparation" });
+/** Goods in the Unit's processes, where a Job Order takes them (Workspace-Alur-Proses-Plan). */
+const prep = (unit: number) => availableBuckets({ unitIds: [unit], stage: "Working" });
 
 async function lotAt(unit: number, qty: number, value: number) {
   const lot = await prisma.prdTracking.create({
     data: { tracking_no: f.key(`J${Math.random().toString(36).slice(2, 6)}`), tracking_date: date, item_id: f.material, source_no: s.no, created_by: f.actor },
   });
   await prisma.$transaction((t) => enterProduction(t, { lotId: lot.id, itemId: f.material, unitId: unit, baseQty: qty, value, date, source: s, actorId: f.actor }));
+  await startAll(unit, f.actor);
   return (await prep(unit)).find((b) => b.lotId === lot.id)!;
 }
 
@@ -79,13 +81,13 @@ describe("Job Order", () => {
     assert.equal(await prisma.prdTrackingLink.count({ where: { source_no: r.no } }), 2);
   });
 
-  test("refuses more than the bucket holds across lines, and goods not at Persiapan Job Order", async () => {
+  test("refuses more than the bucket holds across lines, and goods not in the Job Order process", async () => {
     const a = await lotAt(ids.m, 100, 1_000);
     const over = await post({ lines: [{ target_item_id: f.product, parts: [{ bucket_id: a.id, qty: 60 }] }, { target_item_id: f.product, parts: [{ bucket_id: a.id, qty: 60 }] }] });
     assert.ok(!over.ok && /melebihi saldo/.test(Object.values(over.errors).join(" ")), JSON.stringify(over));
     const made = (await prep(ids.m)).find((x) => x.stepId !== a.stepId)!;
     const wrong = await post({ lines: [{ target_item_id: f.product, parts: [{ bucket_id: made.id, qty: 1 }] }] });
-    assert.ok(!wrong.ok && /Persiapan Job Order/.test(Object.values(wrong.errors).join(" ")));
+    assert.ok(!wrong.ok && /Proses Job Order/.test(Object.values(wrong.errors).join(" ")));
     const noTarget = await post({ lines: [{ target_item_id: null, parts: [{ bucket_id: a.id, qty: 1 }] }] });
     assert.ok(!noTarget.ok && noTarget.errors["lines.0.target_item_id"]);
   });

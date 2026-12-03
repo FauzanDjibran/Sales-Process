@@ -11,7 +11,7 @@ import { Select } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
 import { ErrorBox, idc, qtyText, ro, PostedDialog, WorkspaceCrumb, workspaceHref } from "@/components/production/execution-parts";
 import { InputBar } from "@/components/production/input-bar";
-import { sendTransferAction } from "@/app/actions/production-transfer";
+import { sendTransferAction, startProcessAction } from "@/app/actions/production-transfer";
 import { TRANSFER_KIND_TEXT } from "@/lib/erp/production-transfer-shape";
 import type { TransferOptions, TransferRoute } from "@/lib/erp/production-transfer";
 import type { BucketView } from "@/lib/erp/production-ledger";
@@ -40,7 +40,8 @@ function rowsOf(buckets: BucketView[]): Row[] {
 const gramOf = (r: Row) => r.buckets.reduce((a, b) => a + (b.grams ?? 0), 0);
 const routeLabel = (r: TransferRoute) => `${r.toLabel}${r.line ? ` · Line ${r.line.name}` : ""}`;
 
-export function TransferForm({ options, initialBucketIds }: { options: TransferOptions; initialBucketIds: number[] }) {
+/** `start`: Mulai Proses — Persiapan into the Unit's first process, inside one Unit (Workspace-Alur-Proses-Plan §2.2). */
+export function TransferForm({ options, initialBucketIds, start = false }: { options: TransferOptions; initialBucketIds: number[]; start?: boolean }) {
   const router = useRouter();
   const toast = useToast();
   const byId = new Map(options.buckets.map((b) => [b.id, b]));
@@ -57,20 +58,24 @@ export function TransferForm({ options, initialBucketIds }: { options: TransferO
   const all = rowsOf(options.buckets);
   const rows = keys.flatMap((k) => all.find((w) => w.key === k) ?? []);
   const partai = rows[0]?.partaiId ?? null;
-  const addable = all.filter((w) => !keys.includes(w.key) && (!rows.length || w.partaiId === partai));
+  const addable = all.filter((w) => !keys.includes(w.key) && (start || !rows.length || w.partaiId === partai));
   // The routes of the goods picked: the one routing they follow.
   const routing = rows[0]?.buckets[0].partaiRoutingId ?? null;
-  const routes = options.routes.filter((r) => !rows.length || r.routingId === routing);
+  // Mulai Proses has one route, into the Unit's own first process, whatever routing the goods follow.
+  const routes = start ? options.routes : options.routes.filter((r) => !rows.length || r.routingId === routing);
   const routeId = (r: TransferRoute) => `${r.toUnitId}:${r.line?.id ?? ""}`;
   const route = routes.find((r) => routeId(r) === routeKey) ?? (routes.length === 1 ? routes[0] : null);
-  const back = workspaceHref(options.unit.label, "standby");
+  const back = workspaceHref(options.unit.label, start ? "persiapan" : "standby");
+  const place = start ? "Persiapan" : "Stand By";
   const touched = () => setErrors({});
 
   const lines = rows.flatMap((r) => r.buckets.map((b) => ({ bucket_id: b.id, qty: r.jobNo ? b.qty : (qty[b.id] ?? String(b.qty)) })));
 
   async function submit() {
     setBusy(true);
-    const result = await sendTransferAction({ from_unit_id: options.unit.id, to_unit_id: route?.toUnitId ?? null, transfer_date: date, line_id: route?.line?.id ?? null, note, lines });
+    const result = start
+      ? await startProcessAction({ unit_id: options.unit.id, transfer_date: date, note, lines })
+      : await sendTransferAction({ from_unit_id: options.unit.id, to_unit_id: route?.toUnitId ?? null, transfer_date: date, line_id: route?.line?.id ?? null, note, lines });
     setBusy(false);
     setAsking(false);
     if (!result.ok) {
@@ -78,7 +83,7 @@ export function TransferForm({ options, initialBucketIds }: { options: TransferO
       toast(result.errors._form ? "Tidak diizinkan" : "Belum bisa dikirim", result.errors._form ?? result.errors._lines ?? result.errors.to_unit_id ?? result.errors.line_id ?? "Periksa kembali isian.", "err");
       return;
     }
-    setPosted({ no: result.no, push: result.kind === "Push" });
+    setPosted({ no: result.no, push: result.kind === "Push" || result.kind === "Start" });
   }
 
   const kind = route?.kind ?? null;
@@ -86,18 +91,18 @@ export function TransferForm({ options, initialBucketIds }: { options: TransferO
   return (
     <>
       <div className="ph">
-        <WorkspaceCrumb path="/production/transfer" noun="Push dan BSTB" no={null} unitLabel={options.unit.label} unitTab="standby" />
+        <WorkspaceCrumb path="/production/transfer" noun={start ? "Mulai Proses" : "Push dan BSTB"} no={start ? "Mulai Proses" : null} unitLabel={options.unit.label} unitTab={start ? "persiapan" : "standby"} />
         <div className="ph-row">
           <h1>
             <span className="ph-ico">
               <Icon name="truck" size={16} />
             </span>
-            {kind ? `${TRANSFER_KIND_TEXT[kind]} Baru` : `Kirim dari ${options.unit.label}`}
+            {start ? "Mulai Proses" : kind ? `${TRANSFER_KIND_TEXT[kind]} Baru` : `Kirim dari ${options.unit.label}`}
           </h1>
           <div className="ph-act">
             <CancelButton href={back} dirty={rows.length > 0} />
             <button className="btn primary" disabled={busy || !rows.length || !route} onClick={() => setAsking(true)}>
-              <Icon name="send" size={15} /> {kind === "Push" ? "Posting" : "Ajukan"}
+              <Icon name="send" size={15} /> {kind === "Push" || start ? "Posting" : "Ajukan"}
             </button>
           </div>
         </div>
@@ -107,15 +112,17 @@ export function TransferForm({ options, initialBucketIds }: { options: TransferO
         <FormBody>
           <FormSection>
             <FormRow>
-              <Field label="Unit Asal" span={3}>
+              <Field label={start ? "Unit" : "Unit Asal"} span={3}>
                 {ro(
                   <>
                     <span className="lab">{options.unit.label}</span> {options.unit.name}
                   </>
                 )}
               </Field>
-              <Field label="Tujuan" span={5} required error={errors.to_unit_id || errors.line_id} help={kind === "Push" ? "satu Workstation: langsung masuk Persiapan" : kind ? "lintas Workstation: menunggu Terima" : undefined}>
-                {routes.length > 1 ? (
+              <Field label="Tujuan" span={5} required error={errors.to_unit_id || errors.line_id || errors.unit_id} help={start ? "proses pertama Unit ini" : kind === "Push" ? "satu Workstation: langsung masuk Persiapan" : kind ? "lintas Workstation: menunggu Terima" : undefined}>
+                {start ? (
+                  ro(<span>{routes[0]?.toLabel}</span>)
+                ) : routes.length > 1 ? (
                   <Select
                     value={route ? routeId(route) : ""}
                     options={routes.map((r) => ({ value: routeId(r), label: routeLabel(r) }))}
@@ -162,8 +169,8 @@ export function TransferForm({ options, initialBucketIds }: { options: TransferO
             <Icon name="layers" size={15} />
           </span>
           <div className="ct">
-            <h3>Barang yang Dikirim</h3>
-            <p>Job dikirim utuh. No. Stok tanpa Job dikirim sebanyak gram yang diisi, dan tiap ambilan mendapat No. Job sendiri.</p>
+            <h3>{start ? "Barang yang Masuk Proses" : "Barang yang Dikirim"}</h3>
+            <p>{start ? "Job masuk utuh. No. Stok tanpa Job masuk sebanyak gram yang diisi, dan tiap ambilan mendapat No. Job sendiri." : "Job dikirim utuh. No. Stok tanpa Job dikirim sebanyak gram yang diisi, dan tiap ambilan mendapat No. Job sendiri."}</p>
           </div>
         </div>
         {addable.length > 0 && (
@@ -185,7 +192,7 @@ export function TransferForm({ options, initialBucketIds }: { options: TransferO
         <InputBar
           choices={addable.map((w) => ({ key: w.key, jobNo: w.jobNo, lotNo: w.buckets[0].lotNo, itemName: w.buckets[0].itemName, count: w.buckets.length, partaiId: w.partaiId, partaiNo: w.partaiNo, grams: gramOf(w) }))}
           partial={(c) => !c.jobNo}
-          emptyText={`Tidak ada lagi di Stand By ${options.unit.label}${rows.length ? " untuk partai ini" : ""}.`}
+          emptyText={`Tidak ada lagi di ${place} ${options.unit.label}${rows.length && !start ? " untuk partai ini" : ""}.`}
           onAdd={(k, grams) => {
             const w = addable.find((x) => x.key === k)!;
             if (!w.jobNo) setQty((q) => ({ ...q, [w.buckets[0].id]: ((b: { grams: number | null; qty: number }, grams: number | null) => String(grams != null && b.grams ? Math.round(((grams / b.grams) * b.qty) * 10_000) / 10_000 : b.qty))(w.buckets[0], grams) }));
@@ -200,8 +207,8 @@ export function TransferForm({ options, initialBucketIds }: { options: TransferO
               <thead>
                 <tr>
                   <th>No. Job / No. Stok</th>
-                  <th className="num" style={{ width: 120 }}>Ada di Stand By</th>
-                  <th className="num" style={{ width: 160 }}>Dikirim</th>
+                  <th className="num" style={{ width: 120 }}>Ada di {place}</th>
+                  <th className="num" style={{ width: 160 }}>{start ? "Masuk Proses" : "Dikirim"}</th>
                   <th style={{ width: 40 }} />
                 </tr>
               </thead>
@@ -227,7 +234,7 @@ export function TransferForm({ options, initialBucketIds }: { options: TransferO
                           style={{ textAlign: "right" }}
                           inputMode="decimal"
                           value={qty[r.buckets[0].id] ?? String(r.buckets[0].qty)}
-                          aria-label={`Gram dikirim ${r.buckets[0].lotNo}`}
+                          aria-label={`Gram ${start ? "masuk proses" : "dikirim"} ${r.buckets[0].lotNo}`}
                           onChange={(e) => {
                             setQty((q) => ({ ...q, [r.buckets[0].id]: e.target.value }));
                             touched();
@@ -262,24 +269,26 @@ export function TransferForm({ options, initialBucketIds }: { options: TransferO
 
 
       <PostedDialog
-        no={posted ? `${posted.no}${posted.push ? " · barang masuk Persiapan tujuan" : " · Dalam Perjalanan, menunggu Terima"}` : null}
+        no={posted ? `${posted.no}${start ? ` · barang masuk ${routes[0]?.toLabel}` : posted.push ? " · barang masuk Persiapan tujuan" : " · Dalam Perjalanan, menunggu Terima"}` : null}
         done="Selesai"
-        again="Kirim Lagi"
+        again={start ? "Mulai Lagi" : "Kirim Lagi"}
         onDone={() => router.push(back)}
-        onAgain={() => router.push(`/production/transfer/new?unit=${encodeURIComponent(options.unit.label)}&n=${Date.now()}`)}
+        onAgain={() => router.push(`/production/transfer/new?unit=${encodeURIComponent(options.unit.label)}${start ? "&start=1" : ""}&n=${Date.now()}`)}
       />
       <ConfirmDialog
         open={asking}
         icon="send"
         tone="brand"
-        title={kind === "Push" ? "Posting Dokumen Push" : "Ajukan BSTB"}
+        title={start ? "Posting Mulai Proses" : kind === "Push" ? "Posting Dokumen Push" : "Ajukan BSTB"}
         subject={route ? `${options.unit.label} → ${route.toLabel}` : undefined}
         body={
-          kind === "Push"
+          start
+            ? `${rows.length} baris masuk ${route?.toLabel}. Barang yang sudah masuk proses hanya kembali ke Persiapan lewat QC Balik.`
+            : kind === "Push"
             ? `${rows.length} baris langsung masuk Persiapan ${route?.toLabel}. Dokumen yang sudah diposting tidak dapat diubah atau dibatalkan.`
             : `${rows.length} baris berstatus Dalam Perjalanan sampai ${route?.toLabel} menekan Terima${kind === "BstbPartai" ? "; partai baru lahir saat diterima" : ""}. BSTB yang sudah diajukan tidak dapat dibatalkan.`
         }
-        confirmLabel={kind === "Push" ? "Ya, Posting" : "Ya, Ajukan"}
+        confirmLabel={kind === "Push" || start ? "Ya, Posting" : "Ya, Ajukan"}
         busy={busy}
         onConfirm={submit}
         onCancel={() => setAsking(false)}

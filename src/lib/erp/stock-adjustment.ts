@@ -2,7 +2,7 @@ import "server-only";
 
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
-import { formatNumber } from "@/lib/format";
+import { formatQty } from "@/lib/format";
 import { BASE_CURRENCY_LABEL } from "./currency";
 import { nextDocumentNumber } from "./document-number";
 import { checkTransactionDate, holdPostingPeriod, PeriodShut } from "./fiscal";
@@ -62,7 +62,7 @@ const lineKey = (i: number, field: string) => `lines.${i}.${field}`;
 const SCALE = 1_000_000;
 const micro = (n: number) => Math.round(n * SCALE);
 const parse = (v: unknown) => Number(String(v ?? "").replace(",", "."));
-const qtyText = (n: number) => formatNumber(n, n % 1 ? 4 : 0);
+const qtyText = formatQty;
 
 class Refused extends Error {
   constructor(readonly errors: Record<string, string>) {
@@ -209,8 +209,9 @@ async function check(db: Db, header: StockAdjustmentHeaderInput, lines: StockAdj
       errors[lineKey(i, "counted_qty")] = "Isi Qty Baru, minimal 0.";
       continue;
     }
-    if (counted !== null && Math.abs(counted * SCALE - micro(counted)) > 1e-3) {
-      errors[lineKey(i, "counted_qty")] = "Paling banyak 6 angka desimal.";
+    // Four decimals are typed (P359); Qty Lama itself may carry more.
+    if (counted !== null && micro(counted) !== micro(book) && Math.abs(counted * 10_000 - Math.round(counted * 10_000)) > 1e-6) {
+      errors[lineKey(i, "counted_qty")] = "Paling banyak 4 angka desimal.";
       continue;
     }
     if (counted === null && complete) {

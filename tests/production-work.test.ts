@@ -9,7 +9,8 @@ import { cleanupProduction, journalsOfDocs, makeProductionFixture, sourceOf, typ
 /**
  * Pengerjaan (P282, T13). Unit K does Pengerjaan only, with QC: Selesai is its last step, so it
  * charges the Unit rate and goes to QC Check. Unit KA does Pengerjaan › Assign: Selesai is
- * not the last step, so it charges nothing and goes to Persiapan Assign (P281).
+ * not the last step, so it charges nothing and goes on into the Assign process (P281). Once
+ * started, goods return to Persiapan only through a QC Balik (Workspace-Alur-Proses-Plan).
  */
 
 const today = new Date().toISOString().slice(0, 10);
@@ -81,7 +82,7 @@ after(async () => {
   await disconnect();
 });
 
-describe("Pengerjaan: Mulai, Selesai, Batal Mulai", () => {
+describe("Pengerjaan: Mulai and Selesai", () => {
   test("Mulai moves a Job whole into Sedang Dikerjakan, with no cost and no journal", async () => {
     const b = await job(ids.k, 100);
     const r = await start({ lines: [{ bucket_id: b.id, employee_id: ids.emp }] });
@@ -95,13 +96,13 @@ describe("Pengerjaan: Mulai, Selesai, Batal Mulai", () => {
     assert.equal(await prisma.connectPrdPostingCost.count({ where: { prd_posting: { source_no: r.no } } }), 0);
   });
 
-  test("a line needs a karyawan, and goods only from Persiapan Pengerjaan", async () => {
+  test("a line needs a karyawan, and goods only from the Persiapan", async () => {
     const b = await job(ids.k, 10);
     const none = await start({ lines: [{ bucket_id: b.id, employee_id: null }] });
     assert.ok(!none.ok && none.errors["lines.0.employee_id"]);
     const working = (await at(ids.k, "Working"))[0];
     const wrong = await start({ lines: [{ bucket_id: working.id, employee_id: ids.emp }] });
-    assert.ok(!wrong.ok && /Persiapan Pengerjaan/.test(wrong.errors["lines.0.bucket_id"]));
+    assert.ok(!wrong.ok && /Persiapan/.test(wrong.errors["lines.0.bucket_id"]));
   });
 
   test("Selesai at the last step charges grams × the Unit rate with its journal, then QC Check (P281)", async () => {
@@ -120,30 +121,17 @@ describe("Pengerjaan: Mulai, Selesai, Batal Mulai", () => {
     assert.equal(doc.status, "Finished");
   });
 
-  test("Selesai before the last step is a transformation: no cost, on to the next Persiapan", async () => {
+  test("Selesai before the last step is a transformation: no cost, on into the next process", async () => {
     const b = await job(ids.ka, 50);
     const r = await start({ unit_id: ids.ka, lines: [{ bucket_id: b.id, employee_id: ids.emp }] });
     assert.ok(r.ok, JSON.stringify(r));
     const working = (await at(ids.ka, "Working")).find((x) => x.lotId === b.lotId)!;
     const done = await closeWork([working.id], "finish", today, f.actor);
     assert.ok(done.ok && done.cost === 0, JSON.stringify(done));
-    const next = (await at(ids.ka, "Preparation")).find((x) => x.lotId === b.lotId)!;
+    const next = (await at(ids.ka, "Working")).find((x) => x.lotId === b.lotId && x.stepId !== working.stepId)!;
     const assign = (await prisma.refUnitStep.findFirstOrThrow({ where: { unit_id: ids.ka, process: "Assign" } })).id;
     assert.equal(next.stepId, assign);
     assert.equal(next.value, 500);
   });
 
-  test("Batal Mulai returns the Job to Persiapan Pengerjaan at no cost; the document closes as Dibatalkan", async () => {
-    const b = await job(ids.k, 30);
-    const r = await start({ lines: [{ bucket_id: b.id, employee_id: ids.emp }] });
-    assert.ok(r.ok);
-    const working = (await at(ids.k, "Working")).find((x) => x.lotId === b.lotId)!;
-    const back = await closeWork([working.id], "cancel", today, f.actor);
-    assert.ok(back.ok && back.cost === 0);
-    const prep = (await at(ids.k, "Preparation")).find((x) => x.lotId === b.lotId)!;
-    assert.equal(prep.value, 300);
-    assert.equal((await getWork(r.id))!.status, "Cancelled");
-    const again = await closeWork([working.id], "finish", today, f.actor);
-    assert.ok(!again.ok, "a closed line cannot be finished");
-  });
 });

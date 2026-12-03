@@ -30,7 +30,7 @@ import type {
   CustomerOrderView,
 } from "@/lib/erp/customer-order";
 import { formatTaxId } from "@/lib/erp/partner-shape";
-import { formatDate, formatMoney, formatNumber, formatPct, formatPrice, todayIso } from "@/lib/format";
+import { formatDate, formatMoney, formatPct, formatPrice, todayIso, formatQty } from "@/lib/format";
 import { DocumentHeader } from "@/components/ui/document-header";
 import { FormTabs, tabHasError, type FormTab } from "@/components/ui/form-tabs";
 import { SaveButtons, firstStep, withStep } from "@/components/ui/save-buttons";
@@ -738,7 +738,7 @@ export function CustomerOrderForm({
                               options={uoms.map((u) => ({
                                 value: String(u.id),
                                 label: u.label,
-                                hint: u.factor === 1 ? "satuan dasar" : `isi ${formatNumber(u.factor)}`,
+                                hint: u.factor === 1 ? "satuan dasar" : `isi ${formatQty(u.factor)}`,
                               }))}
                               ariaLabel="Satuan"
                               onChange={(v) => setLine(l.key, { uom_id: Number(v) })}
@@ -749,7 +749,7 @@ export function CustomerOrderForm({
                         </div>
                       ) : (
                         <span className="qview">
-                          <span className="mny">{formatNumber(Number(l.qty), Number(l.qty) % 1 ? 2 : 0)}</span>
+                          <span className="mny">{formatQty(Number(l.qty))}</span>
                           <span className="lab">{uom?.label ?? view?.uomLabel}</span>
                         </span>
                       )}

@@ -14,16 +14,18 @@ import type { HandoverCost } from "./handover";
  * (P227; Partai and Job optional), holding quantity Q in the item's base unit
  * and value V in whole rupiah; Σ V is WIP. No. Stok is the stock register
  * (`prd_tracking`, Produksi's own, P341 C-5): stock issued in keeps its
- * number. A Unit holds goods in Persiapan until an execution moves them to
- * Stand By (W29). Every movement is a row of `prd_ledger`, written
+ * number. A Unit holds goods in its Persiapan until Mulai Proses puts them in its
+ * first process (Working); each process passes its result to the next, the last
+ * to QC Check or Stand By (Workspace-Alur-Proses-Plan §2.1). Every movement is a row of `prd_ledger`, written
  * in the same transaction as the bucket it changes, with the balances after
  * it; one ledger number `MP/YYYY/MM/NNNN` per posting (P110).
  *
  * - **Taking** q from a bucket releases round(V × q ÷ Q), or V whole when q
  *   empties it, so a bucket always ends at 0 / 0 (as P114's pools).
- * - **Advancing** moves goods from Persiapan to Stand By at the same Unit.
- * - **Consuming** takes an execution's input out of Persiapan, and **producing**
- *   places its result in QC Check or Stand By (W65).
+ * - **Starting** moves goods from Persiapan into the first process, their gram
+ *   becoming the input gram the last process charges the Unit rate on (§2.3).
+ * - **Consuming** takes an execution's input out of its process, and **producing**
+ *   places its result in the next process, QC Check or Stand By (W65).
  * - **Deciding** moves a whole QC Check row to Stand By, or back to Persiapan
  *   as a row of its own that says which QC Check turned it back (W66).
  * - **Transferring** sends Stand By goods to another Unit's Persiapan, at the
@@ -118,11 +120,11 @@ async function firstStep(tx: Tx, unitId: number): Promise<UnitStep> {
   return first;
 }
 
-/** Where goods go when a step is done: the next Persiapan, or after the last QC Check where the Unit has QC, else Stand By (T4, P281). */
-export async function destinationAfter(tx: Tx, stepId: number): Promise<{ stage: "Preparation" | "QcCheck" | "StandBy"; stepId: number | null }> {
+/** Where goods go when a process is done: straight into the next process, or after the last QC Check where the Unit has QC, else Stand By (Workspace-Alur-Proses-Plan §2.1, P281). */
+export async function destinationAfter(tx: Tx, stepId: number): Promise<{ stage: "Working" | "QcCheck" | "StandBy"; stepId: number | null }> {
   const step = await tx.connectRefUnitStep.findUniqueOrThrow({ where: { id: stepId }, select: { unit_id: true, seq: true, unit: { select: { has_qc: true } } } });
   const next = (await unitStepsOf(tx, step.unit_id)).find((s) => s.seq > step.seq);
-  if (next) return { stage: "Preparation", stepId: next.id };
+  if (next) return { stage: "Working", stepId: next.id };
   return { stage: step.unit.has_qc ? "QcCheck" : "StandBy", stepId: null };
 }
 
@@ -148,14 +150,16 @@ type Bucket = {
   itemId: number;
   qty: Dec;
   value: Dec;
+  /** Input gram carried to the Unit's last process (Workspace-Alur-Proses-Plan §2.3). */
+  entry: Dec;
 };
 type BucketKey = { lotId: number; unitId: number; stage: Stage; stepId?: number | null; partaiId: number | null; jobId: number | null; qcCheckId?: number | null; /** The document Dalam Perjalanan goods travel on. */ transit?: ProductionSource | null; auxiliary?: boolean; itemId: number; uomId: number };
 
 async function lockBucketById(tx: Tx, id: number): Promise<Bucket | null> {
   const [row] = await tx.$queryRaw<
-    { id: number; tracking_id: number; unit_id: number; stage: Stage; unit_step_id: number | null; partai_id: number | null; job_id: number | null; qc_check_id: number | null; auxiliary: boolean; item_id: number; qty_balance: Dec; value_balance: Dec }[]
+    { id: number; tracking_id: number; unit_id: number; stage: Stage; unit_step_id: number | null; partai_id: number | null; job_id: number | null; qc_check_id: number | null; auxiliary: boolean; item_id: number; qty_balance: Dec; value_balance: Dec; entry_grams_balance: Dec }[]
   >`
-    SELECT "id", "tracking_id", "unit_id", "stage"::text AS "stage", "unit_step_id", "partai_id", "job_id", "qc_check_id", "auxiliary", "item_id", "qty_balance", "value_balance"
+    SELECT "id", "tracking_id", "unit_id", "stage"::text AS "stage", "unit_step_id", "partai_id", "job_id", "qc_check_id", "auxiliary", "item_id", "qty_balance", "value_balance", "entry_grams_balance"
       FROM "prd_balance" WHERE "id" = ${id} FOR UPDATE`;
   return row
     ? {
@@ -171,6 +175,7 @@ async function lockBucketById(tx: Tx, id: number): Promise<Bucket | null> {
         itemId: row.item_id,
         qty: new D(row.qty_balance),
         value: new D(row.value_balance),
+        entry: new D(row.entry_grams_balance),
       }
     : null;
 }
@@ -179,8 +184,8 @@ async function lockBucketById(tx: Tx, id: number): Promise<Bucket | null> {
 async function openBucket(tx: Tx, k: BucketKey, actorId: number): Promise<Bucket> {
   const qcCheckId = k.qcCheckId ?? null;
   const stepId = k.stepId ?? null;
-  // Goods wait at a step only while they are Persiapan or Sedang Dikerjakan (T4).
-  if ((k.stage === "Preparation" || k.stage === "Working") !== (stepId != null)) throw new ProductionRefusal("Barang di Persiapan harus punya proses, dan tahap lain tidak.");
+  // Goods are at a process only while Working; Persiapan is the Unit's, before any process (Workspace-Alur-Proses-Plan §2.1).
+  if ((k.stage === "Working") !== (stepId != null)) throw new ProductionRefusal("Barang di Proses harus punya prosesnya, dan tahap lain tidak.");
   // Dalam Perjalanan goods are their document's own row, so its value stays frozen (P317).
   if ((k.stage === "InTransit") !== (k.transit != null)) throw new ProductionRefusal("Barang Dalam Perjalanan harus menyebut dokumennya.");
   const transitType = k.transit?.docTypeId ?? null;
@@ -265,16 +270,20 @@ function costedRefusal(tx: Tx, date: Date): Promise<string | null> {
 
 // -------------------------------------------------------------- writing
 
-async function write(tx: Tx, b: Bucket, m: { movement: Movement; qty: Dec; value: Dec; date: Date; source: ProductionSource; actorId: number }) {
+async function write(tx: Tx, b: Bucket, m: { movement: Movement; qty: Dec; value: Dec; entry?: Dec; date: Date; source: ProductionSource; actorId: number }) {
   const costed = await costedRefusal(tx, m.date);
   if (costed) throw new ProductionRefusal(costed);
   const qty = b.qty.add(m.qty);
   const value = b.value.add(m.value);
-  if (qty.lt(0) || value.lt(0)) throw new ProductionRefusal("Saldo produksi tidak boleh negatif.");
+  const entryChange = m.entry ?? new D(0);
+  const entry = b.entry.add(entryChange);
+  if (qty.lt(0) || value.lt(0) || entry.lt(0)) throw new ProductionRefusal("Saldo produksi tidak boleh negatif.");
   if (qty.isZero() && !value.isZero()) throw new ProductionRefusal("Saldo produksi yang kosong tidak boleh bernilai.");
+  // The input gram lives only while goods are in a process: the last one charges it (§2.3).
+  if (!entry.isZero() && (b.stage !== "Working" || qty.isZero())) throw new ProductionRefusal("Gram masuk hanya ada selama barang di Proses.");
   // A bucket rising from empty starts its *Sejak* again (W111).
   const entered = b.qty.isZero() && qty.gt(0) ? { entered_at: m.date } : {};
-  await tx.prdBalance.update({ where: { id: b.id }, data: { qty_balance: qty, value_balance: value, ...entered, updated_by: m.actorId } });
+  await tx.prdBalance.update({ where: { id: b.id }, data: { qty_balance: qty, value_balance: value, entry_grams_balance: entry, ...entered, updated_by: m.actorId } });
   await markUsed(tx, [{ table: "m_item", id: b.itemId }, { table: "ref_unit_step", id: b.stepId }, { table: "acc_fiscal_period", id: await periodIdOf(tx, m.date) }], m.date);
   await tx.prdLedger.create({
     data: {
@@ -296,11 +305,13 @@ async function write(tx: Tx, b: Bucket, m: { movement: Movement; qty: Dec; value
       qty_balance: qty,
       value_change: m.value,
       value_balance: value,
+      entry_grams_change: entryChange,
       created_by: m.actorId,
     },
   });
   b.qty = qty;
   b.value = value;
+  b.entry = entry;
 }
 
 /** round(V × q ÷ Q), or V whole when q empties the bucket. */
@@ -308,7 +319,12 @@ function release(b: Bucket, qty: Dec): Dec {
   return qty.eq(b.qty) ? b.value : b.value.mul(qty).div(b.qty).toDecimalPlaces(0, D.ROUND_HALF_UP);
 }
 
-async function takeLocked(tx: Tx, b: Bucket, qty: Dec, movement: Movement, date: Date, source: ProductionSource, actorId: number) {
+/** The input gram that leaves with q: round₆(E × q ÷ Q), or E whole when q empties the bucket (§2.3). */
+function releaseEntry(b: Bucket, qty: Dec): Dec {
+  return qty.eq(b.qty) ? b.entry : b.entry.mul(qty).div(b.qty).toDecimalPlaces(6, D.ROUND_HALF_UP);
+}
+
+async function takeLocked(tx: Tx, b: Bucket, qty: Dec, movement: Movement, date: Date, source: ProductionSource, actorId: number): Promise<{ value: Dec; entry: Dec }> {
   if (!qty.gt(0)) throw new ProductionRefusal("Jumlah yang diambil harus lebih dari 0.");
   if (qty.decimalPlaces() > 6) throw new ProductionRefusal("Jumlah paling banyak 6 angka desimal.");
   if (b.qty.lt(qty)) {
@@ -319,8 +335,9 @@ async function takeLocked(tx: Tx, b: Bucket, qty: Dec, movement: Movement, date:
     );
   }
   const value = release(b, qty);
-  await write(tx, b, { movement, qty: qty.neg(), value: value.neg(), date, source, actorId });
-  return value;
+  const entry = releaseEntry(b, qty);
+  await write(tx, b, { movement, qty: qty.neg(), value: value.neg(), entry: entry.neg(), date, source, actorId });
+  return { value, entry };
 }
 
 // --------------------------------------------------------------- entering
@@ -354,10 +371,10 @@ export async function enterProduction(tx: Tx, e: ProductionEntry): Promise<{ buc
   await activeUnit(tx, e.unitId);
   const lot = await tx.prdTracking.findFirst({ where: { id: e.lotId, item_id: e.itemId }, select: { id: true } });
   if (!lot) throw new ProductionRefusal(`No. Stok ${item.item_label} tidak ditemukan.`);
-  const first = await firstStep(tx, e.unitId);
+  await firstStep(tx, e.unitId);
   const bucket = await openBucket(
     tx,
-    { lotId: lot.id, unitId: e.unitId, stage: "Preparation", stepId: first.id, partaiId: null, jobId: e.jobId ?? null, auxiliary: e.auxiliary, itemId: e.itemId, uomId: item.base_uom_id },
+    { lotId: lot.id, unitId: e.unitId, stage: "Preparation", partaiId: null, jobId: e.jobId ?? null, auxiliary: e.auxiliary, itemId: e.itemId, uomId: item.base_uom_id },
     e.actorId
   );
   if (bucket.auxiliary !== Boolean(e.auxiliary)) {
@@ -396,77 +413,108 @@ export type TakenFromProduction = {
 export async function takeFromBucket(tx: Tx, t: ProductionTake): Promise<TakenFromProduction> {
   const b = await lockBucketById(tx, t.bucketId);
   if (!b) throw new ProductionRefusal("Saldo produksi tidak ditemukan. Pilih ulang.");
-  const value = await takeLocked(tx, b, new D(t.baseQty), "Released", t.date, t.source, t.actorId);
+  const { value } = await takeLocked(tx, b, new D(t.baseQty), "Released", t.date, t.source, t.actorId);
   const lot = await tx.prdTracking.findUniqueOrThrow({ where: { id: b.lotId }, select: { tracking_no: true, expiry_date: true } });
   return { value: value.toNumber(), lotId: b.lotId, lotNo: lot.tracking_no, itemId: b.itemId, unitId: b.unitId, expiry: lot.expiry_date };
 }
 
 /**
  * Pengerjaan (T13, P282): moves a whole bucket inside its Unit, keeping No. Stok,
- * Partai and Job. Mulai: Persiapan of the Pengerjaan step → Sedang Dikerjakan of it.
- * Batal Mulai: back, at no cost. Selesai: on to what follows the step, with
- * `addValue` (the Unit cost, when it is the last step) added to what it carries.
+ * Partai and Job. Mulai: the Unit's Persiapan → Sedang Dikerjakan (Working of the
+ * Pengerjaan process, always the Unit's first), carrying its gram as input gram.
+ * Selesai: on to what follows the process, with `addValue` (the Unit cost, when it
+ * is the last process) added. There is no way back but QC Balik (Workspace-Alur-Proses-Plan Q6).
  */
 export async function moveWork(
   tx: Tx,
-  m: { bucketId: number; move: "start" | "cancel" | "finish"; addValue?: number; date: Date; source: ProductionSource; actorId: number }
-): Promise<{ value: number; toBucketId: number; qty: number }> {
+  m: { bucketId: number; move: "start" | "finish"; addValue?: number; date: Date; source: ProductionSource; actorId: number }
+): Promise<{ value: number; toBucketId: number; qty: number; entry: number }> {
   const from = await lockBucketById(tx, m.bucketId);
-  if (!from || from.stepId == null || !from.qty.gt(0)) throw new ProductionRefusal("Saldo produksi tidak ditemukan. Pilih ulang.");
-  const want = m.move === "start" ? "Preparation" : "Working";
-  if (from.stage !== want) throw new ProductionRefusal(m.move === "start" ? "Barang ini tidak lagi di Persiapan Pengerjaan." : "Barang ini tidak lagi Sedang Dikerjakan.");
-  const step = (await unitStepsOf(tx, from.unitId)).find((s) => s.id === from.stepId);
-  if (step?.process !== "Work") throw new ProductionRefusal("Barang ini tidak menunggu proses Pengerjaan.");
-  const dest = m.move === "start" ? { stage: "Working" as const, stepId: step.id } : m.move === "cancel" ? { stage: "Preparation" as const, stepId: step.id } : await destinationAfter(tx, step.id);
+  if (!from || !from.qty.gt(0)) throw new ProductionRefusal("Saldo produksi tidak ditemukan. Pilih ulang.");
+  const first = await firstStep(tx, from.unitId);
+  if (first.process !== "Work") throw new ProductionRefusal("Unit ini tidak memulai dengan proses Pengerjaan.");
+  if (m.move === "start" ? from.stage !== "Preparation" || from.auxiliary : from.stage !== "Working" || from.stepId !== first.id) {
+    throw new ProductionRefusal(m.move === "start" ? "Barang ini tidak lagi di Persiapan." : "Barang ini tidak lagi Sedang Dikerjakan.");
+  }
+  const dest = m.move === "start" ? { stage: "Working" as const, stepId: first.id } : await destinationAfter(tx, first.id);
   const item = await productionItem(tx, from.itemId);
   const to = await openBucket(
     tx,
-    { lotId: from.lotId, unitId: from.unitId, stage: dest.stage, stepId: dest.stepId, partaiId: from.partaiId, jobId: from.jobId, itemId: from.itemId, uomId: item.base_uom_id },
+    { lotId: from.lotId, unitId: from.unitId, stage: dest.stage, stepId: dest.stepId, partaiId: from.partaiId, jobId: from.jobId, qcCheckId: m.move === "start" ? from.qcCheckId : null, itemId: from.itemId, uomId: item.base_uom_id },
     m.actorId
   );
   const qty = from.qty;
-  const value = await takeLocked(tx, from, qty, "Consumed", m.date, m.source, m.actorId);
-  const carried = value.add(m.addValue ?? 0);
-  await write(tx, to, { movement: "Produced", qty, value: carried, date: m.date, source: m.source, actorId: m.actorId });
-  return { value: carried.toNumber(), toBucketId: to.id, qty: qty.toNumber() };
+  const taken = await takeLocked(tx, from, qty, "Consumed", m.date, m.source, m.actorId);
+  const carried = taken.value.add(m.addValue ?? 0);
+  // Mulai sets the input gram; Selesai carries it on only into another process.
+  const entry = m.move === "start" ? await gramsOf(tx, { lotId: from.lotId, itemId: from.itemId, qty }) : dest.stage === "Working" ? taken.entry : new D(0);
+  await write(tx, to, { movement: "Produced", qty, value: carried, entry, date: m.date, source: m.source, actorId: m.actorId });
+  return { value: carried.toNumber(), toBucketId: to.id, qty: qty.toNumber(), entry: (m.move === "start" ? entry : taken.entry).toNumber() };
 }
 
 /**
- * Moves q from Persiapan to Stand By at the same Unit, No. Stok, Partai and
- * Job, at the value released (W29). Only an execution calls this (W30).
+ * Mulai Proses (Workspace-Alur-Proses-Plan §2.2): q of a Persiapan bucket into the
+ * Unit's first process, its gram becoming the input gram the last process charges.
+ * `jobId` gives the pickup its new No. Job; a Unit that starts with Pengerjaan uses Mulai Kerja.
+ */
+export async function startProcess(tx: Tx, t: ProductionTake & { jobId?: number | null }): Promise<{ value: number; toBucketId: number; lotId: number; itemId: number }> {
+  const from = await lockBucketById(tx, t.bucketId);
+  if (!from) throw new ProductionRefusal("Saldo produksi tidak ditemukan. Pilih ulang.");
+  if (from.stage !== "Preparation" || from.auxiliary) throw new ProductionRefusal("Hanya barang di Persiapan yang dapat masuk proses.");
+  const first = await firstStep(tx, from.unitId);
+  if (first.process === "Work") throw new ProductionRefusal("Unit ini memulai dengan Pengerjaan: pakai Mulai Kerja.");
+  const item = await productionItem(tx, from.itemId);
+  const qty = new D(t.baseQty);
+  const to = await openBucket(
+    tx,
+    { lotId: from.lotId, unitId: from.unitId, stage: "Working", stepId: first.id, partaiId: from.partaiId, jobId: t.jobId === undefined ? from.jobId : t.jobId, qcCheckId: from.qcCheckId, itemId: from.itemId, uomId: item.base_uom_id },
+    t.actorId
+  );
+  const { value } = await takeLocked(tx, from, qty, "Consumed", t.date, t.source, t.actorId);
+  await write(tx, to, { movement: "Produced", qty, value, entry: await gramsOf(tx, { lotId: from.lotId, itemId: from.itemId, qty }), date: t.date, source: t.source, actorId: t.actorId });
+  return { value: value.toNumber(), toBucketId: to.id, lotId: from.lotId, itemId: from.itemId };
+}
+
+/**
+ * Moves q from Persiapan or a process straight to Stand By at the same Unit, No. Stok, Partai and
+ * Job, at the value released and charging nothing. Documents never call it: tests use it to stage goods.
  */
 export async function advanceToStandBy(tx: Tx, t: ProductionTake): Promise<{ value: number; toBucketId: number }> {
   const from = await lockBucketById(tx, t.bucketId);
   if (!from) throw new ProductionRefusal("Saldo produksi tidak ditemukan. Pilih ulang.");
-  if (from.stage !== "Preparation") throw new ProductionRefusal("Barang ini sudah di Stand By.");
+  if (from.stage !== "Preparation" && from.stage !== "Working") throw new ProductionRefusal("Barang ini sudah di Stand By.");
   const item = await productionItem(tx, from.itemId);
   const to = await openBucket(tx, { lotId: from.lotId, unitId: from.unitId, stage: "StandBy", partaiId: from.partaiId, jobId: from.jobId, itemId: from.itemId, uomId: item.base_uom_id }, t.actorId);
-  const value = await takeLocked(tx, from, new D(t.baseQty), "Consumed", t.date, t.source, t.actorId);
+  const { value } = await takeLocked(tx, from, new D(t.baseQty), "Consumed", t.date, t.source, t.actorId);
   await write(tx, to, { movement: "Produced", qty: new D(t.baseQty), value, date: t.date, source: t.source, actorId: t.actorId });
   return { value: value.toNumber(), toBucketId: to.id };
 }
 
-export type TakenInput = { value: number; stepId: number | null; lotId: number; itemId: number; unitId: number; partaiId: number | null; jobId: number | null; qcCheckId: number | null; expiry: Date | null };
+export type TakenInput = { value: number; /** Input gram carried with it (§2.3). */ entry: number; stepId: number | null; lotId: number; itemId: number; unitId: number; partaiId: number | null; jobId: number | null; qcCheckId: number | null; expiry: Date | null };
 
-/** Takes an execution's input out of Persiapan (W30), or bahan penolong out of the Unit's balance. */
+/** Takes an execution's input out of its process (§2.1), or bahan penolong out of the Unit's Persiapan. */
 export async function consumeBucket(tx: Tx, t: ProductionTake): Promise<TakenInput> {
   const b = await lockBucketById(tx, t.bucketId);
   if (!b) throw new ProductionRefusal("Saldo produksi tidak ditemukan. Pilih ulang.");
-  if (b.stage !== "Preparation") throw new ProductionRefusal("Hanya barang di Persiapan yang dapat dikerjakan.");
-  const value = await takeLocked(tx, b, new D(t.baseQty), "Consumed", t.date, t.source, t.actorId);
+  if (b.auxiliary ? b.stage !== "Preparation" : b.stage !== "Working") throw new ProductionRefusal("Hanya barang di Proses yang dapat dikerjakan.");
+  const { value, entry } = await takeLocked(tx, b, new D(t.baseQty), "Consumed", t.date, t.source, t.actorId);
   const lot = await tx.prdTracking.findUniqueOrThrow({ where: { id: b.lotId }, select: { expiry_date: true } });
-  return { value: value.toNumber(), stepId: b.stepId, lotId: b.lotId, itemId: b.itemId, unitId: b.unitId, partaiId: b.partaiId, jobId: b.jobId, qcCheckId: b.qcCheckId, expiry: lot.expiry_date };
+  return { value: value.toNumber(), entry: entry.toNumber(), stepId: b.stepId, lotId: b.lotId, itemId: b.itemId, unitId: b.unitId, partaiId: b.partaiId, jobId: b.jobId, qcCheckId: b.qcCheckId, expiry: lot.expiry_date };
 }
 
-/** Places a step result at its Unit: the next step Persiapan, or Stand By after the last (T4). */
+/**
+ * Places a process result at its Unit: straight into the next process, or QC Check / Stand By after the last (§2.1).
+ * `entry`: the input gram it carries; kept only into another process, the last having charged it (§2.3).
+ */
 export async function produceIntoBucket(
   tx: Tx,
-  p: { lotId: number; itemId: number; unitId: number; afterStepId: number; partaiId: number | null; jobId: number | null; baseQty: number | string | Dec; value: number; date: Date; source: ProductionSource; actorId: number }
+  p: { lotId: number; itemId: number; unitId: number; afterStepId: number; partaiId: number | null; jobId: number | null; baseQty: number | string | Dec; value: number; entry?: number | string | Dec; date: Date; source: ProductionSource; actorId: number }
 ): Promise<{ bucketId: number }> {
   const item = await productionItem(tx, p.itemId);
   const to = await destinationAfter(tx, p.afterStepId);
   const bucket = await openBucket(tx, { lotId: p.lotId, unitId: p.unitId, stage: to.stage, stepId: to.stepId, partaiId: p.partaiId, jobId: p.jobId, itemId: p.itemId, uomId: item.base_uom_id }, p.actorId);
-  await write(tx, bucket, { movement: "Produced", qty: new D(p.baseQty), value: new D(p.value), date: p.date, source: p.source, actorId: p.actorId });
+  const entry = to.stage === "Working" ? new D(p.entry ?? 0).toDecimalPlaces(6, D.ROUND_HALF_UP) : new D(0);
+  await write(tx, bucket, { movement: "Produced", qty: new D(p.baseQty), value: new D(p.value), entry, date: p.date, source: p.source, actorId: p.actorId });
   return { bucketId: bucket.id };
 }
 
@@ -484,8 +532,8 @@ export async function decideQcBucket(
   const qty = new D(d.baseQty);
   if (from.stage !== "QcCheck" || !from.qty.eq(qty)) throw new ProductionRefusal("Baris ini sudah berubah sejak dokumen dibuat. Buat QC Check baru.");
   const item = await productionItem(tx, from.itemId);
-  // Lulus to Stand By; Balik to the first step of the Unit, carrying the cost it already took (T9, P281).
-  const dest = d.decision === "Pass" ? { stage: "StandBy" as const, stepId: null } : { stage: "Preparation" as const, stepId: (await firstStep(tx, from.unitId)).id };
+  // Lulus to Stand By; Balik to the Unit's Persiapan, carrying the cost it already took (P281, Workspace-Alur-Proses-Plan Q1).
+  const dest = d.decision === "Pass" ? { stage: "StandBy" as const, stepId: null } : { stage: "Preparation" as const, stepId: null };
   const to = await openBucket(
     tx,
     {
@@ -501,7 +549,7 @@ export async function decideQcBucket(
     },
     d.actorId
   );
-  const value = await takeLocked(tx, from, qty, "Consumed", d.date, d.source, d.actorId);
+  const { value } = await takeLocked(tx, from, qty, "Consumed", d.date, d.source, d.actorId);
   await write(tx, to, { movement: "Produced", qty, value, date: d.date, source: d.source, actorId: d.actorId });
   return { value: value.toNumber(), toBucketId: to.id };
 }
@@ -621,7 +669,7 @@ export async function transferBucket(
   }
   await activeUnit(tx, t.toUnitId);
   const item = await productionItem(tx, from.itemId);
-  const entry = await firstStep(tx, t.toUnitId);
+  await firstStep(tx, t.toUnitId);
   // The destination exists before either is locked twice; locks then follow id order.
   const to = await openBucket(
     tx,
@@ -629,7 +677,6 @@ export async function transferBucket(
       lotId: from.lotId,
       unitId: t.toUnitId,
       stage: "Preparation",
-      stepId: entry.id,
       partaiId: t.partaiId === undefined ? from.partaiId : t.partaiId,
       jobId: t.jobId === undefined ? from.jobId : t.jobId,
       itemId: from.itemId,
@@ -637,7 +684,7 @@ export async function transferBucket(
     },
     t.actorId
   );
-  const value = await takeLocked(tx, from, new D(t.baseQty), "TransferOut", t.date, t.source, t.actorId);
+  const { value } = await takeLocked(tx, from, new D(t.baseQty), "TransferOut", t.date, t.source, t.actorId);
   await write(tx, to, { movement: "TransferIn", qty: new D(t.baseQty), value, date: t.date, source: t.source, actorId: t.actorId });
   return { value: value.toNumber(), toBucketId: to.id, lotId: from.lotId, itemId: from.itemId };
 }
@@ -664,7 +711,7 @@ export async function sendInTransit(
     { lotId: from.lotId, unitId: from.unitId, stage: "InTransit", partaiId: from.partaiId, jobId: t.jobId === undefined ? from.jobId : t.jobId, transit: t.doc, auxiliary: from.auxiliary, itemId: from.itemId, uomId: item.base_uom_id },
     t.actorId
   );
-  const value = await takeLocked(tx, from, new D(t.baseQty), "TransferOut", t.date, t.source, t.actorId);
+  const { value } = await takeLocked(tx, from, new D(t.baseQty), "TransferOut", t.date, t.source, t.actorId);
   await write(tx, to, { movement: "TransferIn", qty: new D(t.baseQty), value, date: t.date, source: t.source, actorId: t.actorId });
   return { value: value.toNumber(), toBucketId: to.id, lotId: from.lotId, itemId: from.itemId };
 }
@@ -799,8 +846,9 @@ export async function chargeUnit(
   const costed = await costedRefusal(tx, c.date);
   if (costed) throw new ProductionRefusal(costed);
   const grams = new D(c.grams);
-  if (!grams.gt(0)) throw new ProductionRefusal("Gram harus lebih dari 0.");
-  if (!(await isLastStep(tx, c.stepId))) return { amount: 0, rate: 0, charge: null };
+  if (grams.lt(0)) throw new ProductionRefusal("Gram tidak boleh negatif.");
+  // Charged once, at the last process, on the input gram (§2.3); BJL carries none.
+  if (grams.isZero() || !(await isLastStep(tx, c.stepId))) return { amount: 0, rate: 0, charge: null };
   const line = await tx.connectPrdRateVersionLine.findUnique({ where: { rate_version_id_unit_id: { rate_version_id: c.rateVersionId, unit_id: c.unitId } }, select: { rate: true } });
   const rate = line ? new D(line.rate) : new D(0);
   const amount = grams.mul(rate).toDecimalPlaces(0, D.ROUND_HALF_UP).toNumber();
@@ -871,6 +919,8 @@ export type BucketView = {
   expiry: string | null;
   qty: number;
   value: number;
+  /** Input gram carried to the Unit's last process; non-zero only while Working (§2.3). */
+  entryGrams: number;
   /** When it entered this stage: the Workspace's *Sejak* (W111). */
   since: string | null;
 };
@@ -922,6 +972,7 @@ const view = (b: BucketRow): BucketView => ({
   expiry: iso(b.tracking.expiry_date),
   qty: b.qty_balance.toNumber(),
   value: b.value_balance.toNumber(),
+  entryGrams: b.entry_grams_balance.toNumber(),
   since: iso(b.entered_at),
 });
 
@@ -987,35 +1038,6 @@ export async function ratesOfBuckets(rows: { id: number; lotId: number; unitId: 
 export async function wipByItem(db: Db = prisma): Promise<Map<number, number>> {
   const rows = await db.prdBalance.groupBy({ by: ["item_id"], _sum: { value_balance: true }, where: { value_balance: { not: 0 } } });
   return new Map(rows.map((r) => [r.item_id, r._sum.value_balance?.toNumber() ?? 0]));
-}
-
-/**
- * What each Unit holds per stage, for the Workspace's cards: rows and grams, never the rows
- * themselves. Bahan penolong is a balance of the Unit, not goods being worked, so it is left out (V8).
- */
-export type UnitStageTotal = { unitId: number; stage: Stage; /** The process of the step goods wait at (Persiapan, Sedang Dikerjakan). */ stepProcess: UnitStep["process"] | null; lineId: number | null; rows: number; grams: number };
-
-/**
- * What every Unit holds per stage and per partai line (goods before a partai
- * have none): the Workspace cards, whose Line tabs count only their line's
- * goods (P263). Bahan penolong is a Unit's balance, not goods, so it is left out.
- */
-export async function unitStageTotals(db: Db = prisma): Promise<UnitStageTotal[]> {
-  const rows = await db.prdBalance.findMany({
-    where: { qty_balance: { gt: 0 }, auxiliary: false },
-    select: { unit_id: true, stage: true, qty_balance: true, step: { select: { process: true } }, partai: { select: { line_id: true } }, uom: { select: { uom_label: true } }, tracking: { select: { prd_info: { select: { grams: true } } } } },
-  });
-  const out = new Map<string, UnitStageTotal>();
-  for (const r of rows) {
-    const lineId = r.partai?.line_id ?? null;
-    const key = `${r.unit_id}:${r.stage}:${r.step?.process ?? ""}:${lineId ?? ""}`;
-    const grams = r.uom.uom_label === GRAM_UOM ? r.qty_balance.toNumber() : r.tracking.prd_info?.grams ? r.qty_balance.mul(r.tracking.prd_info.grams).toNumber() : 0;
-    const t = out.get(key) ?? { unitId: r.unit_id, stage: r.stage, stepProcess: r.step?.process ?? null, lineId, rows: 0, grams: 0 };
-    t.rows += 1;
-    t.grams += grams;
-    out.set(key, t);
-  }
-  return [...out.values()];
 }
 
 /** The Assign Unit before the partai: they carry a result note to Penyebaran (W42). */

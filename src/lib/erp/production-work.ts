@@ -4,16 +4,17 @@ import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
 import { holdProductionPeriod } from "./production-period";
 import { DAY, Refused, asDate, docTypeId, isoDay, postToErp, nextDailyNumber, refusable, text, unitSeries, type ValueMove } from "./production-doc";
-import { type CostCharge, availableBuckets, bucketsByIds, gramsOf, lockRateVersion, moveWork, chargeUnit, trackingsByIds, unitStepsOf, type BucketView } from "./production-ledger";
+import { type CostCharge, availableBuckets, bucketsByIds, lockRateVersion, moveWork, chargeUnit, trackingsByIds, unitStepsOf, type BucketView } from "./production-ledger";
 
 /**
  * Pengerjaan (P282, T13): the process of a Unit worked over time, as Cleaning is.
- * **Mulai** takes Jobs whole from the Persiapan of the Unit's Pengerjaan step into
- * *Sedang Dikerjakan*, each with one karyawan. **Selesai** moves a line on to
- * what follows the step — the next Persiapan, QC Check or Stand By — and, when
- * Pengerjaan is the Unit's last step, charges the Unit rate (P281) with a journal
- * Dr WIP / Cr Biaya Produksi Dibebankan. **Batal Mulai** sends a line back to
- * Persiapan at no cost. Gram never changes. No Draft: Mulai makes the document.
+ * Pengerjaan is always a Unit's first process, so **Mulai** takes Jobs whole from
+ * the Unit's Persiapan into the process, each with one karyawan
+ * (Workspace-Alur-Proses-Plan). **Selesai** moves a line on to what follows — the
+ * next process, QC Check or Stand By — and, when Pengerjaan is the Unit's last
+ * process, charges the input gram × the Unit rate (P281) with a journal
+ * Dr WIP / Cr Biaya Produksi Dibebankan. Started goods go back to Persiapan only
+ * through a QC Balik. Gram never changes. No Draft: Mulai makes the document.
  */
 
 type Db = Prisma.TransactionClient | typeof prisma;
@@ -33,6 +34,7 @@ async function check(db: Db, input: WorkInput) {
   const step = unit ? (await unitStepsOf(db, unit.id)).find((s) => s.process === "Work") : undefined;
   if (!unit) errors.unit_id = "Pilih Unit.";
   else if (!step) errors.unit_id = `${unit.unit_label} tidak punya proses Pengerjaan.`;
+  else if ((await unitStepsOf(db, unit.id))[0].id !== step.id) errors.unit_id = `${unit.unit_label}: Pengerjaan harus proses pertama Unit.`;
   if (!DAY.test(input.work_date)) errors.work_date = "Isi tanggal.";
 
   const raw = Array.isArray(input.lines) ? input.lines : [];
@@ -47,8 +49,8 @@ async function check(db: Db, input: WorkInput) {
   raw.forEach((l, i) => {
     const key = (f: string) => `lines.${i}.${f}`;
     const b = buckets.get(Number(l.bucket_id));
-    if (!b || b.unitId !== unit?.id || b.stage !== "Preparation" || b.stepId !== step?.id || b.auxiliary || !(b.qty > 0)) {
-      errors[key("bucket_id")] = "Barang ini tidak lagi di Persiapan Pengerjaan unit ini.";
+    if (!b || b.unitId !== unit?.id || b.stage !== "Preparation" || b.auxiliary || !(b.qty > 0)) {
+      errors[key("bucket_id")] = "Barang ini tidak lagi di Persiapan unit ini.";
       return;
     }
     if (seen.has(b.id)) {
@@ -70,7 +72,7 @@ async function check(db: Db, input: WorkInput) {
   // A Job goes in whole: every No. Stok of it waiting at this step (W96).
   const jobIds = [...new Set(rows.flatMap((r) => (r.bucket.jobId ? [r.bucket.jobId] : [])))];
   if (jobIds.length) {
-    const held = (await availableBuckets({ unitIds: [unit.id], stage: "Preparation" }, db)).filter((b) => b.stepId === step.id && b.jobId && jobIds.includes(b.jobId) && !b.auxiliary && b.qty > 0);
+    const held = (await availableBuckets({ unitIds: [unit.id], stage: "Preparation" }, db)).filter((b) => b.jobId && jobIds.includes(b.jobId) && !b.auxiliary && b.qty > 0);
     const short = held.find((b) => !rows.some((r) => r.bucket.id === b.id));
     if (short) errors._lines = `No. Job ${short.jobNo} dikerjakan utuh: ${short.lotNo} belum ikut.`;
   }
@@ -149,7 +151,7 @@ async function settleStatus(tx: Prisma.TransactionClient, workIds: number[], act
  * Selesai or Batal Mulai of Sedang Dikerjakan buckets (the Workspace's ticked rows).
  * A bucket moves whole; every open line on it closes together.
  */
-export async function closeWork(bucketIds: number[], how: "finish" | "cancel", date: string, actorId: number, units: number[] | null = null): Promise<CloseResult> {
+export async function closeWork(bucketIds: number[], how: "finish", date: string, actorId: number, units: number[] | null = null): Promise<CloseResult> {
   if (!bucketIds.length) return { ok: false, errors: { _form: "Pilih Job yang Sedang Dikerjakan." } };
   if (!DAY.test(date)) return { ok: false, errors: { _form: "Isi tanggal." } };
   return refusable(async () =>
@@ -176,7 +178,8 @@ export async function closeWork(bucketIds: number[], how: "finish" | "cancel", d
           if (how === "finish") {
             for (const l of group) {
               const bucket = (await bucketsByIds([bucketId], tx)).get(bucketId)!;
-              const grams = await gramsOf(tx, { lotId: l.tracking_id, itemId: bucket.itemId, qty: l.base_qty });
+              // The input gram set at Mulai, this line's share of the bucket's (§2.3).
+              const grams = bucket.qty > 0 ? Math.round(((bucket.entryGrams * l.base_qty.toNumber()) / bucket.qty) * 1_000_000) / 1_000_000 : 0;
               const locked = await lockRateVersion(tx, { lotId: l.tracking_id, partaiId: bucket.partaiId, actorId });
               const c = await chargeUnit(tx, { unitId: k.unit_id, stepId: k.unit_step_id, rateVersionId: locked.rateVersionId, lotId: l.tracking_id, partaiId: bucket.partaiId, grams, isRework: l.is_rework, date: on });
               costs.push(c.amount);
@@ -312,7 +315,7 @@ export async function workOptions(unitId: number): Promise<WorkOptions | null> {
   ]);
   return {
     unit: { id: unit.id, label: unit.unit_label, name: unit.unit_name },
-    buckets: buckets.filter((b) => b.stepId === step.id && !b.auxiliary && b.qty > 0),
+    buckets: buckets.filter((b) => !b.auxiliary && b.qty > 0),
     employees: employees.map((e) => ({ id: e.id, label: e.employee_label, name: e.employee_name })),
   };
 }

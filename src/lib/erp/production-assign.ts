@@ -70,8 +70,8 @@ async function check(db: Db, input: AssignInput, strict: boolean) {
   raw.forEach((l, i) => {
     const key = (f: string) => `lines.${i}.${f}`;
     const b = buckets.get(Number(l.bucket_id));
-    if (!b || b.unitId !== unitId || b.stage !== "Preparation" || b.stepId !== step?.id || b.auxiliary) {
-      errors[key("bucket_id")] = "Barang tidak ada di Persiapan unit ini.";
+    if (!b || b.unitId !== unitId || b.stage !== "Working" || b.stepId !== step?.id || b.auxiliary) {
+      errors[key("bucket_id")] = "Barang tidak ada di Proses Assign unit ini.";
       return;
     }
     if (seen.has(b.id)) {
@@ -101,7 +101,7 @@ async function check(db: Db, input: AssignInput, strict: boolean) {
   // A Job is worked whole (W96, A5.1): every No. Stok of it here, all of each.
   const jobIds = [...new Set(lines.flatMap((l) => (l.job_id ? [l.job_id] : [])))];
   if (jobIds.length && unitId && !errors._lines) {
-    const held = (await availableBuckets({ unitIds: [unitId], stage: "Preparation" }, db)).filter((b) => b.jobId && jobIds.includes(b.jobId) && b.stepId === step?.id && !b.auxiliary && b.qty > 0);
+    const held = (await availableBuckets({ unitIds: [unitId], stage: "Working" }, db)).filter((b) => b.jobId && jobIds.includes(b.jobId) && b.stepId === step?.id && !b.auxiliary && b.qty > 0);
     const short = held.find((b) => units(lines.find((l) => l.bucket_id === b.id)?.qty ?? 0) !== units(b.qty));
     if (short) errors._lines = `No. Job ${short.jobNo} dikerjakan utuh: ${short.lotNo} ${short.qty} ${short.uomLabel}.`;
   }
@@ -219,7 +219,8 @@ export async function transitionAssign(id: number, action: ProdDocAction, actorI
           rateVersionId: locked.rateVersionId,
           lotId: input.lotId,
           partaiId: input.partaiId,
-          grams,
+          // The input gram, at the Unit's last process (§2.3).
+          grams: input.entry,
           isRework: input.qcCheckId != null,
           date,
         });
@@ -253,6 +254,7 @@ export async function transitionAssign(id: number, action: ProdDocAction, actorI
           jobId: x.input.jobId,
           baseQty: x.line.qty,
           value: share.values[i],
+          entry: x.input.entry,
           ...common,
         });
         await tx.prdAssignLine.update({

@@ -4,7 +4,7 @@ import { documentHref } from "./document-links";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@/generated/prisma/client";
 import type { RefOption } from "./records";
-import { formatNumber } from "@/lib/format";
+import { formatQty } from "@/lib/format";
 import { issueWarehouses, issuedOfTrackings } from "./production-issue";
 import { routeMap } from "./production-route";
 import { transferDestinations } from "./production-transfer";
@@ -30,11 +30,11 @@ export async function stationOptions(): Promise<RefOption[]> {
   return rows.map((w) => ({ id: w.id, label: w.unit_label, name: w.unit_name, active: w.status === "Active" }));
 }
 
-/** Where goods wait inside a Unit (T4, P281), as the Workspace names it. */
+/** Where goods are inside a Unit, as the Workspace's Alur Proses names it: one Persiapan, then each process. */
 const PROCESS_TEXT: Record<string, string> = { Grading: "Grading", JobOrder: "Job Order", Assign: "Assign", Work: "Pengerjaan", Assembly: "Assembly" };
 export function stageText(stage: string, process: string | null | undefined): string {
-  if (stage === "Preparation") return process ? `Persiapan ${PROCESS_TEXT[process] ?? process}` : "Persiapan";
-  if (stage === "Working") return process ? `Sedang Dikerjakan ${PROCESS_TEXT[process] ?? process}` : "Sedang Dikerjakan";
+  if (stage === "Preparation") return "Persiapan";
+  if (stage === "Working") return process ? `Proses ${PROCESS_TEXT[process] ?? process}` : "Proses";
   return { QcCheck: "QC Check", StandBy: "Stand By", InTransit: "Dalam Perjalanan" }[stage] ?? stage;
 }
 /** The five stages of a Unit, in the order goods pass them: a column each in the reports. */
@@ -78,7 +78,7 @@ export type WipRow = {
   partai: { id: number; no: string } | null;
   lotNo: string;
   stage: ProductionStage;
-  /** The Unit step goods wait at, in Persiapan or Dikerjakan. */
+  /** The process goods are in (Working only). */
   process: string | null;
   /** Where goods Dalam Perjalanan go: a Unit or a warehouse. */
   to: string | null;
@@ -133,8 +133,8 @@ export async function wipBalanceReport(asOf: string, f: WipFilter): Promise<WipR
     if (!b.transit_doc_id) return null;
     return docType.get(b.transit_doc_type_id ?? 0) === "prd_issue" ? (toWarehouse.get(b.transit_doc_id) ?? null) : (unitBy.get(toUnit.get(b.transit_doc_id) ?? 0) ?? null);
   };
-  // Persiapan and Sedang Dikerjakan of a process come together, processes in their order.
-  const place = (b: (typeof buckets)[number]) => (b.step ? b.step.seq * 10 : 1000) + PRODUCTION_STAGES.indexOf(b.stage);
+  // Persiapan first, then each process in its order, then QC Check, Stand By and Dalam Perjalanan.
+  const place = (b: (typeof buckets)[number]) => (b.stage === "Preparation" ? 0 : b.step ? 10 + b.step.seq : 1000 + PRODUCTION_STAGES.indexOf(b.stage));
   return buckets
     .sort(
       (a, b) =>
@@ -221,8 +221,11 @@ export type ProductionCardEntry = {
   date: string;
   source: { table: string; id: number; no: string };
   text: string;
-  /** The Unit steps it touched, `Grading → Job Order`. */
+  /** Where in the Unit it moved: the stage, and the Unit step it waits at. */
+  stage: ProductionStage;
   process: string;
+  /** Signed: into or out of that place. */
+  qty: number;
   unitLabel: string;
   itemLabel: string;
   uomLabel: string;
@@ -253,12 +256,13 @@ const stagesOf = (row: StageSums): StageFigures => {
   return out;
 };
 
-/** The rows of a range: one document, No. Stok, day and Unit, each knowing what its whole document did there. */
+/** The rows of a range: one document, No. Stok, day and place (Unit · stage · step), each knowing what its whole document did in the Unit. */
 const cardRows = (f: ProductionCardFilter, from: string, to: string) => Prisma.sql`
   WITH e AS (
     SELECT MIN(l.id) AS id, l.posting_date, l.source_doc_type_id, l.source_doc_id, MIN(l.source_no) AS source_no, l.unit_id, l.item_id, l.tracking_id,
            b.auxiliary, i.base_uom_id AS uom_id, MAX(l.partai_id) AS partai_id, MAX(l.job_id) AS job_id,
-           array_agg(DISTINCT l.movement::text) AS movements, array_agg(l.unit_step_id ORDER BY l.id) AS steps, array_agg(DISTINCT l.stage::text) AS touched,
+           l.stage::text AS stage, l.unit_step_id AS step_id, SUM(l.qty_change) AS qty,
+           array_agg(DISTINCT l.movement::text) AS movements,
            COALESCE(SUM(l.qty_change) FILTER (WHERE l.movement IN ('Issued', 'Released', 'TransferIn', 'TransferOut')), 0) AS crossed,
            COALESCE(SUM(l.qty_change) FILTER (WHERE l.movement IN ('Consumed', 'Produced')), 0) AS worked,
            (bool_or(l.movement IN ('Consumed', 'Produced')) AND NOT b.auxiliary) AS works,
@@ -266,11 +270,14 @@ const cardRows = (f: ProductionCardFilter, from: string, to: string) => Prisma.s
       FROM (SELECT * FROM prd_ledger WHERE posting_date BETWEEN ${from}::date AND ${to}::date ${cardWhere(f)}) l
       JOIN prd_balance b ON b.id = l.bucket_id
       JOIN m_item i ON i.id = l.item_id
-     GROUP BY l.posting_date, l.source_doc_type_id, l.source_doc_id, l.unit_id, l.item_id, l.tracking_id, b.auxiliary, i.base_uom_id),
+     GROUP BY l.posting_date, l.source_doc_type_id, l.source_doc_id, l.unit_id, l.item_id, l.tracking_id, b.auxiliary, i.base_uom_id, l.stage, l.unit_step_id),
   w AS (
     SELECT e.*, SUM(worked) FILTER (WHERE works) OVER doc AS doc_worked, MAX(id) FILTER (WHERE works) OVER doc AS doc_last,
-           (MIN(uom_id) FILTER (WHERE works) OVER doc = MAX(uom_id) FILTER (WHERE works) OVER doc) AS one_uom
-      FROM e WINDOW doc AS (PARTITION BY posting_date, source_doc_type_id, source_doc_id, unit_id))`;
+           (MIN(uom_id) FILTER (WHERE works) OVER doc = MAX(uom_id) FILTER (WHERE works) OVER doc) AS one_uom,
+           -- A stage move is written as out-and-in rows; only the No. Stok's net across its places crosses the Unit's border.
+           SUM(crossed) OVER trk AS trk_crossed, SUM(qty) OVER trk AS trk_net, (id = MIN(id) OVER trk) AS trk_first
+      FROM e WINDOW doc AS (PARTITION BY posting_date, source_doc_type_id, source_doc_id, unit_id),
+                    trk AS (PARTITION BY posting_date, source_doc_type_id, source_doc_id, unit_id, tracking_id, auxiliary))`;
 
 /** Blocks with an opening or a movement, figures from the database's own sums; No. Stok blocks stop at a limit. */
 export async function productionCardReport(
@@ -290,7 +297,7 @@ export async function productionCardReport(
        WHERE ${counted} GROUP BY ${subject}, uom_id`,
     prisma.$queryRaw<({ subject: number; uom_id: number; qin: Prisma.Decimal; qout: Prisma.Decimal; worked: Prisma.Decimal; converted: Prisma.Decimal } & StageSums)[]>`
       ${cardRows(f, range.from, range.to)}
-      SELECT ${subject} AS subject, uom_id, SUM(GREATEST(crossed, 0)) AS qin, SUM(GREATEST(-crossed, 0)) AS qout, SUM(worked) AS worked,
+      SELECT ${subject} AS subject, uom_id, SUM(GREATEST(trk_crossed, 0)) FILTER (WHERE trk_first) AS qin, SUM(GREATEST(-trk_crossed, 0)) FILTER (WHERE trk_first) AS qout, SUM(worked) AS worked,
              COALESCE(SUM(worked) FILTER (WHERE works AND NOT one_uom), 0) AS converted,
              ${Prisma.raw(PRODUCTION_STAGES.map((st) => `SUM("${st}") AS "${st}"`).join(", "))}
         FROM w WHERE ${counted} GROUP BY ${subject}, uom_id`,
@@ -372,35 +379,24 @@ export async function productionCardReport(
               expiry: l.expiry_date ? iso(l.expiry_date) : null,
               now: held
                 .filter((h) => h.tracking_id === l.id)
-                .map((h) => `${h.unit.unit_label} · ${stageText(h.stage, h.step?.process)} · ${formatNumber(num(h.qty_balance), h.qty_balance.isInteger() ? 0 : 4)} ${l.item.base_uom.uom_label}`),
+                .map((h) => `${h.unit.unit_label} · ${stageText(h.stage, h.step?.process)} · ${formatQty(num(h.qty_balance))} ${l.item.base_uom.uom_label}`),
             })
           );
   return { cards, truncated: kind === "lot" && ids.length > CARD_LIMIT };
 }
 
-const STAGE_TEXT: Record<ProductionStage, string> = { Preparation: "Persiapan", Working: "Dikerjakan", QcCheck: "QC", StandBy: "Stand By", InTransit: "Dalam Perjalanan" };
-
-/** What a row says happened, from the kinds of movement in it and the Unit on its other side. */
-function entryText(e: { crossed: number; movements: string[]; stages: StageFigures; touched: string[] }, docName: string, other: string): string {
+/** What a row says happened at its place, from the kinds of movement in it and the Unit on its other side. */
+function entryText(e: { crossed: number; movements: string[]; moved: boolean }, other: string): string {
   const has = (m: string) => e.movements.includes(m);
-  const names = (pick: (n: number) => boolean) => PRODUCTION_STAGES.filter((st) => e.touched.includes(st) && pick(e.stages[st])).map((st) => STAGE_TEXT[st]);
-  const through = names((n) => n === 0).filter((n) => n !== STAGE_TEXT.Preparation);
-  const text = has("Issued")
-    ? "Dari gudang"
-    : has("Released")
-      ? "Ke gudang"
-      : e.crossed > 0
-        ? `Dari ${other || "unit lain"}`
-        : e.crossed < 0
-          ? `Ke ${other || "unit lain"}`
-          : has("Consumed") && has("Produced")
-            ? [names((n) => n < 0).join(", "), names((n) => n > 0).join(", ")].filter(Boolean).join(" → ") || docName
-            : has("Produced")
-              ? "Hasil"
-              : has("Consumed")
-                ? "Dipakai"
-                : [names((n) => n < 0).join(", "), names((n) => n > 0).join(", ")].filter(Boolean).join(" → ") || docName;
-  return through.length ? `${text}, lewat ${through.join(", ")}` : text;
+  if (has("Issued")) return "Dari gudang";
+  if (has("Released")) return "Ke gudang";
+  if (e.crossed > 0) return `Dari ${other || "unit lain"}`;
+  if (e.crossed < 0) return `Ke ${other || "unit lain"}`;
+  // The No. Stok only changed place in the Unit.
+  if (e.moved) return "Pindah tahap";
+  if (has("Produced")) return has("Consumed") ? "Dipakai dan hasil" : "Hasil";
+  if (has("Consumed")) return "Dipakai";
+  return "Pindah tahap";
 }
 
 /** One page of a block's rows, by date then the order they were posted. */
@@ -429,9 +425,12 @@ export async function productionCardEntriesPage(
       partai_id: number | null;
       job_id: number | null;
       movements: string[];
-      steps: (number | null)[];
-      touched: string[];
+      stage: ProductionStage;
+      step_id: number | null;
+      qty: Prisma.Decimal;
       crossed: Prisma.Decimal;
+      trk_crossed: Prisma.Decimal;
+      trk_net: Prisma.Decimal;
       doc_worked: Prisma.Decimal | null;
       doc_last: number | null;
       one_uom: boolean | null;
@@ -466,7 +465,8 @@ export async function productionCardEntriesPage(
   const hidden = partial(kind, f);
   const entries = page.map((x): ProductionCardEntry => {
     const stages = stagesOf(x);
-    const crossed = num(x.crossed);
+    // A place's out-and-in rows of one stage move cross nothing.
+    const crossed = num(x.trk_crossed) ? num(x.crossed) : 0;
     const doc = docBy.get(x.source_doc_type_id);
     const other = transfers
       .filter((t) => t.source_doc_type_id === x.source_doc_type_id && t.source_doc_id === x.source_doc_id && t.tracking_id === x.tracking_id && t.unit_id !== x.unit_id)
@@ -476,8 +476,10 @@ export async function productionCardEntriesPage(
       id: x.id,
       date: iso(x.posting_date),
       source: { table: doc?.doc_table ?? "", id: x.source_doc_id, no: x.source_no },
-      text: entryText({ crossed, movements: x.movements, stages, touched: x.touched }, doc?.doc_name ?? "", other),
-      process: [...new Set(x.steps.flatMap((id) => (id ? (stepBy.get(id) ?? []) : [])))].join(" → "),
+      text: entryText({ crossed, movements: x.movements, moved: !num(x.trk_net) }, other),
+      stage: x.stage,
+      process: (x.step_id && stepBy.get(x.step_id)) || "",
+      qty: num(x.qty),
       unitLabel: unitBy.get(x.unit_id) ?? "",
       itemLabel: itemBy.get(x.item_id)?.label ?? "",
       uomLabel: itemBy.get(x.item_id)?.uomLabel ?? "",

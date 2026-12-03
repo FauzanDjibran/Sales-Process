@@ -79,8 +79,8 @@ async function check(db: Db, input: BoxInput) {
   const seen = new Set<number>();
   raw.forEach((p, i) => {
     const b = buckets.get(Number(p.bucket_id));
-    if (!b || b.unitId !== unit?.id || b.stage !== "Preparation" || b.stepId !== step?.id || b.auxiliary || !(b.qty > 0) || b.grams == null) {
-      errors[`pieces.${i}`] = "Keping ini tidak lagi di Persiapan unit ini.";
+    if (!b || b.unitId !== unit?.id || b.stage !== "Working" || b.stepId !== step?.id || b.auxiliary || !(b.qty > 0) || b.grams == null) {
+      errors[`pieces.${i}`] = "Keping ini tidak lagi di Proses Assembly unit ini.";
       return;
     }
     if (seen.has(b.id)) {
@@ -148,7 +148,7 @@ export async function closeBox(input: BoxInput, actorId: number): Promise<BoxRes
         const t = await consumeBucket(tx, { bucketId: p.bucket.id, baseQty: p.bucket.qty, ...common });
         const locked = await lockRateVersion(tx, { lotId: t.lotId, partaiId: t.partaiId, actorId });
         rate ??= locked;
-        const charged = await chargeUnit(tx, { unitId: c.unit.id, stepId: c.step.id, rateVersionId: locked.rateVersionId, lotId: t.lotId, partaiId: t.partaiId, grams: p.bucket.grams!, date: c.date });
+        const charged = await chargeUnit(tx, { unitId: c.unit.id, stepId: c.step.id, rateVersionId: locked.rateVersionId, lotId: t.lotId, partaiId: t.partaiId, grams: t.entry, date: c.date });
         costs.push(charged.charge);
         pieceValue += t.value;
         cost += charged.amount;
@@ -251,7 +251,7 @@ export async function boxOptions(unitId: number): Promise<BoxOptions | null> {
     unit: { id: unit.id, label: unit.unit_label, name: unit.unit_name },
     boms,
     pieces: held
-      .filter((b) => b.stage === "Preparation" && b.stepId === step.id && !b.auxiliary && b.qty > 0 && b.grams != null)
+      .filter((b) => b.stage === "Working" && b.stepId === step.id && !b.auxiliary && b.qty > 0 && b.grams != null)
       .map((b) => ({ id: b.id, lotNo: b.lotNo, itemLabel: b.itemLabel, partaiId: b.partaiId, partaiNo: b.partaiNo, grams: b.grams! })),
     aux: [...aux].map(([itemId, qty]) => ({ itemId, qty })),
   };

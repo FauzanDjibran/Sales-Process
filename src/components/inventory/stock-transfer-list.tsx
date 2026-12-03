@@ -11,9 +11,9 @@ import {
   type StockTransferReceiptStatus,
   type StockTransferStatus,
 } from "@/lib/erp/stock-transfer-workflow";
-import { formatNumber } from "@/lib/format";
+import { formatQty } from "@/lib/format";
 
-const qtyText = (n: number) => formatNumber(n, n % 1 ? 2 : 0);
+const qtyText = formatQty;
 const place = (label: string, name: string) => (
   <span className="idc">
     <span className="lab">{label}</span>

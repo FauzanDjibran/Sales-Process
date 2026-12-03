@@ -865,6 +865,7 @@
     "prd_job",
     "prd_partai",
     "prd_tracking",
+    "prd_tracking_info",
     "prd_user_unit",
     "ref_unit",
     "sys_doc_type"
@@ -885,7 +886,6 @@
     "connect_acc_fiscal_period",
     "connect_m_item",
     "connect_ref_unit",
-    "connect_ref_unit_step",
     "prd_tracking",
     "prd_user_unit",
     "sys_doc_type"
@@ -953,8 +953,8 @@
     "connect_ref_unit_step",
     "connect_ref_uom",
     "prd_tracking",
+    "prd_tracking_info",
     "prd_user_unit",
-    "ref_unit",
     "sys_doc_type"
    ]
   },

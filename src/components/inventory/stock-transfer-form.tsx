@@ -25,7 +25,7 @@ import {
   type StockTransferReceiptStatus,
 } from "@/lib/erp/stock-transfer-workflow";
 import type { StockTransferHeaderInput, StockTransferOptions, StockTransferView } from "@/lib/erp/stock-transfer";
-import { formatDate, formatNumber, todayIso } from "@/lib/format";
+import { formatDate, todayIso, formatQty } from "@/lib/format";
 import { DocumentHeader } from "@/components/ui/document-header";
 import { FormTabs, tabHasError } from "@/components/ui/form-tabs";
 import { SaveButtons, firstStep, withStep } from "@/components/ui/save-buttons";
@@ -45,7 +45,7 @@ type LineState = { key: string; item_id: number | null; qty: string; picks: LotP
 
 let seq = 0;
 const newKey = () => `t${Date.now().toString(36)}${seq++}`;
-const qtyText = (n: number) => formatNumber(n, n % 1 ? 2 : 0);
+const qtyText = formatQty;
 const blankLine = (): LineState => ({ key: newKey(), item_id: null, qty: "", picks: [] });
 
 export type TransferReceiptRef = { id: number; receiptNo: string; receiptDate: string; status: StockTransferReceiptStatus; qty: number };

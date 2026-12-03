@@ -7,13 +7,13 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { Select } from "@/components/ui/select";
 import type { RrSourceTracking } from "@/lib/erp/receipt-note";
 import type { WarehouseLocationOption } from "@/lib/erp/inventory";
-import { formatDate, formatNumber } from "@/lib/format";
+import { formatDate, formatQty } from "@/lib/format";
 
 export type ReturnLot = { key: string; source_tracking_id: number; qty: string; location_id: number | null; stock_status_id: number | null };
 
 let seq = 0;
 export const newReturnLotKey = () => `rl${Date.now().toString(36)}${seq++}`;
-const qtyText = (n: number) => formatNumber(n, n % 1 ? 2 : 0);
+const qtyText = formatQty;
 const units = (v: string | number) => Math.round((Number(v) || 0) * 10_000);
 
 /**

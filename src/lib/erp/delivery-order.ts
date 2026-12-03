@@ -4,7 +4,7 @@ import { isTransitWarehouse, notTransitWarehouse, TRANSIT_WAREHOUSE_REFUSED } fr
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
 import { nextDocumentNumber, taxSeriesPrefix } from "./document-number";
-import { formatNumber } from "@/lib/format";
+import { formatQty } from "@/lib/format";
 import { customerOrderNumbersByIds, lockCustomerOrder } from "./customer-order";
 import {
   deliveryOrderSources,
@@ -73,7 +73,7 @@ const lineKey = (i: number, field: string) => `lines.${i}.${field}`;
 const QTY_SCALE = 10_000;
 const units = (n: number) => Math.round(n * QTY_SCALE);
 const fromUnits = (u: number) => u / QTY_SCALE;
-const qtyText = (n: number) => formatNumber(n, n % 1 ? 2 : 0);
+const qtyText = formatQty;
 
 // ------------------------------------------------------------- quantities
 

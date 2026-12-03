@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workspace Unit — Alur Proses</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: the ERP's own screen, SIBA tokens, no new colours.
+   IDEA: a Unit read as a route card — where goods are along the Unit.
+   PICTURE: the Alur Proses panel on the left, the selected stage's table (unchanged from the app) on the right.
+   COLOUR and TYPE: globals.css tokens; Plus Jakarta Sans, JetBrains Mono for codes and grams.
+   LAYOUT: shell + page header + two columns; stacks below 900px. */
+:root{--brand:#3E495A;--brand-50:#EEF1F5;--brand-100:#DDE2EA;--accent:#DBC360;--accent-d:#CBAA3E;--accent-50:#FBF7E8;--accent-100:#F3EAC4;--rail:#1D2633;--bg:#F4F6F8;--line:#E2E8F0;--line-2:#F1F5F9;--line-3:#F8FAFC;--ink:#1E293B;--ink-2:#3E495A;--muted:#64748B;--muted-2:#94A3B8;--muted-3:#CBD5E1;--bad:#BE123C;--bad-bg:#FFF1F2;--bad-line:#FECDD3;--warn:#B45309;--warn-bg:#FFFBEB;--warn-line:#FDE68A;--info:#1D4ED8;--info-bg:#EFF6FF;--info-line:#BFDBFE;--r:9px;--r-lg:12px;--sh-sm:0 1px 3px rgba(15,23,42,.06),0 1px 2px rgba(15,23,42,.04);--f:'Plus Jakarta Sans',system-ui,sans-serif;--m:'JetBrains Mono',ui-monospace,monospace}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.5 var(--f)}
+button{font:inherit;cursor:pointer}
+.top{height:52px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;padding:0 16px}
+.mark{width:30px;height:30px;border-radius:8px;background:var(--brand);color:var(--accent);display:grid;place-items:center;font-weight:700;font-size:12px}
+.top b{font-size:14px}.top .sp{flex:1}.who{font-size:12px;color:var(--muted)}
+.shell{display:flex;gap:12px;padding:12px}
+.rail{width:58px;flex:none;background:var(--rail);border-radius:var(--r-lg);padding:8px 0;display:flex;flex-direction:column;align-items:center;gap:6px;align-self:flex-start}
+.rail i{width:38px;height:38px;border-radius:var(--r);display:block;background:rgba(255,255,255,.06)}.rail i.on{background:var(--accent)}
+.main{flex:1}
+.ph{display:flex;align-items:flex-end;gap:12px;margin:2px 0 12px}
+.crumb{font-size:12px;color:var(--muted)}
+h1{font-size:20px;margin:2px 0 0;font-weight:700;display:flex;align-items:center;gap:8px}
+.chip{font:500 11px var(--m);background:var(--brand-50);color:var(--ink-2);border:1px solid var(--brand-100);border-radius:5px;padding:1px 6px}
+.ph-act{margin-left:auto;display:flex;gap:8px}
+.btn{height:34px;padding:0 14px;border-radius:var(--r);border:1px solid var(--line);background:#fff;color:var(--ink);font-weight:600}
+.btn.sm{height:28px;padding:0 10px;font-size:12px}.btn.ghost{border-color:transparent;color:var(--info)}
+.btn.pri{background:var(--brand);border-color:var(--brand);color:#fff}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+.cols{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:start}
+.card{background:#fff;border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--sh-sm)}
+/* --- Alur Proses: the proposed convention (.flow) --- */
+.flow{width:220px;transition:width .15s}.flow.min{width:64px}
+.flow-h{display:flex;align-items:center;justify-content:space-between;padding:12px 12px 10px 16px;border-bottom:1px solid var(--line-2)}
+.flow-h span{font-size:11px;font-weight:700;letter-spacing:.04em;color:var(--muted)}
+.ib{width:28px;height:28px;border-radius:50%;border:1px solid var(--line);background:#fff;color:var(--muted);display:grid;place-items:center}
+.flow.min .flow-h{padding:12px 0 10px;justify-content:center}.flow.min .flow-h span{display:none}
+.list{padding:8px}
+.node{position:relative;display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;text-align:left;padding:8px;border-radius:var(--r);color:var(--ink);font-weight:600}
+.node:hover{background:var(--line-3)}
+.node.on{background:var(--accent-50);box-shadow:inset 0 0 0 1px var(--accent-100)}
+.node.grp{cursor:default}.node.grp:hover{background:none}
+.node:focus-visible{outline:2px solid var(--accent-d);outline-offset:1px}
+.dot{position:relative;z-index:1;width:26px;height:26px;flex:none;border-radius:50%;display:grid;place-items:center;background:#fff;border:1.5px solid var(--muted-3);color:var(--muted);font:600 11px var(--m)}
+.node.has .dot{border-color:var(--brand);color:var(--brand)}
+.node.on .dot{background:var(--brand);border-color:var(--brand);color:var(--accent)}
+.node::before{content:"";position:absolute;left:20px;top:-12px;height:16px;border-left:1.5px solid var(--line)}
+.list>.node:first-child::before{display:none}
+.node.sub{padding:6px 8px 6px 36px;font-weight:500;font-size:12.5px}
+.node.sub .dot{width:20px;height:20px;font-size:10px}
+.node.sub::before{left:20px;top:-10px;height:100%}
+.nm{flex:1}
+.cnt{font:600 11px var(--m);min-width:22px;height:20px;padding:0 6px;border-radius:10px;display:grid;place-items:center;background:var(--line-2);color:var(--muted-2)}
+.node.has .cnt{background:var(--brand-50);color:var(--ink-2)}
+.node.on .cnt{background:var(--brand);color:#fff}
+.flow.min .nm,.flow.min .cnt{display:none}.flow.min .node{justify-content:center;padding:8px 0}.flow.min .node.sub{padding:6px 0}
+.flow.min .node.has .dot::after{content:attr(data-n);position:absolute;top:-6px;right:-9px;font:600 9.5px var(--m);background:var(--brand);color:#fff;border-radius:8px;padding:0 4px}
+/* --- right card: the app's current Unit table --- */
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;padding:12px 16px;align-items:center;border-bottom:1px solid var(--line-2)}
+.toolbar input{height:32px;border:1px solid var(--line);border-radius:var(--r);padding:0 10px;font:inherit;width:280px}
+.selbox{height:32px;border:1px solid var(--line);border-radius:var(--r);padding:0 10px;display:flex;align-items:center;font-size:12px;color:var(--ink-2)}
+.hint{font-size:11.5px;color:var(--muted)}.tspace{flex:1}.count{font-size:12px;color:var(--muted)}.count b{color:var(--ink);font-family:var(--m)}
+.tw{overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:980px}
+th{font-size:11px;font-weight:600;color:var(--muted);text-align:left;padding:8px 12px;background:var(--line-3);border-bottom:1px solid var(--line)}
+td{padding:9px 12px;border-bottom:1px solid var(--line-2);vertical-align:top}
+tbody tr{cursor:pointer}tbody tr:hover td{background:var(--line-3)}
+.num{text-align:right;font-family:var(--m)}.mono{font-family:var(--m);font-size:12px}.dash{color:var(--muted-2)}
+.idc{font:500 11px var(--m);background:var(--brand-50);border:1px solid var(--brand-100);border-radius:5px;padding:0 5px;margin-right:6px}
+.bdg{font-size:10.5px;font-weight:600;border-radius:5px;padding:1px 6px;border:1px solid;margin-left:6px}
+.bdg.bad{color:var(--bad);background:var(--bad-bg);border-color:var(--bad-line)}.bdg.warn{color:var(--warn);background:var(--warn-bg);border-color:var(--warn-line)}.bdg.mute{color:var(--muted);background:var(--line-2);border-color:var(--line)}
+.empty{text-align:center;color:var(--muted);padding:40px 10px}.empty h4{margin:0 0 2px;color:var(--ink-2);font-size:13px}.empty p{margin:0}
+.pager{display:flex;justify-content:space-between;padding:10px 16px 12px;font-size:12px;color:var(--muted)}
+.note{margin:12px 0 0;font-size:11.5px;color:var(--muted)}
+/* --- Unit list: information cards, no stage counts --- */
+.sec{display:flex;align-items:center;gap:10px;margin:16px 0 8px;font-size:11px;font-weight:700;letter-spacing:.05em;color:var(--muted-2)}.sec::after{content:"";flex:1;border-top:1px solid var(--line)}
+.ucards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.ucard{text-align:left;border:1px solid var(--line);background:#fff;border-radius:var(--r-lg);box-shadow:var(--sh-sm);padding:14px 16px;display:flex;flex-direction:column;gap:10px;color:var(--ink)}
+.ucard:hover{border-color:var(--brand-100)}.ucard:focus-visible{outline:2px solid var(--accent-d)}
+.uh{display:flex;align-items:center;gap:10px}.uh b{font-size:14px}.uh small{margin-left:auto;font-size:11.5px;color:var(--muted)}
+.steps{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12px}
+.steps .s{border:1px solid var(--brand-100);background:var(--brand-50);border-radius:6px;padding:2px 8px;font-weight:600;color:var(--ink-2)}
+.steps .qc{border-style:dashed;background:#fff}.steps i{color:var(--muted-3);font-style:normal}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:12px}.kv span{color:var(--muted)}
+.tags{display:flex;flex-wrap:wrap;gap:6px}.tag{font-size:10.5px;font-weight:600;border-radius:5px;padding:1px 7px;border:1px solid var(--line);background:var(--line-2);color:var(--muted)}.tag.info{color:var(--info);background:var(--info-bg);border-color:var(--info-line)}
+.crumb a{color:var(--muted);cursor:pointer;text-decoration:underline}
+@media(max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}.flow,.flow.min{width:auto}.rail{display:none}}
+</style>
+</head>
+<body>
+<div class="top"><div class="mark">PR</div><b>Produksi</b><span class="sp"></span><span class="who">Admin Unit · UML</span></div>
+<div class="shell">
+  <nav class="rail" aria-label="Modul"><i class="on"></i><i></i><i></i><i></i></nav>
+  <div class="main" id="listView">
+    <div class="ph"><div><div class="crumb">Produksi / Workspace Unit</div><h1>Workspace Unit</h1></div></div>
+    <div id="units"></div>
+    <p class="note">Kartu Unit hanya informasi Unit — tanpa angka per tahap. Klik kartu untuk membuka Unit (contoh: UML).</p>
+  </div>
+  <div class="main" id="unitView" hidden>
+    <div class="ph">
+      <div>
+        <div class="crumb">Produksi / <a id="back">Workspace Unit</a> / Moulding</div>
+        <h1><span class="chip">UML</span>Moulding</h1>
+      </div>
+      <div class="ph-act" id="act"></div>
+    </div>
+    <div class="cols">
+      <aside class="card flow" id="flow" aria-label="Alur Proses">
+        <div class="flow-h"><span>ALUR PROSES</span><button class="ib" id="fold" aria-label="Lipat panel" title="Lipat panel">‹</button></div>
+        <div class="list" id="list"></div>
+      </aside>
+      <section class="card" id="pane"></section>
+    </div>
+    <p class="note">Mockup untuk dibahas — data contoh. Tabel kanan sama dengan tabel Workspace Unit di aplikasi sekarang; Persiapan mendapat centang untuk Mulai Proses.</p>
+  </div>
+</div>
+<script>
+{
+const N=[
+ {k:"in",name:"Penerimaan",ico:"↓"},
+ {k:"prep",name:"Persiapan",ico:"◷"},
+ {k:"proc",name:"Proses",ico:"⚙",subs:[{k:"p1",name:"Grading",ico:"1"},{k:"p2",name:"Job Order",ico:"2"},{k:"p3",name:"Assign",ico:"3"}]},
+ {k:"qc",name:"QC Check",ico:"✓"},
+ {k:"sb",name:"Stand By",ico:"→"}
+];
+const R=(job,stok,item,name,partai,gram,sejak,ket="",bjl=false)=>({job,stok,item,name,partai,gram,sejak,ket,bjl});
+const D={
+ in:{inbox:[["BST_UML_031226_00004","BSTB Transfer","UDA","03/12/2026","3","1.240"]],act:[]},
+ prep:{tick:1,hint:"Centang Job, lalu Mulai Proses.",act:["Mulai Proses"],sec:["BSTB Pengeluaran"],rows:[
+  R("UDA_281126_00011","STK-0001-3","SM-A","Sarang Mangkok A","P_281126_00002","412,5","02/12/2026"),
+  R("UDA_281126_00012",2,"SM-A","Sarang Mangkok A","P_281126_00002","388","02/12/2026"),
+  R("UDA_281126_00014","STK-0002-1","SM-B","Sarang Mangkok B","P_281126_00002","301","03/12/2026","<span class='bdg bad'>Balik QC</span>")]},
+ p1:{hint:"Klik baris, atau tombol di atas untuk mengisi lewat baris input.",act:["Buat Grading"],rows:[
+  R("UDA_281126_00009","STK-0001-1","SM-A","Sarang Mangkok A","P_281126_00002","420","03/12/2026","<span class='bdg warn'>Ada di Draft</span>"),
+  R("UDA_281126_00010","STK-0001-2","SM-A","Sarang Mangkok A","P_281126_00002","395","03/12/2026")]},
+ p2:{hint:"Klik baris, atau tombol di atas untuk mengisi lewat baris input.",act:["Buat Job Order"],rows:[
+  R(null,"STK-0001-1-1","MK-1","Mangkok 1","P_281126_00002","186","03/12/2026"),
+  R(null,"STK-0001-1-2","MK-2","Mangkok 2","P_281126_00002","210","03/12/2026"),
+  R(null,"STK-0001-1-3","BJL-K","Kotoran","P_281126_00002","14","03/12/2026","",true)]},
+ p3:{hint:"Klik baris, atau tombol di atas untuk mengisi lewat baris input.",act:["Catat Assign"],rows:[
+  R("JO_UML_031226_00001","STK-0001-1-4","MK-1","Mangkok 1","P_281126_00002","396","03/12/2026")]},
+ qc:{hint:"Klik baris, atau tombol di atas untuk mengisi lewat baris input.",act:["QC Check"],rows:[]},
+ sb:{hint:"Tujuan mengikuti routing line tiap partai.",act:["Kirim"],sec:["BSTB Pengeluaran"],standby:1,rows:[
+  R("JO_UML_021226_00007",3,"MK-1","Mangkok 1","P_281126_00001","1.180","02/12/2026")]}
+};
+const count=k=>k==="proc"?["p1","p2","p3"].reduce((a,s)=>a+count(s),0):k==="in"?D.in.inbox.length:D[k].rows.length;
+const EMPTY={qc:["QC Check kosong","Hasil proses terakhir menunggu diperiksa di sini."]};
+let cur="prep";const picked=new Set();
+const list=document.getElementById("list"),pane=document.getElementById("pane"),act=document.getElementById("act"),flow=document.getElementById("flow");
+const node=(n,sub)=>{const c=count(n.k),grp=!!n.subs;return `<button class="node${sub?" sub":""}${grp?" grp":""}${n.k===cur?" on":""}${c?" has":""}" ${grp?"tabindex='-1'":`data-k="${n.k}"`} title="${n.name} · ${c}"><span class="dot" data-n="${c}">${n.ico}</span><span class="nm">${n.name}</span><span class="cnt">${c}</span></button>`};
+const table=d=>{
+ if(!d.rows.length){const e=EMPTY[cur]||["Belum ada barang","Barang muncul di sini setelah tahap sebelumnya selesai."];return `<div class="empty"><h4>${e[0]}</h4><p>${e[1]}</p></div>`}
+ const g=d.rows.reduce((a,r)=>a+parseFloat(String(r.gram).replace(".","").replace(",",".")),0);
+ return `<div class="tw"><table><thead><tr>${d.tick?"<th style='width:34px'></th>":""}<th style="width:190px">No. Job</th><th style="width:160px">No. Stok</th><th>Item</th><th style="width:170px">Partai</th><th class="num" style="width:96px">Gram</th>${d.standby?"<th style='width:130px'>Tujuan</th>":""}<th style="width:96px">Sejak</th><th>Keterangan</th></tr></thead><tbody>${d.rows.map((r,i)=>`<tr data-i="${i}">${d.tick?`<td><input type="checkbox" data-i="${i}" ${picked.has(i)?"checked":""} aria-label="Pilih ${r.job||r.stok}"></td>`:""}<td>${r.job?`<span class="mono">${r.job}</span>`:`<span class="dash">Tanpa No. Job</span>`}</td><td>${typeof r.stok==="number"?`<button class="btn sm ghost">${r.stok} · lihat isi</button>`:`<span class="mono">${r.stok}</span>`}</td><td><span class="idc">${r.item}</span>${r.name}${r.bjl?"<span class='bdg mute'>BJL</span>":""}</td><td class="mono">${r.partai}</td><td class="num">${r.gram}</td>${d.standby?"<td>UDB · BSTB</td>":""}<td>${r.sejak}</td><td>${r.ket}</td></tr>`).join("")}</tbody></table></div><div class="pager"><span>${d.rows.length} dari ${d.rows.length}</span><span>10 per halaman · Hal. 1 dari 1</span></div>`
+  .replace("<div class=\"tw\">",`<div class="toolbar"><input placeholder="Cari atau scan No. Job, No. Stok, atau Item…" aria-label="Cari"><div class="selbox">Partai: semua</div><span class="hint">${d.hint}</span><span class="tspace"></span><span class="count"><b>${d.rows.length}</b> baris · <b>${d.rows.filter(r=>r.job).length}</b> Job · <b>${g.toLocaleString("id-ID")}</b> g</span></div><div class="tw">`);
+};
+const inbox=()=>`<div class="tw"><table style="min-width:860px"><thead><tr><th style="width:230px">Nomor</th><th>Jenis</th><th style="width:120px">Dari</th><th style="width:100px">Tanggal</th><th class="num" style="width:70px">Baris</th><th class="num" style="width:96px">Gram</th><th style="width:110px"></th></tr></thead><tbody>${D.in.inbox.map(r=>`<tr><td class="mono">${r[0]}</td><td>${r[1]}</td><td class="mono">${r[2]}</td><td>${r[3]}</td><td class="num">${r[4]}</td><td class="num">${r[5]}</td><td><button class="btn sm pri">Terima</button></td></tr>`).join("")}</tbody></table></div>`;
+const render=()=>{
+ list.innerHTML=N.map(n=>node(n)+(n.subs||[]).map(s=>node(s,1)).join("")).join("");
+ const d=D[cur];
+ pane.innerHTML=cur==="in"?inbox():table(d);
+ act.innerHTML=(d.sec||[]).map(s=>`<button class="btn">${s}</button>`).join("")+d.act.map(a=>`<button class="btn pri" ${d.tick&&!picked.size?"disabled":""}>${a}${d.tick&&picked.size?` (${picked.size})`:""}</button>`).join("");
+};
+list.addEventListener("click",e=>{const b=e.target.closest(".node[data-k]");if(!b)return;cur=b.dataset.k;picked.clear();render()});
+pane.addEventListener("click",e=>{if(!D[cur].tick)return;const tr=e.target.closest("tr[data-i]");if(!tr)return;const i=+tr.dataset.i;picked.has(i)?picked.delete(i):picked.add(i);render()});
+document.getElementById("fold").addEventListener("click",e=>{flow.classList.toggle("min");e.currentTarget.textContent=flow.classList.contains("min")?"›":"‹"});
+render();
+const U=[
+ {sec:"Sebelum Partai",u:[
+  ["UGH","Grading Halus","Grading",["Grading"],1,"Logistik (Stock Issue)","UPC · Push",["Sebelum Partai"]],
+  ["UPC","Pre Cleaning","Grading",["Assign"],1,"UGH · Push","UPY · Push",["Sebelum Partai"]],
+  ["UPY","Penyebaran","Grading",["Grading"],0,"UPC · Push","UPW · BSTB Penyebaran",["Sebelum Partai","Lahir partai"]]]},
+ {sec:"Moulding",u:[
+  ["UML","Moulding","Moulding",["Grading","Job Order","Assign"],1,"UDA · BSTB","UDB · BSTB",["REG-1","Reproses"]]]}
+];
+document.getElementById("units").innerHTML=U.map(g=>`<div class="sec">${g.sec.toUpperCase()}</div><div class="ucards">${g.u.map(([c,n,ws,st,qc,from,to,tags])=>`<button class="ucard" data-u="${c}"><div class="uh"><span class="chip">${c}</span><b>${n}</b><small>${ws}</small></div><div class="steps">${st.map(s=>`<span class="s">${s}</span>`).join("<i>›</i>")}${qc?"<i>›</i><span class='s qc'>QC</span>":""}</div><div class="tags">${tags.map((t,i)=>`<span class="tag${i?"":" info"}">${t}</span>`).join("")}</div></button>`).join("")}</div>`).join("");
+const lv=document.getElementById("listView"),uv=document.getElementById("unitView");
+document.getElementById("units").addEventListener("click",e=>{if(e.target.closest(".ucard")){lv.hidden=true;uv.hidden=false}});
+document.getElementById("back").addEventListener("click",()=>{uv.hidden=true;lv.hidden=false});
+}
+</script>
+</body>
+</html>

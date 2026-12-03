@@ -5,7 +5,7 @@ import { type Actor } from "@/lib/erp/access";
 import { authorizeAction } from "@/lib/erp/auth";
 import { isAccessDenied } from "@/lib/erp/auth-errors";
 import { assertUnit } from "@/lib/erp/production-access";
-import { receiveTransfer, sendTransfer, transferUnits, type TransferInput, type TransferResult } from "@/lib/erp/production-transfer";
+import { receiveTransfer, sendTransfer, startProcessDoc, transferUnits, type StartInput, type TransferInput, type TransferResult } from "@/lib/erp/production-transfer";
 import { TRANSFER_PATH } from "@/lib/erp/production-transfer-shape";
 
 /**
@@ -31,6 +31,18 @@ export async function sendTransferAction(input: TransferInput): Promise<Transfer
   const g = await authorize("PRODUCTION_TRANSFER_CREATE", async () => [Number(input.from_unit_id) || null]);
   if (!g.ok) return g.denial;
   const result = await sendTransfer(input, g.actor.user.id);
+  if (result.ok) {
+    revalidatePath(TRANSFER_PATH);
+    revalidatePath("/production/workspace", "layout");
+  }
+  return result;
+}
+
+/** Mulai Proses: Persiapan → the Unit's first process, posted at once (Workspace-Alur-Proses-Plan §2.2). */
+export async function startProcessAction(input: StartInput): Promise<TransferResult> {
+  const g = await authorize("PRODUCTION_TRANSFER_CREATE", async () => [Number(input.unit_id) || null]);
+  if (!g.ok) return g.denial;
+  const result = await startProcessDoc(input, g.actor.user.id);
   if (result.ok) {
     revalidatePath(TRANSFER_PATH);
     revalidatePath("/production/workspace", "layout");

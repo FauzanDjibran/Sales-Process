@@ -9,7 +9,7 @@ import { CancelButton } from "@/components/ui/cancel-button";
 import { Combobox } from "@/components/ui/combobox";
 import { DateInput } from "@/components/ui/date-input";
 import { Field, FormBody, FormRow, FormSection } from "@/components/ui/form";
-import { MoneyInput } from "@/components/ui/money-input";
+import { MoneyInput, qtyDecimals } from "@/components/ui/money-input";
 import { useToast } from "@/components/ui/toast";
 import { ReceiptNoteActions } from "./receipt-note-actions";
 import { ReceiptNoteLinePicker } from "@/components/inventory/receipt-note-line-picker";
@@ -411,7 +411,7 @@ export function ReceiptNoteForm({
                         <div className="qcell">
                           <MoneyInput
                             size="sm"
-                            decimals={6}
+                            decimals={qtyDecimals(l.qty)}
                             value={l.qty}
                             ariaLabel="Qty"
                             // One lot follows the line: the common case needs no second visit to the dialog.

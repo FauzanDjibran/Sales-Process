@@ -1173,9 +1173,9 @@ export const CHECKS: Check[] = [
   },
   {
     area: "production",
-    name: "a Balik QC row sits in Persiapan and names a posted QC Check (W66)",
+    name: "a Balik QC row sits in Persiapan, or in the process it was started into again, and names a posted QC Check (W66)",
     sql: `SELECT b.id FROM prd_balance b LEFT JOIN prd_qc_check q ON q.id = b.qc_check_id AND q.status = 'Posted'
-          WHERE b.qc_check_id IS NOT NULL AND (b.stage <> 'Preparation' OR q.id IS NULL)`,
+          WHERE b.qc_check_id IS NOT NULL AND (b.stage NOT IN ('Preparation', 'Working') OR q.id IS NULL)`,
   },
   {
     area: "production",
@@ -1197,8 +1197,8 @@ export const CHECKS: Check[] = [
   },
   {
     area: "production",
-    name: "every Sedang Dikerjakan bucket is held by open Pengerjaan lines of exactly its quantity (P282)",
-    sql: `SELECT b.id FROM prd_balance b
+    name: "every bucket in a Pengerjaan process is held by open Pengerjaan lines of exactly its quantity (P282)",
+    sql: `SELECT b.id FROM prd_balance b JOIN ref_unit_step s ON s.id = b.unit_step_id AND s.process = 'Work'
           LEFT JOIN (SELECT work_bucket_id, SUM(base_qty) AS qty FROM prd_work_line WHERE finished_at IS NULL AND cancelled_at IS NULL GROUP BY 1) k ON k.work_bucket_id = b.id
           WHERE b.stage = 'Working' AND b.qty_balance <> COALESCE(k.qty, 0)
           UNION ALL
@@ -1207,9 +1207,15 @@ export const CHECKS: Check[] = [
   },
   {
     area: "production",
-    name: "goods wait at a step only in Persiapan or Sedang Dikerjakan, and then always at a step of their own Unit (T4)",
+    name: "goods name a process exactly when they are in one, and then a process of their own Unit (Workspace-Alur-Proses-Plan)",
     sql: `SELECT b.id FROM prd_balance b LEFT JOIN ref_unit_step s ON s.id = b.unit_step_id
-          WHERE (b.stage IN ('Preparation', 'Working')) <> (b.unit_step_id IS NOT NULL) OR (b.unit_step_id IS NOT NULL AND s.unit_id <> b.unit_id)`,
+          WHERE (b.stage = 'Working') <> (b.unit_step_id IS NOT NULL) OR (b.unit_step_id IS NOT NULL AND s.unit_id <> b.unit_id)`,
+  },
+  {
+    area: "production",
+    name: "a bucket's input gram equals its rows, is never below nothing, and is held only in a process (Workspace-Alur-Proses-Plan)",
+    sql: `SELECT b.id FROM prd_balance b LEFT JOIN (SELECT bucket_id, SUM(entry_grams_change) AS g FROM prd_ledger GROUP BY 1) l ON l.bucket_id = b.id
+          WHERE b.entry_grams_balance <> COALESCE(l.g, 0) OR b.entry_grams_balance < 0 OR (b.entry_grams_balance <> 0 AND (b.stage <> 'Working' OR b.qty_balance = 0))`,
   },
   {
     area: "production",

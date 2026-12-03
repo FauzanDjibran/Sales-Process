@@ -10,8 +10,6 @@ import { runningByBuckets } from "@/lib/erp/production-work";
 
 export const dynamic = "force-dynamic";
 
-/** `masuk`, `standby`, `transit`, or a step tab `p<id>` / `w<id>` of this Unit. */
-
 /** The page composes what waits for Terima beside the ledger's rows (§3.1). */
 export default async function Page({ params, searchParams }: { params: Promise<{ label: string }>; searchParams: Promise<{ tab?: string }> }) {
   const label = decodeURIComponent((await params).label);
@@ -31,10 +29,10 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   const incoming = issues
     .filter((i) => i.unitId === unit.id)
     .map((i) => ({ id: i.id, no: i.no, date: i.date, warehouseName: i.warehouseName, purpose: i.purpose, lines: i.lines.map((l) => ({ lotNo: l.lotNo, qty: l.qty, uomLabel: l.uomLabel })) }));
-  const stepTabs = unit.steps.flatMap((s) => [`p${s.id}`, `w${s.id}`]);
-  // A form returns to its process by name (`?tab=Grading`), since it does not know the step id (P286).
+  const stepTabs = unit.steps.map((s) => `p${s.id}`);
+  // `masuk`, `persiapan`, `qc`, `standby` or a process `p<id>`; a form returns to its process by name (`?tab=Grading`), since it does not know the step id (P286).
   const byProcess = unit.steps.find((s) => s.process === tab);
-  const initial = byProcess ? `p${byProcess.id}` : tab && ["masuk", "qc", "standby", "transit", ...stepTabs].includes(tab) ? tab : `p${unit.steps[0]?.id ?? 0}`;
+  const initial = byProcess ? `p${byProcess.id}` : tab && ["masuk", "persiapan", "qc", "standby", ...stepTabs].includes(tab) ? tab : "persiapan";
 
   return (
     <UnitBoard

@@ -8,7 +8,7 @@ import { Pager, usePaging } from "@/components/ui/pager";
 import { SearchField } from "@/components/ui/search-field";
 import { WORK_BADGE, WORK_STATUS_TEXT, type WorkStatus } from "@/lib/erp/production-work-shape";
 import type { WorkRow } from "@/lib/erp/production-work";
-import { formatDate, formatNumber } from "@/lib/format";
+import { formatDate, formatQty } from "@/lib/format";
 
 /** The register of Pengerjaan: status tabs with their counts, newest first. No prices (P275). */
 const TABS: [WorkStatus | "", string][] = [
@@ -94,7 +94,7 @@ export function WorkList({ rows: all }: { rows: WorkRow[] }) {
                       <td className="num">
                         {r.open} / {r.lines}
                       </td>
-                      <td className="num">{r.grams ? formatNumber(r.grams, r.grams % 1 ? 2 : 0) : <span className="dash">—</span>}</td>
+                      <td className="num">{r.grams ? formatQty(r.grams) : <span className="dash">—</span>}</td>
                     </tr>
                   ))}
                 </tbody>

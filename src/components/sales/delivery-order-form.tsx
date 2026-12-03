@@ -21,7 +21,7 @@ import {
   type DeliveryOrderAbilities,
 } from "@/lib/erp/delivery-order-workflow";
 import type { DeliveryOrderHeaderInput, DeliveryOrderOptions, DeliveryOrderView } from "@/lib/erp/delivery-order";
-import { formatDate, formatNumber, todayIso } from "@/lib/format";
+import { formatDate, todayIso, formatQty } from "@/lib/format";
 import { DocumentHeader } from "@/components/ui/document-header";
 import { FormTabs, tabHasError, type FormTab } from "@/components/ui/form-tabs";
 import { SaveButtons, firstStep, withStep } from "@/components/ui/save-buttons";
@@ -45,7 +45,7 @@ type LineState = { key: string; sales_order_line_id: number | null; qty: string 
 
 let seq = 0;
 const newKey = () => `l${Date.now().toString(36)}${seq++}`;
-const qtyText = (n: number) => formatNumber(n, n % 1 ? 2 : 0);
+const qtyText = formatQty;
 
 export function DeliveryOrderForm({
   extraTabs,
