@@ -86,7 +86,7 @@ export function ProdDocList({
   const hasGrams = all.some((o) => o.grams !== undefined);
   const newButton = canCreate && (
     <Link className="btn primary" href={`${path}/new`}>
-      <Icon name="plus" size={15} /> {title} Baru
+      <Icon name="plus" size={15} /> Buat {title}
     </Link>
   );
 
