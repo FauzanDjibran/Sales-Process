@@ -41,8 +41,15 @@ export function TransferList({ rows: all, canCreate }: { rows: TransferRow[]; ca
             </span>
             Push dan BSTB
           </h1>
+          {canCreate && (
+            <div className="ph-act">
+              <Link className="btn primary" href="/production/transfer/new">
+                <Icon name="plus" size={15} /> Buat Push dan BSTB
+              </Link>
+            </div>
+          )}
         </div>
-        <p className="ph-sub">Barang pindah dari Stand By ke Unit berikutnya. Dokumen dibuat dari Stand By di Workspace Unit{canCreate ? "" : "; Anda hanya dapat melihatnya"}.</p>
+        <p className="ph-sub">Barang pindah dari Stand By ke Unit berikutnya. Dibuat di sini atau dari Stand By di Workspace Unit{canCreate ? "" : "; Anda hanya dapat melihatnya"}.</p>
       </div>
       <div className="card">
         <div className="qtabs" role="tablist">
