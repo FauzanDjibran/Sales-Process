@@ -15,7 +15,7 @@ export default async function Page() {
       crumb="Dokumen"
       title="QC Check"
       icon="check"
-      sub={own ? "Dokumen dari Unit yang ditugaskan ke Anda. Dokumen dibuat dari Workspace Unit." : "Dokumen dibuat dari Workspace Unit."}
+      sub={own ? "Dokumen dari Unit yang ditugaskan ke Anda. Dibuat di sini atau dari Workspace Unit." : "Dibuat di sini atau dari Workspace Unit."}
       path={QC_CHECK_PATH}
       rows={rows.map((r) => ({ id: r.id, no: r.no, date: r.date, status: r.status, places: [{ label: r.unitLabel, name: r.unitName }], partai: r.partaiNo, lines: r.lines, grams: r.grams, value: null }))}
       placeColumns={["Unit"]}

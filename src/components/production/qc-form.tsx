@@ -7,6 +7,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Combobox } from "@/components/ui/combobox";
 import { DateInput } from "@/components/ui/date-input";
 import { Field, FormBody, FormRow, FormSection } from "@/components/ui/form";
+import { FormTabs, tabHasError } from "@/components/ui/form-tabs";
 import { useToast } from "@/components/ui/toast";
 import { ErrorBox, ExecutionHeader, idc, qtyText, refs, ro, PostedDialog, workspaceHref } from "@/components/production/execution-parts";
 import { InputBar } from "@/components/production/input-bar";
@@ -22,6 +23,9 @@ import { formatDate, todayIso } from "@/lib/format";
  * the rows ticked there. A row is one Job — its No. Stok under it — or one No.
  * Stok without a Job, decided Lulus or Balik whole, the reason optional. One
  * partai per document; Posting waits for every row.
+ *
+ * The production form template (P368): header Tanggal · Unit · Partai · Catatan,
+ * then tabs — the rows checked, and the Pemeriksa. Made from the register too.
  */
 
 type Decided = { decision: QcDecision | null; reason: string };
@@ -91,12 +95,22 @@ export function QcForm({
   };
   const unit = options.units.find((u) => u.id === unitId);
   const unitLabel = check?.unitLabel ?? unit?.label ?? null;
-  const backToUnit = unitLabel ? workspaceHref(unitLabel, "qc") : QC_CHECK_PATH;
+  // A new form opened from the register, not the Workspace, stays in the Dokumen menu.
+  const fromMenu = mode === "new" && !initialBucketIds.length && !initialUnitId;
+  const crumbUnit = fromMenu ? null : unitLabel;
+  const backToUnit = crumbUnit ? workspaceHref(crumbUnit, "qc") : QC_CHECK_PATH;
+  const [partaiPick, setPartaiPick] = useState<number | null>(null);
   // While a Draft, a Job is what waits here now; once posted, what the document held.
   const waiting = rowsOf(options.rows.filter((r) => r.unitId === unitId && r.qty > 0));
   const rows: Row[] = check?.status === "Posted" || !editing ? rowsOf(stored) : keys.flatMap((k) => waiting.find((w) => w.key === k) ?? []);
-  const partai = rows[0]?.partaiId;
-  const addable = waiting.filter((w) => !keys.includes(w.key) && (!rows.length || w.partaiId === partai));
+  // The rows decide the partai; before any row the header's pick narrows the input bar.
+  const partai = rows.length ? rows[0].partaiId : partaiPick;
+  const addable = waiting.filter((w) => !keys.includes(w.key) && ((!rows.length && !partaiPick) || w.partaiId === partai));
+  const partaiChoices = [
+    ...new Map(
+      waiting.filter((w) => w.partaiId).map((w) => [w.partaiId!, { id: w.partaiId!, label: w.partaiNo ?? "", name: `${waiting.filter((x) => x.partaiId === w.partaiId).length} baris menunggu`, active: true }]),
+    ).values(),
+  ];
   const undecided = rows.filter((r) => !decided[r.key]?.decision).length;
 
   const decide = (key: string, patch: Partial<Decided>) => {
@@ -154,7 +168,7 @@ export function QcForm({
         onPost={can.post ? () => setAsking(true) : undefined}
         postDisabled={!rows.length || undecided > 0}
         backHref={backToUnit}
-        unitLabel={unitLabel}
+        unitLabel={crumbUnit}
         unitTab="qc"
         actions={
           check && (
@@ -176,23 +190,6 @@ export function QcForm({
             <FormBody>
               <FormSection title="Pemeriksaan">
                 <FormRow>
-                  <Field label="Unit" span={4} required={editing} locked={editing && (mode === "edit" || rows.length > 0)} error={errors.unit_id}>
-                    {mode === "new" && !rows.length ? (
-                      <Combobox
-                        value={unitId}
-                        options={refs(options.units.map((u) => ({ id: u.id, label: u.label, name: `${u.name} · ${u.waiting} menunggu` })))}
-                        placeholder="Pilih Unit…"
-                        emptyText="Belum ada unit ber-QC."
-                        onChange={(v) => {
-                          setUnitId(v);
-                          setKeys([]);
-                          touched();
-                        }}
-                      />
-                    ) : (
-                      ro(idc(check?.unitLabel ?? unit?.label ?? "", check?.unitName ?? unit?.name ?? ""))
-                    )}
-                  </Field>
                   <Field label="Tanggal" span={3} required={editing} error={errors.qc_date}>
                     {editing ? (
                       <DateInput
@@ -207,21 +204,31 @@ export function QcForm({
                       ro(formatDate(date))
                     )}
                   </Field>
-                  <Field label="Partai" span={3}>
-                    {rows[0]?.partaiNo ? ro(<span className="mono">{rows[0].partaiNo}</span>) : <div className="ro nil">{rows.length ? "sebelum partai" : "mengikuti baris"}</div>}
-                  </Field>
-                  <Field label="Pemeriksa" span={6}>
-                    {editing ? (
-                      <input
-                        className="inp"
-                        value={inspector}
-                        onChange={(e) => {
-                          setInspector(e.target.value);
+                  <Field label="Unit" span={5} required={editing} locked={editing && (mode === "edit" || rows.length > 0)} error={errors.unit_id}>
+                    {mode === "new" && !rows.length ? (
+                      <Combobox
+                        value={unitId}
+                        options={refs(options.units.map((u) => ({ id: u.id, label: u.label, name: `${u.name} · ${u.waiting} menunggu` })))}
+                        placeholder="Pilih Unit…"
+                        emptyText="Belum ada unit ber-QC."
+                        onChange={(v) => {
+                          setUnitId(v);
+                          setKeys([]);
+                          setPartaiPick(null);
                           touched();
                         }}
                       />
                     ) : (
-                      ro(inspector || "—")
+                      ro(idc(check?.unitLabel ?? unit?.label ?? "", check?.unitName ?? unit?.name ?? ""))
+                    )}
+                  </Field>
+                  <Field label="Partai" span={4} locked={editing && rows.length > 0} help={editing && !rows.length && partaiChoices.length ? "opsional, menyaring Job" : undefined}>
+                    {editing && !rows.length && unitId && partaiChoices.length ? (
+                      <Combobox value={partaiPick} options={partaiChoices} placeholder="Semua partai…" onChange={(v) => setPartaiPick(v)} />
+                    ) : rows[0]?.partaiNo ? (
+                      ro(<span className="mono">{rows[0].partaiNo}</span>)
+                    ) : (
+                      <div className="ro nil">{rows.length ? "sebelum partai" : unitId ? "tidak ada partai yang menunggu" : "Pilih Unit dulu…"}</div>
                     )}
                   </Field>
                   <Field label="Catatan" span={12}>
@@ -252,121 +259,173 @@ export function QcForm({
             </FormBody>
           </div>
 
-          <div className="card" style={{ marginTop: 14 }}>
-            <div className="card-h">
-              <span className="ci">
-                <Icon name="check" size={15} />
-              </span>
-              <div className="ct">
-                <h3>Hasil yang Diperiksa</h3>
-                <p>
-                  {editing
-                    ? `Satu baris satu No. Job, diputuskan utuh. ${rows.length ? (undecided ? `${undecided} baris belum diputuskan.` : "Semua baris sudah diputuskan.") : ""}`
-                    : "Lulus masuk Stand By; Balik kembali ke Persiapan unit ini."}
-                </p>
-              </div>
-              {editing && rows.length > 0 && undecided > 0 && (
-                <button
-                  className="btn sm"
-                  onClick={() => {
-                    setDecided((d) => ({ ...d, ...Object.fromEntries(rows.filter((r) => !d[r.key]?.decision).map((r) => [r.key, { decision: "Pass" as const, reason: "" }])) }));
-                    touched();
-                  }}
-                >
-                  Lulus Semua
-                </button>
-              )}
-            </div>
-            {editing && unitId && (
-              <InputBar
-                choices={addable.map((w) => ({ key: w.key, jobNo: w.jobNo, lotNo: w.buckets[0].lotNo, itemName: w.buckets[0].itemName, count: w.buckets.length, partaiId: w.partaiId, partaiNo: w.partaiNo, grams: gramOf(w) }))}
-                emptyText={`Tidak ada lagi yang menunggu QC di ${unit?.label ?? ""}.`}
-                onAdd={(k) => {
-                  setKeys((x) => [...x, k]);
-                  touched();
-                }}
-              />
-            )}
-            <ErrorBox text={errors._lines} />
-            {rows.length ? (
-              <div className="tw">
-                <table className="grid ltab" style={{ minWidth: 780 }}>
-                  <thead>
-                    <tr>
-                      <th>No. Job / No. Stok</th>
-                      <th className="num" style={{ width: 120 }}>
-                        Gram
-                      </th>
-                      <th style={{ width: 170 }}>Keputusan</th>
-                      <th style={{ width: 220 }}>Alasan Balik</th>
-                      {editing && <th style={{ width: 40 }} />}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((r) => {
-                      const d = decided[r.key];
-                      return (
-                        <tr key={r.key} className={d?.decision === "Return" ? "overrow" : undefined}>
-                          <td>
-                            {r.jobNo ? <div className="mono">{r.jobNo}</div> : null}
-                            {r.buckets.map((b) => (
-                              <div key={b.id}>
-                                {idc(b.lotNo, b.itemName)}
-                                {b.isBjl && <span className="bdg s-mute">BJL</span>}
-                                <span className="mut"> · {`${qtyText(check?.lines.find((l) => l.bucketId === b.id)?.qty ?? b.qty)} ${b.uomLabel}`}</span>
-                              </div>
-                            ))}
-                          </td>
-                          <td className="num">{qtyText(gramOf(r))}</td>
-                          <td>
+          <FormTabs
+            tabs={[
+              {
+                key: "qc",
+                label: "QC",
+                icon: "check",
+                count: rows.length,
+                bad: tabHasError(errors, "_lines", "lines."),
+                content: (
+                  <div className="card">
+                    <div className="card-h">
+                      <span className="ci">
+                        <Icon name="check" size={15} />
+                      </span>
+                      <div className="ct">
+                        <h3>Hasil yang Diperiksa</h3>
+                        <p>
+                          {editing
+                            ? `Satu baris satu No. Job, diputuskan utuh. ${rows.length ? (undecided ? `${undecided} baris belum diputuskan.` : "Semua baris sudah diputuskan.") : ""}`
+                            : "Lulus masuk Stand By; Balik kembali ke Persiapan unit ini."}
+                        </p>
+                      </div>
+                      {editing && rows.length > 0 && undecided > 0 && (
+                        <button
+                          className="btn sm"
+                          onClick={() => {
+                            setDecided((d) => ({ ...d, ...Object.fromEntries(rows.filter((r) => !d[r.key]?.decision).map((r) => [r.key, { decision: "Pass" as const, reason: "" }])) }));
+                            touched();
+                          }}
+                        >
+                          Lulus Semua
+                        </button>
+                      )}
+                    </div>
+                    {editing && unitId && (
+                      <InputBar
+                        choices={addable.map((w) => ({
+                          key: w.key,
+                          jobNo: w.jobNo,
+                          lotNo: w.buckets[0].lotNo,
+                          itemName: w.buckets[0].itemName,
+                          count: w.buckets.length,
+                          partaiId: w.partaiId,
+                          partaiNo: w.partaiNo,
+                          grams: gramOf(w),
+                        }))}
+                        emptyText={`Tidak ada lagi yang menunggu QC di ${unit?.label ?? ""}.`}
+                        onAdd={(k) => {
+                          setKeys((x) => [...x, k]);
+                          touched();
+                        }}
+                      />
+                    )}
+                    <ErrorBox text={errors._lines} />
+                    {rows.length ? (
+                      <div className="tw">
+                        <table className="grid ltab" style={{ minWidth: 780 }}>
+                          <thead>
+                            <tr>
+                              <th>No. Job / No. Stok</th>
+                              <th className="num" style={{ width: 120 }}>
+                                Gram
+                              </th>
+                              <th style={{ width: 170 }}>Keputusan</th>
+                              <th style={{ width: 220 }}>Alasan Balik</th>
+                              {editing && <th style={{ width: 40 }} />}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {rows.map((r) => {
+                              const d = decided[r.key];
+                              return (
+                                <tr key={r.key} className={d?.decision === "Return" ? "overrow" : undefined}>
+                                  <td>
+                                    {r.jobNo ? <div className="mono">{r.jobNo}</div> : null}
+                                    {r.buckets.map((b) => (
+                                      <div key={b.id}>
+                                        {idc(b.lotNo, b.itemName)}
+                                        {b.isBjl && <span className="bdg s-mute">BJL</span>}
+                                        <span className="mut"> · {`${qtyText(check?.lines.find((l) => l.bucketId === b.id)?.qty ?? b.qty)} ${b.uomLabel}`}</span>
+                                      </div>
+                                    ))}
+                                  </td>
+                                  <td className="num">{qtyText(gramOf(r))}</td>
+                                  <td>
+                                    {editing ? (
+                                      <span className="dtog" role="group" aria-label={`Keputusan ${r.jobNo ?? r.buckets[0].lotNo}`}>
+                                        {(["Pass", "Return"] as QcDecision[]).map((v) => (
+                                          <button key={v} type="button" className={d?.decision === v ? "on" : undefined} onClick={() => decide(r.key, { decision: v })}>
+                                            {QC_DECISION_TEXT[v]}
+                                          </button>
+                                        ))}
+                                      </span>
+                                    ) : d?.decision ? (
+                                      <span className={`bdg ${d.decision === "Pass" ? "s-ok" : "s-warn"}`}>{QC_DECISION_TEXT[d.decision]}</span>
+                                    ) : (
+                                      <span className="dash">—</span>
+                                    )}
+                                  </td>
+                                  <td>
+                                    {editing && d?.decision === "Return" ? (
+                                      <input className="inp sm" value={d.reason} placeholder="opsional" onChange={(e) => decide(r.key, { reason: e.target.value })} />
+                                    ) : (
+                                      <span className="mut">{d?.reason || <span className="dash">—</span>}</span>
+                                    )}
+                                  </td>
+                                  {editing && (
+                                    <td>
+                                      <button
+                                        className="iact del"
+                                        title="Keluarkan baris"
+                                        onClick={() => {
+                                          setKeys((k) => k.filter((x) => x !== r.key));
+                                          touched();
+                                        }}
+                                      >
+                                        <Icon name="trash" size={14} />
+                                      </button>
+                                    </td>
+                                  )}
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : (
+                      <div className="empty">
+                        <h4>{unitId ? "Belum ada baris" : "Pilih Unit dulu…"}</h4>
+                        {unitId && <p>Pilih atau scan No. Job / No. Stok di baris input di atas, lalu Tambah.</p>}
+                      </div>
+                    )}
+                  </div>
+                ),
+              },
+              {
+                key: "inspector",
+                label: "Pemeriksa",
+                icon: "user",
+                count: inspector ? 1 : 0,
+                content: (
+                  <div className="card">
+                    <FormBody>
+                      <FormSection title="Pemeriksa">
+                        <FormRow>
+                          <Field label="Pemeriksa" span={6} help="nama yang memeriksa, opsional">
                             {editing ? (
-                              <span className="dtog" role="group" aria-label={`Keputusan ${r.jobNo ?? r.buckets[0].lotNo}`}>
-                                {(["Pass", "Return"] as QcDecision[]).map((v) => (
-                                  <button key={v} type="button" className={d?.decision === v ? "on" : undefined} onClick={() => decide(r.key, { decision: v })}>
-                                    {QC_DECISION_TEXT[v]}
-                                  </button>
-                                ))}
-                              </span>
-                            ) : d?.decision ? (
-                              <span className={`bdg ${d.decision === "Pass" ? "s-ok" : "s-warn"}`}>{QC_DECISION_TEXT[d.decision]}</span>
-                            ) : (
-                              <span className="dash">—</span>
-                            )}
-                          </td>
-                          <td>
-                            {editing && d?.decision === "Return" ? (
-                              <input className="inp sm" value={d.reason} placeholder="opsional" onChange={(e) => decide(r.key, { reason: e.target.value })} />
-                            ) : (
-                              <span className="mut">{d?.reason || <span className="dash">—</span>}</span>
-                            )}
-                          </td>
-                          {editing && (
-                            <td>
-                              <button
-                                className="iact del"
-                                title="Keluarkan baris"
-                                onClick={() => {
-                                  setKeys((k) => k.filter((x) => x !== r.key));
+                              <input
+                                className="inp"
+                                value={inspector}
+                                onChange={(e) => {
+                                  setInspector(e.target.value);
                                   touched();
                                 }}
-                              >
-                                <Icon name="trash" size={14} />
-                              </button>
-                            </td>
-                          )}
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <div className="empty">
-                <h4>{unitId ? "Belum ada baris" : "Pilih Unit dulu…"}</h4>
-                {unitId && <p>Pilih atau scan No. Job / No. Stok di baris input di atas, lalu Tambah.</p>}
-              </div>
-            )}
-          </div>
+                              />
+                            ) : (
+                              ro(inspector || "—")
+                            )}
+                          </Field>
+                        </FormRow>
+                      </FormSection>
+                    </FormBody>
+                  </div>
+                ),
+              },
+            ]}
+          />
         </div>
       </div>
 
@@ -386,7 +445,7 @@ export function QcForm({
         no={postedNo}
         done="Selesai"
         onDone={() => router.push(backToUnit)}
-        onAgain={unitLabel ? () => router.push(`/production/qc-check/new?unit=${encodeURIComponent(unitLabel)}&n=${Date.now()}`) : undefined}
+        onAgain={() => router.push(crumbUnit ? `${QC_CHECK_PATH}/new?unit=${encodeURIComponent(crumbUnit)}&n=${Date.now()}` : `${QC_CHECK_PATH}/new?n=${Date.now()}`)}
       />
     </>
   );
