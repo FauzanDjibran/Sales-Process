@@ -39,8 +39,6 @@ export function unitStepRuleErrors(steps: Pick<UnitStepDraft, "process">[]): str
   if (list.includes("Assembly") && list.length > 1) out.push("Assembly berdiri sendiri, tanpa proses lain.");
   // Persiapan → Pengerjaan is Mulai Kerja itself, so Pengerjaan starts the Unit (Workspace-Alur-Proses-Plan §2.2).
   if (list.includes("Work") && list[0] !== "Work") out.push("Pengerjaan harus menjadi proses pertama Unit.");
-  // shortcut: kept from P367, whose reason (cost at the last process) P370 removed; drop once the user confirms.
-  if (list[list.length - 1] === "JobOrder") out.push("Job Order tidak boleh menjadi proses terakhir.");
   return out;
 }
 

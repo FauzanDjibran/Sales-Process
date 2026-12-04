@@ -72,6 +72,7 @@ describe("Unit, Workstation and the masters around them", () => {
     const of = (...p: string[]) => unitStepRuleErrors(p.map((process) => ({ process })) as never);
     assert.deepEqual(of("Grading"), []);
     assert.deepEqual(of("Grading", "JobOrder", "Assign"), []);
+    assert.deepEqual(of("Grading", "JobOrder"), [], "Job Order may end a Unit (P370)");
     assert.match(of().join(" "), /minimal satu/);
     assert.match(of("Grading", "Grading").join(" "), /sekali per Unit/);
     assert.match(of("Assembly", "Assign").join(" "), /Assembly berdiri sendiri/);
