@@ -19,9 +19,10 @@ import {
 const STATUSES: ReceiptNoteStatus[] = ["Draft", "Posted", "Cancelled"];
 
 /** The Receipt Note register (P125): receipts from suppliers and returns from customers. */
-export function ReceiptNoteList({ rows, can }: { rows: ReceiptNoteListRow[]; can: ReceiptNoteAbilities }) {
+export function ReceiptNoteList({ rows, can, banner }: { rows: ReceiptNoteListRow[]; can: ReceiptNoteAbilities; banner?: React.ReactNode }) {
   return (
     <DocumentRegister
+      banner={banner}
       module="Persediaan"
       icon="box"
       title="Receipt Note"

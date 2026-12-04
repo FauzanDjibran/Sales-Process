@@ -1075,3 +1075,82 @@ export async function purchaseRequestOrders(requestId: number): Promise<{ id: nu
     supplierName: o.supplier.partner_name,
   }));
 }
+
+/**
+ * What each request line received, in base units: a PO line's received
+ * quantity is shared over its requests earliest need first, as its order
+ * quantity was (P124); what goes beyond them belongs to no request. Read for the
+ * Purchase Request's progress — the request module stores what was ordered only.
+ */
+export async function receivedByRequestLines(requestLineIds: number[]): Promise<Map<number, number>> {
+  const out = new Map<number, number>();
+  if (!requestLineIds.length) return out;
+  const lines = await prisma.purOrderLine.findMany({
+    where: { order: { status: { in: ["Submitted", "Open", "Closed"] } }, requests: { some: { request_line_id: { in: requestLineIds } } } },
+    select: { received_base_qty: true, requests: { select: { request_line_id: true, base_qty: true, request_line: { select: { needed_date: true } } } } },
+  });
+  const wanted = new Set(requestLineIds);
+  for (const l of lines) {
+    let left = units(l.received_base_qty.toNumber());
+    const shares = [...l.requests].sort((a, b) => a.request_line.needed_date.getTime() - b.request_line.needed_date.getTime() || a.request_line_id - b.request_line_id);
+    for (const s of shares) {
+      const take = Math.min(units(s.base_qty.toNumber()), left);
+      left -= take;
+      if (wanted.has(s.request_line_id)) out.set(s.request_line_id, (out.get(s.request_line_id) ?? 0) + take / 10_000);
+    }
+  }
+  return out;
+}
+
+/** Request lines of one kind ordered on a Purchase Order still running (Diajukan or Open), whatever their request's status. */
+export async function requestLinesOnRunningOrders(itemType: "Barang" | "Jasa"): Promise<number[]> {
+  const rows = await prisma.purOrderLineRequest.findMany({
+    where: { order_line: { order: { item_type: itemType, status: { in: ["Submitted", "Open"] } } } },
+    select: { request_line_id: true },
+    distinct: ["request_line_id"],
+  });
+  return rows.map((r) => r.request_line_id);
+}
+
+/** A line of an Open Purchase Order not yet received in full, in the order's unit. */
+export type OrderLineToReceive = {
+  orderId: number;
+  orderNo: string;
+  itemType: "Barang" | "Jasa";
+  supplierLabel: string;
+  supplierName: string;
+  warehouseLabel: string | null;
+  deliveryDate: string;
+  itemLabel: string;
+  itemName: string;
+  uomLabel: string;
+  qty: number;
+  received: number;
+};
+
+/** Open orders' lines still to be received, earliest Tanggal Kirim first. */
+export async function orderLinesToReceive(itemType?: "Barang" | "Jasa"): Promise<OrderLineToReceive[]> {
+  const rows = await prisma.purOrder.findMany({
+    where: { status: "Open", ...(itemType ? { item_type: itemType } : {}) },
+    orderBy: [{ delivery_date: "asc" }, { id: "asc" }],
+    include: { supplier: true, warehouse: true, lines: { include: { item: true, uom: true }, orderBy: { line_no: "asc" } } },
+  });
+  return rows.flatMap((o) =>
+    o.lines
+      .filter((l) => l.received_qty.toNumber() < l.qty.toNumber())
+      .map((l) => ({
+        orderId: o.id,
+        orderNo: o.order_no,
+        itemType: o.item_type,
+        supplierLabel: o.supplier.partner_label,
+        supplierName: o.supplier.partner_name,
+        warehouseLabel: o.warehouse?.warehouse_label ?? null,
+        deliveryDate: isoDay(o.delivery_date),
+        itemLabel: l.item.item_label,
+        itemName: l.item.item_name,
+        uomLabel: l.uom.uom_label,
+        qty: l.qty.toNumber(),
+        received: l.received_qty.toNumber(),
+      }))
+  );
+}

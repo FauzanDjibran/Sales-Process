@@ -5,6 +5,9 @@ import {
   checkPurchaseOrder,
   createPurchaseOrder,
   getPurchaseOrder,
+  orderLinesToReceive,
+  receivedByRequestLines,
+  requestLinesOnRunningOrders,
   purchaseOrderOptions,
   transitionPurchaseOrder,
   updatePurchaseOrder,
@@ -14,6 +17,7 @@ import {
 import { checkItemBaseUom } from "../src/lib/erp/item";
 import { createPurchaseRequest, getPurchaseRequest, transitionPurchaseRequest } from "../src/lib/erp/purchase-request";
 import { sharePurchaseOrderLine } from "../src/lib/erp/purchase-order-workflow";
+import { dueTag, requestTiles } from "../src/lib/erp/purchasing-overview";
 import { FIXTURE_PREFIX, disconnect, partnerCategoryId, prisma, systemUserId } from "./helpers";
 
 /**
@@ -253,5 +257,53 @@ describe("the lifecycle (B16)", () => {
     await transitionPurchaseRequest(pr.id, "close", actor, "tidak jadi");
     const s = await transitionPurchaseOrder(r.id, "submit", actor);
     assert.ok(!s.ok && /sudah tidak Open/.test(s.errors._form));
+  });
+});
+
+describe("the work tiles above the registers (Purchasing-Overview-Plan.md)", () => {
+  test("a PO line's received quantity is shared over its requests earliest need first", async () => {
+    const pr = await openRequest([
+      [60, "2026-10-20"],
+      [50, "2026-11-01"],
+    ]);
+    const r = await create(header(), [line(pr.lines, { qty: 130 })]);
+    assert.ok(r.ok);
+    await transitionPurchaseOrder(r.id, "submit", actor);
+    await transitionPurchaseOrder(r.id, "approve", actor);
+    // Stands in for a posted Receipt Note of 70: only the order's received figure is read.
+    await prisma.purOrderLine.updateMany({ where: { order_id: r.id }, data: { received_qty: 70, received_base_qty: 70 } });
+    const received = await receivedByRequestLines(pr.lines);
+    assert.deepEqual([received.get(pr.lines[0]), received.get(pr.lines[1])], [60, 10]);
+    assert.ok((await requestLinesOnRunningOrders("Barang")).includes(pr.lines[1]));
+    const waiting = (await orderLinesToReceive("Barang")).find((l) => l.orderId === r.id);
+    assert.deepEqual([waiting?.qty, waiting?.received], [130, 70]);
+  });
+
+  test("a date's tag: late, today, within seven days, or none", () => {
+    assert.deepEqual(dueTag("2026-12-01", "2026-12-04"), { text: "Terlambat 3 hari", tone: "t-bad" });
+    assert.deepEqual(dueTag("2026-12-04", "2026-12-04"), { text: "Hari ini", tone: "t-warn" });
+    assert.deepEqual(dueTag("2026-12-11", "2026-12-04"), { text: "H-7", tone: "t-warn" });
+    assert.equal(dueTag("2026-12-12", "2026-12-04"), undefined);
+  });
+
+  test("the request tiles count what is left to order, to receive, and what is due", () => {
+    const base = { requestOpen: true, itemLabel: "X", itemName: "X", uomLabel: "PCS", qty: 10 };
+    const tiles = requestTiles(
+      "goods",
+      [
+        { ...base, lineId: 1, requestId: 1, requestNo: "PR/1", neededDate: "2026-12-02", ordered: 0, received: 0 },
+        { ...base, lineId: 2, requestId: 2, requestNo: "PR/2", neededDate: "2026-12-30", ordered: 10, received: 4 },
+      ],
+      "2026-12-04"
+    );
+    assert.deepEqual(
+      tiles.map((t) => [t.key, t.value, t.rows.length]),
+      [
+        ["to-order", 1, 1],
+        ["to-receive", 1, 1],
+        ["urgent", 1, 1],
+      ]
+    );
+    assert.equal(tiles[2].detail, "1 baris sudah lewat tanggal");
   });
 });

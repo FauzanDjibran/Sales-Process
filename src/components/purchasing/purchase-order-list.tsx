@@ -19,11 +19,12 @@ import { formatDate } from "@/lib/format";
 const STATUSES: PurchaseOrderStatus[] = ["Draft", "Submitted", "Open", "Closed", "Cancelled", "Rejected"];
 
 /** The Purchase Order register of one kind, Barang or Jasa (P124). */
-export function PurchaseOrderList({ kind, rows, can }: { kind: PurchaseOrderKind; rows: PurchaseOrderListRow[]; can: PurchaseOrderAbilities }) {
+export function PurchaseOrderList({ kind, rows, can, banner }: { kind: PurchaseOrderKind; rows: PurchaseOrderListRow[]; can: PurchaseOrderAbilities; banner?: React.ReactNode }) {
   const k = PURCHASE_ORDER_KINDS[kind];
   const goods = kind === "goods";
   return (
     <DocumentRegister
+      banner={banner}
       module="Pembelian"
       icon={goods ? "clip" : "tags"}
       title={k.name}

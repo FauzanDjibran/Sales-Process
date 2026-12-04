@@ -22,15 +22,18 @@ export function PurchaseRequestList({
   kind,
   rows,
   can,
+  banner,
 }: {
   kind: PurchaseRequestKind;
   rows: PurchaseRequestListRow[];
   can: PurchaseRequestAbilities;
+  banner?: React.ReactNode;
 }) {
   const k = PURCHASE_REQUEST_KINDS[kind];
   const goods = kind === "goods";
   return (
     <DocumentRegister
+      banner={banner}
       module="Pembelian"
       icon={goods ? "box" : "tags"}
       title={k.name}

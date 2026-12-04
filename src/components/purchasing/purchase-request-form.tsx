@@ -43,6 +43,7 @@ const units = (v: number | string) => Math.round((Number(String(v).replace(",", 
 
 export function PurchaseRequestForm({
   extraTabs = [],
+  received,
   kind,
   mode,
   request,
@@ -51,6 +52,8 @@ export function PurchaseRequestForm({
 }: {
   /** Tabs the page composes from other modules (§3.1). */
   extraTabs?: FormTab[];
+  /** What each line received, by line id, in base units — the Purchase Order module's figure, composed by the page. */
+  received?: Record<number, number>;
   kind: PurchaseRequestKind;
   mode: "new" | "edit" | "view";
   request: PurchaseRequestView | null;
@@ -214,7 +217,7 @@ export function PurchaseRequestForm({
           <h3>{goods ? "Barang Diminta" : "Jasa Diminta"}</h3>
           <p>
             Jumlah dalam satuan dasar {noun}
-            {open ? "; Dipesan adalah yang sudah diambil Purchase Order." : ", dan kapan dibutuhkan."}
+            {open ? "; Dipesan adalah yang sudah diambil Purchase Order, Diterima yang sudah datang darinya." : ", dan kapan dibutuhkan."}
           </p>
         </div>
         {editing && (
@@ -240,6 +243,7 @@ export function PurchaseRequestForm({
               <th style={{ width: editing ? 200 : 130 }}>Qty</th>
               <th style={{ width: editing ? 170 : 120 }}>Dibutuhkan</th>
               {open && <th className="num" style={{ width: 120 }}>Dipesan</th>}
+              {open && received && <th className="num" style={{ width: 120 }}>Diterima</th>}
               {!editing && <th>Catatan</th>}
               {editing && <th style={{ width: 40 }} />}
             </tr>
@@ -288,6 +292,11 @@ export function PurchaseRequestForm({
                   {open && (
                     <td className="num">
                       <span className={`mny${stored && units(stored.ordered) >= units(stored.qty) ? " in" : ""}`}>{qtyText(stored?.ordered ?? 0)}</span>
+                    </td>
+                  )}
+                  {open && received && (
+                    <td className="num">
+                      <span className={`mny${stored && units(received[stored.id] ?? 0) >= units(stored.qty) ? " in" : ""}`}>{qtyText((stored && received[stored.id]) ?? 0)}</span>
                     </td>
                   )}
                   {!editing && <td className="mut">{l.note || <span className="dash">—</span>}</td>}
