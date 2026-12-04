@@ -254,7 +254,7 @@ export function JobOrderForm({ options, initialBucketIds }: { options: JobOrderO
         tone="brand"
         title={`Posting ${lines.length} Job Order?`}
         subject={options.unit.label}
-        body="Tiap Job menjadi No. Stok baru dengan No. Job dan Job Order sendiri, lalu masuk proses berikutnya. Gram tetap; biaya Unit dibebankan di proses terakhir. Dokumen yang sudah diposting tidak dapat diubah."
+        body="Tiap Job menjadi No. Stok baru dengan No. Job dan Job Order sendiri, lalu masuk proses berikutnya. Gram tetap; biaya Unit dibebankan bila Job Order proses pertama Unit ini. Dokumen yang sudah diposting tidak dapat diubah."
         confirmLabel="Ya, Posting"
         busy={busy}
         onConfirm={submit}

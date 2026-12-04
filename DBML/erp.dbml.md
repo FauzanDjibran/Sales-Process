@@ -4146,7 +4146,6 @@ table prd_balance {
 
   qty_balance                 decimal(18,6) [not null, default: 0]
   value_balance               decimal(18,2) [not null, default: 0] // CHECK ≥ 0; 0 when the bucket is empty
-  entry_grams_balance         decimal(18,6) [not null, default: 0] // gram as the goods entered the processes, carried like value; non-zero only while Working
   auxiliary                   boolean [not null, default: false] // bahan penolong (V8)
   qc_check_id                 int // the QC Check that turned it back (W66)
   transit_doc_type_id         int // the document an InTransit row travels on, weak (T4)
@@ -4191,7 +4190,6 @@ table prd_ledger {
   qty_balance                 decimal(18,6) [not null]
   value_change                decimal(18,2) [not null]
   value_balance               decimal(18,2) [not null]
-  entry_grams_change          decimal(18,6) [not null, default: 0] // the input gram this row moved
 
   created_by                  int [not null]
   created_at                  timestamptz [not null, default: `now()`]

@@ -49,56 +49,57 @@ export function unitCost(grams: number, rate: number): number {
   return Math.round(Number((grams * rate).toFixed(6)));
 }
 
-export type GradingOutputShare = { grams: number; isBjl: boolean };
+export type ModalOutput = { grams: number; isBjl: boolean };
 
 /**
- * What one No. Grading gives its outputs (V3, W32): the whole value over the
- * non-BJL by gram, BJL always 0. With no receiver it is `scrap`, for Beban
- * Pemusnahan Produksi.
+ * The one rule of contribution in every process (P370): a pool's modal —
+ * material + Unit rate + bahan penolong — goes to its non-BJL outputs by gram,
+ * BJL always 0 (W32). With no receiver it is `scrap`, for Beban Pemusnahan
+ * Produksi. Each document only decides what one pool is.
  */
-export function shareGrading(total: number, outputs: GradingOutputShare[]): { values: number[]; scrap: number } {
+export function shareModal(modal: number, outputs: ModalOutput[]): { values: number[]; scrap: number } {
   const weights = outputs.map((o) => (o.isBjl ? 0 : o.grams));
-  if (!weights.some((w) => w > 0)) return { values: outputs.map(() => 0), scrap: total };
-  return { values: shareByWeight(total, weights), scrap: 0 };
+  if (!weights.some((w) => w > 0)) return { values: outputs.map(() => 0), scrap: modal };
+  return { values: shareByWeight(modal, weights), scrap: 0 };
 }
 
+export type PassLine = { key: string; grams: number; isBjl: boolean; modal: number };
+
 /**
- * The input gram a process passes on to its outputs (Workspace-Alur-Proses-Plan §2.3): shared like
- * value, over the non-BJL outputs by gram, to six decimals with the largest absorbing the rest.
- * BJL alone receives none: its value went to Beban Pemusnahan, so there is nothing to charge later.
+ * Assign and Pengerjaan, where a No. Stok comes out as itself (P370): each
+ * non-BJL line keeps its own modal; a BJL line's modal is one pool over the
+ * non-BJL lines of its Job (`key`) by `shareModal`, scrap when the Job is BJL alone.
  */
-export function shareEntry(total: number, outputs: GradingOutputShare[]): number[] {
-  if (!outputs.some((o) => !o.isBjl && o.grams > 0)) return outputs.map(() => 0);
-  const micro = shareByWeight(Math.round(total * 1_000_000), outputs.map((o) => (o.isBjl ? 0 : o.grams)));
-  return micro.map((m) => m / 1_000_000);
+export function sharePassThrough(lines: PassLine[]): { values: number[]; scrap: number } {
+  const values = lines.map((l) => (l.isBjl ? 0 : l.modal));
+  let scrap = 0;
+  for (const key of new Set(lines.filter((l) => l.isBjl).map((l) => l.key))) {
+    const pool = lines.reduce((a, l) => a + (l.isBjl && l.key === key ? l.modal : 0), 0);
+    const s = shareModal(pool, lines.map((l) => ({ grams: l.key === key ? l.grams : 0, isBjl: l.isBjl })));
+    s.values.forEach((v, i) => (values[i] += v));
+    scrap += s.scrap;
+  }
+  return { values, scrap };
 }
 
 export type AssignLineShare = { key: string; grams: number; isBjl: boolean; input: number; cost: number };
 
 /**
- * What one Assign gives its lines (V2, W75): each non-BJL line keeps
- * its input and its own cost, so without BJL a line takes exactly gram × rate.
- * The cost of BJL lines goes over the others by gram. Bahan penolong goes into
- * its Job, by gram; a Job of BJL alone passes it to the document, and with no
- * receiver at all it is `scrap`.
+ * What one Assign gives its lines (V2, W75, P370): `sharePassThrough` over
+ * input + Unit cost. Bahan penolong is a pool of its Job by `shareModal`; a Job
+ * of BJL alone passes it to the document, and with no receiver at all it is `scrap`.
  */
 export function shareAssign(lines: AssignLineShare[], aux: { key: string | null; value: number }[]): { values: number[]; auxValues: number[]; scrap: number } {
-  const receivers = lines.map((l) => (l.isBjl ? 0 : l.grams));
-  const aside = lines.reduce((a, l) => a + (l.isBjl ? l.cost : 0), 0);
-  const any = receivers.some((w) => w > 0);
-  const values = lines.map((l) => (l.isBjl ? l.input : l.input + l.cost));
+  const pass = sharePassThrough(lines.map((l) => ({ key: l.key, grams: l.grams, isBjl: l.isBjl, modal: l.input + l.cost })));
+  const values = pass.values;
   const auxValues = lines.map(() => 0);
-  let scrap = 0;
-  if (any) shareByWeight(aside, receivers).forEach((v, i) => (values[i] += v));
-  else scrap += aside;
+  let scrap = pass.scrap;
+  const receives = (l: AssignLineShare) => !l.isBjl && l.grams > 0;
   for (const a of aux) {
-    const own = lines.map((l, i) => (a.key == null || l.key === a.key ? receivers[i] : 0));
-    const weights = own.some((w) => w > 0) ? own : receivers;
-    if (!weights.some((w) => w > 0)) {
-      scrap += a.value;
-      continue;
-    }
-    shareByWeight(a.value, weights).forEach((v, i) => {
+    const own = lines.some((l) => (a.key == null || l.key === a.key) && receives(l));
+    const s = shareModal(a.value, lines.map((l) => ({ grams: !own || a.key == null || l.key === a.key ? l.grams : 0, isBjl: l.isBjl })));
+    scrap += s.scrap;
+    s.values.forEach((v, i) => {
       values[i] += v;
       auxValues[i] += v;
     });

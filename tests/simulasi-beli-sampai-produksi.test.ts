@@ -245,9 +245,9 @@ describe("dari beli sampai dikerjakan di produksi", () => {
     const after = await at(upc.id, "QcCheck");
     assert.equal(after.length, 3, "hasil menunggu di QC Check UPC");
     assert.equal(after.reduce((a, b) => a + (b.grams ?? 0), 0), 3_000, "gram tidak berubah");
-    // 3.000 g × Rp 5 = Rp 15.000, shared back over the non-BJL goods (BJL carries its cost to them).
-    assert.equal(after.reduce((a, b) => a + b.value, 0), valueBefore + 15_000);
-    say("Assign", `${rows.length} Job dikerjakan, biaya Rp 15.000, nilai ${valueBefore} → ${valueBefore + 15_000}`);
+    // 3.000 g × Rp 5 = Rp 15.000; the BJL Job (300 g) has no non-BJL to give its Rp 1.500 to, so it is Beban Pemusnahan (P370).
+    assert.equal(after.reduce((a, b) => a + b.value, 0), valueBefore + 15_000 - 1_500);
+    say("Assign", `${rows.length} Job dikerjakan, biaya Rp 15.000 (Rp 1.500 Job BJL ke Beban Pemusnahan), nilai ${valueBefore} → ${valueBefore + 13_500}`);
   });
 
   test("8. QC Check di UPC → Stand By UPC; stok + WIP = nilai penerimaan, dan biaya unit punya jurnalnya", async () => {
@@ -267,8 +267,8 @@ describe("dari beli sampai dikerjakan di produksi", () => {
     assert.equal(wip, buckets);
     const production = done.reduce((a, b) => a + b.value, 0);
     const stock = (await prisma.logStockValuationBalance.findFirstOrThrow({ where: { item_id: ids.raw } })).value_balance.toNumber();
-    assert.equal(production, 120_000 + 30_000 + 15_000, "bahan Rp 120.000 + biaya UGH Rp 30.000 + biaya UPC Rp 15.000");
-    assert.equal(stock + production, 200_000 + 45_000, "nilai pembelian + biaya unit yang dibebankan");
+    assert.equal(production, 120_000 + 30_000 + 15_000 - 1_500, "bahan Rp 120.000 + biaya UGH Rp 30.000 + biaya UPC Rp 15.000 − Job BJL ke Beban Pemusnahan");
+    assert.equal(stock + production, 200_000 + 45_000 - 1_500, "nilai pembelian + biaya unit yang dibebankan − Beban Pemusnahan");
     const absorbed = await prisma.accJournalLine.aggregate({ _sum: { kredit_amount: true }, where: { account_id: Number(await settingId("production_absorbed_account")) } });
     assert.equal(absorbed._sum.kredit_amount?.toNumber(), 45_000, "biaya unit dikreditkan ke Biaya Produksi Dibebankan");
     say("Selesai", `3 No. Stok di Stand By UPC, nilai produksi Rp ${production}, stok gudang Rp ${stock}`);

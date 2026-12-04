@@ -607,7 +607,7 @@ export function UnitBoard({
         tone="brand"
         title={`Selesaikan ${picked.length} Job?`}
         subject={unit.label}
-        body="Biaya Unit dibebankan bila Pengerjaan proses terakhir, dan Job masuk tahap berikutnya."
+        body="Biaya Unit dibebankan (Pengerjaan selalu proses pertama), dan Job masuk tahap berikutnya."
         confirmLabel="Ya, Selesai"
         busy={busy}
         onConfirm={finish}

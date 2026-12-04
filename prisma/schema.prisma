@@ -4720,7 +4720,6 @@ model PrdBalance {
   value_balance       Decimal   @default(0) @db.Decimal(18, 2)
   /// Gram as the goods entered the Unit's processes, carried like value; the last process charges
   /// the Unit rate on it. Non-zero only while Working (Workspace-Alur-Proses-Plan §2.3).
-  entry_grams_balance Decimal   @default(0) @db.Decimal(18, 6)
   /// Bahan penolong: a balance of the Unit, not goods being worked (V8).
   auxiliary           Boolean   @default(false)
   /// The QC Check that turned these goods back: their own row in Persiapan (W66).
@@ -5211,7 +5210,6 @@ model PrdLedger {
   value_change       Decimal     @db.Decimal(18, 2)
   value_balance      Decimal     @db.Decimal(18, 2)
   /// The input gram this row moved (Workspace-Alur-Proses-Plan §2.3).
-  entry_grams_change Decimal     @default(0) @db.Decimal(18, 6)
   created_by         Int
   created_at         DateTime    @default(now()) @db.Timestamptz(6)
 

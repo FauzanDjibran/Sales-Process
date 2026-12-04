@@ -5,6 +5,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { holdProductionPeriod } from "./production-period";
 import { DAY, Refused, asDate, docTypeId, isoDay, postToErp, nextDailyNumber, refusable, unitSeries, type ValueMove } from "./production-doc";
 import { boxRuleErrors, type BoxRule } from "./production-box-shape";
+import { shareModal } from "./production-execution";
 import {
   availableBuckets,
   bucketsByIds,
@@ -148,7 +149,7 @@ export async function closeBox(input: BoxInput, actorId: number): Promise<BoxRes
         const t = await consumeBucket(tx, { bucketId: p.bucket.id, baseQty: p.bucket.qty, ...common });
         const locked = await lockRateVersion(tx, { lotId: t.lotId, partaiId: t.partaiId, actorId });
         rate ??= locked;
-        const charged = await chargeUnit(tx, { unitId: c.unit.id, stepId: c.step.id, rateVersionId: locked.rateVersionId, lotId: t.lotId, partaiId: t.partaiId, grams: t.entry, date: c.date });
+        const charged = await chargeUnit(tx, { unitId: c.unit.id, stepId: c.step.id, rateVersionId: locked.rateVersionId, lotId: t.lotId, partaiId: t.partaiId, grams: p.bucket.grams!, date: c.date });
         costs.push(charged.charge);
         pieceValue += t.value;
         cost += charged.amount;
@@ -163,12 +164,15 @@ export async function closeBox(input: BoxInput, actorId: number): Promise<BoxRes
         moves.push({ itemId: a.itemId, amount: -used.value });
         await tx.prdBoxComponent.create({ data: { box_id: header.id, item_id: a.itemId, bucket_id: a.bucket.id, base_qty: a.qty, base_cost_amount: used.value } });
       }
-      const value = pieceValue + cost + auxValue;
+      // The whole input is one pool with the kotak as its one output (P370).
+      const kotak = await tx.connectMItem.findUniqueOrThrow({ where: { id: c.bom.itemId }, select: { is_bjl: true } });
+      const share = shareModal(pieceValue + cost + auxValue, [{ grams, isBjl: kotak.is_bjl }]);
+      const value = share.values[0];
       await recordTrackingInfo(tx, { lotId: made.id, grams, form: "Piece", rateVersionId: rate!.rateVersionId, routingId: rate!.routingId, actorId });
       const placed = await produceIntoBucket(tx, { lotId: made.id, itemId: c.bom.itemId, unitId: c.unit.id, afterStepId: c.step.id, partaiId: c.partaiId, jobId: null, baseQty: 1, value, ...common });
       moves.push({ itemId: c.bom.itemId, amount: value });
 
-      await postToErp(tx, { source, docTable: "prd_box", date: c.date, description: `${no} · Kotak ${made.no}`, moves, costs, actorId });
+      await postToErp(tx, { source, docTable: "prd_box", date: c.date, description: `${no} · Kotak ${made.no}`, moves, costs, scrap: share.scrap, actorId });
       await tx.prdBox.update({ where: { id: header.id }, data: { tracking_id: made.id, tracking_no: made.no, base_piece_amount: pieceValue, base_process_amount: cost, base_aux_amount: auxValue, base_cost_amount: value, to_bucket_id: placed.bucketId} });
       await tx.auditLog.create({ data: { entity_key: "prd_box", row_id: header.id, action: "TAMBAH", event: "post", by: actorId } });
       return { ok: true as const, id: header.id, no, trackingNo: made.no };

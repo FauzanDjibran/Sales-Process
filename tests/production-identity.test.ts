@@ -160,16 +160,16 @@ describe("what a No. Stok locked, and standard cost", () => {
     assert.deepEqual([free.amount, free.rate], [0, 0]);
   });
 
-  test("only the Unit's last step charges its rate; an earlier step is a transformation (P281)", async () => {
+  test("only the Unit's first step charges its rate; a later step is a transformation (P370)", async () => {
     const first = (await prisma.refUnitStep.findFirstOrThrow({ where: { unit_id: f.wsA } })).id;
     const extra = await prisma.refUnitStep.create({ data: { unit_id: f.wsA, seq: 99, process: "Work" } });
     try {
       const before = await prisma.connectPrdPostingCost.count({ where: { tracking_no: await lotNoOf(f.lot) } });
-      const early = await tx((t) => chargeUnit(t, { unitId: f.wsA, stepId: first, rateVersionId: ids.v1, lotId: f.lot, grams: 100, date }));
-      assert.deepEqual(early, { amount: 0, rate: 0, charge: null });
-      assert.equal(await prisma.connectPrdPostingCost.count({ where: { tracking_no: await lotNoOf(f.lot) } }), before, "no entry for an earlier step");
-      const last = await tx((t) => chargeUnit(t, { unitId: f.wsA, stepId: extra.id, rateVersionId: ids.v1, lotId: f.lot, grams: 100, date }));
-      assert.equal(last.rate, 182.8637, "the last step charges the Unit's one rate");
+      const later = await tx((t) => chargeUnit(t, { unitId: f.wsA, stepId: extra.id, rateVersionId: ids.v1, lotId: f.lot, grams: 100, date }));
+      assert.deepEqual(later, { amount: 0, rate: 0, charge: null });
+      assert.equal(await prisma.connectPrdPostingCost.count({ where: { tracking_no: await lotNoOf(f.lot) } }), before, "no entry for a later step");
+      const firstCharge = await tx((t) => chargeUnit(t, { unitId: f.wsA, stepId: first, rateVersionId: ids.v1, lotId: f.lot, grams: 100, date }));
+      assert.equal(firstCharge.rate, 182.8637, "the first step charges the Unit's one rate");
     } finally {
       await prisma.refUnitStep.delete({ where: { id: extra.id } });
     }

@@ -219,8 +219,8 @@ export async function transitionAssign(id: number, action: ProdDocAction, actorI
           rateVersionId: locked.rateVersionId,
           lotId: input.lotId,
           partaiId: input.partaiId,
-          // The input gram, at the Unit's last process (§2.3).
-          grams: input.entry,
+          // The gram taken in, at the Unit's first process (P370).
+          grams,
           isRework: input.qcCheckId != null,
           date,
         });
@@ -254,7 +254,6 @@ export async function transitionAssign(id: number, action: ProdDocAction, actorI
           jobId: x.input.jobId,
           baseQty: x.line.qty,
           value: share.values[i],
-          entry: x.input.entry,
           ...common,
         });
         await tx.prdAssignLine.update({

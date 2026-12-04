@@ -17,8 +17,11 @@ import {
   registerDerivedStock,
   trackingsByIds,
   unitStepsOf,
+  chargeUnit,
   type BucketView,
+  type CostCharge,
 } from "./production-ledger";
+import { shareModal } from "./production-execution";
 
 /**
  * Job Order (P283, T7): at a Unit's Job Order step (Moulding), several No. Stok —
@@ -117,6 +120,8 @@ export async function postJobOrder(input: JobOrderInput, actorId: number): Promi
       const source = { docTypeId: await docTypeId(tx, "prd_job_order"), docId: header.id, no };
       const common = { date: c.date, source, actorId };
       const moves: ValueMove[] = [];
+      const costs: (CostCharge | null)[] = [];
+      let scrap = 0;
 
       for (const l of c.lines) {
         const taken = [];
@@ -124,19 +129,24 @@ export async function postJobOrder(input: JobOrderInput, actorId: number): Promi
           const t = await consumeBucket(tx, { bucketId: p.bucket.id, baseQty: p.qty, ...common });
           const grams = (await gramsOf(tx, { lotId: t.lotId, itemId: t.itemId, qty: p.qty })).toNumber();
           const locked = await lockRateVersion(tx, { lotId: t.lotId, partaiId: t.partaiId, actorId });
+          // Charges only when Job Order is the Unit's first process (P370).
+          const cost = await chargeUnit(tx, { unitId: c.unit.id, stepId: c.step.id, rateVersionId: locked.rateVersionId, lotId: t.lotId, partaiId: t.partaiId, grams, isRework: t.qcCheckId != null, date: c.date });
+          costs.push(cost.charge);
           moves.push({ itemId: t.itemId, amount: -t.value });
-          taken.push({ bucketId: p.bucket.id, lotId: t.lotId, qty: p.qty, grams, entry: t.entry, value: t.value, ...locked });
+          taken.push({ bucketId: p.bucket.id, lotId: t.lotId, qty: p.qty, grams, value: t.value, cost: cost.amount, ...locked });
         }
         // The new No. Stok is numbered from the input that gave the most gram (T7).
         const parent = taken.reduce((a, b) => (b.grams > a.grams ? b : a));
         const grams = taken.reduce((a, t) => a + t.grams, 0);
-        const value = taken.reduce((a, t) => a + t.value, 0);
+        // The whole input of the line is one pool, its one output the mix (P370).
+        const target = await tx.connectMItem.findUniqueOrThrow({ where: { id: l.targetId }, select: { is_bjl: true } });
+        const share = shareModal(taken.reduce((a, t) => a + t.value + t.cost, 0), [{ grams, isBjl: target.is_bjl }]);
+        const value = share.values[0];
+        scrap += share.scrap;
         const made = await registerDerivedStock(tx, { parentLotId: parent.lotId, itemId: l.targetId, ...common });
         await recordTrackingInfo(tx, { lotId: made.id, grams, form: "Bulk", rateVersionId: parent.rateVersionId, routingId: parent.routingId, actorId });
         const job = await issueJob(tx, { unitId: c.unit.id, lotId: made.id, partaiId: c.partaiId, ...common });
-        // The input gram of the parts goes on with the mix, to the Unit's last process (§2.3).
-        const entry = taken.reduce((a, t) => a + t.entry, 0);
-        const placed = await produceIntoBucket(tx, { lotId: made.id, itemId: l.targetId, unitId: c.unit.id, afterStepId: c.step.id, partaiId: c.partaiId, jobId: job.id, baseQty: grams, value, entry, ...common });
+        const placed = await produceIntoBucket(tx, { lotId: made.id, itemId: l.targetId, unitId: c.unit.id, afterStepId: c.step.id, partaiId: c.partaiId, jobId: job.id, baseQty: grams, value, ...common });
         for (const t of taken) await linkTracking(tx, { fromBucketId: t.bucketId, fromLotId: t.lotId, toLotId: made.id, qty: t.qty, value: t.value, source });
         moves.push({ itemId: l.targetId, amount: value });
         await tx.prdJobOrderLine.create({
@@ -156,7 +166,7 @@ export async function postJobOrder(input: JobOrderInput, actorId: number): Promi
         });
       }
 
-      await postToErp(tx, { source, docTable: "prd_job_order", date: c.date, description: `${no} · Job Order ${c.unit.unit_label}`, moves, costs: [], actorId });
+      await postToErp(tx, { source, docTable: "prd_job_order", date: c.date, description: `${no} · Job Order ${c.unit.unit_label}`, moves, costs, scrap, actorId });
       await tx.auditLog.create({ data: { entity_key: "prd_job_order", row_id: header.id, action: "TAMBAH", event: "post", by: actorId } });
       return { ok: true as const, id: header.id, no };
     })

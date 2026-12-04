@@ -3,7 +3,7 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
 import { holdProductionPeriod } from "./production-period";
-import { shareByWeight, shareEntry, shareGrading, shareQty } from "./production-execution";
+import { shareByWeight, shareModal, shareQty } from "./production-execution";
 import {
   Refused,
   asDate,
@@ -291,7 +291,7 @@ export async function transitionGrading(id: number, action: ProdDocAction, actor
       // Each input leaves at its value and pays gram × its own locked rate (V1, W66).
       const moves: ValueMove[] = [];
       const costs: (CostCharge | null)[] = [];
-      type Taken = { bucketId: number; lotId: number; grams: number; entry: number; value: number; cost: number; rate: number; rateVersionId: number; routingId: number | null };
+      type Taken = { bucketId: number; lotId: number; grams: number; value: number; cost: number; rate: number; rateVersionId: number; routingId: number | null };
       const takenBy = new Map<number, Taken[]>();
       let partaiId: number | null = null;
       for (const grp of c.groups) {
@@ -300,11 +300,11 @@ export async function transitionGrading(id: number, action: ProdDocAction, actor
           const t = await consumeBucket(tx, { bucketId: i.bucket_id, baseQty: i.qty, ...common });
           const grams = await gramsOf(tx, { lotId: t.lotId, itemId: t.itemId, qty: i.qty });
           const locked = await lockRateVersion(tx, { lotId: t.lotId, partaiId: t.partaiId, actorId });
-          // The Unit rate multiplies the gram the goods entered the processes with, at the last process (§2.3).
-          const cost = await chargeUnit(tx, { unitId: c.data.unit_id, stepId: c.step.id, rateVersionId: locked.rateVersionId, lotId: t.lotId, partaiId: t.partaiId, grams: t.entry, isRework: t.qcCheckId != null, date });
+          // The Unit rate multiplies the gram taken in, at the Unit's first process (P370).
+          const cost = await chargeUnit(tx, { unitId: c.data.unit_id, stepId: c.step.id, rateVersionId: locked.rateVersionId, lotId: t.lotId, partaiId: t.partaiId, grams, isRework: t.qcCheckId != null, date });
           costs.push(cost.charge);
           moves.push({ itemId: t.itemId, amount: -t.value });
-          list.push({ bucketId: i.bucket_id, lotId: t.lotId, grams: grams.toNumber(), entry: t.entry, value: t.value, cost: cost.amount, rate: Number(cost.rate), ...locked });
+          list.push({ bucketId: i.bucket_id, lotId: t.lotId, grams: grams.toNumber(), value: t.value, cost: cost.amount, rate: Number(cost.rate), ...locked });
           partaiId = t.partaiId;
         }
         takenBy.set(grp.group_no, list);
@@ -325,8 +325,8 @@ export async function transitionGrading(id: number, action: ProdDocAction, actor
         const taken = takenBy.get(grp.group_no)!;
         const total = taken.reduce((x, t) => x + t.value + t.cost, 0) + auxShare[gi];
         const flagged = grp.outputs.map((o) => ({ ...o, isBjl: c.items.get(o.item_id)!.is_bjl }));
-        const share = shareGrading(total, flagged);
-        const entries = shareEntry(taken.reduce((x, t) => x + t.entry, 0), flagged);
+        // One pool per input line (P370).
+        const share = shareModal(total, flagged);
         scrapTotal += share.scrap;
         const weights = taken.map((t) => t.grams);
         for (const [i, o] of flagged.entries()) {
@@ -349,7 +349,6 @@ export async function transitionGrading(id: number, action: ProdDocAction, actor
             jobId: null,
             baseQty: o.qty,
             value: share.values[i],
-            entry: entries[i],
             ...common,
           });
           // Every output comes from every input of its line (W97), shared by the inputs gram.

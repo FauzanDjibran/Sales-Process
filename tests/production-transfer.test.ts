@@ -118,8 +118,6 @@ describe("Mulai Proses (Workspace-Alur-Proses-Plan §2.2)", () => {
     assert.ok(w2.jobId, "a loose pickup gets a new No. Job");
     assert.deepEqual([w2.qty, w2.value], [30, 30_000]);
     assert.equal((await persiapan(ids.c)).find((b) => b.lotId === loose.id)?.qty, 70, "the rest stays in Persiapan");
-    const bal = await prisma.prdBalance.findUniqueOrThrow({ where: { id: w2.id } });
-    assert.equal(bal.entry_grams_balance.toNumber(), 30, "input gram = gram entering the process");
     assert.equal(await prisma.accJournal.count({ where: { description: { startsWith: r.no } } }), 0, "no journal");
     // The rest starts too, so later tests find this Unit's Persiapan empty.
     const rest = await startProcessDoc({ unit_id: ids.c, transfer_date: today, note: "", lines: [{ bucket_id: free.id, qty: 70 }] }, f.actor);

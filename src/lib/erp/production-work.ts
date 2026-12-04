@@ -4,7 +4,8 @@ import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
 import { holdProductionPeriod } from "./production-period";
 import { DAY, Refused, asDate, docTypeId, isoDay, postToErp, nextDailyNumber, refusable, text, unitSeries, type ValueMove } from "./production-doc";
-import { type CostCharge, availableBuckets, bucketsByIds, lockRateVersion, moveWork, chargeUnit, trackingsByIds, unitStepsOf, type BucketView } from "./production-ledger";
+import { type CostCharge, availableBuckets, bucketsByIds, gramsOf, lockRateVersion, moveWork, chargeUnit, trackingsByIds, unitStepsOf, type BucketView } from "./production-ledger";
+import { sharePassThrough } from "./production-execution";
 
 /**
  * Pengerjaan (P282, T13): the process of a Unit worked over time, as Cleaning is.
@@ -172,26 +173,36 @@ export async function closeWork(bucketIds: number[], how: "finish", date: string
         const moves: ValueMove[] = [];
         const charges: (CostCharge | null)[] = [];
         let docCost = 0;
-        for (const bucketId of [...new Set(mine.map((l) => l.work_bucket_id!))]) {
-          const group = mine.filter((l) => l.work_bucket_id === bucketId);
+        const bucketIdsOfWork = [...new Set(mine.map((l) => l.work_bucket_id!))];
+        const views = await bucketsByIds(bucketIdsOfWork, tx);
+        // Pengerjaan is always its Unit's first process, so it charges the rate on the gram it took in (P370).
+        const costsBy = new Map<number, number[]>();
+        for (const bucketId of bucketIdsOfWork) {
+          const bucket = views.get(bucketId)!;
           const costs: number[] = [];
-          if (how === "finish") {
-            for (const l of group) {
-              const bucket = (await bucketsByIds([bucketId], tx)).get(bucketId)!;
-              // The input gram set at Mulai, this line's share of the bucket's (§2.3).
-              const grams = bucket.qty > 0 ? Math.round(((bucket.entryGrams * l.base_qty.toNumber()) / bucket.qty) * 1_000_000) / 1_000_000 : 0;
-              const locked = await lockRateVersion(tx, { lotId: l.tracking_id, partaiId: bucket.partaiId, actorId });
-              const c = await chargeUnit(tx, { unitId: k.unit_id, stepId: k.unit_step_id, rateVersionId: locked.rateVersionId, lotId: l.tracking_id, partaiId: bucket.partaiId, grams, isRework: l.is_rework, date: on });
-              costs.push(c.amount);
-              charges.push(c.charge);
-            }
+          for (const l of mine.filter((x) => x.work_bucket_id === bucketId)) {
+            const grams = await gramsOf(tx, { lotId: l.tracking_id, itemId: bucket.itemId, qty: l.base_qty });
+            const locked = await lockRateVersion(tx, { lotId: l.tracking_id, partaiId: bucket.partaiId, actorId });
+            const c = await chargeUnit(tx, { unitId: k.unit_id, stepId: k.unit_step_id, rateVersionId: locked.rateVersionId, lotId: l.tracking_id, partaiId: bucket.partaiId, grams, isRework: l.is_rework, date: on });
+            costs.push(c.amount);
+            charges.push(c.charge);
           }
+          costsBy.set(bucketId, costs);
+        }
+        // Each No. Stok keeps its modal; a BJL one's goes to its Job (P370).
+        const share = sharePassThrough(
+          bucketIdsOfWork.map((id) => {
+            const b = views.get(id)!;
+            return { key: b.jobId ? `j${b.jobId}` : `b${id}`, grams: b.grams ?? 0, isBjl: b.isBjl, modal: b.value + costsBy.get(id)!.reduce((a, x) => a + x, 0) };
+          })
+        );
+        for (const [bi, bucketId] of bucketIdsOfWork.entries()) {
+          const group = mine.filter((l) => l.work_bucket_id === bucketId);
+          const costs = costsBy.get(bucketId)!;
           const added = costs.reduce((a, x) => a + x, 0);
-          const moved = await moveWork(tx, { bucketId, move: how, addValue: added, date: on, source, actorId });
-          if (added) {
-            const itemId = (await bucketsByIds([moved.toBucketId], tx)).get(moved.toBucketId)!.itemId;
-            moves.push({ itemId, amount: added });
-          }
+          const before = views.get(bucketId)!;
+          const moved = await moveWork(tx, { bucketId, move: how, value: share.values[bi], date: on, source, actorId });
+          if (share.values[bi] !== before.value) moves.push({ itemId: before.itemId, amount: share.values[bi] - before.value });
           for (const [i, l] of group.entries()) {
             await tx.prdWorkLine.update({
               where: { id: l.id },
@@ -200,7 +211,7 @@ export async function closeWork(bucketIds: number[], how: "finish", date: string
           }
           docCost += added;
         }
-        await postToErp(tx, { source, docTable: "prd_work", date: on, description: `${k.work_no} · Pengerjaan ${k.unit.unit_label}`, moves, costs: charges, actorId });
+        await postToErp(tx, { source, docTable: "prd_work", date: on, description: `${k.work_no} · Pengerjaan ${k.unit.unit_label}`, moves, costs: charges, scrap: share.scrap, actorId });
         cost += docCost;
         await audit(tx, k.id, "UPDATE", how === "finish" ? "finish" : "cancel_start", actorId);
       }

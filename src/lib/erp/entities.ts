@@ -1222,7 +1222,7 @@ export const ENTITIES: Entity[] = [
         key: "unit_steps",
         label: "Proses",
         icon: "tree",
-        desc: "Pekerjaan di unit ini, berurutan. Barang masuk ke proses pertama, pindah ke proses berikutnya tanpa Push, lalu ke QC Check (bila Unit ber-QC) atau Stand By. Biaya Unit dibebankan saat proses terakhir.",
+        desc: "Pekerjaan di unit ini, berurutan. Barang masuk ke proses pertama, pindah ke proses berikutnya tanpa Push, lalu ke QC Check (bila Unit ber-QC) atau Stand By. Biaya Unit dibebankan saat proses pertama diposting.",
         kind: "custom",
       },
     ],

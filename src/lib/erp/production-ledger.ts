@@ -22,8 +22,8 @@ import type { HandoverCost } from "./handover";
  *
  * - **Taking** q from a bucket releases round(V × q ÷ Q), or V whole when q
  *   empties it, so a bucket always ends at 0 / 0 (as P114's pools).
- * - **Starting** moves goods from Persiapan into the first process, their gram
- *   becoming the input gram the last process charges the Unit rate on (§2.3).
+ * - **Starting** moves goods from Persiapan into the first process, which
+ *   charges the Unit rate on the gram it takes in (P370).
  * - **Consuming** takes an execution's input out of its process, and **producing**
  *   places its result in the next process, QC Check or Stand By (W65).
  * - **Deciding** moves a whole QC Check row to Stand By, or back to Persiapan
@@ -128,10 +128,10 @@ export async function destinationAfter(tx: Tx, stepId: number): Promise<{ stage:
   return { stage: step.unit.has_qc ? "QcCheck" : "StandBy", stepId: null };
 }
 
-/** Whether a step is its Unit’s last: the one that charges the Unit rate (P281). */
-export async function isLastStep(db: Db, stepId: number): Promise<boolean> {
+/** Whether a step is its Unit’s first: the one that charges the Unit rate (P370). */
+export async function isFirstStep(db: Db, stepId: number): Promise<boolean> {
   const step = await db.connectRefUnitStep.findUniqueOrThrow({ where: { id: stepId }, select: { unit_id: true, seq: true } });
-  return !(await unitStepsOf(db, step.unit_id)).some((s) => s.seq > step.seq);
+  return !(await unitStepsOf(db, step.unit_id)).some((s) => s.seq < step.seq);
 }
 
 // ------------------------------------------------------------- locking
@@ -150,16 +150,14 @@ type Bucket = {
   itemId: number;
   qty: Dec;
   value: Dec;
-  /** Input gram carried to the Unit's last process (Workspace-Alur-Proses-Plan §2.3). */
-  entry: Dec;
 };
 type BucketKey = { lotId: number; unitId: number; stage: Stage; stepId?: number | null; partaiId: number | null; jobId: number | null; qcCheckId?: number | null; /** The document Dalam Perjalanan goods travel on. */ transit?: ProductionSource | null; auxiliary?: boolean; itemId: number; uomId: number };
 
 async function lockBucketById(tx: Tx, id: number): Promise<Bucket | null> {
   const [row] = await tx.$queryRaw<
-    { id: number; tracking_id: number; unit_id: number; stage: Stage; unit_step_id: number | null; partai_id: number | null; job_id: number | null; qc_check_id: number | null; auxiliary: boolean; item_id: number; qty_balance: Dec; value_balance: Dec; entry_grams_balance: Dec }[]
+    { id: number; tracking_id: number; unit_id: number; stage: Stage; unit_step_id: number | null; partai_id: number | null; job_id: number | null; qc_check_id: number | null; auxiliary: boolean; item_id: number; qty_balance: Dec; value_balance: Dec }[]
   >`
-    SELECT "id", "tracking_id", "unit_id", "stage"::text AS "stage", "unit_step_id", "partai_id", "job_id", "qc_check_id", "auxiliary", "item_id", "qty_balance", "value_balance", "entry_grams_balance"
+    SELECT "id", "tracking_id", "unit_id", "stage"::text AS "stage", "unit_step_id", "partai_id", "job_id", "qc_check_id", "auxiliary", "item_id", "qty_balance", "value_balance"
       FROM "prd_balance" WHERE "id" = ${id} FOR UPDATE`;
   return row
     ? {
@@ -175,7 +173,6 @@ async function lockBucketById(tx: Tx, id: number): Promise<Bucket | null> {
         itemId: row.item_id,
         qty: new D(row.qty_balance),
         value: new D(row.value_balance),
-        entry: new D(row.entry_grams_balance),
       }
     : null;
 }
@@ -270,20 +267,16 @@ function costedRefusal(tx: Tx, date: Date): Promise<string | null> {
 
 // -------------------------------------------------------------- writing
 
-async function write(tx: Tx, b: Bucket, m: { movement: Movement; qty: Dec; value: Dec; entry?: Dec; date: Date; source: ProductionSource; actorId: number }) {
+async function write(tx: Tx, b: Bucket, m: { movement: Movement; qty: Dec; value: Dec; date: Date; source: ProductionSource; actorId: number }) {
   const costed = await costedRefusal(tx, m.date);
   if (costed) throw new ProductionRefusal(costed);
   const qty = b.qty.add(m.qty);
   const value = b.value.add(m.value);
-  const entryChange = m.entry ?? new D(0);
-  const entry = b.entry.add(entryChange);
-  if (qty.lt(0) || value.lt(0) || entry.lt(0)) throw new ProductionRefusal("Saldo produksi tidak boleh negatif.");
+  if (qty.lt(0) || value.lt(0)) throw new ProductionRefusal("Saldo produksi tidak boleh negatif.");
   if (qty.isZero() && !value.isZero()) throw new ProductionRefusal("Saldo produksi yang kosong tidak boleh bernilai.");
-  // The input gram lives only while goods are in a process: the last one charges it (§2.3).
-  if (!entry.isZero() && (b.stage !== "Working" || qty.isZero())) throw new ProductionRefusal("Gram masuk hanya ada selama barang di Proses.");
   // A bucket rising from empty starts its *Sejak* again (W111).
   const entered = b.qty.isZero() && qty.gt(0) ? { entered_at: m.date } : {};
-  await tx.prdBalance.update({ where: { id: b.id }, data: { qty_balance: qty, value_balance: value, entry_grams_balance: entry, ...entered, updated_by: m.actorId } });
+  await tx.prdBalance.update({ where: { id: b.id }, data: { qty_balance: qty, value_balance: value, ...entered, updated_by: m.actorId } });
   await markUsed(tx, [{ table: "m_item", id: b.itemId }, { table: "ref_unit_step", id: b.stepId }, { table: "acc_fiscal_period", id: await periodIdOf(tx, m.date) }], m.date);
   await tx.prdLedger.create({
     data: {
@@ -305,13 +298,11 @@ async function write(tx: Tx, b: Bucket, m: { movement: Movement; qty: Dec; value
       qty_balance: qty,
       value_change: m.value,
       value_balance: value,
-      entry_grams_change: entryChange,
       created_by: m.actorId,
     },
   });
   b.qty = qty;
   b.value = value;
-  b.entry = entry;
 }
 
 /** round(V × q ÷ Q), or V whole when q empties the bucket. */
@@ -319,12 +310,7 @@ function release(b: Bucket, qty: Dec): Dec {
   return qty.eq(b.qty) ? b.value : b.value.mul(qty).div(b.qty).toDecimalPlaces(0, D.ROUND_HALF_UP);
 }
 
-/** The input gram that leaves with q: round₆(E × q ÷ Q), or E whole when q empties the bucket (§2.3). */
-function releaseEntry(b: Bucket, qty: Dec): Dec {
-  return qty.eq(b.qty) ? b.entry : b.entry.mul(qty).div(b.qty).toDecimalPlaces(6, D.ROUND_HALF_UP);
-}
-
-async function takeLocked(tx: Tx, b: Bucket, qty: Dec, movement: Movement, date: Date, source: ProductionSource, actorId: number): Promise<{ value: Dec; entry: Dec }> {
+async function takeLocked(tx: Tx, b: Bucket, qty: Dec, movement: Movement, date: Date, source: ProductionSource, actorId: number): Promise<{ value: Dec }> {
   if (!qty.gt(0)) throw new ProductionRefusal("Jumlah yang diambil harus lebih dari 0.");
   if (qty.decimalPlaces() > 6) throw new ProductionRefusal("Jumlah paling banyak 6 angka desimal.");
   if (b.qty.lt(qty)) {
@@ -335,9 +321,8 @@ async function takeLocked(tx: Tx, b: Bucket, qty: Dec, movement: Movement, date:
     );
   }
   const value = release(b, qty);
-  const entry = releaseEntry(b, qty);
-  await write(tx, b, { movement, qty: qty.neg(), value: value.neg(), entry: entry.neg(), date, source, actorId });
-  return { value, entry };
+  await write(tx, b, { movement, qty: qty.neg(), value: value.neg(), date, source, actorId });
+  return { value };
 }
 
 // --------------------------------------------------------------- entering
@@ -421,14 +406,14 @@ export async function takeFromBucket(tx: Tx, t: ProductionTake): Promise<TakenFr
 /**
  * Pengerjaan (T13, P282): moves a whole bucket inside its Unit, keeping No. Stok,
  * Partai and Job. Mulai: the Unit's Persiapan → Sedang Dikerjakan (Working of the
- * Pengerjaan process, always the Unit's first), carrying its gram as input gram.
- * Selesai: on to what follows the process, with `addValue` (the Unit cost, when it
- * is the last process) added. There is no way back but QC Balik (Workspace-Alur-Proses-Plan Q6).
+ * Pengerjaan process, always the Unit's first). Selesai: on to what follows the
+ * process at `value`, what the contribution rule gave it (P370); the value it
+ * carried when omitted. There is no way back but QC Balik (Workspace-Alur-Proses-Plan Q6).
  */
 export async function moveWork(
   tx: Tx,
-  m: { bucketId: number; move: "start" | "finish"; addValue?: number; date: Date; source: ProductionSource; actorId: number }
-): Promise<{ value: number; toBucketId: number; qty: number; entry: number }> {
+  m: { bucketId: number; move: "start" | "finish"; value?: number; date: Date; source: ProductionSource; actorId: number }
+): Promise<{ value: number; toBucketId: number; qty: number }> {
   const from = await lockBucketById(tx, m.bucketId);
   if (!from || !from.qty.gt(0)) throw new ProductionRefusal("Saldo produksi tidak ditemukan. Pilih ulang.");
   const first = await firstStep(tx, from.unitId);
@@ -445,16 +430,14 @@ export async function moveWork(
   );
   const qty = from.qty;
   const taken = await takeLocked(tx, from, qty, "Consumed", m.date, m.source, m.actorId);
-  const carried = taken.value.add(m.addValue ?? 0);
-  // Mulai sets the input gram; Selesai carries it on only into another process.
-  const entry = m.move === "start" ? await gramsOf(tx, { lotId: from.lotId, itemId: from.itemId, qty }) : dest.stage === "Working" ? taken.entry : new D(0);
-  await write(tx, to, { movement: "Produced", qty, value: carried, entry, date: m.date, source: m.source, actorId: m.actorId });
-  return { value: carried.toNumber(), toBucketId: to.id, qty: qty.toNumber(), entry: (m.move === "start" ? entry : taken.entry).toNumber() };
+  const carried = m.value == null ? taken.value : new D(m.value);
+  await write(tx, to, { movement: "Produced", qty, value: carried, date: m.date, source: m.source, actorId: m.actorId });
+  return { value: carried.toNumber(), toBucketId: to.id, qty: qty.toNumber() };
 }
 
 /**
  * Mulai Proses (Workspace-Alur-Proses-Plan §2.2): q of a Persiapan bucket into the
- * Unit's first process, its gram becoming the input gram the last process charges.
+ * Unit's first process, which charges the Unit rate on it when posted (P370).
  * `jobId` gives the pickup its new No. Job; a Unit that starts with Pengerjaan uses Mulai Kerja.
  */
 export async function startProcess(tx: Tx, t: ProductionTake & { jobId?: number | null }): Promise<{ value: number; toBucketId: number; lotId: number; itemId: number }> {
@@ -471,7 +454,7 @@ export async function startProcess(tx: Tx, t: ProductionTake & { jobId?: number 
     t.actorId
   );
   const { value } = await takeLocked(tx, from, qty, "Consumed", t.date, t.source, t.actorId);
-  await write(tx, to, { movement: "Produced", qty, value, entry: await gramsOf(tx, { lotId: from.lotId, itemId: from.itemId, qty }), date: t.date, source: t.source, actorId: t.actorId });
+  await write(tx, to, { movement: "Produced", qty, value, date: t.date, source: t.source, actorId: t.actorId });
   return { value: value.toNumber(), toBucketId: to.id, lotId: from.lotId, itemId: from.itemId };
 }
 
@@ -490,31 +473,29 @@ export async function advanceToStandBy(tx: Tx, t: ProductionTake): Promise<{ val
   return { value: value.toNumber(), toBucketId: to.id };
 }
 
-export type TakenInput = { value: number; /** Input gram carried with it (§2.3). */ entry: number; stepId: number | null; lotId: number; itemId: number; unitId: number; partaiId: number | null; jobId: number | null; qcCheckId: number | null; expiry: Date | null };
+export type TakenInput = { value: number; stepId: number | null; lotId: number; itemId: number; unitId: number; partaiId: number | null; jobId: number | null; qcCheckId: number | null; expiry: Date | null };
 
 /** Takes an execution's input out of its process (§2.1), or bahan penolong out of the Unit's Persiapan. */
 export async function consumeBucket(tx: Tx, t: ProductionTake): Promise<TakenInput> {
   const b = await lockBucketById(tx, t.bucketId);
   if (!b) throw new ProductionRefusal("Saldo produksi tidak ditemukan. Pilih ulang.");
   if (b.auxiliary ? b.stage !== "Preparation" : b.stage !== "Working") throw new ProductionRefusal("Hanya barang di Proses yang dapat dikerjakan.");
-  const { value, entry } = await takeLocked(tx, b, new D(t.baseQty), "Consumed", t.date, t.source, t.actorId);
+  const { value } = await takeLocked(tx, b, new D(t.baseQty), "Consumed", t.date, t.source, t.actorId);
   const lot = await tx.prdTracking.findUniqueOrThrow({ where: { id: b.lotId }, select: { expiry_date: true } });
-  return { value: value.toNumber(), entry: entry.toNumber(), stepId: b.stepId, lotId: b.lotId, itemId: b.itemId, unitId: b.unitId, partaiId: b.partaiId, jobId: b.jobId, qcCheckId: b.qcCheckId, expiry: lot.expiry_date };
+  return { value: value.toNumber(), stepId: b.stepId, lotId: b.lotId, itemId: b.itemId, unitId: b.unitId, partaiId: b.partaiId, jobId: b.jobId, qcCheckId: b.qcCheckId, expiry: lot.expiry_date };
 }
 
 /**
  * Places a process result at its Unit: straight into the next process, or QC Check / Stand By after the last (§2.1).
- * `entry`: the input gram it carries; kept only into another process, the last having charged it (§2.3).
  */
 export async function produceIntoBucket(
   tx: Tx,
-  p: { lotId: number; itemId: number; unitId: number; afterStepId: number; partaiId: number | null; jobId: number | null; baseQty: number | string | Dec; value: number; entry?: number | string | Dec; date: Date; source: ProductionSource; actorId: number }
+  p: { lotId: number; itemId: number; unitId: number; afterStepId: number; partaiId: number | null; jobId: number | null; baseQty: number | string | Dec; value: number; date: Date; source: ProductionSource; actorId: number }
 ): Promise<{ bucketId: number }> {
   const item = await productionItem(tx, p.itemId);
   const to = await destinationAfter(tx, p.afterStepId);
   const bucket = await openBucket(tx, { lotId: p.lotId, unitId: p.unitId, stage: to.stage, stepId: to.stepId, partaiId: p.partaiId, jobId: p.jobId, itemId: p.itemId, uomId: item.base_uom_id }, p.actorId);
-  const entry = to.stage === "Working" ? new D(p.entry ?? 0).toDecimalPlaces(6, D.ROUND_HALF_UP) : new D(0);
-  await write(tx, bucket, { movement: "Produced", qty: new D(p.baseQty), value: new D(p.value), entry, date: p.date, source: p.source, actorId: p.actorId });
+  await write(tx, bucket, { movement: "Produced", qty: new D(p.baseQty), value: new D(p.value), date: p.date, source: p.source, actorId: p.actorId });
   return { bucketId: bucket.id };
 }
 
@@ -835,9 +816,10 @@ export async function recordTrackingInfo(
 export type CostCharge = { unitId: number; rateVersionId: number; lotId: number; partaiId: number | null; grams: Dec; rate: Dec; amount: number; isRework: boolean };
 
 /**
- * What the Unit charges for this work (P281): round(gram × rate) at the Unit's
- * last step — a Unit left out of the version charges 0 — and nothing at an
- * earlier one. It records nothing: the document hands its charges to the ERP.
+ * What the Unit charges for this work (P370): round(gram taken × rate) at the
+ * Unit's first step, so every Unit multiplies its rate by the gram that entered
+ * it — a Unit left out of the version charges 0 — and nothing at a later one.
+ * It records nothing: the document hands its charges to the ERP.
  */
 export async function chargeUnit(
   tx: Tx,
@@ -847,8 +829,8 @@ export async function chargeUnit(
   if (costed) throw new ProductionRefusal(costed);
   const grams = new D(c.grams);
   if (grams.lt(0)) throw new ProductionRefusal("Gram tidak boleh negatif.");
-  // Charged once, at the last process, on the input gram (§2.3); BJL carries none.
-  if (grams.isZero() || !(await isLastStep(tx, c.stepId))) return { amount: 0, rate: 0, charge: null };
+  // Charged once, at the first process, on the gram it takes in (P370).
+  if (grams.isZero() || !(await isFirstStep(tx, c.stepId))) return { amount: 0, rate: 0, charge: null };
   const line = await tx.connectPrdRateVersionLine.findUnique({ where: { rate_version_id_unit_id: { rate_version_id: c.rateVersionId, unit_id: c.unitId } }, select: { rate: true } });
   const rate = line ? new D(line.rate) : new D(0);
   const amount = grams.mul(rate).toDecimalPlaces(0, D.ROUND_HALF_UP).toNumber();
@@ -919,8 +901,6 @@ export type BucketView = {
   expiry: string | null;
   qty: number;
   value: number;
-  /** Input gram carried to the Unit's last process; non-zero only while Working (§2.3). */
-  entryGrams: number;
   /** When it entered this stage: the Workspace's *Sejak* (W111). */
   since: string | null;
 };
@@ -972,7 +952,6 @@ const view = (b: BucketRow): BucketView => ({
   expiry: iso(b.tracking.expiry_date),
   qty: b.qty_balance.toNumber(),
   value: b.value_balance.toNumber(),
-  entryGrams: b.entry_grams_balance.toNumber(),
   since: iso(b.entered_at),
 });
 

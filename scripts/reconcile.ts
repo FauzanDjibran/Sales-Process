@@ -1213,12 +1213,6 @@ export const CHECKS: Check[] = [
   },
   {
     area: "production",
-    name: "a bucket's input gram equals its rows, is never below nothing, and is held only in a process (Workspace-Alur-Proses-Plan)",
-    sql: `SELECT b.id FROM prd_balance b LEFT JOIN (SELECT bucket_id, SUM(entry_grams_change) AS g FROM prd_ledger GROUP BY 1) l ON l.bucket_id = b.id
-          WHERE b.entry_grams_balance <> COALESCE(l.g, 0) OR b.entry_grams_balance < 0 OR (b.entry_grams_balance <> 0 AND (b.stage <> 'Working' OR b.qty_balance = 0))`,
-  },
-  {
-    area: "production",
     name: "each production ledger row names its bucket's identity: No. Stok, Unit, stage, Partai, Job (P227)",
     sql: `SELECT l.ledger_no, l.line_no FROM prd_ledger l JOIN prd_balance b ON b.id = l.bucket_id
           WHERE l.tracking_id <> b.tracking_id OR l.unit_id <> b.unit_id OR l.stage <> b.stage

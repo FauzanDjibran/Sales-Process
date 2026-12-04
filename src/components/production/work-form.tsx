@@ -128,7 +128,7 @@ export function WorkForm({ options, initialBucketIds }: { options: WorkOptions; 
           </span>
           <div className="ct">
             <h3>Job Dikerjakan</h3>
-            <p>Satu Job dikerjakan satu karyawan dan diambil utuh. Biaya Unit dibebankan saat Selesai bila Pengerjaan proses terakhir Unit ini.</p>
+            <p>Satu Job dikerjakan satu karyawan dan diambil utuh. Biaya Unit dibebankan saat Selesai, karena Pengerjaan selalu proses pertama Unit.</p>
           </div>
         </div>
         <InputBar

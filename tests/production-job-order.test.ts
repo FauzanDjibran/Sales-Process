@@ -58,7 +58,7 @@ after(async () => {
 });
 
 describe("Job Order", () => {
-  test("mixes No. Stok, in part, into one new No. Stok with its own No. Job; gram and value kept, no cost", async () => {
+  test("mixes No. Stok, in part, into one new No. Stok with its own No. Job; gram and value kept; as the Unit's first process it charges the Unit rate (P370)", async () => {
     const a = await lotAt(ids.m, 300, 3_000);
     const b = await lotAt(ids.m, 200, 4_000);
     const r = await post({ lines: [{ target_item_id: f.product, parts: [{ bucket_id: a.id, qty: 150 }, { bucket_id: b.id, qty: 200 }] }] });
@@ -77,7 +77,7 @@ describe("Job Order", () => {
     assert.equal(made.itemId, f.product);
     assert.ok(made.jobId);
     assert.equal((await prep(ids.m)).find((x) => x.id === a.id)?.qty, 150, "the rest of A stays");
-    assert.equal(await prisma.connectPrdPostingCost.count({ where: { prd_posting: { source_no: r.no } } }), 0, "no Unit rate at Job Order");
+    assert.equal(await prisma.connectPrdPostingCost.count({ where: { prd_posting: { source_no: r.no } } }), 2, "Job Order is the Unit's first process: each input is charged (no rate for this Unit, so Rp 0)");
     assert.equal(await prisma.prdTrackingLink.count({ where: { source_no: r.no } }), 2);
   });
 

@@ -395,7 +395,7 @@ function UnitStepDialog({
 /**
  * One row per active Unit in routing order, typed in place: the version is written
  * once, so the whole of it is on one screen. A Unit left empty has no row and costs 0;
- * the rate is charged once, at the Unit's last process (P281).
+ * the rate is charged once, at the Unit's first process (P370).
  */
 export function RateLinesTab({ editing, items, error, onChange, context }: CollectionTabProps<RateDraft>) {
   const units = context?.refs._steps ?? [];
@@ -415,7 +415,7 @@ export function RateLinesTab({ editing, items, error, onChange, context }: Colle
     <CollectionCard
       icon="calc"
       title="Rate per Unit"
-      desc="Rate biaya per gram per Unit, urut routing, dibebankan sekali saat proses terakhir Unit selesai. Yang kosong berarti rate 0. Versi tidak dapat diubah setelah disimpan."
+      desc="Rate biaya per gram per Unit, urut routing, dibebankan sekali saat proses pertama Unit diposting, atas gram yang masuk. Yang kosong berarti rate 0. Versi tidak dapat diubah setelah disimpan."
       editing={editing}
       error={error}
     >

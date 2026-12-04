@@ -105,7 +105,7 @@ describe("Pengerjaan: Mulai and Selesai", () => {
     assert.ok(!wrong.ok && /Persiapan/.test(wrong.errors["lines.0.bucket_id"]));
   });
 
-  test("Selesai at the last step charges grams × the Unit rate with its journal, then QC Check (P281)", async () => {
+  test("Selesai of the first process charges grams × the Unit rate with its journal, then QC Check (P370)", async () => {
     const working = (await at(ids.k, "Working")).find((x) => x.qty === 100)!;
     const r = await closeWork([working.id], "finish", today, f.actor);
     assert.ok(r.ok, JSON.stringify(r));
@@ -121,17 +121,17 @@ describe("Pengerjaan: Mulai and Selesai", () => {
     assert.equal(doc.status, "Finished");
   });
 
-  test("Selesai before the last step is a transformation: no cost, on into the next process", async () => {
+  test("Selesai charges the Unit rate even when another process follows, and goes on into it (P370)", async () => {
     const b = await job(ids.ka, 50);
     const r = await start({ unit_id: ids.ka, lines: [{ bucket_id: b.id, employee_id: ids.emp }] });
     assert.ok(r.ok, JSON.stringify(r));
     const working = (await at(ids.ka, "Working")).find((x) => x.lotId === b.lotId)!;
     const done = await closeWork([working.id], "finish", today, f.actor);
-    assert.ok(done.ok && done.cost === 0, JSON.stringify(done));
+    assert.ok(done.ok && done.cost === 350, JSON.stringify(done));
     const next = (await at(ids.ka, "Working")).find((x) => x.lotId === b.lotId && x.stepId !== working.stepId)!;
     const assign = (await prisma.refUnitStep.findFirstOrThrow({ where: { unit_id: ids.ka, process: "Assign" } })).id;
     assert.equal(next.stepId, assign);
-    assert.equal(next.value, 500);
+    assert.equal(next.value, 500 + 350, "its value plus the Unit cost");
   });
 
 });

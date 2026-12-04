@@ -1,7 +1,7 @@
 import test, { after, before, describe } from "node:test";
 import assert from "node:assert/strict";
 
-import { shareGrading, shareAssign } from "../src/lib/erp/production-execution";
+import { shareModal, shareAssign, sharePassThrough } from "../src/lib/erp/production-execution";
 import { availableBuckets, enterProduction, formPartai, issueJob, startProcess, transferBucket } from "../src/lib/erp/production-ledger";
 import { createGrading, getGrading, transitionGrading, updateGrading, type GradingInput, type GradingItemInput } from "../src/lib/erp/production-grading";
 import { createAssign, getAssign, resultNotesOfJobs, transitionAssign, type AssignInput } from "../src/lib/erp/production-assign";
@@ -140,23 +140,30 @@ after(async () => {
 
 describe("the sharing arithmetic (V2, V3, W32)", () => {
   test("a grading shares by gram over non-BJL, the remainder to the largest; BJL is 0 (A18)", () => {
-    const r = shareGrading(1000, [{ grams: 30, isBjl: false }, { grams: 30, isBjl: false }, { grams: 40, isBjl: false }, { grams: 50, isBjl: true }]);
+    const r = shareModal(1000, [{ grams: 30, isBjl: false }, { grams: 30, isBjl: false }, { grams: 40, isBjl: false }, { grams: 50, isBjl: true }]);
     assert.deepEqual(r, { values: [300, 300, 400, 0], scrap: 0 });
-    assert.equal(shareGrading(1001, [{ grams: 1, isBjl: false }, { grams: 2, isBjl: false }]).values.reduce((a, v) => a + v, 0), 1001);
+    assert.equal(shareModal(1001, [{ grams: 1, isBjl: false }, { grams: 2, isBjl: false }]).values.reduce((a, v) => a + v, 0), 1001);
   });
   test("only BJL outputs leave the whole value as scrap (A19)", () => {
-    assert.deepEqual(shareGrading(500, [{ grams: 10, isBjl: true }]), { values: [0], scrap: 500 });
+    assert.deepEqual(shareModal(500, [{ grams: 10, isBjl: true }]), { values: [0], scrap: 500 });
   });
-  test("assign keeps each line's own cost, moves BJL's cost over the others, and bahan penolong into its Job", () => {
+  test("assign keeps each line's own modal, moves a BJL line's modal to its Job, and bahan penolong into its Job (P370)", () => {
     const lines = [
       { key: "a", grams: 100, isBjl: false, input: 1000, cost: 200 },
       { key: "b", grams: 100, isBjl: false, input: 500, cost: 200 },
-      { key: "c", grams: 50, isBjl: true, input: 0, cost: 100 },
+      { key: "a", grams: 50, isBjl: true, input: 40, cost: 100 },
     ];
     const r = shareAssign(lines, [{ key: "b", value: 70 }]);
-    assert.deepEqual(r.values, [1250, 820, 0]);
+    assert.deepEqual(r.values, [1340, 770, 0]);
     assert.deepEqual(r.auxValues, [0, 70, 0]);
     assert.equal(r.scrap, 0);
+  });
+  test("a Job of BJL alone sends its modal to scrap, never to another Job (P370)", () => {
+    const r = sharePassThrough([
+      { key: "a", grams: 100, isBjl: false, modal: 1000 },
+      { key: "b", grams: 50, isBjl: true, modal: 300 },
+    ]);
+    assert.deepEqual(r, { values: [1000, 0], scrap: 300 });
   });
   test("assign on BJL alone has no receiver", () => {
     assert.equal(shareAssign([{ key: "a", grams: 10, isBjl: true, input: 0, cost: 30 }], [{ key: null, value: 5 }]).scrap, 35);
