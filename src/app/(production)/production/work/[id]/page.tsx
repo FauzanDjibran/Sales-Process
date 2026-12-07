@@ -161,7 +161,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
           },
         ]}
       />
-      <RecordHistoryCard entityKey="prd_work" rowId={doc.id} />
+      <RecordHistoryCard entityKey="prd_cleaning" rowId={doc.id} />
     </>
   );
 }

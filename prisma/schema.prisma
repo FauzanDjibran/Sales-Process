@@ -1131,7 +1131,7 @@ model PrdPartai {
   rate_version ConnectPrdRateVersion @relation(fields: [rate_version_id], references: [id])
   jobs         PrdJob[]
   transfers    PrdTransfer[]
-  works       PrdWork[]
+  cleanings       PrdCleaning[]
   job_orders   PrdJobOrder[]
   boxes        PrdBox[]
   balances     PrdBalance[]
@@ -1168,7 +1168,7 @@ model PrdJob {
   ledger          PrdLedger[]
   gradings        PrdGrading[]
   transfer_lines  PrdTransferLine[]
-  work_lines     PrdWorkLine[]
+  cleaning_lines     PrdCleaningLine[]
   job_order_lines PrdJobOrderLine[]
 
   @@index([tracking_id])
@@ -1282,8 +1282,8 @@ model MEmployee {
 
   assign_lines        PrdAssignLine[]
   grading_employees PrdGradingEmployee[]
-  work_lines       PrdWorkLine[]
-  work_teams       PrdWorkEmployee[]
+  cleaning_lines       PrdCleaningLine[]
+  cleaning_teams       PrdCleaningEmployee[]
 
   @@map("m_employee")
 }
@@ -4946,7 +4946,7 @@ model PrdJobOrderInput {
   @@map("prd_job_order_input")
 }
 
-enum PrdWorkStatus {
+enum PrdCleaningStatus {
   Running
   Finished
   Cancelled
@@ -4954,7 +4954,7 @@ enum PrdWorkStatus {
 
 /// Single: a karyawan per Job, each line finished on its own. Team: several karyawan on several
 /// Jobs, started and finished together (P371).
-enum PrdWorkType {
+enum PrdCleaningType {
   Single
   Team
 }
@@ -4963,15 +4963,15 @@ enum PrdWorkType {
 /// the Unit's Pengerjaan process by Mulai Proses; Selesai moves them on, charging the Unit rate
 /// (Pengerjaan is always the first process, P370). `CBT_<unit>_<ddmmyy>_<NNNNN>` (`PGJ_` before
 /// P371); one document, one partai (W76). Running until every line is finished.
-model PrdWork {
+model PrdCleaning {
   id           Int            @id @default(autoincrement())
-  work_no     String         @unique
-  work_date   DateTime       @db.Date
+  cleaning_no     String         @unique
+  cleaning_date   DateTime       @db.Date
   unit_id      Int
   unit_step_id Int
   partai_id    Int?
-  work_type    PrdWorkType   @default(Single)
-  status       PrdWorkStatus @default(Running)
+  cleaning_type    PrdCleaningType   @default(Single)
+  status       PrdCleaningStatus @default(Running)
   note         String?
 
   created_by Int
@@ -4982,25 +4982,25 @@ model PrdWork {
   unit      ConnectRefUnit     @relation(fields: [unit_id], references: [id])
   step      ConnectRefUnitStep @relation(fields: [unit_step_id], references: [id])
   partai    PrdPartai?         @relation(fields: [partai_id], references: [id])
-  lines     PrdWorkLine[]
-  employees PrdWorkEmployee[]
+  lines     PrdCleaningLine[]
+  employees PrdCleaningEmployee[]
 
   @@index([unit_id])
-  @@map("prd_work")
+  @@map("prd_cleaning")
 }
 
 /// One No. Stok taken whole into Pengerjaan. `value` is what it carried in; `cost_amount`
 /// what Selesai charged; `journal_id` the journal of that Selesai.
-model PrdWorkLine {
+model PrdCleaningLine {
   id                  Int       @id @default(autoincrement())
-  work_id            Int
+  cleaning_id            Int
   line_no             Int
   from_bucket_id      Int
-  work_bucket_id      Int?
+  cleaning_bucket_id      Int?
   to_bucket_id        Int?
   tracking_id         Int
   job_id              Int?
-  /// The karyawan of a Single line; empty on a Team, whose karyawan are `prd_work_employee`.
+  /// The karyawan of a Single line; empty on a Team, whose karyawan are `prd_cleaning_employee`.
   employee_id         Int?
   base_qty            Decimal   @db.Decimal(18, 6)
   grams               Decimal?  @db.Decimal(18, 6)
@@ -5012,26 +5012,26 @@ model PrdWorkLine {
   cancelled_at        DateTime? @db.Timestamptz(6)
   closed_by           Int?
 
-  work     PrdWork    @relation(fields: [work_id], references: [id], onDelete: Cascade)
+  work     PrdCleaning    @relation(fields: [cleaning_id], references: [id], onDelete: Cascade)
   job      PrdJob?    @relation(fields: [job_id], references: [id])
-  employee MEmployee? @relation(fields: [employee_id], references: [id])
+  employee MEmployee? @relation(fields: [employee_id], references: [id], onDelete: Restrict)
 
-  @@unique([work_id, line_no])
-  @@index([work_bucket_id])
-  @@map("prd_work_line")
+  @@unique([cleaning_id, line_no])
+  @@index([cleaning_bucket_id])
+  @@map("prd_cleaning_line")
 }
 
 /// The karyawan of a Team Cabut (P371): all of them work all its Jobs.
-model PrdWorkEmployee {
+model PrdCleaningEmployee {
   id          Int @id @default(autoincrement())
-  work_id     Int
+  cleaning_id     Int
   employee_id Int
 
-  work     PrdWork   @relation(fields: [work_id], references: [id], onDelete: Cascade)
+  work     PrdCleaning   @relation(fields: [cleaning_id], references: [id], onDelete: Cascade)
   employee MEmployee @relation(fields: [employee_id], references: [id])
 
-  @@unique([work_id, employee_id])
-  @@map("prd_work_employee")
+  @@unique([cleaning_id, employee_id])
+  @@map("prd_cleaning_employee")
 }
 
 /// Goods coming into production (P316): a copy of the sender's document, waiting
@@ -6269,7 +6269,7 @@ model ConnectRefUnit {
   transfers_out PrdTransfer[]               @relation("PrdTransferFrom")
   transfers_in  PrdTransfer[]               @relation("PrdTransferTo")
   jobs          PrdJob[]
-  works        PrdWork[]
+  cleanings        PrdCleaning[]
   job_orders    PrdJobOrder[]
   boxes         PrdBox[]
   steps         ConnectRefUnitStep[]        @relation("ConnectRefUnitStep_unit_id")
@@ -6290,7 +6290,7 @@ model ConnectRefUnitStep {
 
   unit       ConnectRefUnit @relation("ConnectRefUnitStep_unit_id", fields: [unit_id], references: [id], onDelete: Cascade)
   balances   PrdBalance[]   @relation("PrdBalanceStep")
-  works     PrdWork[]
+  cleanings     PrdCleaning[]
   job_orders PrdJobOrder[]
   boxes      PrdBox[]
 

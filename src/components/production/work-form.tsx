@@ -116,9 +116,9 @@ export function WorkForm({
     setBusy(true);
     const result = await startWorkAction({
       unit_id: unit!.id,
-      work_date: date,
+      cleaning_date: date,
       note,
-      work_type: type,
+      cleaning_type: type,
       employee_ids: single ? [] : team,
       lines: rows.flatMap((r) =>
         r.buckets.map((b) => ({
@@ -161,8 +161,8 @@ export function WorkForm({
         <FormBody>
           <FormSection title="Pengerjaan">
             <FormRow>
-              <Field label="Tanggal" span={3} required error={errors.work_date}>
-                <DateInput value={date} invalid={Boolean(errors.work_date)} onChange={setDate} />
+              <Field label="Tanggal" span={3} required error={errors.cleaning_date}>
+                <DateInput value={date} invalid={Boolean(errors.cleaning_date)} onChange={setDate} />
               </Field>
               <Field label="Unit" span={3} required locked={!fromMenu || rows.length > 0}>
                 {fromMenu && !rows.length ? (

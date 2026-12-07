@@ -38,7 +38,7 @@ async function job(unit: number, qty: number) {
 }
 
 async function start(over: Partial<WorkInput>) {
-  const r = await startWork({ unit_id: ids.k, work_date: today, note: "", lines: [], ...over }, f.actor);
+  const r = await startWork({ unit_id: ids.k, cleaning_date: today, note: "", lines: [], ...over }, f.actor);
   if (r.ok) works.push(r.id);
   return r;
 }
@@ -65,9 +65,9 @@ before(async () => {
 });
 
 after(async () => {
-  const journals = await journalsOfDocs("prd_work", works);
-  await prisma.auditLog.deleteMany({ where: { entity_key: "prd_work", row_id: { in: works } } });
-  await prisma.prdWork.deleteMany({ where: { id: { in: works } } });
+  const journals = await journalsOfDocs("prd_cleaning", works);
+  await prisma.auditLog.deleteMany({ where: { entity_key: "prd_cleaning", row_id: { in: works } } });
+  await prisma.prdCleaning.deleteMany({ where: { id: { in: works } } });
   await prisma.accJournalLine.deleteMany({ where: { journal_id: { in: journals } } });
   await prisma.accJournal.deleteMany({ where: { id: { in: journals } } });
   await cleanupProduction([f.material, f.product, f.byproduct]);
@@ -116,12 +116,12 @@ describe("Cabut: Mulai and Selesai", () => {
     assert.equal(r.cost, 2_000, "100 g × Rp 20");
     const qc = (await at(ids.k, "QcCheck")).find((x) => x.lotId === working.lotId)!;
     assert.equal(qc.value, 3_000, "carried Rp 1.000 plus the cost");
-    const line = await prisma.prdWorkLine.findFirstOrThrow({ where: { work_bucket_id: working.id } });
+    const line = await prisma.prdCleaningLine.findFirstOrThrow({ where: { cleaning_bucket_id: working.id } });
     assert.ok(line.finished_at);
-    const jl = await prisma.accJournalLine.findMany({ where: { journal_id: { in: await journalsOfDocs("prd_work", [line.work_id]) } } });
+    const jl = await prisma.accJournalLine.findMany({ where: { journal_id: { in: await journalsOfDocs("prd_cleaning", [line.cleaning_id]) } } });
     assert.equal(jl.find((l) => l.account_id === ids.absorbed)?.kredit_amount.toNumber(), 2_000);
     assert.equal(jl.find((l) => l.account_id === f.wipAcc)?.debit_amount.toNumber(), 2_000);
-    const doc = (await getWork(line.work_id))!;
+    const doc = (await getWork(line.cleaning_id))!;
     assert.equal(doc.status, "Finished");
   });
 
@@ -143,9 +143,9 @@ describe("Cabut: Mulai and Selesai", () => {
     const [a, b] = [await job(ids.k, 30), await job(ids.k, 40)];
     await startAll(ids.k, f.actor);
     const inProcess = (await at(ids.k, "Working")).filter((x) => x.lotId === a.lotId || x.lotId === b.lotId);
-    const noTeam = await start({ work_type: "Team", lines: inProcess.map((x) => ({ bucket_id: x.id, employee_id: null })) });
+    const noTeam = await start({ cleaning_type: "Team", lines: inProcess.map((x) => ({ bucket_id: x.id, employee_id: null })) });
     assert.ok(!noTeam.ok && noTeam.errors.employee_ids);
-    const r = await start({ work_type: "Team", employee_ids: [ids.emp, ids.emp2], lines: inProcess.map((x) => ({ bucket_id: x.id, employee_id: null })) });
+    const r = await start({ cleaning_type: "Team", employee_ids: [ids.emp, ids.emp2], lines: inProcess.map((x) => ({ bucket_id: x.id, employee_id: null })) });
     assert.ok(r.ok, JSON.stringify(r));
     const doc = (await getWork(r.id))!;
     assert.equal(doc.type, "Team");

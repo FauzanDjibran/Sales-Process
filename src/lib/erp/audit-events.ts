@@ -494,7 +494,7 @@ const BY_ENTITY: Record<string, Record<string, AuditEventLabel>> = {
   prd_assign: ASSIGN_EVENTS,
   prd_qc_check: QC_EVENTS,
   prd_transfer: TRANSFER_EVENTS,
-  prd_work: WORK_EVENTS,
+  prd_cleaning: WORK_EVENTS,
   prd_job_order: JOB_ORDER_EVENTS,
   prd_box: BOX_EVENTS,
   pur_request: PURCHASE_REQUEST_EVENTS,

@@ -25,7 +25,7 @@ export { WORK_STATUS_TEXT, type WorkStatus, type WorkType } from "./production-w
 
 /** `employee_id` per line on a Single; `employee_ids` on the header of a Team. */
 export type WorkLineInput = { bucket_id: number | null; employee_id: number | null };
-export type WorkInput = { unit_id: number | null; work_date: string; note: string; work_type?: WorkType; employee_ids?: number[]; lines: WorkLineInput[] };
+export type WorkInput = { unit_id: number | null; cleaning_date: string; note: string; cleaning_type?: WorkType; employee_ids?: number[]; lines: WorkLineInput[] };
 export type WorkResult = { ok: true; id: number; no: string } | { ok: false; errors: Record<string, string> };
 type CloseResult = { ok: true; lines: number; cost: number } | { ok: false; errors: Record<string, string> };
 
@@ -37,8 +37,8 @@ async function check(db: Db, input: WorkInput) {
   if (!unit) errors.unit_id = "Pilih Unit.";
   else if (!step) errors.unit_id = `${unit.unit_label} tidak punya proses Cabut.`;
   else if ((await unitStepsOf(db, unit.id))[0].id !== step.id) errors.unit_id = `${unit.unit_label}: Cabut harus proses pertama Unit.`;
-  if (!DAY.test(input.work_date)) errors.work_date = "Isi tanggal.";
-  const type: WorkType = input.work_type === "Team" ? "Team" : "Single";
+  if (!DAY.test(input.cleaning_date)) errors.cleaning_date = "Isi tanggal.";
+  const type: WorkType = input.cleaning_type === "Team" ? "Team" : "Single";
 
   const raw = Array.isArray(input.lines) ? input.lines : [];
   if (!raw.length) errors._lines = "Pilih Job yang dikerjakan.";
@@ -59,7 +59,7 @@ async function check(db: Db, input: WorkInput) {
   }
   // Goods already in an open Cabut are not started again.
   const taken = new Set(
-    (await db.prdWorkLine.findMany({ where: { work_bucket_id: { in: [...buckets.keys()] }, finished_at: null, cancelled_at: null }, select: { work_bucket_id: true } })).map((l) => l.work_bucket_id)
+    (await db.prdCleaningLine.findMany({ where: { cleaning_bucket_id: { in: [...buckets.keys()] }, finished_at: null, cancelled_at: null }, select: { cleaning_bucket_id: true } })).map((l) => l.cleaning_bucket_id)
   );
   const rows: { line_no: number; bucket: BucketView; employeeId: number | null }[] = [];
   const seen = new Set<number>();
@@ -101,17 +101,17 @@ async function check(db: Db, input: WorkInput) {
   }
   if (!errors._lines && new Set(rows.map((r) => r.bucket.partaiId)).size > 1) errors._lines = "Satu dokumen hanya untuk satu partai.";
   if (Object.keys(errors).length) return { ok: false as const, errors };
-  return { ok: true as const, unit, step, type, teamIds, rows, partaiId: rows[0].bucket.partaiId, date: asDate(input.work_date), note: text(input.note) };
+  return { ok: true as const, unit, step, type, teamIds, rows, partaiId: rows[0].bucket.partaiId, date: asDate(input.cleaning_date), note: text(input.note) };
 }
 
 async function nextNo(tx: Prisma.TransactionClient, series: string) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${series}))`;
-  const row = await tx.prdWork.findFirst({ where: { work_no: { startsWith: series } }, orderBy: { work_no: "desc" }, select: { work_no: true } });
-  return nextDailyNumber(series, row?.work_no ?? null);
+  const row = await tx.prdCleaning.findFirst({ where: { cleaning_no: { startsWith: series } }, orderBy: { cleaning_no: "desc" }, select: { cleaning_no: true } });
+  return nextDailyNumber(series, row?.cleaning_no ?? null);
 }
 
 async function audit(db: Db, id: number, action: "TAMBAH" | "UPDATE", event: string, by: number) {
-  await db.auditLog.create({ data: { entity_key: "prd_work", row_id: id, action, event, by } });
+  await db.auditLog.create({ data: { entity_key: "prd_cleaning", row_id: id, action, event, by } });
 }
 
 /** Mulai: the document is made and its Jobs, already in the process, become Sedang Dikerjakan. No goods move. */
@@ -120,32 +120,32 @@ export async function startWork(input: WorkInput, actorId: number): Promise<Work
   if (!first.ok) return first;
   return refusable(async () =>
     prisma.$transaction(async (tx) => {
-      await holdProductionPeriod(tx, input.work_date);
+      await holdProductionPeriod(tx, input.cleaning_date);
       // Two Mulai on the same goods: the second waits here, then finds them taken.
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`prd_work_start:${first.unit.id}`}))`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`prd_cleaning_start:${first.unit.id}`}))`;
       const c = await check(tx, input);
       if (!c.ok) throw new Refused(c.errors);
       const no = await nextNo(tx, unitSeries("CBT", c.unit.unit_label, c.date));
-      const header = await tx.prdWork.create({
+      const header = await tx.prdCleaning.create({
         data: {
-          work_no: no,
-          work_date: c.date,
+          cleaning_no: no,
+          cleaning_date: c.date,
           unit_id: c.unit.id,
           unit_step_id: c.step.id,
           partai_id: c.partaiId,
-          work_type: c.type,
+          cleaning_type: c.type,
           note: c.note,
           created_by: actorId,
           employees: c.type === "Team" ? { create: c.teamIds.map((employee_id) => ({ employee_id })) } : undefined,
         },
       });
       for (const r of c.rows) {
-        await tx.prdWorkLine.create({
+        await tx.prdCleaningLine.create({
           data: {
-            work_id: header.id,
+            cleaning_id: header.id,
             line_no: r.line_no,
             from_bucket_id: r.bucket.id,
-            work_bucket_id: r.bucket.id,
+            cleaning_bucket_id: r.bucket.id,
             tracking_id: r.bucket.lotId,
             job_id: r.bucket.jobId,
             employee_id: r.employeeId,
@@ -164,19 +164,19 @@ export async function startWork(input: WorkInput, actorId: number): Promise<Work
 
 /** The open lines on these Sedang Dikerjakan buckets, grouped by their document. */
 async function openLines(db: Db, bucketIds: number[]) {
-  return db.prdWorkLine.findMany({
-    where: { work_bucket_id: { in: bucketIds }, finished_at: null, cancelled_at: null },
-    orderBy: [{ work_id: "asc" }, { line_no: "asc" }],
+  return db.prdCleaningLine.findMany({
+    where: { cleaning_bucket_id: { in: bucketIds }, finished_at: null, cancelled_at: null },
+    orderBy: [{ cleaning_id: "asc" }, { line_no: "asc" }],
     include: { work: { include: { unit: true } } },
   });
 }
 
 async function settleStatus(tx: Prisma.TransactionClient, workIds: number[], actorId: number) {
   for (const id of workIds) {
-    const lines = await tx.prdWorkLine.findMany({ where: { work_id: id }, select: { finished_at: true, cancelled_at: true } });
+    const lines = await tx.prdCleaningLine.findMany({ where: { cleaning_id: id }, select: { finished_at: true, cancelled_at: true } });
     if (lines.some((l) => !l.finished_at && !l.cancelled_at)) continue;
     const status: WorkStatus = lines.some((l) => l.finished_at) ? "Finished" : "Cancelled";
-    await tx.prdWork.update({ where: { id }, data: { status, updated_by: actorId } });
+    await tx.prdCleaning.update({ where: { id }, data: { status, updated_by: actorId } });
   }
 }
 
@@ -191,39 +191,39 @@ export async function closeWork(bucketIds: number[], how: "finish", date: string
     prisma.$transaction(async (tx) => {
       await holdProductionPeriod(tx, date);
       const lines = await openLines(tx, bucketIds);
-      const found = new Set(lines.map((l) => l.work_bucket_id));
+      const found = new Set(lines.map((l) => l.cleaning_bucket_id));
       if (bucketIds.some((id) => !found.has(id))) throw new Refused({ _form: "Sebagian Job tidak lagi Sedang Dikerjakan. Muat ulang." });
       if (units && lines.some((l) => !units.includes(l.work.unit_id))) throw new Refused({ _form: "Unit ini bukan Unit Anda." });
       // A Team finishes together (P371): every open Job of it, or none.
-      const teams = [...new Set(lines.filter((l) => l.work.work_type === "Team").map((l) => l.work_id))];
+      const teams = [...new Set(lines.filter((l) => l.work.cleaning_type === "Team").map((l) => l.cleaning_id))];
       if (teams.length) {
-        const rest = await tx.prdWorkLine.findFirst({ where: { work_id: { in: teams }, finished_at: null, cancelled_at: null, work_bucket_id: { notIn: bucketIds } }, include: { work: true } });
-        if (rest) throw new Refused({ _form: `${rest.work.work_no} adalah Cabut Team: semua Job-nya selesai bersama. Pilih semuanya.` });
+        const rest = await tx.prdCleaningLine.findFirst({ where: { cleaning_id: { in: teams }, finished_at: null, cancelled_at: null, cleaning_bucket_id: { notIn: bucketIds } }, include: { work: true } });
+        if (rest) throw new Refused({ _form: `${rest.work.cleaning_no} adalah Cabut Team: semua Job-nya selesai bersama. Pilih semuanya.` });
       }
       const on = asDate(date);
       const now = new Date();
       let cost = 0;
-      for (const workId of [...new Set(lines.map((l) => l.work_id))]) {
-        const mine = lines.filter((l) => l.work_id === workId);
+      for (const workId of [...new Set(lines.map((l) => l.cleaning_id))]) {
+        const mine = lines.filter((l) => l.cleaning_id === workId);
         const k = mine[0].work;
-        if (date < isoDay(k.work_date)) throw new Refused({ _form: `Tanggal tidak boleh sebelum Mulai ${k.work_no}.` });
-        const source = { docTypeId: await docTypeId(tx, "prd_work"), docId: k.id, no: k.work_no };
+        if (date < isoDay(k.cleaning_date)) throw new Refused({ _form: `Tanggal tidak boleh sebelum Mulai ${k.cleaning_no}.` });
+        const source = { docTypeId: await docTypeId(tx, "prd_cleaning"), docId: k.id, no: k.cleaning_no };
         const moves: ValueMove[] = [];
         const charges: (CostCharge | null)[] = [];
         let docCost = 0;
-        const bucketIdsOfWork = [...new Set(mine.map((l) => l.work_bucket_id!))];
+        const bucketIdsOfWork = [...new Set(mine.map((l) => l.cleaning_bucket_id!))];
         const views = await bucketsByIds(bucketIdsOfWork, tx);
         // Selesai moves a bucket whole: goods added to it after Mulai are not this Cabut's.
         for (const id of bucketIdsOfWork) {
-          const held = mine.filter((l) => l.work_bucket_id === id).reduce((a, l) => a + l.base_qty.toNumber(), 0);
-          if (Math.abs((views.get(id)?.qty ?? 0) - held) > 1e-9) throw new Refused({ _form: `${views.get(id)?.lotNo ?? "Barang"} berubah sejak ${k.work_no} dimulai. Muat ulang.` });
+          const held = mine.filter((l) => l.cleaning_bucket_id === id).reduce((a, l) => a + l.base_qty.toNumber(), 0);
+          if (Math.abs((views.get(id)?.qty ?? 0) - held) > 1e-9) throw new Refused({ _form: `${views.get(id)?.lotNo ?? "Barang"} berubah sejak ${k.cleaning_no} dimulai. Muat ulang.` });
         }
         // Cabut is always its Unit's first process, so it charges the rate on the gram it took in (P370).
         const costsBy = new Map<number, number[]>();
         for (const bucketId of bucketIdsOfWork) {
           const bucket = views.get(bucketId)!;
           const costs: number[] = [];
-          for (const l of mine.filter((x) => x.work_bucket_id === bucketId)) {
+          for (const l of mine.filter((x) => x.cleaning_bucket_id === bucketId)) {
             const grams = await gramsOf(tx, { lotId: l.tracking_id, itemId: bucket.itemId, qty: l.base_qty });
             const locked = await lockRateVersion(tx, { lotId: l.tracking_id, partaiId: bucket.partaiId, actorId });
             const c = await chargeUnit(tx, { unitId: k.unit_id, stepId: k.unit_step_id, rateVersionId: locked.rateVersionId, lotId: l.tracking_id, partaiId: bucket.partaiId, grams, isRework: l.is_rework, date: on });
@@ -240,25 +240,25 @@ export async function closeWork(bucketIds: number[], how: "finish", date: string
           })
         );
         for (const [bi, bucketId] of bucketIdsOfWork.entries()) {
-          const group = mine.filter((l) => l.work_bucket_id === bucketId);
+          const group = mine.filter((l) => l.cleaning_bucket_id === bucketId);
           const costs = costsBy.get(bucketId)!;
           const added = costs.reduce((a, x) => a + x, 0);
           const before = views.get(bucketId)!;
           const moved = await moveWork(tx, { bucketId, move: how, value: share.values[bi], date: on, source, actorId });
           if (share.values[bi] !== before.value) moves.push({ itemId: before.itemId, amount: share.values[bi] - before.value });
           for (const [i, l] of group.entries()) {
-            await tx.prdWorkLine.update({
+            await tx.prdCleaningLine.update({
               where: { id: l.id },
               data: how === "finish" ? { finished_at: now, base_process_amount: costs[i] ?? 0, to_bucket_id: moved.toBucketId, closed_by: actorId } : { cancelled_at: now, to_bucket_id: moved.toBucketId, closed_by: actorId },
             });
           }
           docCost += added;
         }
-        await postToErp(tx, { source, docTable: "prd_work", date: on, description: `${k.work_no} · Cabut ${k.unit.unit_label}`, moves, costs: charges, scrap: share.scrap, actorId });
+        await postToErp(tx, { source, docTable: "prd_cleaning", date: on, description: `${k.cleaning_no} · Cabut ${k.unit.unit_label}`, moves, costs: charges, scrap: share.scrap, actorId });
         cost += docCost;
         await audit(tx, k.id, "UPDATE", how === "finish" ? "finish" : "cancel_start", actorId);
       }
-      await settleStatus(tx, [...new Set(lines.map((l) => l.work_id))], actorId);
+      await settleStatus(tx, [...new Set(lines.map((l) => l.cleaning_id))], actorId);
       return { ok: true as const, lines: lines.length, cost };
     })
   );
@@ -269,17 +269,17 @@ export async function closeWork(bucketIds: number[], how: "finish", date: string
 export type WorkRow = { id: number; no: string; date: string; status: WorkStatus; type: WorkType; unitId: number; unitLabel: string; unitName: string; partaiNo: string | null; lines: number; open: number; grams: number };
 
 export async function listWorks(units: number[] | null = null): Promise<WorkRow[]> {
-  const rows = await prisma.prdWork.findMany({
+  const rows = await prisma.prdCleaning.findMany({
     where: units ? { unit_id: { in: units } } : undefined,
-    orderBy: [{ work_date: "desc" }, { id: "desc" }],
+    orderBy: [{ cleaning_date: "desc" }, { id: "desc" }],
     include: { unit: true, partai: { select: { partai_no: true } }, lines: { select: { grams: true, finished_at: true, cancelled_at: true } } },
   });
   return rows.map((r) => ({
     id: r.id,
-    no: r.work_no,
-    date: isoDay(r.work_date),
+    no: r.cleaning_no,
+    date: isoDay(r.cleaning_date),
     status: r.status,
-    type: r.work_type,
+    type: r.cleaning_type,
     unitId: r.unit_id,
     unitLabel: r.unit.unit_label,
     unitName: r.unit.unit_name,
@@ -298,7 +298,7 @@ export type WorkView = WorkRow & {
 };
 
 export async function getWork(id: number): Promise<WorkView | null> {
-  const k = await prisma.prdWork.findUnique({
+  const k = await prisma.prdCleaning.findUnique({
     where: { id },
     include: {
       unit: true,
@@ -312,10 +312,10 @@ export async function getWork(id: number): Promise<WorkView | null> {
   const iso = (d: Date | null) => (d ? d.toISOString() : null);
   return {
     id: k.id,
-    no: k.work_no,
-    date: isoDay(k.work_date),
+    no: k.cleaning_no,
+    date: isoDay(k.cleaning_date),
     status: k.status,
-    type: k.work_type,
+    type: k.cleaning_type,
     unitId: k.unit_id,
     unitLabel: k.unit.unit_label,
     unitName: k.unit.unit_name,
@@ -347,26 +347,26 @@ export async function getWork(id: number): Promise<WorkView | null> {
 }
 
 export async function workNumbersByIds(ids: number[]): Promise<Map<number, string>> {
-  const rows = await prisma.prdWork.findMany({ where: { id: { in: ids } }, select: { id: true, work_no: true } });
-  return new Map(rows.map((r) => [r.id, r.work_no]));
+  const rows = await prisma.prdCleaning.findMany({ where: { id: { in: ids } }, select: { id: true, cleaning_no: true } });
+  return new Map(rows.map((r) => [r.id, r.cleaning_no]));
 }
 
 export async function workUnitId(id: number): Promise<number | null> {
-  return (await prisma.prdWork.findUnique({ where: { id }, select: { unit_id: true } }))?.unit_id ?? null;
+  return (await prisma.prdCleaning.findUnique({ where: { id }, select: { unit_id: true } }))?.unit_id ?? null;
 }
 
 /** Who works each Sedang Dikerjakan bucket and since when: the Workspace's Keterangan. A bucket missing here waits for its Cabut. */
 export async function runningByBuckets(bucketIds: number[]): Promise<Map<number, { workId: number; no: string; employee: string; since: string; team: boolean }>> {
   if (!bucketIds.length) return new Map();
-  const rows = await prisma.prdWorkLine.findMany({
-    where: { work_bucket_id: { in: bucketIds }, finished_at: null, cancelled_at: null },
-    include: { work: { select: { work_no: true, work_type: true, employees: { select: { employee: { select: { employee_name: true } } } } } }, employee: { select: { employee_name: true } } },
+  const rows = await prisma.prdCleaningLine.findMany({
+    where: { cleaning_bucket_id: { in: bucketIds }, finished_at: null, cancelled_at: null },
+    include: { work: { select: { cleaning_no: true, cleaning_type: true, employees: { select: { employee: { select: { employee_name: true } } } } } }, employee: { select: { employee_name: true } } },
   });
   return new Map(
     rows.map((r) => {
-      const team = r.work.work_type === "Team";
+      const team = r.work.cleaning_type === "Team";
       const employee = team ? `Team ${r.work.employees.map((e) => e.employee.employee_name).sort().join(", ")}` : (r.employee?.employee_name ?? "");
-      return [r.work_bucket_id!, { workId: r.work_id, no: r.work.work_no, employee, since: r.started_at.toISOString(), team }];
+      return [r.cleaning_bucket_id!, { workId: r.cleaning_id, no: r.work.cleaning_no, employee, since: r.started_at.toISOString(), team }];
     })
   );
 }

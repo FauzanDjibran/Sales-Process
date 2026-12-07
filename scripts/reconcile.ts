@@ -1198,8 +1198,8 @@ export const CHECKS: Check[] = [
   {
     area: "production",
     name: "an open Cabut line holds goods in its Unit's Cabut process, a bucket's whole quantity (P282, P371)",
-    sql: `SELECT k.work_bucket_id FROM (SELECT work_bucket_id, SUM(base_qty) AS qty FROM prd_work_line WHERE finished_at IS NULL AND cancelled_at IS NULL GROUP BY 1) k
-          JOIN prd_balance b ON b.id = k.work_bucket_id LEFT JOIN ref_unit_step s ON s.id = b.unit_step_id
+    sql: `SELECT k.cleaning_bucket_id FROM (SELECT cleaning_bucket_id, SUM(base_qty) AS qty FROM prd_cleaning_line WHERE finished_at IS NULL AND cancelled_at IS NULL GROUP BY 1) k
+          JOIN prd_balance b ON b.id = k.cleaning_bucket_id LEFT JOIN ref_unit_step s ON s.id = b.unit_step_id
           WHERE b.stage <> 'Working' OR s.process IS DISTINCT FROM 'Work' OR b.qty_balance <> k.qty`,
   },
   {

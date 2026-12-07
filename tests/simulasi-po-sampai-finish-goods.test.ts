@@ -94,7 +94,7 @@ async function workAt(label: string) {
       const p = await transitionAssign(r.id, "post", w.actor);
       assert.ok(p.ok, `${label} pengerjaan post: ${JSON.stringify(p)}`);
     } else if (step.process === "Work") {
-      const r = await startWork({ unit_id: u.id, work_date: today, note: "", lines: rows.map((b) => ({ bucket_id: b.id, employee_id: ids.employee })) }, w.actor);
+      const r = await startWork({ unit_id: u.id, cleaning_date: today, note: "", lines: rows.map((b) => ({ bucket_id: b.id, employee_id: ids.employee })) }, w.actor);
       assert.ok(r.ok, `${label} mulai cabut: ${JSON.stringify(r)}`);
       docs.work.push(r.id);
       const working = rows;
@@ -183,14 +183,14 @@ before(async () => {
 after(async () => {
   await prisma.prdBox.deleteMany({ where: { id: { in: docs.box } } });
   await prisma.prdJobOrder.deleteMany({ where: { id: { in: docs.jo } } });
-  await prisma.prdWork.deleteMany({ where: { id: { in: docs.work } } });
+  await prisma.prdCleaning.deleteMany({ where: { id: { in: docs.work } } });
   await prisma.prdAuxUse.deleteMany({ where: { OR: [{ grading_id: { in: docs.ng } }, { assign_id: { in: docs.asg } }] } });
   await prisma.prdTransfer.deleteMany({ where: { id: { in: docs.tr } } });
   await prisma.prdGrading.deleteMany({ where: { id: { in: docs.ng } } });
   await prisma.prdAssign.deleteMany({ where: { id: { in: docs.asg } } });
   await prisma.prdQcCheck.deleteMany({ where: { id: { in: docs.qc } } });
   await prisma.auditLog.deleteMany({
-    where: { entity_key: { in: ["prd_grading", "prd_assign", "prd_qc_check", "prd_transfer", "prd_work", "prd_job_order", "prd_box", "log_stock_issue", "log_receipt_note"] }, row_id: { in: [...docs.ng, ...docs.asg, ...docs.qc, ...docs.tr, ...docs.work, ...docs.jo, ...docs.box, ...docs.si, ...docs.rn] } },
+    where: { entity_key: { in: ["prd_grading", "prd_assign", "prd_qc_check", "prd_transfer", "prd_cleaning", "prd_job_order", "prd_box", "log_stock_issue", "log_receipt_note"] }, row_id: { in: [...docs.ng, ...docs.asg, ...docs.qc, ...docs.tr, ...docs.work, ...docs.jo, ...docs.box, ...docs.si, ...docs.rn] } },
   });
   await cleanupProduction(items);
   await prisma.prdPartai.deleteMany({ where: { id: { in: [...partais] } } });

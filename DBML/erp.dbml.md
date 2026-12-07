@@ -4500,17 +4500,17 @@ table prd_transfer_line {
 
 // Cabut (the Pengerjaan process, P282, P371): Mulai records who works goods Mulai Proses already moved into the
 // Unit's Pengerjaan process; Selesai moves them on and charges the Unit rate with a journal (first process, P370).
-// Single: a karyawan per Job, lines finished one by one; Team: karyawan in prd_work_employee, all its Jobs
+// Single: a karyawan per Job, lines finished one by one; Team: karyawan in prd_cleaning_employee, all its Jobs
 // finished together. CBT_<unit>_<ddmmyy>_<NNNNN> (PGJ_ before P371); one document, one partai.
-table prd_work {
+table prd_cleaning {
   id                          int [pk, increment, not null]
 
-  work_no                    varchar [not null, unique]
-  work_date                  date [not null]
+  cleaning_no                    varchar [not null, unique]
+  cleaning_date                  date [not null]
   unit_id                     int [not null, ref : > connect_ref_unit.id]
   unit_step_id                int [not null, ref : > connect_ref_unit_step.id] // its Pengerjaan step
   partai_id                   int [ref : > prd_partai.id]
-  work_type                   enum('Single', 'Team') [not null, default: 'Single']
+  cleaning_type                   enum('Single', 'Team') [not null, default: 'Single']
   status                      enum('Running', 'Finished', 'Cancelled') [not null, default: 'Running']
   note                        varchar
 
@@ -4525,28 +4525,28 @@ table prd_work {
 }
 
 // The karyawan of a Team Cabut (P371): all of them work all its Jobs.
-table prd_work_employee {
+table prd_cleaning_employee {
   id                          int [pk, increment, not null]
 
-  work_id                     int [not null, ref : > prd_work.id]
+  cleaning_id                     int [not null, ref : > prd_cleaning.id]
   employee_id                 int [not null, ref : > m_employee.id]
 
   indexes {
-    (work_id, employee_id) [unique]
+    (cleaning_id, employee_id) [unique]
   }
 }
 
-table prd_work_line {
+table prd_cleaning_line {
   id                          int [pk, increment, not null]
 
-  work_id                    int [not null, ref : > prd_work.id]
+  cleaning_id                    int [not null, ref : > prd_cleaning.id]
   line_no                     int [not null]
   from_bucket_id              int [not null] // the bucket taken whole (in the process since P371)
-  work_bucket_id              int // the Sedang Dikerjakan bucket (the same one since P371)
+  cleaning_bucket_id              int // the Sedang Dikerjakan bucket (the same one since P371)
   to_bucket_id                int // where Selesai put it
   tracking_id                 int [not null]
   job_id                      int [ref : > prd_job.id]
-  employee_id                 int [ref : > m_employee.id] // Single only; a Team names prd_work_employee
+  employee_id                 int [ref : > m_employee.id] // Single only; a Team names prd_cleaning_employee
   base_qty                    decimal(18,6) [not null] // CHECK > 0
   grams                       decimal(18,6)
   is_rework                   boolean [not null, default: false] // a Balik QC row worked again
@@ -4558,8 +4558,8 @@ table prd_work_line {
   closed_by                   int
 
   indexes {
-    (work_id, line_no) [unique]
-    work_bucket_id
+    (cleaning_id, line_no) [unique]
+    cleaning_bucket_id
   }
 }
 

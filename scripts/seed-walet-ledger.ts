@@ -463,7 +463,7 @@ function work(batch: string, d: number, through: boolean) {
     await start("UCL", batch);
     const rows = await at("UCL", "Working", batch);
     const budi = (await prisma.mEmployee.findFirstOrThrow({ where: { employee_label: "BUDI" } })).id;
-    ok(await startWork({ unit_id: (await unit("UCL")).id, work_date: day(), note: "", lines: rows.map((b) => ({ bucket_id: b.id, employee_id: budi })) }, actor), "Mulai Cabut");
+    ok(await startWork({ unit_id: (await unit("UCL")).id, cleaning_date: day(), note: "", lines: rows.map((b) => ({ bucket_id: b.id, employee_id: budi })) }, actor), "Mulai Cabut");
   });
   on(d + 1, `${batch} selesai cabut`, async () => {
     const rows = await at("UCL", "Working", batch);

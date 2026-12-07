@@ -175,7 +175,7 @@ async function main() {
   await send("UPW", "UCL");
   const ucl = await unit("UCL");
   const toWork = await persiapan(ucl.id, "Work");
-  ok(await startWork({ unit_id: ucl.id, work_date: today, note: "", lines: toWork.map((b) => ({ bucket_id: b.id, employee_id: budi.id })) }, actor), "Mulai Cabut");
+  ok(await startWork({ unit_id: ucl.id, cleaning_date: today, note: "", lines: toWork.map((b) => ({ bucket_id: b.id, employee_id: budi.id })) }, actor), "Mulai Cabut");
   const working = goods(await availableBuckets({ unitIds: [ucl.id], stage: "Working" }));
   ok(await closeWork(working.map((b) => b.id), "finish", today, actor), "Selesai Cabut");
   await qc("UCL");
