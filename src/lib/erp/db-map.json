@@ -290,6 +290,7 @@
   "prd_transfer": "production-dokumen-lantai-produksi",
   "prd_transfer_line": "production-dokumen-lantai-produksi",
   "prd_work": "production-dokumen-lantai-produksi",
+  "prd_work_employee": "production-dokumen-lantai-produksi",
   "prd_work_line": "production-dokumen-lantai-produksi",
   "prd_job_order": "production-dokumen-lantai-produksi",
   "prd_job_order_line": "production-dokumen-lantai-produksi",
@@ -633,6 +634,7 @@
     "prd_receipt",
     "prd_tracking",
     "prd_user_unit",
+    "prd_work_employee",
     "ref_currency",
     "ref_unit",
     "ref_warehouse",
@@ -775,6 +777,7 @@
     "connect_m_item",
     "connect_prd_line",
     "connect_prd_rate_version",
+    "connect_prd_rate_version_line",
     "connect_prd_routing",
     "connect_prd_routing_step",
     "connect_ref_unit",
@@ -848,12 +851,8 @@
    "main": "prd_work",
    "w": [
     "audit_log",
-    "connect_prd_usage",
-    "prd_balance",
-    "prd_ledger",
     "prd_work",
-    "prd_work_line",
-    "sys_number_counter"
+    "prd_work_line"
    ],
    "r": [
     "connect_acc_fiscal_period",
@@ -862,13 +861,13 @@
     "connect_ref_unit_step",
     "connect_ref_uom",
     "m_employee",
+    "prd_balance",
     "prd_job",
     "prd_partai",
     "prd_tracking",
-    "prd_tracking_info",
     "prd_user_unit",
-    "ref_unit",
-    "sys_doc_type"
+    "prd_work_employee",
+    "ref_unit"
    ]
   },
   "prd_qc_check": {
@@ -953,7 +952,6 @@
     "connect_ref_unit_step",
     "connect_ref_uom",
     "prd_tracking",
-    "prd_tracking_info",
     "prd_user_unit",
     "sys_doc_type"
    ]

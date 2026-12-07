@@ -404,28 +404,25 @@ export async function takeFromBucket(tx: Tx, t: ProductionTake): Promise<TakenFr
 }
 
 /**
- * Pengerjaan (T13, P282): moves a whole bucket inside its Unit, keeping No. Stok,
- * Partai and Job. Mulai: the Unit's Persiapan → Sedang Dikerjakan (Working of the
- * Pengerjaan process, always the Unit's first). Selesai: on to what follows the
- * process at `value`, what the contribution rule gave it (P370); the value it
- * carried when omitted. There is no way back but QC Balik (Workspace-Alur-Proses-Plan Q6).
+ * Selesai of a Cabut (T13, P282, P371): a whole bucket of the Pengerjaan process
+ * (always the Unit's first) on to what follows it, keeping No. Stok, Partai and Job,
+ * at `value`, what the contribution rule gave it (P370); the value it carried when
+ * omitted. Goods came into the process by Mulai Proses; there is no way back but QC Balik.
  */
 export async function moveWork(
   tx: Tx,
-  m: { bucketId: number; move: "start" | "finish"; value?: number; date: Date; source: ProductionSource; actorId: number }
+  m: { bucketId: number; move: "finish"; value?: number; date: Date; source: ProductionSource; actorId: number }
 ): Promise<{ value: number; toBucketId: number; qty: number }> {
   const from = await lockBucketById(tx, m.bucketId);
   if (!from || !from.qty.gt(0)) throw new ProductionRefusal("Saldo produksi tidak ditemukan. Pilih ulang.");
   const first = await firstStep(tx, from.unitId);
-  if (first.process !== "Work") throw new ProductionRefusal("Unit ini tidak memulai dengan proses Pengerjaan.");
-  if (m.move === "start" ? from.stage !== "Preparation" || from.auxiliary : from.stage !== "Working" || from.stepId !== first.id) {
-    throw new ProductionRefusal(m.move === "start" ? "Barang ini tidak lagi di Persiapan." : "Barang ini tidak lagi Sedang Dikerjakan.");
-  }
-  const dest = m.move === "start" ? { stage: "Working" as const, stepId: first.id } : await destinationAfter(tx, first.id);
+  if (first.process !== "Work") throw new ProductionRefusal("Unit ini tidak memulai dengan proses Cabut.");
+  if (from.stage !== "Working" || from.stepId !== first.id) throw new ProductionRefusal("Barang ini tidak lagi Sedang Dikerjakan.");
+  const dest = await destinationAfter(tx, first.id);
   const item = await productionItem(tx, from.itemId);
   const to = await openBucket(
     tx,
-    { lotId: from.lotId, unitId: from.unitId, stage: dest.stage, stepId: dest.stepId, partaiId: from.partaiId, jobId: from.jobId, qcCheckId: m.move === "start" ? from.qcCheckId : null, itemId: from.itemId, uomId: item.base_uom_id },
+    { lotId: from.lotId, unitId: from.unitId, stage: dest.stage, stepId: dest.stepId, partaiId: from.partaiId, jobId: from.jobId, qcCheckId: null, itemId: from.itemId, uomId: item.base_uom_id },
     m.actorId
   );
   const qty = from.qty;
@@ -438,14 +435,14 @@ export async function moveWork(
 /**
  * Mulai Proses (Workspace-Alur-Proses-Plan §2.2): q of a Persiapan bucket into the
  * Unit's first process, which charges the Unit rate on it when posted (P370).
- * `jobId` gives the pickup its new No. Job; a Unit that starts with Pengerjaan uses Mulai Kerja.
+ * `jobId` gives the pickup its new No. Job. A Unit that starts with Pengerjaan starts the same way;
+ * its Cabut document then records who works the goods (P371).
  */
 export async function startProcess(tx: Tx, t: ProductionTake & { jobId?: number | null }): Promise<{ value: number; toBucketId: number; lotId: number; itemId: number }> {
   const from = await lockBucketById(tx, t.bucketId);
   if (!from) throw new ProductionRefusal("Saldo produksi tidak ditemukan. Pilih ulang.");
   if (from.stage !== "Preparation" || from.auxiliary) throw new ProductionRefusal("Hanya barang di Persiapan yang dapat masuk proses.");
   const first = await firstStep(tx, from.unitId);
-  if (first.process === "Work") throw new ProductionRefusal("Unit ini memulai dengan Pengerjaan: pakai Mulai Kerja.");
   const item = await productionItem(tx, from.itemId);
   const qty = new D(t.baseQty);
   const to = await openBucket(

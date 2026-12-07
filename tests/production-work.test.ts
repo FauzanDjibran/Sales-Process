@@ -4,11 +4,11 @@ import assert from "node:assert/strict";
 import { availableBuckets, enterProduction, issueJob } from "../src/lib/erp/production-ledger";
 import { closeWork, getWork, startWork, type WorkInput } from "../src/lib/erp/production-work";
 import { cleanupFiscalYear, cleanupFixtures, disconnect, makeAccount, openFiscalYear, prisma } from "./helpers";
-import { cleanupProduction, journalsOfDocs, makeProductionFixture, sourceOf, type ProductionFixture } from "./production-helpers";
+import { cleanupProduction, journalsOfDocs, makeProductionFixture, sourceOf, startAll, type ProductionFixture } from "./production-helpers";
 
 /**
- * Pengerjaan (P282, T13). Unit K does Pengerjaan only, with QC: Selesai is its last step, so it
- * charges the Unit rate and goes to QC Check. Unit KA does Pengerjaan › Assign: Selesai is
+ * Cabut (P282, T13, P371). Unit K does Cabut only, with QC: Selesai is its last step, so it
+ * charges the Unit rate and goes to QC Check. Unit KA does Cabut › Assign: Selesai is
  * not the last step, so it charges nothing and goes on into the Assign process (P281). Once
  * started, goods return to Persiapan only through a QC Balik (Workspace-Alur-Proses-Plan).
  */
@@ -51,6 +51,7 @@ before(async () => {
   ids.k = (await prisma.refUnit.create({ data: { unit_code: `test.${f.key("K")}`, unit_label: f.key("K"), unit_name: "Pengerjaan", has_qc: true, created_by: a, steps: { create: [{ seq: 1, process: "Work" }] } } })).id;
   ids.ka = (await prisma.refUnit.create({ data: { unit_code: `test.${f.key("KA")}`, unit_label: f.key("KA"), unit_name: "Pengerjaan Assign", created_by: a, steps: { create: [{ seq: 1, process: "Work" }, { seq: 2, process: "Assign" }] } } })).id;
   ids.emp = (await prisma.mEmployee.create({ data: { employee_code: `test.${f.key("E")}`, employee_label: f.key("E"), employee_name: "Uji", created_by: a } })).id;
+  ids.emp2 = (await prisma.mEmployee.create({ data: { employee_code: `test.${f.key("E2")}`, employee_label: f.key("E2"), employee_name: "Uji Dua", created_by: a } })).id;
   ids.absorbed = await makeAccount({ subcategoryLabel: "5.1.1" });
   savedAbsorbed = (await prisma.sysSetting.findUnique({ where: { setting_key: ABSORBED } }))?.setting_value ?? undefined;
   await prisma.sysSetting.upsert({ where: { setting_key: ABSORBED }, update: { setting_value: String(ids.absorbed) }, create: { setting_key: ABSORBED, setting_value: String(ids.absorbed), updated_by: a } });
@@ -74,7 +75,7 @@ after(async () => {
   await prisma.prdRateVersion.updateMany({ where: { id: { in: activeBefore } }, data: { status: "Active" } });
   if (savedAbsorbed === undefined) await prisma.sysSetting.deleteMany({ where: { setting_key: ABSORBED } });
   else await prisma.sysSetting.update({ where: { setting_key: ABSORBED }, data: { setting_value: savedAbsorbed } });
-  await prisma.mEmployee.deleteMany({ where: { id: ids.emp } });
+  await prisma.mEmployee.deleteMany({ where: { id: { in: [ids.emp, ids.emp2] } } });
   await prisma.refUnit.deleteMany({ where: { id: { in: [ids.k, ids.ka] } } });
   await f.teardown();
   await cleanupFixtures();
@@ -82,27 +83,30 @@ after(async () => {
   await disconnect();
 });
 
-describe("Pengerjaan: Mulai and Selesai", () => {
-  test("Mulai moves a Job whole into Sedang Dikerjakan, with no cost and no journal", async () => {
+describe("Cabut: Mulai and Selesai", () => {
+  test("Mulai needs goods already moved in by Mulai Proses, and moves nothing itself (P371)", async () => {
     const b = await job(ids.k, 100);
-    const r = await start({ lines: [{ bucket_id: b.id, employee_id: ids.emp }] });
+    const early = await start({ lines: [{ bucket_id: b.id, employee_id: ids.emp }] });
+    assert.ok(!early.ok && /Mulai Proses/.test(early.errors["lines.0.bucket_id"]), JSON.stringify(early));
+    await startAll(ids.k, f.actor);
+    const inProcess = (await at(ids.k, "Working")).find((x) => x.lotId === b.lotId)!;
+    const r = await start({ lines: [{ bucket_id: inProcess.id, employee_id: ids.emp }] });
     assert.ok(r.ok, JSON.stringify(r));
-    assert.match(r.no, new RegExp(`^PGJ_${f.key("K")}_\\d{6}_00001$`));
-    const working = (await at(ids.k, "Working")).find((x) => x.lotId === b.lotId)!;
-    assert.equal(working.qty, 100);
-    assert.equal(working.value, 1_000, "value carried in, nothing added");
-    assert.equal(working.jobId, b.jobId);
-    assert.equal((await at(ids.k, "Preparation")).filter((x) => x.lotId === b.lotId).length, 0);
+    assert.match(r.no, new RegExp(`^CBT_${f.key("K")}_\\d{6}_00001$`));
+    const after = (await at(ids.k, "Working")).find((x) => x.lotId === b.lotId)!;
+    assert.equal(after.id, inProcess.id, "the same bucket, not moved");
+    assert.equal(after.value, 1_000, "value carried in, nothing added");
     assert.equal(await prisma.connectPrdPostingCost.count({ where: { prd_posting: { source_no: r.no } } }), 0);
+    const again = await start({ lines: [{ bucket_id: inProcess.id, employee_id: ids.emp }] });
+    assert.ok(!again.ok && /Sedang Dikerjakan/.test(again.errors["lines.0.bucket_id"]), "a Job in an open Cabut is not started twice");
   });
 
-  test("a line needs a karyawan, and goods only from the Persiapan", async () => {
+  test("a Single line needs a karyawan", async () => {
     const b = await job(ids.k, 10);
-    const none = await start({ lines: [{ bucket_id: b.id, employee_id: null }] });
+    await startAll(ids.k, f.actor);
+    const inProcess = (await at(ids.k, "Working")).find((x) => x.lotId === b.lotId)!;
+    const none = await start({ lines: [{ bucket_id: inProcess.id, employee_id: null }] });
     assert.ok(!none.ok && none.errors["lines.0.employee_id"]);
-    const working = (await at(ids.k, "Working"))[0];
-    const wrong = await start({ lines: [{ bucket_id: working.id, employee_id: ids.emp }] });
-    assert.ok(!wrong.ok && /Persiapan/.test(wrong.errors["lines.0.bucket_id"]));
   });
 
   test("Selesai of the first process charges grams × the Unit rate with its journal, then QC Check (P370)", async () => {
@@ -123,9 +127,10 @@ describe("Pengerjaan: Mulai and Selesai", () => {
 
   test("Selesai charges the Unit rate even when another process follows, and goes on into it (P370)", async () => {
     const b = await job(ids.ka, 50);
-    const r = await start({ unit_id: ids.ka, lines: [{ bucket_id: b.id, employee_id: ids.emp }] });
-    assert.ok(r.ok, JSON.stringify(r));
+    await startAll(ids.ka, f.actor);
     const working = (await at(ids.ka, "Working")).find((x) => x.lotId === b.lotId)!;
+    const r = await start({ unit_id: ids.ka, lines: [{ bucket_id: working.id, employee_id: ids.emp }] });
+    assert.ok(r.ok, JSON.stringify(r));
     const done = await closeWork([working.id], "finish", today, f.actor);
     assert.ok(done.ok && done.cost === 350, JSON.stringify(done));
     const next = (await at(ids.ka, "Working")).find((x) => x.lotId === b.lotId && x.stepId !== working.stepId)!;
@@ -134,4 +139,22 @@ describe("Pengerjaan: Mulai and Selesai", () => {
     assert.equal(next.value, 500 + 350, "its value plus the Unit cost");
   });
 
+  test("a Team works several Jobs with several karyawan and finishes them together (P371)", async () => {
+    const [a, b] = [await job(ids.k, 30), await job(ids.k, 40)];
+    await startAll(ids.k, f.actor);
+    const inProcess = (await at(ids.k, "Working")).filter((x) => x.lotId === a.lotId || x.lotId === b.lotId);
+    const noTeam = await start({ work_type: "Team", lines: inProcess.map((x) => ({ bucket_id: x.id, employee_id: null })) });
+    assert.ok(!noTeam.ok && noTeam.errors.employee_ids);
+    const r = await start({ work_type: "Team", employee_ids: [ids.emp, ids.emp2], lines: inProcess.map((x) => ({ bucket_id: x.id, employee_id: null })) });
+    assert.ok(r.ok, JSON.stringify(r));
+    const doc = (await getWork(r.id))!;
+    assert.equal(doc.type, "Team");
+    assert.equal(doc.team.length, 2);
+    assert.ok(doc.items.every((l) => l.employee === null));
+    const one = await closeWork([inProcess[0].id], "finish", today, f.actor);
+    assert.ok(!one.ok && /selesai bersama/.test(one.errors._form), "one Job of a Team does not finish alone");
+    const both = await closeWork(inProcess.map((x) => x.id), "finish", today, f.actor);
+    assert.ok(both.ok && both.cost === 1_400, JSON.stringify(both));
+    assert.equal((await getWork(r.id))!.status, "Finished");
+  });
 });

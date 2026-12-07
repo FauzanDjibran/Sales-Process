@@ -7,7 +7,7 @@ import { assertUnit, unitIdsOf } from "@/lib/erp/production-access";
 import { closeWork, startWork, type WorkInput, type WorkResult } from "@/lib/erp/production-work";
 
 /**
- * Mulai and Selesai of Pengerjaan (P282). The permission and the Unit
+ * Mulai and Selesai of Cabut (P282, P371). The permission and the Unit
  * are checked here; every rule is in the module, where the tests reach it.
  */
 

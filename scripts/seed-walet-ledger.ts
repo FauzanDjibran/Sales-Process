@@ -459,15 +459,16 @@ function walkFrom(batch: string, start: number, from: string, route: string[]) {
 /** Cleaning: the batch is taken by Budi; all of it finished and passed, or one Job of it only, left for QC. */
 function work(batch: string, d: number, through: boolean) {
   on(d, `${batch} UPW → UCL`, async () => take(await send("UPW", "UCL", batch)));
-  on(d, `${batch} mulai pengerjaan`, async () => {
-    const rows = await at("UCL", "Preparation", batch);
+  on(d, `${batch} mulai cabut`, async () => {
+    await start("UCL", batch);
+    const rows = await at("UCL", "Working", batch);
     const budi = (await prisma.mEmployee.findFirstOrThrow({ where: { employee_label: "BUDI" } })).id;
-    ok(await startWork({ unit_id: (await unit("UCL")).id, work_date: day(), note: "", lines: rows.map((b) => ({ bucket_id: b.id, employee_id: budi })) }, actor), "Mulai Pengerjaan");
+    ok(await startWork({ unit_id: (await unit("UCL")).id, work_date: day(), note: "", lines: rows.map((b) => ({ bucket_id: b.id, employee_id: budi })) }, actor), "Mulai Cabut");
   });
-  on(d + 1, `${batch} selesai pengerjaan`, async () => {
+  on(d + 1, `${batch} selesai cabut`, async () => {
     const rows = await at("UCL", "Working", batch);
     const done = through ? rows : rows.filter((b) => b.jobId === rows[0].jobId);
-    ok(await closeWork(done.map((b) => b.id), "finish", day(), actor), "Selesai Pengerjaan");
+    ok(await closeWork(done.map((b) => b.id), "finish", day(), actor), "Selesai Cabut");
     if (through) await qc("UCL", batch);
   });
 }

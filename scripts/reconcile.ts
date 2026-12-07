@@ -1197,13 +1197,10 @@ export const CHECKS: Check[] = [
   },
   {
     area: "production",
-    name: "every bucket in a Pengerjaan process is held by open Pengerjaan lines of exactly its quantity (P282)",
-    sql: `SELECT b.id FROM prd_balance b JOIN ref_unit_step s ON s.id = b.unit_step_id AND s.process = 'Work'
-          LEFT JOIN (SELECT work_bucket_id, SUM(base_qty) AS qty FROM prd_work_line WHERE finished_at IS NULL AND cancelled_at IS NULL GROUP BY 1) k ON k.work_bucket_id = b.id
-          WHERE b.stage = 'Working' AND b.qty_balance <> COALESCE(k.qty, 0)
-          UNION ALL
-          SELECT l.work_bucket_id FROM prd_work_line l JOIN prd_balance b ON b.id = l.work_bucket_id
-          WHERE l.finished_at IS NULL AND l.cancelled_at IS NULL AND b.stage <> 'Working'`,
+    name: "an open Cabut line holds goods in its Unit's Cabut process, a bucket's whole quantity (P282, P371)",
+    sql: `SELECT k.work_bucket_id FROM (SELECT work_bucket_id, SUM(base_qty) AS qty FROM prd_work_line WHERE finished_at IS NULL AND cancelled_at IS NULL GROUP BY 1) k
+          JOIN prd_balance b ON b.id = k.work_bucket_id LEFT JOIN ref_unit_step s ON s.id = b.unit_step_id
+          WHERE b.stage <> 'Working' OR s.process IS DISTINCT FROM 'Work' OR b.qty_balance <> k.qty`,
   },
   {
     area: "production",

@@ -273,7 +273,7 @@ const JOB_ORDER_EVENTS: Record<string, AuditEventLabel> = {
 
 const WORK_EVENTS: Record<string, AuditEventLabel> = {
   ...COMMON,
-  start: { label: "Pengerjaan dimulai — Job Sedang Dikerjakan", icon: "clock", tone: "neutral" },
+  start: { label: "Cabut dimulai — Job Sedang Dikerjakan", icon: "clock", tone: "neutral" },
   finish: { label: "Job selesai dikerjakan", icon: "check", tone: "neutral" },
   cancel_start: { label: "Mulai dibatalkan — Job kembali ke Persiapan", icon: "block", tone: "neutral" },
 };

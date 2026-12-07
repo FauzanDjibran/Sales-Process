@@ -1283,6 +1283,7 @@ model MEmployee {
   assign_lines        PrdAssignLine[]
   grading_employees PrdGradingEmployee[]
   work_lines       PrdWorkLine[]
+  work_teams       PrdWorkEmployee[]
 
   @@map("m_employee")
 }
@@ -4951,11 +4952,17 @@ enum PrdWorkStatus {
   Cancelled
 }
 
-/// Pengerjaan (P282, T13): Mulai moves Jobs at a Unit's Pengerjaan step into Sedang Dikerjakan with
-/// one worker each; Selesai per line moves them on, charging the Unit rate when Pengerjaan is
-/// the last step (P281) with its own journal; Batal Mulai returns them at no cost.
-/// `KJ_<unit>_<ddmmyy>_<NNNNN>`; one document, one partai (W76). Running until every
-/// line is finished or cancelled.
+/// Single: a karyawan per Job, each line finished on its own. Team: several karyawan on several
+/// Jobs, started and finished together (P371).
+enum PrdWorkType {
+  Single
+  Team
+}
+
+/// Cabut (the Pengerjaan process, P282, P371): Mulai records who works goods already moved into
+/// the Unit's Pengerjaan process by Mulai Proses; Selesai moves them on, charging the Unit rate
+/// (Pengerjaan is always the first process, P370). `CBT_<unit>_<ddmmyy>_<NNNNN>` (`PGJ_` before
+/// P371); one document, one partai (W76). Running until every line is finished.
 model PrdWork {
   id           Int            @id @default(autoincrement())
   work_no     String         @unique
@@ -4963,6 +4970,7 @@ model PrdWork {
   unit_id      Int
   unit_step_id Int
   partai_id    Int?
+  work_type    PrdWorkType   @default(Single)
   status       PrdWorkStatus @default(Running)
   note         String?
 
@@ -4971,10 +4979,11 @@ model PrdWork {
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  unit   ConnectRefUnit     @relation(fields: [unit_id], references: [id])
-  step   ConnectRefUnitStep @relation(fields: [unit_step_id], references: [id])
-  partai PrdPartai?         @relation(fields: [partai_id], references: [id])
-  lines  PrdWorkLine[]
+  unit      ConnectRefUnit     @relation(fields: [unit_id], references: [id])
+  step      ConnectRefUnitStep @relation(fields: [unit_step_id], references: [id])
+  partai    PrdPartai?         @relation(fields: [partai_id], references: [id])
+  lines     PrdWorkLine[]
+  employees PrdWorkEmployee[]
 
   @@index([unit_id])
   @@map("prd_work")
@@ -4991,7 +5000,8 @@ model PrdWorkLine {
   to_bucket_id        Int?
   tracking_id         Int
   job_id              Int?
-  employee_id         Int
+  /// The karyawan of a Single line; empty on a Team, whose karyawan are `prd_work_employee`.
+  employee_id         Int?
   base_qty            Decimal   @db.Decimal(18, 6)
   grams               Decimal?  @db.Decimal(18, 6)
   is_rework           Boolean   @default(false)
@@ -5002,13 +5012,26 @@ model PrdWorkLine {
   cancelled_at        DateTime? @db.Timestamptz(6)
   closed_by           Int?
 
-  work     PrdWork  @relation(fields: [work_id], references: [id], onDelete: Cascade)
-  job      PrdJob?   @relation(fields: [job_id], references: [id])
-  employee MEmployee @relation(fields: [employee_id], references: [id])
+  work     PrdWork    @relation(fields: [work_id], references: [id], onDelete: Cascade)
+  job      PrdJob?    @relation(fields: [job_id], references: [id])
+  employee MEmployee? @relation(fields: [employee_id], references: [id])
 
   @@unique([work_id, line_no])
   @@index([work_bucket_id])
   @@map("prd_work_line")
+}
+
+/// The karyawan of a Team Cabut (P371): all of them work all its Jobs.
+model PrdWorkEmployee {
+  id          Int @id @default(autoincrement())
+  work_id     Int
+  employee_id Int
+
+  work     PrdWork   @relation(fields: [work_id], references: [id], onDelete: Cascade)
+  employee MEmployee @relation(fields: [employee_id], references: [id])
+
+  @@unique([work_id, employee_id])
+  @@map("prd_work_employee")
 }
 
 /// Goods coming into production (P316): a copy of the sender's document, waiting

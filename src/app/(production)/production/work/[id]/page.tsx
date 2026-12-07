@@ -7,14 +7,14 @@ import { idc, qtyText, ro } from "@/components/production/execution-text";
 import { requirePermission } from "@/lib/erp/auth";
 import { unitIdsOf } from "@/lib/erp/production-access";
 import { getWork } from "@/lib/erp/production-work";
-import { WORK_BADGE, WORK_STATUS_TEXT } from "@/lib/erp/production-work-shape";
+import { WORK_BADGE, WORK_STATUS_TEXT, WORK_TYPE_TEXT } from "@/lib/erp/production-work-shape";
 import { formatDate } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
 const clock = (iso: string) => `${formatDate(iso.slice(0, 10))} ${iso.slice(11, 16)}`;
 
-/** A Pengerjaan and the state of each of its lines. Selesai is on the Workspace (P282); a line cancelled before Batal Mulai was removed still reads so. */
+/** A Cabut and the state of each of its lines (P282, P371). Selesai is on the Workspace; a line cancelled before Batal Mulai was removed still reads so. */
 export default async function Page({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const actor = await requirePermission("PRODUCTION_WORK_VIEW", "/production/work");
@@ -28,7 +28,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
         <div className="crumb">
           <span>Dokumen</span>
           <span>/</span>
-          <Link href="/production/work">Pengerjaan</Link>
+          <Link href="/production/work">Cabut</Link>
           <span>/</span>
           <span className="cur">{doc.no}</span>
         </div>
@@ -51,15 +51,17 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
         <FormBody>
           <FormSection>
             <FormRow>
-              <Field label="Unit" span={4}>
+              <Field label="Unit" span={3}>
                 {ro(
                   <>
                     <span className="lab">{doc.unitLabel}</span> {doc.unitName}
                   </>
                 )}
               </Field>
-              <Field label="Tanggal Mulai" span={4}>{ro(formatDate(doc.date))}</Field>
-              <Field label="Partai" span={4}>{doc.partaiNo ? ro(<span className="mono">{doc.partaiNo}</span>) : <div className="ro nil">sebelum partai</div>}</Field>
+              <Field label="Tanggal Mulai" span={3}>{ro(formatDate(doc.date))}</Field>
+              <Field label="Partai" span={3}>{doc.partaiNo ? ro(<span className="mono">{doc.partaiNo}</span>) : <div className="ro nil">sebelum partai</div>}</Field>
+              <Field label="Tipe" span={3}>{ro(WORK_TYPE_TEXT[doc.type])}</Field>
+              {doc.type === "Team" && <Field label="Karyawan Tim" span={12}>{ro(doc.team.join(", "))}</Field>}
               <Field label="Catatan" span={12}>{doc.note ? <div className="ro multi">{doc.note}</div> : <div className="ro multi nil">tidak diisi</div>}</Field>
             </FormRow>
           </FormSection>
@@ -85,7 +87,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
                 <th style={{ width: 190 }}>No. Job</th>
                 <th>No. Stok</th>
                 <th className="num" style={{ width: 100 }}>Gram</th>
-                <th style={{ width: 170 }}>Karyawan</th>
+                {doc.type === "Single" && <th style={{ width: 170 }}>Karyawan</th>}
                 <th style={{ width: 130 }}>Mulai</th>
                 <th style={{ width: 150 }}>Status</th>
               </tr>
@@ -100,7 +102,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
                     {l.rework && <span className="bdg t-bad">Balik QC</span>}
                   </td>
                   <td className="num">{l.grams != null ? qtyText(l.grams) : <span className="dash">—</span>}</td>
-                  <td>{l.employee}</td>
+                  {doc.type === "Single" && <td>{l.employee}</td>}
                   <td>{clock(l.startedAt)}</td>
                   <td>
                     {l.finishedAt ? (

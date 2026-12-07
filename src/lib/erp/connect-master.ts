@@ -10,7 +10,7 @@ import { formatQty, formatRate } from "@/lib/format";
  */
 export type ConnectPart = { id: number; label: string; name: string };
 
-const PROCESS_TEXT: Record<string, string> = { Grading: "Grading", JobOrder: "Job Order", Assign: "Assign", Work: "Pengerjaan", Assembly: "Assembly" };
+const PROCESS_TEXT: Record<string, string> = { Grading: "Grading", JobOrder: "Job Order", Assign: "Assign", Work: "Cabut", Assembly: "Assembly" };
 
 export async function connectParts(key: string, id: number): Promise<ConnectPart[] | null> {
   switch (key) {

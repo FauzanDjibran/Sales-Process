@@ -17,7 +17,7 @@ export const STEP_PROCESS_LABEL: Record<string, string> = {
   Grading: "Grading",
   JobOrder: "Job Order",
   Assign: "Assign",
-  Work: "Pengerjaan",
+  Work: "Cabut",
   Assembly: "Assembly",
 };
 
@@ -37,8 +37,8 @@ export function unitStepRuleErrors(steps: Pick<UnitStepDraft, "process">[]): str
   if (list.some((p) => !p)) return ["Pilih proses untuk tiap langkah."];
   if (new Set(list).size !== list.length) out.push("Satu proses hanya boleh sekali per Unit. Butuh urutan lain? Buat Unit lain.");
   if (list.includes("Assembly") && list.length > 1) out.push("Assembly berdiri sendiri, tanpa proses lain.");
-  // Persiapan → Pengerjaan is Mulai Kerja itself, so Pengerjaan starts the Unit (Workspace-Alur-Proses-Plan §2.2).
-  if (list.includes("Work") && list[0] !== "Work") out.push("Pengerjaan harus menjadi proses pertama Unit.");
+  // Cabut charges the Unit rate at Selesai because it is the first process (P370, P371).
+  if (list.includes("Work") && list[0] !== "Work") out.push("Cabut harus menjadi proses pertama Unit.");
   return out;
 }
 

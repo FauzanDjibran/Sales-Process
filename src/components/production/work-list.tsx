@@ -6,11 +6,11 @@ import { useRouter } from "next/navigation";
 import { Icon } from "@/components/icon";
 import { Pager, usePaging } from "@/components/ui/pager";
 import { SearchField } from "@/components/ui/search-field";
-import { WORK_BADGE, WORK_STATUS_TEXT, type WorkStatus } from "@/lib/erp/production-work-shape";
+import { WORK_BADGE, WORK_STATUS_TEXT, WORK_TYPE_TEXT, type WorkStatus } from "@/lib/erp/production-work-shape";
 import type { WorkRow } from "@/lib/erp/production-work";
 import { formatDate, formatQty } from "@/lib/format";
 
-/** The register of Pengerjaan: status tabs with their counts, newest first. No prices (P275). */
+/** The register of Cabut (P371): status tabs with their counts, newest first. No prices (P275). */
 const TABS: [WorkStatus | "", string][] = [
   ["Running", WORK_STATUS_TEXT.Running],
   ["Finished", WORK_STATUS_TEXT.Finished],
@@ -32,17 +32,17 @@ export function WorkList({ rows: all }: { rows: WorkRow[] }) {
         <div className="crumb">
           <span>Dokumen</span>
           <span>/</span>
-          <span className="cur">Pengerjaan</span>
+          <span className="cur">Cabut</span>
         </div>
         <div className="ph-row">
           <h1>
             <span className="ph-ico">
               <Icon name="clock" size={16} />
             </span>
-            Pengerjaan
+            Cabut
           </h1>
         </div>
-        <p className="ph-sub">Dokumen dibuat dari Workspace Unit: Mulai di Persiapan Pengerjaan, Selesai di Sedang Dikerjakan.</p>
+        <p className="ph-sub">Dokumen dibuat dari Workspace Unit: Mulai Cabut di proses Cabut, Single atau Team, lalu Selesaikan.</p>
       </div>
       <div className="card">
         <div className="qtabs" role="tablist">
@@ -63,12 +63,13 @@ export function WorkList({ rows: all }: { rows: WorkRow[] }) {
         {rows.length ? (
           <>
             <div className="tw">
-              <table className="grid" style={{ minWidth: 820 }}>
+              <table className="grid" style={{ minWidth: 900 }}>
                 <thead>
                   <tr>
                     <th style={{ width: 250 }}>Nomor</th>
                     <th style={{ width: 120 }}>Status</th>
                     <th style={{ width: 100 }}>Tanggal</th>
+                    <th style={{ width: 80 }}>Tipe</th>
                     <th style={{ width: 160 }}>Unit</th>
                     <th>Partai</th>
                     <th className="num" style={{ width: 110 }}>Berjalan</th>
@@ -87,6 +88,7 @@ export function WorkList({ rows: all }: { rows: WorkRow[] }) {
                         <span className={`bdg ${WORK_BADGE[r.status]}`}>{WORK_STATUS_TEXT[r.status]}</span>
                       </td>
                       <td>{formatDate(r.date)}</td>
+                      <td>{WORK_TYPE_TEXT[r.type]}</td>
                       <td>
                         <span className="lab">{r.unitLabel}</span> {r.unitName}
                       </td>
@@ -108,7 +110,7 @@ export function WorkList({ rows: all }: { rows: WorkRow[] }) {
               <Icon name="clock" size={18} />
             </div>
             <h4>Belum ada dokumen</h4>
-            <p>Buka Persiapan Pengerjaan sebuah Unit di Workspace dan klik baris barang untuk memulai.</p>
+            <p>Buka proses Cabut sebuah Unit di Workspace, centang Job yang sudah masuk lewat Mulai Proses, lalu Mulai Cabut.</p>
           </div>
         )}
       </div>

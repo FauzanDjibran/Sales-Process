@@ -20,7 +20,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   await requireUnit(actor, unit.id);
 
   const [board, issues, transfers] = await Promise.all([unitBoard(unit.id), waitingShipments(), incomingTransfers()]);
-  // Who works each Sedang Dikerjakan row and under which Pengerjaan: composed from the Pengerjaan module (§3.1).
+  // Who works each row of the Cabut process and under which Cabut: composed from the Cabut module (§3.1). A row without one waits for its Cabut.
   const running = await runningByBuckets(board.filter((r) => r.stage === "Working").map((r) => r.id));
   const rows = board.map((r) => {
     const k = running.get(r.id);
@@ -65,6 +65,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
       }}
       canTakeIn={actor.permissions.has("PRODUCTION_RECEIPT_RECEIVE")}
       initialTab={initial}
+      running={[...running].map(([id, k]) => ({ id, teamWorkId: k.team ? k.workId : null }))}
     />
   );
 }

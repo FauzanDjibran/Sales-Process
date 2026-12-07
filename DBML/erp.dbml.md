@@ -4498,9 +4498,10 @@ table prd_transfer_line {
   }
 }
 
-// Pengerjaan (P282, T13): Mulai moves Jobs at a Unit's Pengerjaan step into Sedang Dikerjakan with one worker each;
-// Selesai per line moves them on and, at the Unit's last step, charges the Unit rate with a journal; Batal
-// Mulai returns them at no cost. PGJ_<unit>_<ddmmyy>_<NNNNN>; one document, one partai.
+// Cabut (the Pengerjaan process, P282, P371): Mulai records who works goods Mulai Proses already moved into the
+// Unit's Pengerjaan process; Selesai moves them on and charges the Unit rate with a journal (first process, P370).
+// Single: a karyawan per Job, lines finished one by one; Team: karyawan in prd_work_employee, all its Jobs
+// finished together. CBT_<unit>_<ddmmyy>_<NNNNN> (PGJ_ before P371); one document, one partai.
 table prd_work {
   id                          int [pk, increment, not null]
 
@@ -4509,6 +4510,7 @@ table prd_work {
   unit_id                     int [not null, ref : > connect_ref_unit.id]
   unit_step_id                int [not null, ref : > connect_ref_unit_step.id] // its Pengerjaan step
   partai_id                   int [ref : > prd_partai.id]
+  work_type                   enum('Single', 'Team') [not null, default: 'Single']
   status                      enum('Running', 'Finished', 'Cancelled') [not null, default: 'Running']
   note                        varchar
 
@@ -4522,17 +4524,29 @@ table prd_work {
   }
 }
 
+// The karyawan of a Team Cabut (P371): all of them work all its Jobs.
+table prd_work_employee {
+  id                          int [pk, increment, not null]
+
+  work_id                     int [not null, ref : > prd_work.id]
+  employee_id                 int [not null, ref : > m_employee.id]
+
+  indexes {
+    (work_id, employee_id) [unique]
+  }
+}
+
 table prd_work_line {
   id                          int [pk, increment, not null]
 
   work_id                    int [not null, ref : > prd_work.id]
   line_no                     int [not null]
-  from_bucket_id              int [not null] // the Persiapan bucket taken whole
-  work_bucket_id              int // the Sedang Dikerjakan bucket
-  to_bucket_id                int // where Selesai or Batal Mulai put it
+  from_bucket_id              int [not null] // the bucket taken whole (in the process since P371)
+  work_bucket_id              int // the Sedang Dikerjakan bucket (the same one since P371)
+  to_bucket_id                int // where Selesai put it
   tracking_id                 int [not null]
   job_id                      int [ref : > prd_job.id]
-  employee_id                 int [not null, ref : > m_employee.id]
+  employee_id                 int [ref : > m_employee.id] // Single only; a Team names prd_work_employee
   base_qty                    decimal(18,6) [not null] // CHECK > 0
   grams                       decimal(18,6)
   is_rework                   boolean [not null, default: false] // a Balik QC row worked again

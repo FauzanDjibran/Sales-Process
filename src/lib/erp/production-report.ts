@@ -31,7 +31,7 @@ export async function stationOptions(): Promise<RefOption[]> {
 }
 
 /** Where goods are inside a Unit, as the Workspace's Alur Proses names it: one Persiapan, then each process. */
-const PROCESS_TEXT: Record<string, string> = { Grading: "Grading", JobOrder: "Job Order", Assign: "Assign", Work: "Pengerjaan", Assembly: "Assembly" };
+const PROCESS_TEXT: Record<string, string> = { Grading: "Grading", JobOrder: "Job Order", Assign: "Assign", Work: "Cabut", Assembly: "Assembly" };
 export function stageText(stage: string, process: string | null | undefined): string {
   if (stage === "Preparation") return "Persiapan";
   if (stage === "Working") return process ? `Proses ${PROCESS_TEXT[process] ?? process}` : "Proses";

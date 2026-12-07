@@ -276,7 +276,7 @@ export type StartInput = { unit_id: number | null; transfer_date: string; note: 
  * Mulai Proses (Workspace-Alur-Proses-Plan §2.2): a `prd_transfer` of kind Start inside one Unit,
  * `MPS_<unit>_…`, posted at once with no journal. Goods leave the Unit's Persiapan for its first
  * process: a Job whole with all its No. Stok; a No. Stok without a Job by the quantity typed, each
- * pickup a new No. Job (W31). A Unit that starts with Pengerjaan uses Mulai Kerja instead.
+ * pickup a new No. Job (W31). A Unit that starts with Pengerjaan starts the same way; Cabut follows (P371).
  */
 export async function startProcessDoc(input: StartInput, actorId: number): Promise<TransferResult> {
   const checkStart = async (db: Db) => {
@@ -287,7 +287,6 @@ export async function startProcessDoc(input: StartInput, actorId: number): Promi
     if (!unit) errors.unit_id = "Pilih Unit.";
     else if (unit.status !== "Active") errors.unit_id = `Unit ${unit.unit_label} nonaktif.`;
     else if (!first) errors.unit_id = `${unit.unit_label} belum punya proses.`;
-    else if (first.process === "Work") errors.unit_id = `${unit.unit_label} memulai dengan Pengerjaan: pakai Mulai Kerja.`;
     if (!DAY.test(input.transfer_date)) errors.transfer_date = "Isi tanggal.";
     const raw = Array.isArray(input.lines) ? input.lines : [];
     if (!raw.length) errors._lines = "Pilih barang yang masuk proses.";

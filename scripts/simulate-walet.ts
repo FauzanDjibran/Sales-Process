@@ -44,10 +44,9 @@ const goods = (b: BucketView[]) => b.filter((x) => !x.auxiliary && x.qty > 0);
 async function stepId(unitId: number, process: string) {
   return (await unitStepsOf(prisma, unitId)).find((s) => s.process === process)!.id;
 }
-/** What waits for `process`: the Persiapan for Pengerjaan, else the goods in it, after Mulai Proses on the Persiapan. */
+/** What waits for `process`: the goods in it, after Mulai Proses on the Persiapan (Cabut included, P371). */
 async function persiapan(unitId: number, process: string) {
   const prep = goods(await availableBuckets({ unitIds: [unitId], stage: "Preparation" }));
-  if (process === "Work") return prep;
   if (prep.length) {
     const lines = [...new Map(prep.map((b) => [b.jobId ? `j${b.jobId}` : `b${b.id}`, b])).values()].map((b) => ({ bucket_id: b.id, qty: b.qty }));
     ok(await startProcessDoc({ unit_id: unitId, transfer_date: today, note: "", lines }, actor), "Mulai Proses");
@@ -176,9 +175,9 @@ async function main() {
   await send("UPW", "UCL");
   const ucl = await unit("UCL");
   const toWork = await persiapan(ucl.id, "Work");
-  ok(await startWork({ unit_id: ucl.id, work_date: today, note: "", lines: toWork.map((b) => ({ bucket_id: b.id, employee_id: budi.id })) }, actor), "Mulai Pengerjaan");
+  ok(await startWork({ unit_id: ucl.id, work_date: today, note: "", lines: toWork.map((b) => ({ bucket_id: b.id, employee_id: budi.id })) }, actor), "Mulai Cabut");
   const working = goods(await availableBuckets({ unitIds: [ucl.id], stage: "Working" }));
-  ok(await closeWork(working.map((b) => b.id), "finish", today, actor), "Selesai Pengerjaan");
+  ok(await closeWork(working.map((b) => b.id), "finish", today, actor), "Selesai Cabut");
   await qc("UCL");
   await report("UCL");
   await send("UCL", "UC1");

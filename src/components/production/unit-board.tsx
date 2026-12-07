@@ -25,9 +25,9 @@ import { formatDate } from "@/lib/format";
  * One Unit's work (`Workspace-Alur-Proses-Plan.md`). The Alur Proses panel on
  * the left lists its stages — Penerimaan, Persiapan, each process under Proses,
  * QC Check, Stand By — and the chosen stage is one table: a row is a Job, or a
- * No. Stok that has none. Persiapan rows are ticked for Mulai Proses (or Mulai
- * Pengerjaan when Pengerjaan is the first process), Pengerjaan rows for
- * Selesaikan; elsewhere a row opens its own work (grading, Job Order, Assign,
+ * No. Stok that has none. Persiapan rows are ticked for Mulai Proses; rows of the
+ * Cabut process for Mulai Cabut when no Cabut works them yet, else for Selesaikan
+ * (P371); elsewhere a row opens its own work (grading, Job Order, Assign,
  * kotak, QC Check, or a Push / BSTB from Stand By), and a No. Job or No. Stok
  * typed in the search and confirmed with Enter does the same, so a scanner
  * works. No prices anywhere (P275).
@@ -112,7 +112,7 @@ const EMPTY: Record<string, [string, string]> = {
   Grading: ["Tidak ada barang untuk digrading", "Barang yang proses Gradingnya dimulai muncul di sini. Klik barisnya untuk menggrading."],
   JobOrder: ["Tidak ada barang untuk Job Order", "Hasil proses sebelumnya muncul di sini. Klik barisnya untuk membuat Job Order."],
   Assign: ["Tidak ada barang untuk dikerjakan", "Barang di proses Assign muncul di sini. Klik barisnya untuk mencatat Assign."],
-  Work: ["Tidak ada barang sedang dikerjakan", "Barang yang Pengerjaannya dimulai muncul di sini."],
+  Work: ["Tidak ada barang di proses Cabut", "Barang masuk ke sini lewat Mulai Proses. Centang Job, lalu Mulai Cabut; yang sedang dikerjakan dicentang untuk Selesaikan."],
   QC: ["Tidak ada barang menunggu QC", "Hasil pekerjaan unit ini masuk ke sini. Klik barisnya untuk memeriksa."],
   Assembly: ["Tidak ada keping untuk dikemas", "Keping dari Barcoding masuk ke sini. Klik barisnya untuk membuat kotak."],
 };
@@ -126,6 +126,7 @@ export function UnitBoard({
   can,
   canTakeIn,
   initialTab,
+  running: runningRows = [],
 }: {
   unit: BoardUnit;
   rows: BoardRow[];
@@ -135,6 +136,8 @@ export function UnitBoard({
   can: { grading: boolean; assign: boolean; qc: boolean; transfer: boolean; workStart: boolean; workFinish: boolean; jobOrder: boolean; box: boolean; finishGoods: boolean };
   canTakeIn: boolean;
   initialTab: BoardTab;
+  /** Rows of the Cabut process a Cabut already works; `teamWorkId` when that Cabut is a Team (P371). */
+  running?: { id: number; teamWorkId: number | null }[];
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -150,7 +153,8 @@ export function UnitBoard({
 
   const all = groupsOf(rows);
   const stepOf = (id: number) => unit.steps.find((s) => s.id === id);
-  const firstWork = unit.steps[0]?.process === "Work";
+  const running = new Map(runningRows.map((r) => [r.id, r.teamWorkId]));
+  const isRunning = (g: Group) => g.rows.some((r) => running.has(r.id));
   const tabRows = (t: BoardTab): Group[] => {
     if (t === "persiapan") return all.filter((g) => g.rows[0].stage === "Preparation");
     if (t === "qc") return all.filter((g) => g.rows[0].stage === "QcCheck");
@@ -168,7 +172,7 @@ export function UnitBoard({
   };
   const here = tab === "masuk" ? [] : tabRows(tab);
   const stepProcess = tab[0] === "p" && tab !== "persiapan" ? stepOf(Number(tab.slice(1)))?.process : null;
-  // Rows that are ticked rather than opened: Persiapan, for Mulai Proses; Pengerjaan, for Selesaikan.
+  // Rows that are ticked rather than opened: Persiapan, for Mulai Proses; Cabut, for Mulai Cabut or Selesaikan.
   const ticking = tab === "persiapan" || stepProcess === "Work";
 
   const q = query.trim().toLowerCase();
@@ -187,9 +191,16 @@ export function UnitBoard({
 
   function toggle(g: Group) {
     setTicked((s) => {
-      const n = new Set(s);
-      if (n.has(g.key)) n.delete(g.key);
-      else n.add(g.key);
+      // In the Cabut process one action at a time: rows waiting for a Cabut, or rows being worked.
+      const n = new Set([...s].filter((k) => !here.some((x) => x.key === k) || isRunning(here.find((x) => x.key === k)!) === isRunning(g)));
+      // A Team finishes together, so its rows are ticked together (P371).
+      const teams = new Set(g.rows.flatMap((r) => (running.get(r.id) ? [running.get(r.id)] : [])));
+      const keys = teams.size ? here.filter((x) => x.rows.some((r) => teams.has(running.get(r.id)))).map((x) => x.key) : [g.key];
+      const on = !n.has(g.key);
+      for (const k of keys) {
+        if (on) n.add(k);
+        else n.delete(k);
+      }
       return n;
     });
   }
@@ -201,7 +212,7 @@ export function UnitBoard({
     if (t === null) return toast("Dalam perjalanan", unit.endsLine ? "Barang ini menunggu diterima gudang Finish Goods." : "Barang ini menunggu diterima unit tujuan.");
     if (t !== tab) choose(t);
     if (t === "persiapan") {
-      if (!(firstWork ? can.workStart : can.transfer)) return toast("Tidak diizinkan", firstWork ? "Anda tidak boleh memulai Pengerjaan." : "Anda tidak boleh memulai proses.", "err");
+      if (!can.transfer) return toast("Tidak diizinkan", "Anda tidak boleh memulai proses.", "err");
       return toggle(g);
     }
     if (t === "standby" && unit.endsLine) {
@@ -218,7 +229,7 @@ export function UnitBoard({
     }
     const p = stepOf(g.rows[0].stepId ?? 0)?.process;
     if (p === "Work") {
-      if (!can.workFinish) return toast("Tidak diizinkan", "Anda tidak boleh menyelesaikan Pengerjaan.", "err");
+      if (!(isRunning(g) ? can.workFinish : can.workStart)) return toast("Tidak diizinkan", isRunning(g) ? "Anda tidak boleh menyelesaikan Cabut." : "Anda tidak boleh memulai Cabut.", "err");
       return toggle(g);
     }
     if (p === "Grading") {
@@ -268,11 +279,10 @@ export function UnitBoard({
   const standby = tab === "standby";
   // One main action per stage: it opens the document on this Unit, empty or with the ticked rows (the artifact's acts()).
   type Action = { label: string; icon: "layers" | "clip" | "check" | "clock" | "box" | "send" | "gear"; href?: string; run?: () => void; allowed: boolean; needsPick?: boolean };
+  const pickedRunning = picked.some(isRunning);
   const action: Action | null =
     tab === "persiapan"
-      ? firstWork
-        ? { label: `Mulai Pengerjaan${picked.length > 1 ? ` (${picked.length})` : ""}`, icon: "clock", href: `/production/work/new?unit=${at}${pickedIds ? `&bucket=${pickedIds}` : ""}`, allowed: can.workStart }
-        : { label: `Mulai Proses${picked.length > 1 ? ` (${picked.length})` : ""}`, icon: "gear", href: `/production/transfer/new?unit=${at}&start=1${pickedIds ? `&bucket=${pickedIds}` : ""}`, allowed: can.transfer }
+      ? { label: `Mulai Proses${picked.length > 1 ? ` (${picked.length})` : ""}`, icon: "gear", href: `/production/transfer/new?unit=${at}&start=1${pickedIds ? `&bucket=${pickedIds}` : ""}`, allowed: can.transfer }
       : tab === "qc"
         ? { label: "QC Check", icon: "check", href: `/production/qc-check/new?unit=${at}`, allowed: can.qc }
         : standby
@@ -280,7 +290,9 @@ export function UnitBoard({
             ? { label: "Kirim ke Finish Goods", icon: "send", href: `/production/issue/finish-goods?unit=${at}`, allowed: can.finishGoods }
             : { label: "Kirim", icon: "send", href: `/production/transfer/new?unit=${at}`, allowed: can.transfer }
           : stepProcess === "Work"
-            ? { label: `Selesaikan${picked.length > 1 ? ` (${picked.length})` : ""}`, icon: "check", run: () => setFinishing(true), allowed: can.workFinish, needsPick: true }
+            ? pickedRunning
+              ? { label: `Selesaikan${picked.length > 1 ? ` (${picked.length})` : ""}`, icon: "check", run: () => setFinishing(true), allowed: can.workFinish, needsPick: true }
+              : { label: `Mulai Cabut${picked.length > 1 ? ` (${picked.length})` : ""}`, icon: "clock", href: `/production/work/new?unit=${at}${pickedIds ? `&bucket=${pickedIds}` : ""}`, allowed: can.workStart }
             : stepProcess
               ? ({
                   Grading: { label: "Buat Grading", icon: "layers" as const, href: `/production/grading/new?unit=${at}`, allowed: can.grading },
@@ -311,7 +323,7 @@ export function UnitBoard({
         : tab === "qc"
           ? EMPTY.QC
           : EMPTY[stepProcess ?? "Assign"];
-  const hint = tab === "persiapan" ? (firstWork ? "Centang Job, lalu Mulai Pengerjaan." : "Centang Job, lalu Mulai Proses.") : stepProcess === "Work" ? "Centang Job yang selesai." : standby ? "Tujuan mengikuti routing line tiap partai." : "Klik baris, atau tombol di atas untuk mengisi lewat baris input.";
+  const hint = tab === "persiapan" ? "Centang Job, lalu Mulai Proses." : stepProcess === "Work" ? "Centang Job yang belum dikerjakan untuk Mulai Cabut, atau yang sedang dikerjakan untuk Selesaikan. Cabut Team tercentang bersama." : standby ? "Tujuan mengikuti routing line tiap partai." : "Klik baris, atau tombol di atas untuk mengisi lewat baris input.";
 
   // The stages of the Unit, each a count of rows (a Job, or a No. Stok without one).
   const count = (t: BoardTab) => (t === "masuk" ? incoming.length + transfers.length : tabRows(t).length);
@@ -607,7 +619,7 @@ export function UnitBoard({
         tone="brand"
         title={`Selesaikan ${picked.length} Job?`}
         subject={unit.label}
-        body="Biaya Unit dibebankan (Pengerjaan selalu proses pertama), dan Job masuk tahap berikutnya."
+        body="Biaya Unit dibebankan (Cabut selalu proses pertama), dan Job masuk tahap berikutnya. Cabut Team selesai bersama semua Job-nya."
         confirmLabel="Ya, Selesai"
         busy={busy}
         onConfirm={finish}

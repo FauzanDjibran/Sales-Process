@@ -110,3 +110,7 @@ Stock Issue (Kirim, nilai beku, Dr WIP / Cr Persediaan) → Production Receipt (
 ## Assign dan Pengerjaan (P355, 01/12/2026)
 
 Proses lewat (dulu Pass Through, *Pengerjaan Unit*, `prd_work`, `KRJ_`) bernama **Assign** (`prd_assign`, `ASG_`). Proses Mulai–Selesai (dulu *Kerja*, `prd_kerja`, `KJ_`) bernama **Pengerjaan** (`prd_work`, proses `Work`, `PGJ_`). Ganti nama saja.
+
+## Cabut, Single atau Team (P371, 07/12/2026)
+
+Dokumen proses Pengerjaan (`prd_work`) bernama **Cabut**, nomor `CBT_` (yang lama `PGJ_`). ✅ Barang masuk proses lewat **Mulai Proses**; **Mulai Cabut** hanya mencatat karyawan atas Job yang sudah di proses, tanpa memindah barang. **Single**: satu karyawan per Job, selesai sendiri-sendiri. **Team**: beberapa karyawan (`prd_work_employee`) mengerjakan beberapa Job, selesai bersama. **Selesai** tetap memindah barang ke tahap berikutnya dan membebankan rate Unit (Dr WIP / Cr Biaya Produksi Dibebankan).

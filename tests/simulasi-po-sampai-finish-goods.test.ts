@@ -22,7 +22,7 @@ import { purchasingWorld, type PurchasingWorld } from "./purchasing-helpers";
  * seluruh routing Reguler dengan Unit asli seed:
  *
  *   PO → Receipt Note → BSTB Issue ke UGH → UGH › UPC › UPY (sebelum partai)
- *   → BSTB Penyebaran (partai lahir) → UPW › UCL (Pengerjaan) › UC1 › USR › UDA
+ *   → BSTB Penyebaran (partai lahir) → UPW › UCL (Cabut) › UC1 › USR › UDA
  *   (checkpoint) › UML (Grading, Job Order, Assign) › UDB › UWP › UBC
  *   (checkpoint; 11 keping) › UP5 (Kotak 10 keping) → BSTB ke Finish Goods,
  *   dan keping sisa → BSTB Pengeluaran Tanpa nilai.
@@ -57,10 +57,10 @@ const gramsOf = (rows: BucketView[]) => rows.reduce((a, b) => a + (b.grams ?? 0)
 async function workAt(label: string) {
   const u = await unit(label);
   const steps = await unitStepsOf(prisma, u.id);
-  // Mulai Proses, unless the Unit starts with Pengerjaan, whose Mulai takes the Persiapan itself.
-  if (steps[0]?.process !== "Work") await startAll(u.id, w.actor);
+  // Mulai Proses into the first process, Cabut included (P371).
+  await startAll(u.id, w.actor);
   for (const step of steps) {
-    const rows = step.process === "Work" ? await at(u.id, "Preparation") : (await at(u.id, "Working")).filter((b) => b.stepId === step.id);
+    const rows = (await at(u.id, "Working")).filter((b) => b.stepId === step.id);
     if (!rows.length) continue;
     if (step.process === "Grading") {
       // One row per Job taken whole, a No. Stok without a Job taken all of it; one output each.
@@ -95,11 +95,11 @@ async function workAt(label: string) {
       assert.ok(p.ok, `${label} pengerjaan post: ${JSON.stringify(p)}`);
     } else if (step.process === "Work") {
       const r = await startWork({ unit_id: u.id, work_date: today, note: "", lines: rows.map((b) => ({ bucket_id: b.id, employee_id: ids.employee })) }, w.actor);
-      assert.ok(r.ok, `${label} mulai pengerjaan: ${JSON.stringify(r)}`);
+      assert.ok(r.ok, `${label} mulai cabut: ${JSON.stringify(r)}`);
       docs.work.push(r.id);
-      const working = await at(u.id, "Working");
+      const working = rows;
       const done = await closeWork(working.map((b) => b.id), "finish", today, w.actor);
-      assert.ok(done.ok, `${label} selesai pengerjaan: ${JSON.stringify(done)}`);
+      assert.ok(done.ok, `${label} selesai cabut: ${JSON.stringify(done)}`);
     } else if (step.process === "JobOrder") {
       const r = await postJobOrder({ unit_id: u.id, job_order_date: today, note: "", lines: [{ target_item_id: ids.moulded, parts: rows.map((b) => ({ bucket_id: b.id, qty: b.qty })) }] }, w.actor);
       assert.ok(r.ok, `${label} job order: ${JSON.stringify(r)}`);

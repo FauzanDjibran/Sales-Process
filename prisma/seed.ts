@@ -154,8 +154,8 @@ const DOC_TYPES: [label: string, table: string][] = [
   ["Transfer Kas & Bank", "fin_cash_bank_transfer"],
   // Push and BSTB between Units (P277).
   ["Push dan BSTB", "prd_transfer"],
-  // Pengerjaan, Mulai to Selesai (P282).
-  ["Pengerjaan", "prd_work"],
+  // Cabut (the Pengerjaan process), Mulai to Selesai (P282, P371).
+  ["Cabut", "prd_work"],
   // Job Order at Moulding (P283).
   ["Job Order", "prd_job_order"],
   // Kotak at Packing 95 (P284).

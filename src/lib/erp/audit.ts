@@ -122,7 +122,7 @@ const EXTRA_SUBJECTS: Record<string, Subject> = {
   prd_assign: { label: "Assign", resolve: assignNumbersByIds },
   prd_qc_check: { label: "QC Check", resolve: qcNumbersByIds },
   prd_transfer: { label: "Push dan BSTB", resolve: transferNumbersByIds },
-  prd_work: { label: "Pengerjaan", resolve: workNumbersByIds },
+  prd_work: { label: "Cabut", resolve: workNumbersByIds },
   prd_job_order: { label: "Job Order", resolve: jobOrderNumbersByIds },
   prd_box: { label: "Kotak", resolve: boxNumbersByIds },
   pur_request: { label: "Purchase Request", resolve: purchaseRequestNumbersByIds },
