@@ -19,7 +19,6 @@ export default async function Page() {
       path={ASSIGN_PATH}
       rows={rows.map((r) => ({ id: r.id, no: r.no, date: r.date, status: r.status, places: [{ label: r.unitLabel, name: r.unitName }], partai: r.partaiNo, lines: r.lines, grams: r.grams, value: r.value }))}
       placeColumns={["Unit"]}
-      valueColumn="Biaya"
       canCreate={ASSIGN_WORKFLOW.abilities(actor.permissions).create}
       emptyText="Assign menyatakan Job sudah dikerjakan di unit Assign."
     />

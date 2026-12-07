@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { Icon, type IconName } from "@/components/icon";
 import { Pager, usePaging } from "@/components/ui/pager";
 import { SearchField } from "@/components/ui/search-field";
-import { formatDate, formatMoney, formatQty } from "@/lib/format";
+import { formatDate, formatQty } from "@/lib/format";
 import { PROD_DOC_STATUS_BADGE, PROD_DOC_STATUS_TEXT, type ProdDocStatus } from "@/lib/erp/production-doc-workflow";
 
 /** One register row: what every production document shows, then its own places and value. */
@@ -30,8 +30,8 @@ export type ProdDocListRow = {
 
 /**
  * The register every production document shares (R5, R7, R8, A7): status tabs
- * with their counts, then Nomor, Status, Tanggal, Unit, Partai, Baris, Gram and
- * the value in its own column (D6). Drafts sort first, then newest first.
+ * with their counts, then Nomor, Status, Tanggal, Unit, Partai, Baris and Gram;
+ * no value (P275). Drafts sort first, then newest first.
  */
 const TABS: [ProdDocStatus | "", string][] = [
   ["Draft", PROD_DOC_STATUS_TEXT.Draft],
@@ -49,7 +49,6 @@ export function ProdDocList({
   rows: all,
   placeColumns,
   tagColumn,
-  valueColumn,
   canCreate,
   emptyText,
 }: {
@@ -61,7 +60,6 @@ export function ProdDocList({
   rows: ProdDocListRow[];
   placeColumns: string[];
   tagColumn?: string;
-  valueColumn?: string;
   canCreate: boolean;
   emptyText: string;
 }) {
@@ -149,11 +147,6 @@ export function ProdDocList({
                         Gram
                       </th>
                     )}
-                    {valueColumn && (
-                      <th className="num" style={{ width: 150 }}>
-                        {valueColumn}
-                      </th>
-                    )}
                   </tr>
                 </thead>
                 <tbody>
@@ -184,11 +177,6 @@ export function ProdDocList({
                       {hasPartai && <td className="mono">{o.partai ?? <span className="dash">—</span>}</td>}
                       <td className="num">{o.lines}</td>
                       {hasGrams && <td className="num">{o.grams != null ? formatQty(o.grams) : <span className="dash">—</span>}</td>}
-                      {valueColumn && (
-                        <td className="num">
-                          {o.status === "Posted" && o.value != null ? <span className="mny">{formatMoney(o.value, "IDR")}</span> : <span className="dash">—</span>}
-                        </td>
-                      )}
                     </tr>
                   ))}
                 </tbody>

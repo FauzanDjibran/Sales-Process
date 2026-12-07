@@ -4,13 +4,14 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/icon";
 import { CancelButton } from "@/components/ui/cancel-button";
+import { Combobox } from "@/components/ui/combobox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DateInput } from "@/components/ui/date-input";
 import { Field, FormBody, FormRow, FormSection } from "@/components/ui/form";
 import { FormTabs, tabHasError } from "@/components/ui/form-tabs";
 import { Select } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
-import { ErrorBox, idc, qtyText, ro, WorkspaceCrumb, workspaceHref } from "@/components/production/execution-parts";
+import { ErrorBox, idc, PostedDialog, qtyText, refs, ro, WorkspaceCrumb, workspaceHref } from "@/components/production/execution-parts";
 import { InputBar } from "@/components/production/input-bar";
 import { startWorkAction } from "@/app/actions/production-work";
 import type { WorkOptions } from "@/lib/erp/production-work";
@@ -25,12 +26,24 @@ import { todayIso } from "@/lib/format";
  * Workspace. No prices (P275).
  */
 
-type Row = { key: string; jobNo: string | null; partaiId: number | null; partaiNo: string | null; buckets: BucketView[] };
+type Row = {
+  key: string;
+  jobNo: string | null;
+  partaiId: number | null;
+  partaiNo: string | null;
+  buckets: BucketView[];
+};
 const keyOf = (b: BucketView) => (b.jobId ? `j${b.jobId}` : `b${b.id}`);
 function rowsOf(buckets: BucketView[]): Row[] {
   const out = new Map<string, Row>();
   for (const b of buckets) {
-    const r = out.get(keyOf(b)) ?? { key: keyOf(b), jobNo: b.jobNo, partaiId: b.partaiId, partaiNo: b.partaiNo, buckets: [] };
+    const r = out.get(keyOf(b)) ?? {
+      key: keyOf(b),
+      jobNo: b.jobNo,
+      partaiId: b.partaiId,
+      partaiNo: b.partaiNo,
+      buckets: [],
+    };
     r.buckets.push(b);
     out.set(r.key, r);
   }
@@ -38,10 +51,25 @@ function rowsOf(buckets: BucketView[]): Row[] {
 }
 const gramOf = (r: Row) => r.buckets.reduce((a, b) => a + (b.grams ?? 0), 0);
 
-export function WorkForm({ options, initialBucketIds, initialType = "Single" }: { options: WorkOptions; initialBucketIds: number[]; initialType?: WorkType }) {
+export function WorkForm({
+  options,
+  units,
+  fromMenu = false,
+  initialBucketIds,
+  initialType = "Single",
+}: {
+  /** Null until the Unit is chosen (opened from the register). */
+  options: WorkOptions | null;
+  units: { id: number; label: string; name: string }[];
+  fromMenu?: boolean;
+  initialBucketIds: number[];
+  initialType?: WorkType;
+}) {
   const router = useRouter();
   const toast = useToast();
-  const byId = new Map(options.buckets.map((b) => [b.id, b]));
+  const unit = options?.unit ?? null;
+  const buckets = options?.buckets ?? [];
+  const byId = new Map(buckets.map((b) => [b.id, b]));
   const [type, setType] = useState<WorkType>(initialType);
   const [keys, setKeys] = useState<string[]>(() => [...new Set(initialBucketIds.flatMap((id) => byId.get(id) ?? []).map(keyOf))]);
   const [worker, setWorker] = useState<Record<string, string>>({});
@@ -53,25 +81,51 @@ export function WorkForm({ options, initialBucketIds, initialType = "Single" }: 
   /** The karyawan the next Job added gets on a Single; it stays chosen (the artifact's bar). */
   const [nextWorker, setNextWorker] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [partaiPick, setPartaiPick] = useState<number | null>(null);
+  const [startedNo, setStartedNo] = useState<string | null>(null);
 
   const single = type === "Single";
-  const all = rowsOf(options.buckets);
+  const all = rowsOf(buckets);
   const rows = keys.flatMap((k) => all.find((w) => w.key === k) ?? []);
-  const partai = rows[0]?.partaiId ?? null;
-  const addable = all.filter((w) => !keys.includes(w.key) && (!rows.length || w.partaiId === partai));
-  const back = workspaceHref(options.unit.label, "Work");
-  const employees = options.employees.map((e) => ({ value: String(e.id), label: `${e.label} · ${e.name}` }));
+  // The rows decide the partai; before any row the header's pick narrows the input bar.
+  const partai = rows.length ? (rows[0].partaiId ?? null) : partaiPick;
+  const addable = all.filter((w) => !keys.includes(w.key) && ((!rows.length && !partaiPick) || w.partaiId === partai));
+  const partaiChoices = [
+    ...new Map(
+      all
+        .filter((w) => w.partaiId)
+        .map((w) => [
+          w.partaiId!,
+          {
+            id: w.partaiId!,
+            label: w.partaiNo ?? "",
+            name: `${all.filter((x) => x.partaiId === w.partaiId).length} Job`,
+            active: true,
+          },
+        ]),
+    ).values(),
+  ];
+  const back = fromMenu || !unit ? "/production/work" : workspaceHref(unit.label, "Work");
+  const employees = (options?.employees ?? []).map((e) => ({
+    value: String(e.id),
+    label: `${e.label} · ${e.name}`,
+  }));
   const missing = single ? rows.some((r) => !worker[r.key]) : !team.length;
 
   async function submit() {
     setBusy(true);
     const result = await startWorkAction({
-      unit_id: options.unit.id,
+      unit_id: unit!.id,
       work_date: date,
       note,
       work_type: type,
       employee_ids: single ? [] : team,
-      lines: rows.flatMap((r) => r.buckets.map((b) => ({ bucket_id: b.id, employee_id: single ? Number(worker[r.key]) || null : null }))),
+      lines: rows.flatMap((r) =>
+        r.buckets.map((b) => ({
+          bucket_id: b.id,
+          employee_id: single ? Number(worker[r.key]) || null : null,
+        })),
+      ),
     });
     setBusy(false);
     setAsking(false);
@@ -80,20 +134,19 @@ export function WorkForm({ options, initialBucketIds, initialType = "Single" }: 
       toast(result.errors._form ? "Tidak diizinkan" : "Belum bisa dimulai", result.errors._form ?? result.errors._lines ?? Object.values(result.errors)[0] ?? "Periksa kembali isian.", "err");
       return;
     }
-    toast("Cabut dimulai", `${result.no} · ${rows.length} Job Sedang Dikerjakan`, "ok");
-    router.push(back);
+    setStartedNo(result.no);
   }
 
   return (
     <>
       <div className="ph">
-        <WorkspaceCrumb path="/production/work" noun="Cabut" no={null} unitLabel={options.unit.label} unitTab="Work" />
+        <WorkspaceCrumb path="/production/work" noun="Cabut" no={null} unitLabel={fromMenu ? null : unit?.label} unitTab="Work" />
         <div className="ph-row">
           <h1>
             <span className="ph-ico">
               <Icon name="clock" size={16} />
             </span>
-            Mulai Cabut di {options.unit.label}
+            {unit ? `Mulai Cabut di ${unit.label}` : "Cabut Baru"}
           </h1>
           <div className="ph-act">
             <CancelButton href={back} dirty={rows.length > 0} />
@@ -106,20 +159,39 @@ export function WorkForm({ options, initialBucketIds, initialType = "Single" }: 
 
       <div className="card">
         <FormBody>
-          <FormSection>
+          <FormSection title="Pengerjaan">
             <FormRow>
               <Field label="Tanggal" span={3} required error={errors.work_date}>
                 <DateInput value={date} invalid={Boolean(errors.work_date)} onChange={setDate} />
               </Field>
-              <Field label="Unit" span={3}>
-                {ro(
-                  <>
-                    <span className="lab">{options.unit.label}</span> {options.unit.name}
-                  </>
+              <Field label="Unit" span={3} required locked={!fromMenu || rows.length > 0}>
+                {fromMenu && !rows.length ? (
+                  <Combobox
+                    value={unit?.id ?? null}
+                    options={refs(units)}
+                    placeholder="Pilih Unit…"
+                    emptyText="Belum ada Unit dengan proses Cabut yang ditugaskan."
+                    onChange={(v) => {
+                      const u = units.find((x) => x.id === v);
+                      if (u) router.push(`/production/work/new?unit=${encodeURIComponent(u.label)}&menu=1`);
+                    }}
+                  />
+                ) : (
+                  ro(
+                    <>
+                      <span className="lab">{unit?.label}</span> {unit?.name}
+                    </>,
+                  )
                 )}
               </Field>
-              <Field label="Partai" span={3}>
-                {rows[0]?.partaiNo ? ro(<span className="mono">{rows[0].partaiNo}</span>) : <div className="ro nil">{rows.length ? "sebelum partai" : "pilih Job dulu"}</div>}
+              <Field label="Partai" span={3} locked={rows.length > 0} help={!rows.length && partaiChoices.length ? "opsional, menyaring Job" : undefined}>
+                {!rows.length && partaiChoices.length ? (
+                  <Combobox value={partaiPick} options={partaiChoices} placeholder="Semua partai…" onChange={(v) => setPartaiPick(v)} />
+                ) : rows[0]?.partaiNo ? (
+                  ro(<span className="mono">{rows[0].partaiNo}</span>)
+                ) : (
+                  <div className="ro nil">{rows.length ? "sebelum partai" : unit ? "tidak ada partai" : "Pilih Unit dulu…"}</div>
+                )}
               </Field>
               <Field label="Tipe" span={3} help={single ? "satu karyawan per Job, selesai sendiri-sendiri" : "satu tim mengerjakan semua Job, selesai bersama"}>
                 <span className="dtog" role="group" aria-label="Tipe Cabut">
@@ -160,22 +232,33 @@ export function WorkForm({ options, initialBucketIds, initialType = "Single" }: 
                     </p>
                   </div>
                 </div>
-                <InputBar
-                  choices={addable.map((w) => ({ key: w.key, jobNo: w.jobNo, lotNo: w.buckets[0].lotNo, itemName: w.buckets[0].itemName, count: w.buckets.length, partaiId: w.partaiId, partaiNo: w.partaiNo, grams: gramOf(w) }))}
-                  emptyText={`Tidak ada Job menunggu di proses Cabut ${options.unit.label}${rows.length ? " untuk partai ini" : ""}. Mulai Proses dulu dari Persiapan.`}
-                  extra={
-                    single && (
-                      <div style={{ width: 220 }}>
-                        <Select value={nextWorker} options={employees} placeholder="Karyawan…" onChange={setNextWorker} />
-                      </div>
-                    )
-                  }
-                  onAdd={(k) => {
-                    if (single && !nextWorker) return toast("Pilih karyawan", "Satu Job dikerjakan satu karyawan.", "err");
-                    setKeys((x) => [...x, k]);
-                    if (single) setWorker((w) => ({ ...w, [k]: nextWorker }));
-                  }}
-                />
+                {unit && (
+                  <InputBar
+                    choices={addable.map((w) => ({
+                      key: w.key,
+                      jobNo: w.jobNo,
+                      lotNo: w.buckets[0].lotNo,
+                      itemName: w.buckets[0].itemName,
+                      count: w.buckets.length,
+                      partaiId: w.partaiId,
+                      partaiNo: w.partaiNo,
+                      grams: gramOf(w),
+                    }))}
+                    emptyText={`Tidak ada Job menunggu di proses Cabut ${unit?.label ?? ""}${rows.length ? " untuk partai ini" : ""}. Mulai Proses dulu dari Persiapan.`}
+                    extra={
+                      single && (
+                        <div style={{ width: 220 }}>
+                          <Select value={nextWorker} options={employees} placeholder="Karyawan…" onChange={setNextWorker} />
+                        </div>
+                      )
+                    }
+                    onAdd={(k) => {
+                      if (single && !nextWorker) return toast("Pilih karyawan", "Satu Job dikerjakan satu karyawan.", "err");
+                      setKeys((x) => [...x, k]);
+                      if (single) setWorker((w) => ({ ...w, [k]: nextWorker }));
+                    }}
+                  />
+                )}
                 <ErrorBox text={errors._lines} />
                 {rows.length ? (
                   <div className="tw">
@@ -183,7 +266,9 @@ export function WorkForm({ options, initialBucketIds, initialType = "Single" }: 
                       <thead>
                         <tr>
                           <th>No. Job / No. Stok</th>
-                          <th className="num" style={{ width: 110 }}>Gram</th>
+                          <th className="num" style={{ width: 110 }}>
+                            Gram
+                          </th>
                           {single && <th style={{ width: 260 }}>Karyawan</th>}
                           <th style={{ width: 40 }} />
                         </tr>
@@ -211,7 +296,16 @@ export function WorkForm({ options, initialBucketIds, initialType = "Single" }: 
                                   onChange={(v) => setWorker((w) => ({ ...w, [r.key]: v }))}
                                 />
                                 {i > 0 && worker[rows[0].key] && !worker[r.key] && (
-                                  <button type="button" className="btn sm ghost" onClick={() => setWorker((w) => ({ ...w, [r.key]: w[rows[0].key] }))}>
+                                  <button
+                                    type="button"
+                                    className="btn sm ghost"
+                                    onClick={() =>
+                                      setWorker((w) => ({
+                                        ...w,
+                                        [r.key]: w[rows[0].key],
+                                      }))
+                                    }
+                                  >
                                     Samakan dengan baris pertama
                                   </button>
                                 )}
@@ -229,8 +323,8 @@ export function WorkForm({ options, initialBucketIds, initialType = "Single" }: 
                   </div>
                 ) : (
                   <div className="empty">
-                    <h4>Belum ada baris</h4>
-                    <p>Pilih atau scan No. Job di baris input di atas, lalu Tambah.</p>
+                    <h4>{unit ? "Belum ada baris" : "Pilih Unit dulu…"}</h4>
+                    {unit && <p>Pilih atau scan No. Job di baris input di atas, lalu Tambah.</p>}
                   </div>
                 )}
               </div>
@@ -254,8 +348,15 @@ export function WorkForm({ options, initialBucketIds, initialType = "Single" }: 
                   </div>
                 </div>
                 <ErrorBox text={errors.employee_ids} />
-                <div style={{ padding: 14, display: "flex", gap: 6, flexWrap: "wrap" }}>
-                  {options.employees.map((e) => {
+                <div
+                  style={{
+                    padding: 14,
+                    display: "flex",
+                    gap: 6,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  {(options?.employees ?? []).map((e) => {
                     const on = team.includes(e.id);
                     return (
                       <button key={e.id} type="button" className={`btn sm${on ? " primary" : ""}`} aria-pressed={on} onClick={() => setTeam((t) => (on ? t.filter((x) => x !== e.id) : [...t, e.id]))}>
@@ -263,7 +364,7 @@ export function WorkForm({ options, initialBucketIds, initialType = "Single" }: 
                       </button>
                     );
                   })}
-                  {!options.employees.length && <span className="uw-hint">Belum ada Karyawan aktif.</span>}
+                  {!options?.employees.length && <span className="uw-hint">Belum ada Karyawan aktif.</span>}
                 </div>
               </div>
             ),
@@ -276,7 +377,7 @@ export function WorkForm({ options, initialBucketIds, initialType = "Single" }: 
         icon="clock"
         tone="brand"
         title={`Mulai ${rows.length} Job?`}
-        subject={options.unit.label}
+        subject={unit?.label}
         body={
           single
             ? "Jam mulai tiap Job dicatat dengan karyawannya. Tiap Job diselesaikan sendiri; biaya Unit dibebankan saat Selesai."
@@ -286,6 +387,15 @@ export function WorkForm({ options, initialBucketIds, initialType = "Single" }: 
         busy={busy}
         onConfirm={submit}
         onCancel={() => setAsking(false)}
+      />
+      <PostedDialog
+        no={startedNo}
+        title="Cabut dimulai"
+        text={`${startedNo} · ${rows.length} Job Sedang Dikerjakan. Mulai Cabut berikutnya?`}
+        done="Selesai"
+        again="Buat Lagi"
+        onDone={() => router.push(back)}
+        onAgain={() => router.push(`/production/work/new?unit=${encodeURIComponent(unit?.label ?? "")}${fromMenu ? "&menu=1" : ""}&n=${Date.now()}`)}
       />
     </>
   );

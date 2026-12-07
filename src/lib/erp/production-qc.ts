@@ -233,7 +233,7 @@ export async function getQcCheck(id: number): Promise<QcView | null> {
   };
 }
 
-export type QcRow = Pick<BucketView, "id" | "lotNo" | "itemLabel" | "itemName" | "uomLabel" | "unitId" | "partaiId" | "partaiNo" | "jobId" | "jobNo" | "grams" | "isBjl" | "qty" | "value">;
+export type QcRow = Pick<BucketView, "id" | "lotNo" | "itemLabel" | "itemName" | "uomLabel" | "unitId" | "partaiId" | "partaiNo" | "jobId" | "jobNo" | "grams" | "gramsEach" | "isBjl" | "qty" | "value">;
 
 export type QcOptions = { units: { id: number; label: string; name: string; waiting: number }[]; rows: QcRow[] };
 
@@ -249,6 +249,7 @@ const row = (b: BucketView): QcRow => ({
   jobId: b.jobId,
   jobNo: b.jobNo,
   grams: b.grams,
+  gramsEach: b.gramsEach,
   isBjl: b.isBjl,
   qty: b.qty,
   value: b.value,

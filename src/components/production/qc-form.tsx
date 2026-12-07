@@ -67,7 +67,12 @@ export function QcForm({
   const toast = useToast();
   const editing = mode !== "view";
   const byId = new Map(options.rows.map((r) => [r.id, r]));
-  const stored = (check?.lines ?? []).flatMap((l) => byId.get(l.bucketId) ?? []);
+  // A posted check's buckets have moved on: what it took is read from its own lines, at the bucket's gram per unit.
+  const stored = (check?.lines ?? []).flatMap((l) => {
+    const b = byId.get(l.bucketId);
+    if (!b) return [];
+    return check?.status === "Posted" ? [{ ...b, qty: l.qty, grams: l.qty * (b.gramsEach ?? 0) }] : [b];
+  });
   const opened = initialBucketIds.flatMap((id) => byId.get(id) ?? []);
   const start = stored.length ? stored : opened;
   const [unitId, setUnitId] = useState<number | null>(check?.unitId ?? start[0]?.unitId ?? initialUnitId ?? (options.units.length === 1 ? options.units[0].id : null));
@@ -435,7 +440,7 @@ export function QcForm({
         tone="brand"
         title="Posting QC Check?"
         subject={unitLabel ?? undefined}
-        body={`${rows.length} baris: Lulus ke Stand By, Balik ke Persiapan proses pertama. Dokumen yang sudah diposting tidak dapat diubah.`}
+        body={`${rows.length} baris: Lulus ke Stand By, Balik ke Persiapan unit ini. Dokumen yang sudah diposting tidak dapat diubah.`}
         confirmLabel="Ya, Posting"
         busy={saving}
         onConfirm={() => save(true)}

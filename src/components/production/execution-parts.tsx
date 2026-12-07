@@ -147,13 +147,13 @@ export const workspaceHref = (unitLabel: string, tab?: string) => `/production/w
  * After a Posting made from a form (P286, the artifact's afterPost): the number, then
  * Selesai back to the Unit's tab or Buat Lagi for the next document of the same kind.
  */
-export function PostedDialog({ no, done, again, onDone, onAgain }: { no: string | null; done: string; again?: string; onDone: () => void; onAgain?: () => void }) {
+export function PostedDialog({ no, done, again, onDone, onAgain, title = "Dokumen diposting", text }: { no: string | null; done: string; again?: string; onDone: () => void; onAgain?: () => void; title?: string; text?: string }) {
   return (
     <Dialog
       open={no !== null}
       icon="check"
       tone="ok"
-      title="Dokumen diposting"
+      title={title}
       subtitle={no ?? ""}
       width={460}
       onClose={onDone}
@@ -170,7 +170,7 @@ export function PostedDialog({ no, done, again, onDone, onAgain }: { no: string 
         </>
       }
     >
-      <p style={{ margin: 0 }}>{no} sudah diposting. Lanjut mencatat dokumen berikutnya?</p>
+      <p style={{ margin: 0 }}>{text ?? `${no} sudah diposting. Lanjut mencatat dokumen berikutnya?`}</p>
     </Dialog>
   );
 }

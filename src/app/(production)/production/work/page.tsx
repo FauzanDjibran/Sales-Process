@@ -7,5 +7,5 @@ export const dynamic = "force-dynamic";
 
 export default async function Page() {
   const actor = await requirePermission("PRODUCTION_WORK_VIEW", "/production/work");
-  return <WorkList rows={await listWorks(await unitIdsOf(actor))} />;
+  return <WorkList rows={await listWorks(await unitIdsOf(actor))} canCreate={actor.permissions.has("PRODUCTION_WORK_START")} />;
 }

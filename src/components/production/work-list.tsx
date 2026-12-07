@@ -18,7 +18,7 @@ const TABS: [WorkStatus | "", string][] = [
   ["", "Semua"],
 ];
 
-export function WorkList({ rows: all }: { rows: WorkRow[] }) {
+export function WorkList({ rows: all, canCreate }: { rows: WorkRow[]; canCreate: boolean }) {
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<string>(() => (all.some((r) => r.status === "Running") ? "Running" : ""));
@@ -41,8 +41,15 @@ export function WorkList({ rows: all }: { rows: WorkRow[] }) {
             </span>
             Cabut
           </h1>
+          {canCreate && (
+            <div className="ph-act">
+              <Link className="btn primary" href="/production/work/new">
+                <Icon name="plus" size={15} /> Buat Cabut
+              </Link>
+            </div>
+          )}
         </div>
-        <p className="ph-sub">Dokumen dibuat dari Workspace Unit: Mulai Cabut di proses Cabut, Single atau Team, lalu Selesaikan.</p>
+        <p className="ph-sub">Mulai Cabut di proses Cabut, Single atau Team; diselesaikan di Workspace Unit. Dibuat di sini atau dari Workspace{canCreate ? "" : "; Anda hanya dapat melihatnya"}.</p>
       </div>
       <div className="card">
         <div className="qtabs" role="tablist">

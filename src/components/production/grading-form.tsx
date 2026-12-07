@@ -155,9 +155,16 @@ export function GradingForm({
   const posted = grading?.status === "Posted" ? grading : null;
   const jobNoOf = (id: number | null) => (id ? (grading?.jobNos[id] ?? options.inputs.find((b) => b.jobId === id)?.jobNo ?? null) : null);
 
-  /** The buckets a line takes: a Job whole, or the loose No. Stok in part. */
+  /** The buckets a line takes: a Job whole, or the loose No. Stok in part; once posted, what the document stored. */
   const takenOf = (l: Line) =>
-    l.jobId
+    posted
+      ? posted.inputs
+          .filter((i) => (l.jobId ? i.jobId === l.jobId : !i.jobId && i.bucketId === l.bucketId))
+          .flatMap((i) => {
+            const b = bucketOf.get(i.bucketId);
+            return b ? [{ b, qty: i.qty, grams: i.grams }] : [];
+          })
+      : l.jobId
       ? options.inputs.filter((b) => b.jobId === l.jobId && b.unitId === unitId && b.qty > 0).map((b) => ({ b, qty: b.qty, grams: b.grams ?? 0 }))
       : (() => {
           const b = l.bucketId ? bucketOf.get(l.bucketId) : undefined;
@@ -165,8 +172,7 @@ export function GradingForm({
           const t = Math.min(Number(l.qty) || 0, b.qty);
           return [{ b, qty: t, grams: ((b.grams ?? 0) * t) / b.qty }];
         })();
-  const storedGrams = (l: Line) => (posted ? posted.inputs.filter((i) => (l.jobId ? i.jobId === l.jobId : i.bucketId === l.bucketId)).reduce((a, i) => a + i.grams, 0) : null);
-  const gramsIn = (l: Line) => storedGrams(l) ?? takenOf(l).reduce((a, t) => a + t.grams, 0);
+  const gramsIn = (l: Line) => takenOf(l).reduce((a, t) => a + t.grams, 0);
   const gramsOut = (l: Line) => l.outputs.reduce((a, o) => a + (Number(o.grams) || 0), 0);
   /** A line is complete when it has results and they do not weigh more than it took. */
   const statusOf = (l: Line): [string, string] => (!l.outputs.length ? ["Belum ada hasil", "t-warn"] : gramsOut(l) > gramsIn(l) + 1e-9 ? ["Output melebihi", "t-bad"] : ["Lengkap", "t-ok"]);
@@ -593,7 +599,7 @@ export function GradingForm({
                     </div>
                     {editing && unitId && (
                       <InputBar
-                        choices={choices.filter((c) => !lines.length || !partaiId || !c.partaiId || c.partaiId === partaiId)}
+                        choices={choices.filter((c) => (!lines.length && !partaiId) || (c.partaiId ?? null) === partaiId)}
                         partial={(c) => !c.jobNo}
                         emptyText={`Tidak ada lagi yang menunggu di Persiapan Grading ${unit?.label ?? ""}.`}
                         onAdd={addLine}
