@@ -49,6 +49,7 @@ Dua draf yang belum di-commit juga sudah dipindah dan belum didaftar: `penjualan
 | --- | --- |
 | [Goods-Movement-Plan.md](persediaan/Goods-Movement-Plan.md) | Stock Issue, Stock Receipt, Stock Adjustment |
 | [Stock-Issue-Receipt-Plan.md](persediaan/Stock-Issue-Receipt-Plan.md) | Stock Issue dan Stock Receipt bertujuan banyak, Buat Stock Receipt (P339, dibangun P340) |
+| [Receipt-Note-Purpose-Plan.md](persediaan/Receipt-Note-Purpose-Plan.md) | Satu form Receipt Note untuk pembelian dan retur, diatur katalog purpose (P373, belum dibangun) |
 | [Stock-Adjustment-Plan.md](persediaan/Stock-Adjustment-Plan.md) | Stock Adjustment sebagai koreksi kuantitas langsung, nilai hanya rata-rata (P357) |
 | [Stock-Transfer-Plan.md](persediaan/Stock-Transfer-Plan.md) | Transfer antar gudang |
 | [Warehouse-Location-Plan.md](persediaan/Warehouse-Location-Plan.md) | Lokasi gudang |
