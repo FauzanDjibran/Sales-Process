@@ -37,12 +37,12 @@ import { SALES_RETURN_TRANSITIONS, availableSalesReturnActions } from "@/lib/erp
  * chosen once and locked — choosing it reloads the page on `?co=`, so only that
  * order's deliveries are read. Its lines are lines of those Delivery Notes,
  * picked in a dialog, each a base quantity never more than what left less what
- * other returns hold. The Receipt Note picks the lots; a line may name the No. Stok the customer complains about (RP10), a hint only. No price and no tax.
+ * other returns hold. No lot (the Receipt Note picks it), no price and no tax.
  */
 
 export type SalesReturnMode = "new" | "edit" | "view";
 
-type LineState = { key: string; delivery_note_line_id: number | null; qty: string; claimed: string };
+type LineState = { key: string; delivery_note_line_id: number | null; qty: string };
 
 let seq = 0;
 const newKey = () => `l${Date.now().toString(36)}${seq++}`;
@@ -85,12 +85,7 @@ export function SalesReturnForm({
         }
   );
   const [lines, setLines] = useState<LineState[]>(() =>
-    (ret?.lines ?? []).map((l) => ({
-      key: newKey(),
-      delivery_note_line_id: Number(l.delivery_note_line_id),
-      qty: String(l.qty),
-      claimed: l.claimed_tracking_no ?? "",
-    }))
+    (ret?.lines ?? []).map((l) => ({ key: newKey(), delivery_note_line_id: Number(l.delivery_note_line_id), qty: String(l.qty) }))
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [dirty, setDirty] = useState(false);
@@ -123,7 +118,7 @@ export function SalesReturnForm({
   /** The picker's ticks become the lines: kept ones keep their quantity, new ones start blank. */
   const applyPicked = (ids: number[]) => {
     setLines((ls) =>
-      ids.map((id) => ls.find((l) => l.delivery_note_line_id === id) ?? { key: newKey(), delivery_note_line_id: id, qty: "", claimed: "" })
+      ids.map((id) => ls.find((l) => l.delivery_note_line_id === id) ?? { key: newKey(), delivery_note_line_id: id, qty: "" })
     );
     touch("_lines");
     setPickerOpen(false);
@@ -136,7 +131,7 @@ export function SalesReturnForm({
     setSaving(true);
     // Every line was picked on purpose, so a blank quantity is sent and refused on its row.
     const sent = lines;
-    const payload = sent.map((l) => ({ delivery_note_line_id: l.delivery_note_line_id, qty: l.qty, claimed_tracking_no: l.claimed, note: "" }));
+    const payload = sent.map((l) => ({ delivery_note_line_id: l.delivery_note_line_id, qty: l.qty, note: "" }));
     const result =
       mode === "edit" ? await updateSalesReturnAction(ret!.id, header, payload) : await createSalesReturnAction(header, payload);
     setSaving(false);
@@ -171,10 +166,10 @@ export function SalesReturnForm({
   const headerCard = (
     <div className="card">
       <FormBody>
-        <FormSection title="PO Customer">
+        <FormSection title="Sumber">
           <FormRow>
             <Field
-              label="PO Customer"
+              label="No. Referensi"
               span={4}
               required={mode === "new"}
               locked={mode === "edit"}
@@ -192,15 +187,18 @@ export function SalesReturnForm({
                 />
               ) : source ? (
                 ro(
-                  <Link className="drl" href={`/sales/customer-order/${source.id}`}>
-                    <span className="mono">{source.orderNo}</span>
-                  </Link>
+                  <>
+                    <Link className="drl" href={`/sales/customer-order/${source.id}`}>
+                      <span className="mono">{source.orderNo}</span>
+                    </Link>
+                    <span className="rx">{source.poNo ? `PO Customer · Ref. ${source.poNo}` : "PO Customer"}</span>
+                  </>
                 )
               ) : (
                 nil()
               )}
             </Field>
-            <Field label="Customer" span={5}>
+            <Field label="Partner" span={5}>
               {source ? (
                 ro(
                   <>
@@ -212,8 +210,8 @@ export function SalesReturnForm({
                 nil("menunggu PO Customer")
               )}
             </Field>
-            <Field label="No. Referensi Customer" span={3}>
-              {source?.poNo ? ro(<span className="mono">{source.poNo}</span>) : nil()}
+            <Field label="Jenis" span={3}>
+              {source ? ro(<span className="bdg t-slate">Barang</span>) : nil("—")}
             </Field>
           </FormRow>
         </FormSection>
@@ -287,7 +285,7 @@ export function SalesReturnForm({
                 nil()
               )}
             </Field>
-            <Field label="No. Nota Retur Customer" span={4} help={editing ? "dari pembeli PKP, jika sudah ada" : undefined}>
+            <Field label="No. Nota Retur Partner" span={4} help={editing ? "dari pembeli PKP, jika sudah ada" : undefined}>
               {editing ? (
                 <input
                   className="inp idf"
@@ -387,13 +385,12 @@ export function SalesReturnForm({
         </div>
       ) : (
         <div className="tw">
-          <table className="grid ltab" style={{ minWidth: 920 }}>
+          <table className="grid ltab" style={{ minWidth: 760 }}>
             <thead>
               <tr>
                 <th style={{ width: 40 }}>No</th>
                 <th style={{ width: 210 }}>Delivery Note</th>
                 <th>Barang</th>
-                <th style={{ width: 180 }}>No. Stok Diklaim</th>
                 <th style={{ width: editing ? 220 : 150 }}>Qty</th>
                 {showReceived && <th style={{ width: 130 }}>Diterima</th>}
                 {editing && <th style={{ width: 40 }} />}
@@ -405,7 +402,7 @@ export function SalesReturnForm({
                 const left = dn ? dn.baseQty - dn.held : 0;
                 const typed = Number(l.qty) || 0;
                 const over = Boolean(dn && typed > left + 1e-9);
-                const lineError = lineErr(l.key, "delivery_note_line_id") ?? lineErr(l.key, "claimed_tracking_no") ?? lineErr(l.key, "qty");
+                const lineError = lineErr(l.key, "delivery_note_line_id") ?? lineErr(l.key, "qty");
                 return (
                   <tr key={l.key} className={lineError || over ? "overrow" : undefined}>
                     <td className="no">{i + 1}</td>
@@ -428,20 +425,6 @@ export function SalesReturnForm({
                         <span className="nm">{dn?.itemName}</span>
                       </span>
                       {lineError && <span className="overtag">{lineError}</span>}
-                    </td>
-                    <td>
-                      {editing ? (
-                        <Select
-                          value={l.claimed}
-                          options={[{ value: "", label: "Tidak diklaim" }, ...(dn?.lots ?? []).map((n) => ({ value: n, label: n }))]}
-                          ariaLabel={`No. Stok diklaim ${dn?.itemLabel ?? ""}`}
-                          onChange={(v) => setLine(l.key, { claimed: v ?? "" })}
-                        />
-                      ) : l.claimed ? (
-                        <span className="mono">{l.claimed}</span>
-                      ) : (
-                        <span className="dash">—</span>
-                      )}
                     </td>
                     <td>
                       {editing ? (

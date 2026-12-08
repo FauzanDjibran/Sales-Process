@@ -85,8 +85,7 @@ Setelah RN kedua:
 Baris hanya memuat Qty dan ringkasan lot (*n lot · terbagi / Qty*) dengan tombol **Atur Lot**
 (P290). Di dialog, tiap lot yang keluar di Delivery Note menjadi baris (No. Stok, Kadaluarsa,
 Bisa Kembali), diisi Status Stok, Lokasi dan Qty. *Bagi* menambah baris lot yang sama untuk status
-atau lokasi lain. Lot yang diklaim di Sales Return (RP10) ada di urutan pertama, bertanda
-*diklaim*, dan terisi lebih dulu; bila lot itu tidak ikut diterima, ringkasan baris menyebutnya.
+atau lokasi lain.
 
 ## 7. Cek
 

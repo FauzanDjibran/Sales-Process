@@ -258,10 +258,7 @@ export function ReceiptNoteForm(props: Props) {
     const names = isReturn
       ? [...new Set(l.rlots.map((x) => srLine.get(l.source_doc_line_id)?.trackings.find((t) => t.id === x.source_tracking_id)?.trackingNo ?? ""))].join(", ")
       : l.lots.map((x) => x.tracking_no.trim() || "otomatis").join(", ");
-    // A flag, never a refusal (RP10): the customer's claim and the label read at the door differ.
-    const claimed = isReturn ? srLine.get(l.source_doc_line_id)?.claimedTrackingNo : null;
-    const missed = claimed && !names.split(", ").includes(claimed) ? ` · lot diklaim ${claimed} tidak ikut diterima` : "";
-    return `${rows.length} lot · ${qtyText(held)} / ${qtyText(qtyOf(l, i))} ${uom} · ${names}${missed}`;
+    return `${rows.length} lot · ${qtyText(held)} / ${qtyText(qtyOf(l, i))} ${uom} · ${names}`;
   };
 
   /** A line's value: as stored once posted; on a Draft, its share of the PO's DPP or of what its lots left at. */
@@ -679,7 +676,6 @@ export function ReceiptNoteForm(props: Props) {
           locations={located ? warehouse!.locations : null}
           defaultStatusId={available}
           lots={l.rlots}
-          claimedNo={r.claimedTrackingNo}
           onApply={(rlots) => {
             setLine(l.key, { rlots });
             close();

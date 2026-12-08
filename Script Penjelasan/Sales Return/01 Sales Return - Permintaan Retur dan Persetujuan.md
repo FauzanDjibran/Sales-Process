@@ -18,21 +18,17 @@ Aturan: P288, SR1, SR3, SR4, SR5. Angka contoh diuji `tests/sales-return.test.ts
 3. **Sales Return tidak memposting apa pun.** Tidak ada jurnal, tidak ada stok. Ini hanya
    permintaan dan persetujuan; barang kembali lewat Receipt Note (script 02).
 4. **Tidak ada tukar barang** di fase ini (SR5). Barang pengganti dikirim lewat order baru.
-5. **No. Stok tidak ditentukan di sini.** Gudang memilihnya saat Receipt Note dari lot yang keluar
-   di baris itu. Baris boleh mencatat **No. Stok Diklaim** (RP10), lot yang disebut customer dalam
-   keluhan; harus salah satu lot yang keluar di baris Delivery Note itu (*No. Stok … tidak keluar
-   di …*). Isian ini hanya petunjuk: Receipt Note mengisinya lebih dulu dan menandai bila lot itu
-   tidak ikut diterima, tanpa menolak apa pun.
 
 ## 2. Header
 
 | Isian | Aturan |
 | --- | --- |
-| PO Customer | Open atau Ditutup, punya Delivery Note diposting; terkunci setelah disimpan |
+| No. Referensi | PO Customer, Open atau Ditutup, punya Delivery Note diposting; terkunci setelah disimpan. Di bawah nomornya: referensi PO customer |
+| Partner · Jenis | customer PO Customer itu · Barang (dibaca) |
 | Tanggal | wajib, tidak sebelum tanggal PO Customer |
 | Alamat pengambilan | salah satu alamat customer order itu |
 | Alasan | Barang rusak · Salah kirim · Kadaluarsa · Tidak sesuai pesanan · Lainnya (wajib dijelaskan) |
-| No. / Tgl Nota Retur Customer | opsional; dibaca lagi oleh Credit Note |
+| No. Nota Retur Partner / Tanggal Nota Retur | opsional; dibaca lagi oleh Credit Note |
 | Catatan | bebas |
 
 Daftar alasan ada di kode, bukan master.

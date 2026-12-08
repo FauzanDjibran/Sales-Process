@@ -52,8 +52,6 @@ export type SalesReturnHeaderInput = {
 export type SalesReturnLineInput = {
   delivery_note_line_id: number | null;
   qty: number | string;
-  /** The No. Stok the customer names (RP10), one the Delivery Note line left from; empty for none. */
-  claimed_tracking_no?: string;
   note: string;
 };
 
@@ -201,7 +199,6 @@ type CheckedLine = {
   item_id: number;
   uom_id: number;
   base_qty: number;
-  claimed_tracking_no: string | null;
   note: string | null;
 };
 
@@ -294,12 +291,10 @@ export async function checkSalesReturn(
       continue;
     }
     const qty = Number(String(l.qty ?? "").replace(",", "."));
-    const claimed = String(l.claimed_tracking_no ?? "").trim() || null;
     const left = fromUnits(units(dn.baseQty) - units(dn.held));
     if (!Number.isFinite(qty) || !(qty > 0)) errors[lineKey(i, "qty")] = "Isi jumlah lebih dari 0.";
     else if (Math.abs(qty * QTY_SCALE - units(qty)) > 1e-6) errors[lineKey(i, "qty")] = "Paling banyak 4 angka desimal.";
     else if (units(qty) > units(left)) errors[lineKey(i, "qty")] = `Melebihi sisa ${dn.dnNo} (${qtyText(left)} ${dn.uomLabel}).`;
-    else if (claimed && !dn.lots.includes(claimed)) errors[lineKey(i, "claimed_tracking_no")] = `No. Stok ${claimed} tidak keluar di ${dn.dnNo}.`;
     else {
       out.push({
         line_no: out.length + 1,
@@ -308,7 +303,6 @@ export async function checkSalesReturn(
         item_id: dn.itemId,
         uom_id: baseUom.get(dn.itemId)!,
         base_qty: fromUnits(units(qty)),
-        claimed_tracking_no: claimed,
         note: String(l.note ?? "").trim() || null,
       });
     }
@@ -454,12 +448,7 @@ function asInput(o: Prisma.SalReturnGetPayload<{ include: { lines: true } }>): {
     },
     lines: [...o.lines]
       .sort((a, b) => a.line_no - b.line_no)
-      .map((l) => ({
-        delivery_note_line_id: l.delivery_note_line_id,
-        qty: l.base_qty.toNumber(),
-        claimed_tracking_no: l.claimed_tracking_no ?? "",
-        note: l.note ?? "",
-      })),
+      .map((l) => ({ delivery_note_line_id: l.delivery_note_line_id, qty: l.base_qty.toNumber(), note: l.note ?? "" })),
   };
 }
 
@@ -616,8 +605,6 @@ export type ReturnReceiptSource = {
     uomLabel: string;
     qty: number;
     received: number;
-    /** The No. Stok the customer named, if any (RP10). */
-    claimedTrackingNo: string | null;
   }[];
 };
 
@@ -653,7 +640,6 @@ export async function returnReceiptSources(filter: { ids?: number[]; openOnly?: 
       uomLabel: l.uom.uom_label,
       qty: l.base_qty.toNumber(),
       received: l.received_qty.toNumber(),
-      claimedTrackingNo: l.claimed_tracking_no,
     })),
   }));
 }

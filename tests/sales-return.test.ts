@@ -255,14 +255,6 @@ describe("what a Sales Return must satisfy", () => {
     assert.ok(!none.ok && none.errors._lines);
     assert.ok((await checkSalesReturn(prisma, header(), [line(40)], null)).ok, "exactly what left");
   });
-
-  test("a claimed No. Stok must be one the note line left from (RP10)", async () => {
-    const [left] = (await salesReturnOptions(flow.coId)).source!.lines.find((l) => l.id === flow.dnLine)!.lots;
-    const ok = await checkSalesReturn(prisma, header(), [{ ...line(1), claimed_tracking_no: left }], null);
-    assert.ok(ok.ok && ok.c.lines[0].claimed_tracking_no === left);
-    const stranger = await checkSalesReturn(prisma, header(), [{ ...line(1), claimed_tracking_no: "BUKAN-LOT-INI" }], null);
-    assert.ok(!stranger.ok && stranger.errors["lines.0.claimed_tracking_no"]);
-  });
 });
 
 describe("returns share what left on a note line", () => {

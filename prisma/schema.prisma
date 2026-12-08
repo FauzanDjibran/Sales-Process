@@ -2621,10 +2621,6 @@ model SalReturnLine {
   /// What posted Receipt Notes brought back of this line; a closed return
   /// holds only this much of its Delivery Note line.
   received_qty          Decimal @default(0) @db.Decimal(18, 4)
-  /// The No. Stok the customer names in a complaint (RP10): one of the lots the
-  /// Delivery Note line left from. It only starts the Receipt Note's lot dialog
-  /// and flags a different lot; it refuses nothing.
-  claimed_tracking_no   String?
   note                  String?
 
   sales_return SalReturn @relation(fields: [return_id], references: [id])
