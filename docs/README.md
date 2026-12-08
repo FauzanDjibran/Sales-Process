@@ -81,6 +81,7 @@ Dua draf yang belum di-commit juga sudah dipindah dan belum didaftar: `penjualan
 | [Workspace-Unit-Diff.md](produksi/Workspace-Unit-Diff.md) | Perbedaan artifact dan aplikasi |
 | [Workspace-Unit-Plan-r11.md](produksi/Workspace-Unit-Plan-r11.md) | Langkah Workspace putaran 7–11 |
 | [Workspace-Alur-Proses-Plan.md](produksi/Workspace-Alur-Proses-Plan.md) | Alur Proses di kiri; Penerimaan → Persiapan → Proses → QC → Stand By (usulan) |
+| [Moulding-Packing-Plan.md](produksi/Moulding-Packing-Plan.md) | Moulding (Mixing, Job Order) lalu Packing: satu plan, satu urutan (disepakati, belum dibangun) |
 | [Simulasi-Gudang-Produksi-Plan.md](produksi/Simulasi-Gudang-Produksi-Plan.md) | Alur PO, Gudang, Produksi, Gudang |
 | [Perintah-Produksi-Concept.md](produksi/Perintah-Produksi-Concept.md) | Usulan konsep Perintah Produksi |
 | [Perintah-Produksi-Plan.md](produksi/Perintah-Produksi-Plan.md) | Rencana, Perintah dan Planning Produksi |
