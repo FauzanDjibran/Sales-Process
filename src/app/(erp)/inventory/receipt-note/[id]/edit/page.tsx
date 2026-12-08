@@ -1,6 +1,5 @@
 import { notFound, redirect } from "next/navigation";
 import { ReceiptNoteForm } from "@/components/inventory/receipt-note-form";
-import { ReturnReceiptForm } from "@/components/inventory/return-receipt-form";
 import { RecordHistoryCard } from "@/components/ui/record-history-card";
 import { requirePermission } from "@/lib/erp/auth";
 import { getReceiptNote, receiptNoteOptions, returnReceiptOptions } from "@/lib/erp/receipt-note";
@@ -20,9 +19,9 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   return (
     <>
       {note.header.purpose === SALES_RETURN ? (
-        <ReturnReceiptForm mode="edit" note={note} options={await returnReceiptOptions(current)} can={can} />
+        <ReceiptNoteForm purpose={SALES_RETURN} mode="edit" note={note} options={await returnReceiptOptions(current)} can={can} />
       ) : (
-        <ReceiptNoteForm mode="edit" note={note} options={await receiptNoteOptions(current)} can={can} />
+        <ReceiptNoteForm purpose="purchase_receipt" mode="edit" note={note} options={await receiptNoteOptions(current)} can={can} />
       )}
       <RecordHistoryCard entityKey="log_receipt_note" rowId={note.id} />
     </>

@@ -1,6 +1,6 @@
 # Receipt Note — satu form untuk semua purpose
 
-> Status: **disetujui 08/12/2026 (P373), belum dibangun.** Keputusan RP1–RP8. Tiap langkah
+> Status: **disetujui 08/12/2026 (P373); langkah 1–2 dibangun 08/12/2026, belum diuji di browser.** Keputusan RP1–RP8. Tiap langkah
 > build dicatat di §7 saat selesai.
 
 ## 1. Latar
@@ -96,8 +96,8 @@ Satu commit per langkah, berhenti untuk review.
 
 | # | Langkah | Selesai bila |
 | --: | --- | --- |
-| 1 | **Katalog purpose** (RP2): pindahkan semua beda §2 ke katalog; kedua form lama membacanya tanpa beda tampilan | test katalog; kedua form tampil seperti sebelumnya |
-| 2 | **Satu form** (RP2, RP5, RP6): `receipt-note-form.tsx` menerima purpose, memakai dialog lot menurut mode lot; `return-receipt-form.tsx` dihapus; halaman new / edit / view memakai satu komponen | pembelian (dengan penimbangan dan bonus) dan retur bisa dibuat, diubah, diposting di browser; `npm test`, lint, build |
+| 1 ✓ | **Katalog purpose** (RP2) — `receipt-note-purposes.ts`: pindahkan semua beda §2 ke katalog; kedua form lama membacanya tanpa beda tampilan | test katalog; kedua form tampil seperti sebelumnya |
+| 2 ✓ | **Satu form** (RP2, RP5, RP6) — dibangun bersama langkah 1, karena form lama langsung dihapus: `receipt-note-form.tsx` menerima purpose, memakai dialog lot menurut mode lot; `return-receipt-form.tsx` dihapus; halaman new / edit / view memakai satu komponen | pembelian (dengan penimbangan dan bonus) dan retur bisa dibuat, diubah, diposting di browser; `npm test`, lint, build |
 | 3 | **Tujuan di form baru** (RP1): isian Tujuan, reload `?purpose=&source=`, satu tombol di register, *Terima Barang* Sales Return tetap | dari register dan dari Sales Return sampai ke form yang benar |
 | 4 | **Baris retur lewat dialog** (RP3, RP4): `receipt-note-line-picker.tsx` menerima baris Sales Return | retur sebagian dan penuh di browser; batas sisa tetap ditolak server |
 | 5 | **Dokumentasi**: script `Script Penjelasan/Sales Return/02` dan `Purchasing/04` menyebut satu form; `Claude-ERP.md` mencatat selesai | dicek ulang di layar |
