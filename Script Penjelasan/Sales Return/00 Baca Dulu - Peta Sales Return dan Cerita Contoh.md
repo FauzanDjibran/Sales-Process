@@ -1,0 +1,84 @@
+# Sales Return — baca dulu: peta, tabel dan cerita contoh
+
+Pintu masuk folder ini. Aturan bisnisnya ada di `Sales-Return-Plan.md` (SR1–SR18, QR1–QR4)
+dan P287–P295, P329, P330, P332, P335 di `Claude-ERP.md`.
+
+## 1. Alur
+
+```
+Delivery Note (diposting)
+      │
+      ▼
+Sales Return ──► Receipt Note sales_return ──┬─► (belum ditagih) Invoice menagih qty bersih      — Kasus A
+ (permintaan,     (barang kembali ke stok,    │
+  persetujuan)     Dr Persediaan / Cr HPP)    └─► (sudah ditagih) Credit Note Penjualan          — Kasus B
+                                                   (Dr Retur Penjualan · PPN / Cr Piutang,
+                                                    AR item Retur = kredit customer)
+                                                        │
+                                                        ├─► Penerapan Kredit ──► Invoice terbuka mana pun
+                                                        └─► Pengeluaran Pengembalian Dana Customer
+```
+
+| # | Dokumen | Menu | Tabel | Posting |
+| --: | --- | --- | --- | --- |
+| 01 | Sales Return `SR/…` | Penjualan › Sales Return | `sal_return(_line)` | tidak ada |
+| 02 | Receipt Note `RN/…` purpose `sales_return` | Persediaan › Operasi Gudang | `log_receipt_note(_line, _tracking)` | stok; Dr Persediaan / Cr HPP |
+| 03 | Invoice Penjualan `INV/…` | Finance › Invoice | `fin_ar_invoice(_line)` | menagih qty kirim − retur |
+| 04 | Credit Note Penjualan `CNS/…` | Finance › Invoice | `fin_ar_credit_note(_line)` | jurnal, AR item *Retur* |
+| 05 | Penerapan Kredit `PKR/…` | Finance › Invoice | `fin_ar_credit_application(_line)` | AR item; jurnal hanya valas |
+| 05 | Pengeluaran `BKK/…` purpose `customer_refund` | Finance › Kas & Bank | `fin_cash_bank_tx(_line)` | Buku Kas & Bank, jurnal, AR item |
+
+Dokumen tanpa PPN memakai seri `-NP` (`SR-NP/…`, `RN-NP/…`, `CNS-NP/…`), mengikuti PO Customer-nya.
+Penerapan Kredit hanya punya satu seri.
+
+## 2. Status
+
+| Dokumen | Status |
+| --- | --- |
+| Sales Return | Draft → Diajukan → Open → Ditutup; Dibatalkan, Ditolak |
+| Receipt Note, Credit Note, Penerapan Kredit, Pengeluaran | Draft → Diposting; Dibatalkan |
+
+Dokumen yang sudah diposting tidak bisa diubah atau dibatalkan. Koreksinya dokumen baru.
+
+## 3. Empat aturan yang berlaku di mana-mana
+
+1. **Retur selalu berasal dari Delivery Note yang sudah diposting**, dalam satu PO Customer.
+   Total retur hidup atas satu baris Delivery Note tidak pernah melebihi yang keluar.
+2. **Barang kembali senilai saat keluar**, bukan rata-rata hari ini. HPP dibalik tepat.
+3. **Retur sebelum ditagih tidak menyentuh piutang** (Kasus A). Invoice cukup menagih sisanya.
+   **Retur sesudah ditagih** (Kasus B) dikoreksi oleh Credit Note.
+4. **Credit Note tidak pernah memotong Invoice sendiri** (P330). Kreditnya terbuka sampai
+   dipotongkan lewat Penerapan Kredit atau dikembalikan lewat Pengeluaran.
+
+## 4. Data yang harus ada
+
+| Data | Di mana |
+| --- | --- |
+| PO Customer dengan Delivery Note yang sudah diposting | Penjualan, Persediaan |
+| Account Persediaan dan HPP per Kategori Item (atau fallback *Pengiriman Barang*) | Accounting › Account Kategori Item, Account Mapping |
+| *Account Retur Penjualan*, Piutang Usaha, PPN Keluaran | Accounting › Account Mapping › Invoice |
+| *Account Selisih Kurs* (untuk valas) | Accounting › Account Mapping |
+| Status stok (Tersedia, Karantina, Diblokir) | data sistem |
+| Izin `SALES_RETURN_*`, `SALES_CREDIT_NOTE_*`, `SALES_CREDIT_APPLICATION_*` | Pengaturan › Role |
+
+`npm run db:seed-accounts` mengisi akun dan mapping, termasuk 4.1.8 Retur Penjualan.
+
+## 5. Cerita contoh
+
+Semua script di folder ini memakai satu cerita. **Angkanya dijalankan kode asli oleh
+`tests/sales-return.test.ts`**, dan test itu gagal bila angkanya berubah.
+
+| # | Kejadian | Angka |
+| --: | --- | --- |
+| 1 | Stok lot G1: 100 PCS senilai Rp1.000.000 (Rp10.000/PCS) | |
+| 2 | PO Customer 100 PCS @ Rp1.000, Kena PPN, Exclude | DPP 100.000 |
+| 3 | Delivery Note 40 PCS dari lot G1 | HPP 400.000 |
+| 4 | Sales Return 10 PCS (barang rusak), diterima dua kali: 4, lalu 6 (5 Tersedia, 1 Diblokir) | stok kembali 40.000 + 60.000 |
+| 5 | Invoice menagih 30 PCS (Kasus A) | DPP 30.000, PPN 3.300, total 33.300 |
+| 6 | 5 PCS lagi kembali setelah ditagih; Credit Note 2 PCS lalu 3 PCS (Kasus B) | 2.220 + 3.330 = 5.550 |
+| 7 | Kredit dipotongkan ke Invoice, sisanya dibayar | Penerimaan 27.750 |
+| 8 | 5 PCS lagi kembali setelah lunas; Credit Note 5.550, sebagian dikembalikan | refund 2.000, sisa 3.550 |
+| 9 | Delivery Note kedua 10 PCS, Invoice 11.100; 5 kembali, Credit Note 5.550 dibiarkan terbuka | |
+| 10 | Penerapan Kredit 3.550 + 1.000 ke Invoice kedua | Invoice tinggal 6.550 |
+
+Script 01–02 memakai langkah 1–4, script 03 langkah 5, script 04 langkah 6–7, script 05 langkah 8–10.
