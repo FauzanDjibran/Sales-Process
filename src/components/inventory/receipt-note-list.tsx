@@ -1,7 +1,5 @@
 "use client";
 
-import Link from "next/link";
-import { Icon } from "@/components/icon";
 import { Amount } from "@/components/ui/amount";
 import { DocumentRegister, rowSteps } from "@/components/ui/document-register";
 import { documentHref } from "@/lib/erp/document-links";
@@ -30,13 +28,6 @@ export function ReceiptNoteList({ rows, can, banner }: { rows: ReceiptNoteListRo
       base="/inventory/receipt-note"
       newLabel="Buat Receipt Note"
       canCreate={can.create}
-      moreActions={
-        can.create && (
-          <Link className="btn" href="/inventory/receipt-note/new?purpose=sales_return">
-            <Icon name="plus" size={15} /> Penerimaan Retur
-          </Link>
-        )
-      }
       searchHint="Cari nomor RN, sumber atau partner…"
       statuses={STATUSES}
       statusText={RECEIPT_NOTE_STATUS_TEXT}

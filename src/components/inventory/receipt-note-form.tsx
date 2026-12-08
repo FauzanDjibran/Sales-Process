@@ -12,15 +12,16 @@ import { Field, FormBody, FormRow, FormSection } from "@/components/ui/form";
 import { MoneyInput, qtyDecimals } from "@/components/ui/money-input";
 import { useToast } from "@/components/ui/toast";
 import { ReceiptNoteActions } from "./receipt-note-actions";
-import { ReceiptNoteLinePicker } from "@/components/inventory/receipt-note-line-picker";
+import { ReceiptNoteLinePicker, type PickerLine } from "@/components/inventory/receipt-note-line-picker";
+import { Select } from "@/components/ui/select";
 import { ReceiptLotDialog, type ReceiptLot } from "@/components/inventory/receipt-lot-dialog";
 import { ReturnLotDialog, type ReturnLot } from "@/components/inventory/return-lot-dialog";
 import { createReceiptNoteAction, updateReceiptNoteAction } from "@/app/actions/receipt-note";
 import { RECEIPT_NOTE_STATUS_BADGE, RECEIPT_NOTE_STATUS_TEXT, SALES_RETURN, cumulativeShare, lotBaseQtys, receivedBaseQty, type ReceiptNoteAbilities } from "@/lib/erp/receipt-note-workflow";
-import { RECEIPT_NOTE_PURPOSES, type ReceiptNotePurposeKey } from "@/lib/erp/receipt-note-purposes";
+import { RECEIPT_NOTE_PURPOSES, RECEIPT_NOTE_PURPOSE_KEYS, type ReceiptNotePurposeKey } from "@/lib/erp/receipt-note-purposes";
 import { ReceiptWeighDialog } from "@/components/inventory/receipt-weigh-dialog";
 import { WEIGHING_RESULT_TEXT, weigh } from "@/lib/erp/receipt-weighting";
-import type { ReceiptNoteHeaderInput, ReceiptNoteOptions, ReceiptNoteView, ReturnReceiptOptions, RnSourceLine, RrSourceLine, RrSourceOption } from "@/lib/erp/receipt-note";
+import type { ReceiptNoteHeaderInput, ReceiptNoteOptions, ReceiptNoteView, ReturnReceiptOptions, RnSourceLine, RrSourceLine } from "@/lib/erp/receipt-note";
 import { PURCHASE_ORDER_KINDS, purchaseOrderKindOf } from "@/lib/erp/purchase-order-workflow";
 import { formatDate, formatMoney, formatQty, todayIso } from "@/lib/format";
 import { DocumentHeader } from "@/components/ui/document-header";
@@ -37,12 +38,14 @@ import { RECEIPT_NOTE_TRANSITIONS, availableReceiptNoteActions } from "@/lib/erp
  *   from it (B18) in the PO's unit; a weighed item opens its Penimbangan (P321);
  *   a Kelola Stok line is split into **new** lots in a dialog (B19, P338), any
  *   other line is an expense; its value is the line's share of the PO's DPP (B20).
- * - **Penerimaan Retur Penjualan** — one Open Sales Return; each line a base
- *   quantity of a return line, never weighed; it comes back as **the lots that
+ * - **Penerimaan Retur Penjualan** — one Open Sales Return; its lines picked
+ *   in the same dialog (RP3), each a base quantity of a return line typed on the
+ *   line, never weighed (RP4); it comes back as **the lots that
  *   left** on the Delivery Note, each under the stock status the warehouse
  *   chooses, at the value it left at.
  *
- * The value shown is provisional on a Draft and as stored once posted.
+ * A new one starts on its Tujuan (RP1): choosing another reloads the page on
+ * it, so only that purpose's sources are read. The value shown is provisional on a Draft and as stored once posted.
  */
 
 type LineState = {
@@ -95,8 +98,6 @@ export function ReceiptNoteForm(props: Props) {
   const editing = mode !== "view";
   const available = statuses.find((s) => s.label === "TERSEDIA")?.id ?? null;
   const returnById = new Map(returns.map((r) => [r.id, r]));
-  /** A return starts on all that is left of each line; its lots are split in the dialog. */
-  const startReturn = (r: RrSourceOption | undefined) => r?.lines.filter((l) => rrLeft(l) > 0).map((l) => blank(l.id, String(rrLeft(l)))) ?? [];
   const presetReturn = isReturn && presetSourceId ? returnById.get(presetSourceId) : undefined;
   const presetOrder = !isReturn && presetSourceId ? orders.find((o) => o.id === presetSourceId) : undefined;
 
@@ -131,7 +132,7 @@ export function ReceiptNoteForm(props: Props) {
               }))
             : [],
         }))
-      : startReturn(presetReturn)
+      : []
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [dirty, setDirty] = useState(false);
@@ -174,7 +175,7 @@ export function ReceiptNoteForm(props: Props) {
     if (isReturn) {
       const r = id ? returnById.get(id) : undefined;
       setHeader((h) => ({ ...h, source_doc_id: id, warehouse_id: r?.lines[0]?.warehouseId ?? h.warehouse_id }));
-      setLines(startReturn(r));
+      setLines([]);
     } else {
       const o = orders.find((x) => x.id === id);
       setHeader((h) => ({ ...h, source_doc_id: id, warehouse_id: o?.itemType === "Barang" ? (o.warehouseId ?? null) : null }));
@@ -312,14 +313,25 @@ export function ReceiptNoteForm(props: Props) {
     : order && { href: `${PURCHASE_ORDER_KINDS[purchaseOrderKindOf(order.itemType)].path}/${order.id}`, no: order.orderNo };
   const partner = isReturn ? sr && { label: sr.customerLabel, name: sr.customerName } : order && { label: order.supplierLabel, name: order.supplierName };
   const waiting = `menunggu ${pp.sourceNoun}`;
+  const pickerLines: PickerLine[] = order
+    ? order.lines.map((l) => ({ ...l, base: l.uomFactor !== 1 ? { qty: l.baseQty, uomLabel: l.baseUomLabel } : undefined }))
+    : (sr?.lines ?? []);
 
   const headerCard = (
     <div className="card">
       <FormBody>
         <FormSection title="Sumber">
           <FormRow>
-            <Field label="Tujuan" span={3}>
-              {ro(pp.label)}
+            <Field label="Tujuan" span={3} required={mode === "new"} locked={mode === "edit"}>
+              {mode === "new" ? (
+                <Select
+                  value={purpose}
+                  options={RECEIPT_NOTE_PURPOSE_KEYS.map((k) => ({ value: k, label: RECEIPT_NOTE_PURPOSES[k].label }))}
+                  onChange={(v) => v && v !== purpose && router.push(`/inventory/receipt-note/new?purpose=${v}`)}
+                />
+              ) : (
+                ro(pp.label)
+              )}
             </Field>
             <Field label={pp.sourceNoun} span={3} required={mode === "new"} locked={mode === "edit"} help={mode === "new" ? pp.sourceHelp : undefined} error={errors.source_doc_id}>
               {mode === "new" ? (
@@ -434,8 +446,7 @@ export function ReceiptNoteForm(props: Props) {
     </div>
   );
 
-  // shortcut: a return's lines still start on everything left of its Sales Return; RP3 (plan step 4) picks them in this dialog too.
-  const addButton = order && (
+  const addButton = hasSource && (
     <button className="btn sm" onClick={() => setPicking(true)}>
       <Icon name="plus" size={14} /> {pp.pickLabel}
     </button>
@@ -505,14 +516,8 @@ export function ReceiptNoteForm(props: Props) {
           <div className="ic">
             <Icon name="box" size={18} />
           </div>
-          <h4>{isReturn && sr ? "Tidak ada yang tersisa" : "Belum ada baris"}</h4>
-          <p>
-            {!hasSource
-              ? `Pilih ${pp.sourceNoun} dulu…`
-              : isReturn
-                ? "Semua barang Sales Return ini sudah ada di Receipt Note lain."
-                : "Pilih baris Purchase Order yang diterima."}
-          </p>
+          <h4>Belum ada baris</h4>
+          <p>{hasSource ? `Pilih baris ${pp.sourceNoun} yang diterima.` : `Pilih ${pp.sourceNoun} dulu…`}</p>
           {editing && addButton && <div className="cta">{addButton}</div>}
         </div>
       ) : (
@@ -762,8 +767,16 @@ export function ReceiptNoteForm(props: Props) {
             />
           );
         })()}
-      {picking && order && (
-        <ReceiptNoteLinePicker lines={order.lines} current={lines.map((l) => l.source_doc_line_id)} orderNo={order.orderNo} onApply={applyPick} onClose={() => setPicking(false)} />
+      {picking && (order || sr) && (
+        <ReceiptNoteLinePicker
+          lines={pickerLines}
+          current={lines.map((l) => l.source_doc_line_id)}
+          orderNo={order?.orderNo ?? sr!.returnNo}
+          sourceNoun={pp.sourceNoun}
+          qtyLabel={isReturn ? "Qty Retur" : "Qty PO"}
+          onApply={applyPick}
+          onClose={() => setPicking(false)}
+        />
       )}
     </>
   );
