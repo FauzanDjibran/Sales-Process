@@ -16,6 +16,10 @@ Untuk Purchase Order valas (P273), nilai stok memakai DPP base pada kurs PO;
 DPP dalam valas disimpan terpisah di `cost_amount` untuk Invoice Pembelian.
 Buku stok dan jurnal tetap rupiah.
 
+> Receipt Note dibuat dengan *Buat Receipt Note* → **Tujuan** *Penerimaan Pembelian*. Form yang sama dipakai
+> penerimaan retur penjualan; perbedaannya diatur `receipt-note-purposes.ts` (P373, lihat
+> `Script Penjelasan/Sales Return/02`).
+
 > Dokumen ini menggantikan `07 Receipt Note - Penerimaan Barang dan Nilai Stok.md`
 > di folder atas. Sejak P338 lot **diketik dalam satuan PO**; qty stoknya dihitung
 > sistem (§2b).

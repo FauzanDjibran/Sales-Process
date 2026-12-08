@@ -5,7 +5,8 @@
 | Cek dan posting purpose `sales_return` | `src/lib/erp/receipt-note.ts` (`checkReturnReceipt`, `postReturnReceipt`) |
 | Pilihan Sales Return dan lot | `returnReceiptOptions` (`receipt-note.ts`) |
 | Stok | `src/lib/erp/inventory.ts` (`receiveStock`) |
-| Form | `ReturnReceiptForm`, dialog lot `ReturnLotDialog` |
+| Form | `ReceiptNoteForm` (satu form untuk semua purpose, P373), dialog lot `ReturnLotDialog` |
+| Perilaku per purpose | `src/lib/erp/receipt-note-purposes.ts` |
 
 Aturan: P289, P290, P114, P268, SR7. Angka contoh diuji `tests/sales-return.test.ts`.
 
@@ -20,7 +21,10 @@ Aturan: P289, P290, P114, P268, SR7. Angka contoh diuji `tests/sales-return.test
    Lokasi dipilih bila gudang memakai lokasi.
 5. **Nilainya nilai saat keluar**, bukan rata-rata hari ini. Tidak ada harga, PPN atau piutang.
 
-Dibuat dari menu Receipt Note → *Penerimaan Retur*, atau dari halaman Sales Return → *Terima Barang*.
+Dibuat dari menu Receipt Note → *Buat Receipt Note* → **Tujuan** *Penerimaan Retur Penjualan* (P373). Form yang sama
+dengan penerimaan pembelian; yang berbeda diatur katalog purpose: sumbernya Sales Return, satuan dasar, tidak pernah
+ditimbang, lot diambil dari Delivery Note, status stok dipilih. Baris dicentang di *Pilih dari Sales Return* (Qty
+Retur, Sudah Diterima, Sisa), lalu Qty diketik langsung di baris. Nilai tampil sebagai perkiraan selama Draft.
 
 ## 2. Nilai
 
