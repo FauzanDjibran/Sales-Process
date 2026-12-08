@@ -3,6 +3,7 @@
 > **Status:** disepakati user 08/12/2026. **Moulding** (Mixing dan Job Order): P374, W163. **Packing**: P375, W164. **Belum dibangun.**
 > Rencana utama ini menggantikan `Moulding-Mixing-Plan.md` dan rencana Packing yang belum ditulis sebagai file.
 > **Urutan pembangunan: Mixing → Job Order → Packing** (§7). Tandai setiap langkah saat selesai.
+> Ketiga dokumen mengikuti `Production-Process-Convention.md` (P376): Mixing dan Packing **Pola Hasil**, Job Order **Pola Kerja**.
 
 ## 1. Gambaran
 
@@ -10,7 +11,7 @@ Dua Unit di ujung routing Reguler berubah:
 
 ```
 UML (Moulding)  Persiapan ─Mulai Proses─► Mixing ─► (menunggu) ─► Job Order ─Selesai─► QC Check / Stand By
-UP5 (Packing)   Persiapan ─Mulai Proses─► Packing ─Posting─► Stand By
+UP5 (Packing)   Persiapan ─Mulai Proses─► Packing ─Posting─► Stand By        (Job Order: Mulai Job Order lalu Selesai per baris)
 ```
 
 Ketiga dokumen memakai satu bahasa:
@@ -25,7 +26,8 @@ Ketiga dokumen memakai satu bahasa:
 | Biaya Unit (P370) | Ya, proses pertama UML | Tidak | Ya, proses pertama UP5 |
 | Bahan Penolong | Tab, satu kolam | — | Tab, dibagi ke semua baris menurut gram |
 | Karyawan | Tab opsional (QM3) | Wajib per baris | — |
-| Siklus | Draft → Posting | Posting → Running → Selesai per baris | Draft → Posting |
+| Pola (P376) | Hasil | Kerja | Hasil |
+| Siklus | Draft → Posting | *Mulai Job Order* → Sedang Dikerjakan → Selesai per baris | Draft → Posting |
 | Nomor dokumen | `MIX_<unit>_<ddmmyy>_<NNNNN>` | `JOD_<unit>_<ddmmyy>_<NNNNN>` | `PCK_<unit>_<ddmmyy>_<NNNNN>` |
 | No. Stok hasil | `<input bergram terbesar>-<n>`, tanpa No. Job | `<input bergram terbesar>-<n>` + No. Job baru | `PCK-<ddmmyy>-<nnn>`, tanpa No. Job |
 | Ke mana hasilnya | Proses Job Order (menunggu) | Sedang Dikerjakan → QC Check / Stand By | Stand By |
@@ -84,9 +86,9 @@ Aturan yang sama di ketiganya:
 - `prd_job_order_line`: `employee_id` (wajib), `status` `Running` · `Finished`, `finished_at`, `finished_by`. Baris tetap membawa target, No. Stok baru, `job_id`, `job_order_no` (`JO_<no job>`), `to_bucket_id`; input tetap `prd_job_order_input` per baris.
 - Header `status` **diturunkan dari barisnya** (`Running` selama ada baris terbuka, lalu `Finished`), seperti `settleStatus` Cabut.
 
-**Form** (template P368): header Tanggal · Unit · Partai · Catatan; tab **Job Order**, satu baris = Target · Karyawan · gram · No. Stok input. *Tambah Output* atau klik baris membuka **modal** untuk memilih Target, Karyawan dan input (dari hasil Mixing di proses Job Order, boleh sebagian, boleh lintas Mixing satu partai). Satu bucket boleh dipakai beberapa baris selama tidak melebihi saldo. Tanpa Draft: *Posting* langsung, lalu *Buat Lagi* / *Selesai*.
+**Form** (template P368): header Tanggal · Unit · Partai · Catatan; tab **Job Order**, satu baris = Target · Karyawan · gram · No. Stok input. *Tambah Output* atau klik baris membuka **modal** untuk memilih Target, Karyawan dan input (dari hasil Mixing di proses Job Order, boleh sebagian, boleh lintas Mixing satu partai). Satu bucket boleh dipakai beberapa baris selama tidak melebihi saldo. Tanpa Draft: tombolnya ***Mulai Job Order*** (Pola Kerja, P376; izin tetap `PRODUCTION_JOB_ORDER_POST`), lalu *Buat Lagi* / *Selesai*. Register bertab Berjalan · Selesai · Semua.
 
-**Posting** per baris: `consumeBucket` → No. Stok dan No. Job baru → nilai dan gram = jumlah input baris → barang **tetap di proses Job Order, Sedang Dikerjakan** (`produceIntoBucket` perlu bisa menaruh di langkahnya sendiri) → tanpa biaya Unit → journal hanya bila akun WIP input dan target berbeda.
+**Mulai** per baris: `consumeBucket` → No. Stok dan No. Job baru → nilai dan gram = jumlah input baris → barang **tetap di proses Job Order, Sedang Dikerjakan** (`produceIntoBucket` perlu bisa menaruh di langkahnya sendiri) → tanpa biaya Unit → journal hanya bila akun WIP input dan target berbeda.
 
 **Selesai per baris** (`PRODUCTION_JOB_ORDER_FINISH`, diberikan ke pemegang `PRODUCTION_JOB_ORDER_POST`): bucket satu baris pindah ke QC Check (UML ber-QC) atau Stand By, tanpa journal dan tanpa biaya (perpindahan Selesai Cabut tanpa biaya). Baris lain tidak terpengaruh. Dari Workspace boleh dicentang beberapa lalu *Selesaikan (n)*; dari halaman dokumen *Selesai* per baris. Status header dihitung ulang.
 
@@ -96,7 +98,7 @@ Aturan yang sama di ketiganya:
 
 **Dokumen.** `prd_packing` (nomor, tanggal, Unit, status, catatan, nilai), `prd_packing_line` (barang jadi: item, qty, gram, No. Stok hasil, partai, nilai), `prd_packing_input` (`line_no`, bucket, Job, qty, gram, nilai); `prd_aux_use.packing_id`. Menu Produksi › Dokumen › **Packing**; izin `PRODUCTION_PACKING_VIEW / _CREATE / _EDIT / _POST / _CANCEL`, diberikan ke pemegang `PRODUCTION_BOX_*`.
 
-**Form** (template P368 tanpa Partai): header Tanggal · Unit · Catatan; tab **Input** (satu baris = satu barang jadi: item target dan qty; klik baris membuka modal untuk memilih input dari proses Packing lewat baris input) dan tab **Bahan Penolong**; di bawahnya Ringkasan Gram. *Simpan Draft* / *Posting* (P286).
+**Form** (template P368 tanpa Partai): header Tanggal · Unit · Catatan, **tanpa Partai karena di proses ini partai boleh tercampur** (PK4); tab **Packing** (satu baris = satu barang jadi: item target dan qty; klik baris membuka modal untuk memilih input dari proses Packing lewat baris input) dan tab **Bahan Penolong**; di bawahnya Ringkasan Gram. *Simpan Draft* / *Posting* (P286).
 
 **Posting** per baris:
 1. `consumeBucket` atas input barisnya.
@@ -141,7 +143,7 @@ Barang Running dibedakan dari yang menunggu lewat baris Job Order `Running` yang
 | **B** | **Job Order** | |
 | B1 | Migrasi `job_order_running`: status header dan baris, `employee_id`, `finished_at` / `finished_by`; menolak database yang masih punya Job Order | — |
 | B2 | Buku produksi: `produceIntoBucket` bisa menaruh di langkahnya sendiri; Selesai tanpa biaya | — |
-| B3 | Job Order: Posting ke Running, Selesai per baris, karyawan wajib, status header diturunkan. Test: sebagian, satu input dua baris, lintas Mixing satu partai, beda partai ditolak, Selesai satu baris tidak menyentuh baris lain, Selesai tanpa journal | — |
+| B3 | Job Order: *Mulai* ke Running, Selesai per baris, karyawan wajib, status header diturunkan. Test: sebagian, satu input dua baris, lintas Mixing satu partai, beda partai ditolak, Selesai satu baris tidak menyentuh baris lain, Selesai tanpa journal | — |
 | B4 | Layar Job Order (modal per baris, *Selesai* per baris), Workspace UML; seed UML; `db:reconcile` (Mixing masuk = keluar + scrap; Running = bucket Sedang Dikerjakan); `Produksi Walet (Real).md` | — |
 | **C** | **Packing** | |
 | C1 | Migrasi `packing`: rename `Assembly` → `Packing`; drop BoM dan `prd_box*` dengan salinan dan trigger-nya; tabel `prd_packing*`, `prd_aux_use.packing_id`, izin baru, izin lama dihapus | — |

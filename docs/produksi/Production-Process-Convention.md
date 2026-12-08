@@ -1,6 +1,7 @@
 # Konvensi Dokumen Proses Produksi
 
-> **Status:** usulan 08/12/2026, **menunggu keputusan user** (§11). Belum ada yang diubah.
+> **Status:** **disetujui user 08/12/2026** (P376, W165; K1–K6 seperti direkomendasikan). Dipakai untuk setiap proses produksi, yang baru maupun yang disesuaikan.
+> Catatan user: **Packing tidak punya Partai di header**, karena di proses ini barang antar partai boleh tercampur.
 > Tujuannya: setiap proses produksi — Grading, Assign, Cabut, QC Check, Mixing, Job Order, Packing, dan proses berikutnya — **terasa sama** bagi operator, meski isi pekerjaannya berbeda.
 > Dasar: kode per 08/12/2026, `Moulding-Packing-Plan.md` (P374, P375), P275, P285, P286, P307, P367, P368, P370, P371.
 
@@ -164,7 +165,7 @@ Kartu proses yang ada:
 7. **Cabut**: periksa status `Cancelled` di `PrdCleaningStatus`, yang tidak lagi dipakai sejak Batal Mulai dihapus (P367); hapus bila memang tak terpakai.
 8. **Kotak** dan Job Order lama hilang dengan sendirinya oleh P374 / P375.
 
-## 11. Keputusan yang diminta
+## 11. Keputusan (disetujui 08/12/2026)
 
 | # | Pertanyaan | Rekomendasi |
 |---|---|---|
@@ -174,3 +175,5 @@ Kartu proses yang ada:
 | K4 | Aturan orang di §6 (per baris / tab regu)? | Ya |
 | K5 | Penyesuaian 4–7 di bangunan lama dikerjakan setelah Moulding dan Packing? | Ya |
 | K6 | Konvensi ini dijadikan bagian tetap (P baru + W di `Produksi Walet (Real).md`) dan dipakai untuk setiap proses baru? | Ya |
+
+Semua dijawab **Ya**. Butir 1–2 §10 sudah diterapkan ke `Moulding-Packing-Plan.md`; butir 4–7 dikerjakan setelah Moulding dan Packing.
