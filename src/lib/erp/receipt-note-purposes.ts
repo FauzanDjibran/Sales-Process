@@ -22,6 +22,7 @@ export type ReceiptNotePurpose = {
   sourceEmpty: string;
   /** The button that picks lines from the source. */
   pickLabel: string;
+  /** What the partner is in this purpose, for messages; the form's field reads Partner. */
   partnerNoun: string;
   /** `order`: the source line's unit, with its base under it; `base`: the item's base unit. */
   unit: "order" | "base";
@@ -31,8 +32,6 @@ export type ReceiptNotePurpose = {
   lotMode: "new" | "from_source";
   /** Each lot names the stock status it comes back under. */
   choosesStatus: boolean;
-  /** The supplier's delivery note number is asked. */
-  supplierDn: boolean;
   linesTitle: string;
   linesHelp: string;
   valueTitle: string;
@@ -54,7 +53,6 @@ export const RECEIPT_NOTE_PURPOSES: Record<ReceiptNotePurposeKey, ReceiptNotePur
     weighs: true,
     lotMode: "new",
     choosesStatus: false,
-    supplierDn: true,
     linesTitle: "Diterima",
     linesHelp: "Barang Kelola Stok masuk per lot (Lot kosong diberi nomor saat posting); barang lain dan jasa dibebankan.",
     valueTitle: "Nilai Penerimaan · DPP Purchase Order",
@@ -73,7 +71,6 @@ export const RECEIPT_NOTE_PURPOSES: Record<ReceiptNotePurposeKey, ReceiptNotePur
     weighs: false,
     lotMode: "from_source",
     choosesStatus: true,
-    supplierDn: false,
     linesTitle: "Barang Diterima Kembali",
     linesHelp: "Per lot yang dulu dikirim. Nilainya mengikuti nilai saat barang keluar, sehingga HPP dibalik tepat.",
     valueTitle: "Nilai Retur · nilai saat barang keluar",

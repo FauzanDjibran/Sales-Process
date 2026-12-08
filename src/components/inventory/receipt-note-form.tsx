@@ -333,7 +333,7 @@ export function ReceiptNoteForm(props: Props) {
                 ro(pp.label)
               )}
             </Field>
-            <Field label={pp.sourceNoun} span={3} required={mode === "new"} locked={mode === "edit"} help={mode === "new" ? pp.sourceHelp : undefined} error={errors.source_doc_id}>
+            <Field label="No. Referensi" span={3} required={mode === "new"} locked={mode === "edit"} help={mode === "new" ? pp.sourceHelp : undefined} error={errors.source_doc_id}>
               {mode === "new" ? (
                 <Combobox
                   value={header.source_doc_id}
@@ -345,26 +345,23 @@ export function ReceiptNoteForm(props: Props) {
                 />
               ) : sourceLink ? (
                 ro(
-                  <Link className="drl" href={sourceLink.href}>
-                    <span className="mono">{sourceLink.no}</span>
-                  </Link>
+                  <>
+                    <Link className="drl" href={sourceLink.href}>
+                      <span className="mono">{sourceLink.no}</span>
+                    </Link>
+                    <span className="rx">{sr ? `${pp.sourceNoun} · PO Customer ${sr.customerOrderNo}` : pp.sourceNoun}</span>
+                  </>
                 )
               ) : (
                 nil()
               )}
             </Field>
-            <Field label={pp.partnerNoun} span={3}>
+            <Field label="Partner" span={3}>
               {partner ? ro(<><span className="lab">{partner.label}</span><span>{partner.name}</span></>) : nil(waiting)}
             </Field>
-            {isReturn ? (
-              <Field label="PO Customer" span={3}>
-                {sr ? ro(<span className="mono">{sr.customerOrderNo}</span>) : nil(waiting)}
-              </Field>
-            ) : (
-              <Field label="Jenis" span={3}>
-                {order ? ro(<span className="bdg t-slate">{order.itemType}</span>) : nil("—")}
-              </Field>
-            )}
+            <Field label="Jenis" span={3}>
+              {order ? ro(<span className="bdg t-slate">{order.itemType}</span>) : sr ? ro(<span className="bdg t-slate">Barang</span>) : nil("—")}
+            </Field>
           </FormRow>
         </FormSection>
         <FormSection title="Penerimaan">
@@ -389,17 +386,15 @@ export function ReceiptNoteForm(props: Props) {
                 )}
               </Field>
             )}
-            {pp.supplierDn && (
-              <Field label="No. Surat Jalan Supplier" span={3} help={editing ? "jika ada" : undefined}>
-                {editing ? (
-                  <input className="inp idf" value={header.supplier_dn_no} autoComplete="off" onChange={(e) => set("supplier_dn_no", e.target.value)} />
-                ) : header.supplier_dn_no ? (
-                  ro(<span className="mono">{header.supplier_dn_no}</span>)
-                ) : (
-                  nil()
-                )}
-              </Field>
-            )}
+            <Field label="No. Surat Jalan Partner" span={3} help={editing ? "jika ada" : undefined}>
+              {editing ? (
+                <input className="inp idf" value={header.supplier_dn_no} autoComplete="off" onChange={(e) => set("supplier_dn_no", e.target.value)} />
+              ) : header.supplier_dn_no ? (
+                ro(<span className="mono">{header.supplier_dn_no}</span>)
+              ) : (
+                nil()
+              )}
+            </Field>
             <Field label="Catatan" span={12}>
               {editing ? (
                 <textarea

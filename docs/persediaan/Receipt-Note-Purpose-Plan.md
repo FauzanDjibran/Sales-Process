@@ -81,6 +81,7 @@ retur dipegang tim lain, jawabannya **izin per purpose**, bukan menu terpisah.
 | RP5 | **Dua dialog lot tetap dua**, dipilih form menurut mode lot: membuat No. Stok baru tidak sama dengan memilih dari lot yang pernah keluar (dengan *Bagi* per status / lokasi). |
 | RP6 | **Kolom Nilai seragam**: tampil saat Draft (perkiraan) dan setelah diposting, di kedua purpose. Sekarang retur menyembunyikannya saat Draft. |
 | RP7 | **Server, tabel dan posting tidak berubah.** Pekerjaannya di UI dan katalog. |
+| RP9 | **Header seragam untuk semua purpose** (user 08/12/2026, setelah review): Tujuan · **No. Referensi** (dokumen sumber, jenisnya di bawah nomor; retur menyebut PO Customer di situ) · **Partner** (supplier atau customer) · **Jenis**, lalu Tanggal Terima · Gudang · **No. Surat Jalan Partner** (`supplier_dn_no`, kini juga untuk retur) · Catatan. Purpose baru tidak menambah isian header. |
 | RP8 | **Purpose berikutnya cukup satu baris katalog** — retur pembelian / Debit Note (SR18) memakai mode lot `from_source` dari Receipt Note asal. |
 
 ## 6. Yang tidak berubah
