@@ -18,6 +18,11 @@ Aturan: P288, SR1, SR3, SR4, SR5. Angka contoh diuji `tests/sales-return.test.ts
 3. **Sales Return tidak memposting apa pun.** Tidak ada jurnal, tidak ada stok. Ini hanya
    permintaan dan persetujuan; barang kembali lewat Receipt Note (script 02).
 4. **Tidak ada tukar barang** di fase ini (SR5). Barang pengganti dikirim lewat order baru.
+5. **No. Stok tidak ditentukan di sini.** Gudang memilihnya saat Receipt Note dari lot yang keluar
+   di baris itu. Baris boleh mencatat **No. Stok Diklaim** (RP10), lot yang disebut customer dalam
+   keluhan; harus salah satu lot yang keluar di baris Delivery Note itu (*No. Stok … tidak keluar
+   di …*). Isian ini hanya petunjuk: Receipt Note mengisinya lebih dulu dan menandai bila lot itu
+   tidak ikut diterima, tanpa menolak apa pun.
 
 ## 2. Header
 

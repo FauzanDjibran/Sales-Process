@@ -82,6 +82,7 @@ retur dipegang tim lain, jawabannya **izin per purpose**, bukan menu terpisah.
 | RP6 | **Kolom Nilai seragam**: tampil saat Draft (perkiraan) dan setelah diposting, di kedua purpose. Sekarang retur menyembunyikannya saat Draft. |
 | RP7 | **Server, tabel dan posting tidak berubah.** Pekerjaannya di UI dan katalog. |
 | RP9 | **Header seragam untuk semua purpose** (user 08/12/2026, setelah review): Tujuan · **No. Referensi** (dokumen sumber, jenisnya di bawah nomor; retur menyebut PO Customer di situ) · **Partner** (supplier atau customer) · **Jenis**, lalu Tanggal Terima · Gudang · **No. Surat Jalan Partner** (`supplier_dn_no`, kini juga untuk retur) · Catatan. Purpose baru tidak menambah isian header. |
+| RP10 | **No. Stok ditentukan saat terima; Sales Return boleh menyebut lot yang diklaim** (user 08/12/2026, setelah membandingkan SAP, NetSuite, Odoo, Business Central, ERPNext: yang mengikat adalah penerimaan fisik). Baris Sales Return punya `claimed_tracking_no` opsional, salah satu lot yang keluar di baris Delivery Note-nya. Receipt Note retur mengisi lot itu lebih dulu, menandainya *diklaim*, dan menyebutnya di ringkasan bila tidak ikut diterima. Tidak menolak apa pun: label yang dibaca gudang yang berlaku. Satu lot per baris. |
 | RP8 | **Purpose berikutnya cukup satu baris katalog** — retur pembelian / Debit Note (SR18) memakai mode lot `from_source` dari Receipt Note asal. |
 
 ## 6. Yang tidak berubah

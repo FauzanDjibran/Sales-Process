@@ -33,6 +33,7 @@ export function ReturnLotDialog({
   locations,
   defaultStatusId,
   lots: initial,
+  claimedNo,
   onApply,
   onClose,
 }: {
@@ -45,12 +46,16 @@ export function ReturnLotDialog({
   locations: WarehouseLocationOption[] | null;
   defaultStatusId: number | null;
   lots: ReturnLot[];
+  /** The No. Stok the Sales Return line names (RP10): offered and filled first. */
+  claimedNo?: string | null;
   onApply: (lots: ReturnLot[]) => void;
   onClose: () => void;
 }) {
   // Every lot that left is offered; one not yet taken shows as an empty row. A
-  // line not split yet starts with its quantity spread over the lots in order.
+  // line not split yet starts with its quantity spread over the lots in order,
+  // the claimed lot first.
   const [rows, setRows] = useState<ReturnLot[]>(() => {
+    const claimedFirst = [...trackings].sort((a, b) => Number(b.trackingNo === claimedNo) - Number(a.trackingNo === claimedNo));
     let rest = units(lineQty);
     const spread = (t: RrSourceTracking) => {
       if (initial.length) return "";
@@ -60,7 +65,7 @@ export function ReturnLotDialog({
     };
     return [
       ...initial,
-      ...trackings
+      ...claimedFirst
         .filter((t) => !initial.some((x) => x.source_tracking_id === t.id))
         .map((t) => ({ key: newReturnLotKey(), source_tracking_id: t.id, qty: spread(t), location_id: null, stock_status_id: defaultStatusId })),
     ];
@@ -118,6 +123,7 @@ export function ReturnLotDialog({
                 <tr key={r.key} style={{ cursor: "default" }}>
                   <td>
                     <span className="lab">{t?.trackingNo}</span>
+                    {claimedNo && t?.trackingNo === claimedNo && <span className="bdg t-warn">diklaim</span>}
                   </td>
                   <td>{t?.expiryDate ? formatDate(t.expiryDate) : <span className="dash">—</span>}</td>
                   <td className="num">

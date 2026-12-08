@@ -2422,6 +2422,7 @@ table sal_return_line {
 
   base_qty                    decimal(18,4) [not null] // > 0; returns on a note line never exceed what left
   received_qty                decimal(18,4) [not null, default: 0] // what posted Receipt Notes brought back; ≤ base_qty
+  claimed_tracking_no         varchar // the No. Stok the customer names (RP10): a lot the note line left from; a hint for the Receipt Note, refuses nothing
 
   note                        varchar
 
