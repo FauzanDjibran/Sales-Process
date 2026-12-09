@@ -34,3 +34,14 @@ export const QC_CHECK_WORKFLOW = prodDocWorkflow({
 
 export const QC_DECISION_TEXT = { Pass: "Lulus", Return: "Balik" } as const;
 export type QcDecision = keyof typeof QC_DECISION_TEXT;
+
+export const MIXING_PATH = "/production/mixing";
+
+/** Mixing (P374): Pola Hasil (P376), Moulding's first process. */
+export const MIXING_WORKFLOW = prodDocWorkflow({
+  noun: "Mixing",
+  prefix: "PRODUCTION_MIXING",
+  path: MIXING_PATH,
+  postIcon: "layers",
+  postBody: "Input keluar dari proses Mixing, biaya unit masuk, dan tiap output menjadi No. Stok baru tanpa No. Job yang menunggu Job Order.",
+});

@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
 import { holdProductionPeriod } from "./production-period";
 import { DAY, Refused, asDate, docTypeId, fourDecimals, fromUnits, isoDay, postToErp, nextDailyNumber, parseQty, refusable, text, unitSeries, units as scaled, type ValueMove } from "./production-doc";
+import type { PrdJobOrderStatus } from "@/generated/prisma/client";
 import {
   availableBuckets,
   bucketsByIds,
@@ -11,6 +12,7 @@ import {
   gramsOf,
   issueJob,
   linkTracking,
+  moveWork,
   lockRateVersion,
   produceIntoBucket,
   recordTrackingInfo,
@@ -24,19 +26,25 @@ import {
 import { shareModal } from "./production-execution";
 
 /**
- * Job Order (P283, T7): at a Unit's Job Order step (Moulding), several No. Stok —
- * in part, if wanted — and one target jenis become **one new No. Stok**
- * `<largest input>-<n>` with **its own No. Job** and Job Order number `JO_<job no>`.
- * Gram is unchanged and no Unit rate is charged here (P281: Moulding charges at
- * Assign). Value is what the inputs carried; a journal only moves it between WIP
- * accounts when they differ. Posted in one step, never a Draft; one partai.
+ * Job Order (P283, T7; Pola Kerja since P374, P376): at a Unit's Job Order process
+ * (Moulding, after Mixing), each line takes Mixing results of one partai — in part,
+ * from several Mixings if wanted — and one target jenis, and becomes **one new No.
+ * Stok** `<largest input>-<n>` with **its own No. Job** and Job Order number
+ * `JO_<job no>`, worked by **one karyawan** (MX2). *Mulai Job Order* makes them all
+ * at once and leaves each output **Sedang Dikerjakan** in the process; **each line is
+ * finished on its own**: Selesai moves its output on to QC Check or Stand By with gram,
+ * value and No. Stok unchanged (MX3), no journal. The document only controls its lines
+ * and its status follows theirs. No Draft and no Batal (MX4): wrong goods go back by QC
+ * Balik. Gram is unchanged; the Unit rate is charged only when Job Order is the Unit's
+ * first process (P370), which at Moulding it is not. A journal only moves value between
+ * WIP accounts when they differ. One partai.
  */
 
 type Db = Prisma.TransactionClient | typeof prisma;
 const GRAM = "GR";
 
 export type JobOrderPart = { bucket_id: number | null; qty: number | string };
-export type JobOrderLineInput = { target_item_id: number | null; parts: JobOrderPart[] };
+export type JobOrderLineInput = { target_item_id: number | null; employee_id: number | null; parts: JobOrderPart[] };
 export type JobOrderInput = { unit_id: number | null; job_order_date: string; note: string; lines: JobOrderLineInput[] };
 export type JobOrderResult = { ok: true; id: number; no: string } | { ok: false; errors: Record<string, string> };
 
@@ -63,18 +71,26 @@ async function check(db: Db, input: JobOrderInput) {
       })
     ).map((i) => [i.id, i])
   );
+  const employees = new Map(
+    (await db.mEmployee.findMany({ where: { id: { in: raw.flatMap((l) => (l.employee_id ? [Number(l.employee_id)] : [])) } }, select: { id: true, status: true, employee_name: true } })).map((e) => [e.id, e])
+  );
+  // An output being worked is not an input of another line.
+  const running = await runningBucketIds(db, [...buckets.keys()]);
   const takenOf = new Map<number, number>();
-  const lines: { line_no: number; targetId: number; parts: { bucket: BucketView; qty: number }[] }[] = [];
+  const lines: { line_no: number; targetId: number; employeeId: number; parts: { bucket: BucketView; qty: number }[] }[] = [];
   raw.forEach((l, i) => {
     const key = (f: string) => `lines.${i}.${f}`;
     const t = targets.get(Number(l.target_item_id));
     if (!t) errors[key("target_item_id")] = "Pilih jenis.";
     else if (t.status !== "Active" || t.item_type !== "Barang") errors[key("target_item_id")] = `${t.item_label} tidak aktif.`;
     else if (t.base_uom.uom_label !== GRAM) errors[key("target_item_id")] = `${t.item_label} tidak bersatuan gram.`;
+    const emp = employees.get(Number(l.employee_id));
+    if (!emp) errors[key("employee_id")] = "Pilih karyawan.";
+    else if (emp.status !== "Active") errors[key("employee_id")] = `${emp.employee_name} nonaktif.`;
     const parts: { bucket: BucketView; qty: number }[] = [];
     for (const [k, p] of (Array.isArray(l.parts) ? l.parts : []).entries()) {
       const b = buckets.get(Number(p.bucket_id));
-      if (!b || b.unitId !== unit?.id || b.stage !== "Working" || b.stepId !== step?.id || b.auxiliary || !(b.qty > 0)) {
+      if (!b || b.unitId !== unit?.id || b.stage !== "Working" || b.stepId !== step?.id || b.auxiliary || !(b.qty > 0) || running.has(b.id)) {
         errors[`lines.${i}.parts.${k}`] = "Barang ini tidak lagi di Proses Job Order unit ini.";
         continue;
       }
@@ -92,7 +108,7 @@ async function check(db: Db, input: JobOrderInput) {
       parts.push({ bucket: b, qty: fromUnits(scaled(qty)) });
     }
     if (!parts.length && !errors[key("target_item_id")]) errors[key("target_item_id")] = "Pilih No. Stok yang dicampur.";
-    if (t && parts.length) lines.push({ line_no: lines.length + 1, targetId: t.id, parts });
+    if (t && emp && parts.length) lines.push({ line_no: lines.length + 1, targetId: t.id, employeeId: emp.id, parts });
   });
   if (!unit || !step || Object.keys(errors).length) return { ok: false as const, errors };
   const all = lines.flatMap((l) => l.parts);
@@ -106,7 +122,13 @@ async function nextNo(tx: Prisma.TransactionClient, series: string) {
   return nextDailyNumber(series, row?.job_order_doc_no ?? null);
 }
 
-/** Posts the document: each line takes its parts, makes its No. Stok and Job, and places it after the step. */
+/** The buckets of these that an open Job Order line works: its output, Sedang Dikerjakan. */
+async function runningBucketIds(db: Db, bucketIds: number[]): Promise<Set<number>> {
+  if (!bucketIds.length) return new Set();
+  return new Set((await db.prdJobOrderLine.findMany({ where: { to_bucket_id: { in: bucketIds }, status: "Running" }, select: { to_bucket_id: true } })).map((l) => l.to_bucket_id));
+}
+
+/** Mulai Job Order: each line takes its parts and makes its No. Stok and Job, which stay Sedang Dikerjakan in the process. */
 export async function postJobOrder(input: JobOrderInput, actorId: number): Promise<JobOrderResult> {
   const first = await check(prisma, input);
   if (!first.ok) return first;
@@ -146,7 +168,7 @@ export async function postJobOrder(input: JobOrderInput, actorId: number): Promi
         const made = await registerDerivedStock(tx, { parentLotId: parent.lotId, itemId: l.targetId, ...common });
         await recordTrackingInfo(tx, { lotId: made.id, grams, form: "Bulk", rateVersionId: parent.rateVersionId, routingId: parent.routingId, actorId });
         const job = await issueJob(tx, { unitId: c.unit.id, lotId: made.id, partaiId: c.partaiId, ...common });
-        const placed = await produceIntoBucket(tx, { lotId: made.id, itemId: l.targetId, unitId: c.unit.id, afterStepId: c.step.id, partaiId: c.partaiId, jobId: job.id, baseQty: grams, value, ...common });
+        const placed = await produceIntoBucket(tx, { lotId: made.id, itemId: l.targetId, unitId: c.unit.id, afterStepId: c.step.id, stay: true, partaiId: c.partaiId, jobId: job.id, baseQty: grams, value, ...common });
         for (const t of taken) await linkTracking(tx, { fromBucketId: t.bucketId, fromLotId: t.lotId, toLotId: made.id, qty: t.qty, value: t.value, source });
         moves.push({ itemId: l.targetId, amount: value });
         await tx.prdJobOrderLine.create({
@@ -161,6 +183,7 @@ export async function postJobOrder(input: JobOrderInput, actorId: number): Promi
             tracking_id: made.id,
             tracking_no: made.no,
             to_bucket_id: placed.bucketId,
+            employee_id: l.employeeId,
             inputs: { create: taken.map((t) => ({ bucket_id: t.bucketId, tracking_id: t.lotId, base_qty: t.qty, grams: t.grams, base_cost_amount: t.value })) },
           },
         });
@@ -173,20 +196,69 @@ export async function postJobOrder(input: JobOrderInput, actorId: number): Promi
   );
 }
 
+export type FinishResult = { ok: true; lines: number } | { ok: false; errors: Record<string, string> };
+
+/**
+ * Selesai of Job Order lines, named by the bucket each works (the Workspace's ticked
+ * rows, or one line from its document). Each moves on alone (MX2): no other line of
+ * its document is touched. Gram, value and No. Stok stay (MX3), so no journal.
+ */
+export async function finishJobOrderLines(bucketIds: number[], date: string, actorId: number, units: number[] | null = null): Promise<FinishResult> {
+  if (!bucketIds.length) return { ok: false, errors: { _form: "Pilih Job yang Sedang Dikerjakan." } };
+  if (!DAY.test(date)) return { ok: false, errors: { _form: "Isi tanggal." } };
+  return refusable(async () =>
+    prisma.$transaction(async (tx) => {
+      await holdProductionPeriod(tx, date);
+      const lines = await tx.prdJobOrderLine.findMany({ where: { to_bucket_id: { in: bucketIds }, status: "Running" }, include: { job_order: { select: { id: true, job_order_doc_no: true, job_order_date: true, unit_id: true } } } });
+      if (lines.length !== new Set(bucketIds).size) throw new Refused({ _form: "Sebagian Job tidak lagi Sedang Dikerjakan. Muat ulang." });
+      if (units && lines.some((l) => !units.includes(l.job_order.unit_id))) throw new Refused({ _form: "Unit ini bukan Unit Anda." });
+      const on = asDate(date);
+      const now = new Date();
+      const docTypeIdOf = await docTypeId(tx, "prd_job_order");
+      for (const l of lines) {
+        if (date < isoDay(l.job_order.job_order_date)) throw new Refused({ _form: `Tanggal tidak boleh sebelum Mulai ${l.job_order.job_order_doc_no}.` });
+        const source = { docTypeId: docTypeIdOf, docId: l.job_order.id, no: l.job_order.job_order_doc_no };
+        // Selesai moves the line's output whole; anything else in its bucket would not be this line's.
+        const moved = await moveWork(tx, { bucketId: l.to_bucket_id, move: "finish", date: on, source, actorId });
+        if (Math.abs(moved.qty - l.grams.toNumber()) > 1e-6) throw new Refused({ _form: `${l.job_order_no} berubah sejak dimulai. Muat ulang.` });
+        await tx.prdJobOrderLine.update({ where: { id: l.id }, data: { status: "Finished", finished_at: now, finished_by: actorId, to_bucket_id: moved.toBucketId } });
+      }
+      for (const id of new Set(lines.map((l) => l.job_order_id))) {
+        const open = await tx.prdJobOrderLine.count({ where: { job_order_id: id, status: "Running" } });
+        if (!open) await tx.prdJobOrder.update({ where: { id }, data: { status: "Finished" } });
+        await tx.auditLog.create({ data: { entity_key: "prd_job_order", row_id: id, action: "UPDATE", event: open ? "finish_line" : "finish", by: actorId } });
+      }
+      return { ok: true as const, lines: lines.length };
+    })
+  );
+}
+
+/** Who works each Sedang Dikerjakan output and since when: the Workspace's Keterangan. A bucket missing here waits for a Job Order. */
+export async function jobOrderRunningByBuckets(bucketIds: number[]): Promise<Map<number, { no: string; jobOrderNo: string; employee: string; since: string }>> {
+  if (!bucketIds.length) return new Map();
+  const rows = await prisma.prdJobOrderLine.findMany({
+    where: { to_bucket_id: { in: bucketIds }, status: "Running" },
+    include: { job_order: { select: { job_order_doc_no: true, created_at: true } }, employee: { select: { employee_name: true } } },
+  });
+  return new Map(rows.map((r) => [r.to_bucket_id, { no: r.job_order.job_order_doc_no, jobOrderNo: r.job_order_no, employee: r.employee.employee_name, since: r.job_order.created_at.toISOString() }]));
+}
+
 // -------------------------------------------------------------------- reads
 
-export type JobOrderRow = { id: number; no: string; date: string; unitId: number; unitLabel: string; unitName: string; partaiNo: string | null; lines: number; grams: number };
+export type JobOrderRow = { id: number; no: string; date: string; status: PrdJobOrderStatus; unitId: number; unitLabel: string; unitName: string; partaiNo: string | null; lines: number; open: number; grams: number };
 
 export async function listJobOrders(units: number[] | null = null): Promise<JobOrderRow[]> {
   const rows = await prisma.prdJobOrder.findMany({
     where: units ? { unit_id: { in: units } } : undefined,
     orderBy: [{ job_order_date: "desc" }, { id: "desc" }],
-    include: { unit: true, partai: { select: { partai_no: true } }, lines: { select: { grams: true } } },
+    include: { unit: true, partai: { select: { partai_no: true } }, lines: { select: { grams: true, status: true } } },
   });
   return rows.map((r) => ({
     id: r.id,
     no: r.job_order_doc_no,
     date: isoDay(r.job_order_date),
+    status: r.status,
+    open: r.lines.filter((l) => l.status === "Running").length,
     unitId: r.unit_id,
     unitLabel: r.unit.unit_label,
     unitName: r.unit.unit_name,
@@ -198,13 +270,13 @@ export async function listJobOrders(units: number[] | null = null): Promise<JobO
 
 export type JobOrderView = JobOrderRow & {
   note: string | null;
-  items: { lineNo: number; jobOrderNo: string; jobNo: string; trackingNo: string; targetLabel: string; targetName: string; grams: number; from: { lotNo: string; grams: number }[] }[];
+  items: { lineNo: number; bucketId: number; status: PrdJobOrderStatus; finishedAt: string | null; employee: string; jobOrderNo: string; jobNo: string; trackingNo: string; targetLabel: string; targetName: string; grams: number; from: { lotNo: string; grams: number }[] }[];
 };
 
 export async function getJobOrder(id: number): Promise<JobOrderView | null> {
   const j = await prisma.prdJobOrder.findUnique({
     where: { id },
-    include: { unit: true, partai: { select: { partai_no: true } }, lines: { orderBy: { line_no: "asc" }, include: { job: { select: { job_no: true } }, target: { select: { item_label: true, item_name: true } }, inputs: true } } },
+    include: { unit: true, partai: { select: { partai_no: true } }, lines: { orderBy: { line_no: "asc" }, include: { job: { select: { job_no: true } }, target: { select: { item_label: true, item_name: true } }, employee: { select: { employee_name: true } }, inputs: true } } },
   });
   if (!j) return null;
   const lots = await trackingsByIds(j.lines.flatMap((l) => l.inputs.map((i) => i.tracking_id)));
@@ -212,6 +284,8 @@ export async function getJobOrder(id: number): Promise<JobOrderView | null> {
     id: j.id,
     no: j.job_order_doc_no,
     date: isoDay(j.job_order_date),
+    status: j.status,
+    open: j.lines.filter((l) => l.status === "Running").length,
     unitId: j.unit_id,
     unitLabel: j.unit.unit_label,
     unitName: j.unit.unit_name,
@@ -221,6 +295,10 @@ export async function getJobOrder(id: number): Promise<JobOrderView | null> {
     note: j.note,
     items: j.lines.map((l) => ({
       lineNo: l.line_no,
+      bucketId: l.to_bucket_id,
+      status: l.status,
+      finishedAt: l.finished_at?.toISOString() ?? null,
+      employee: l.employee.employee_name,
       jobOrderNo: l.job_order_no,
       jobNo: l.job.job_no,
       trackingNo: l.tracking_no,
@@ -237,7 +315,7 @@ export async function jobOrderNumbersByIds(ids: number[]): Promise<Map<number, s
   return new Map(rows.map((r) => [r.id, r.job_order_doc_no]));
 }
 
-export type JobOrderOptions = { unit: { id: number; label: string; name: string }; buckets: BucketView[]; targets: { id: number; label: string; name: string }[] };
+export type JobOrderOptions = { unit: { id: number; label: string; name: string }; buckets: BucketView[]; targets: { id: number; label: string; name: string }[]; employees: { id: number; label: string; name: string }[] };
 
 /** What waits at a Unit's Job Order step, and the jenis it may become: the form. */
 export async function jobOrderOptions(unitId: number): Promise<JobOrderOptions | null> {
@@ -245,13 +323,17 @@ export async function jobOrderOptions(unitId: number): Promise<JobOrderOptions |
   if (!unit) return null;
   const step = (await unitStepsOf(prisma, unitId)).find((s) => s.process === "JobOrder");
   if (!step) return null;
-  const [buckets, targets] = await Promise.all([
+  const [buckets, targets, employees] = await Promise.all([
     availableBuckets({ unitIds: [unitId], stage: "Working" }),
     prisma.connectMItem.findMany({ where: { status: "Active", item_type: "Barang", track_stock: true, is_bjl: false, base_uom: { uom_label: GRAM } }, orderBy: { item_label: "asc" }, select: { id: true, item_label: true, item_name: true } }),
+    prisma.mEmployee.findMany({ where: { status: "Active" }, orderBy: { employee_name: "asc" }, select: { id: true, employee_label: true, employee_name: true } }),
   ]);
+  const inProcess = buckets.filter((b) => b.stepId === step.id && !b.auxiliary && b.qty > 0);
+  const running = await runningBucketIds(prisma, inProcess.map((b) => b.id));
   return {
     unit: { id: unit.id, label: unit.unit_label, name: unit.unit_name },
-    buckets: buckets.filter((b) => b.stepId === step.id && !b.auxiliary && b.qty > 0),
+    buckets: inProcess.filter((b) => !running.has(b.id)),
     targets: targets.map((t) => ({ id: t.id, label: t.item_label, name: t.item_name })),
+    employees: employees.map((e) => ({ id: e.id, label: e.employee_label, name: e.employee_name })),
   };
 }

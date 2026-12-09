@@ -180,6 +180,8 @@ const DOC_TYPES: [label: string, table: string][] = [
   ["Penerapan Kredit", "fin_ar_credit_application"],
   // An item pool's value corrected without moving a unit (P356).
   ["Stock Revaluation", "log_stock_revaluation"],
+  // Moulding's first process (P374).
+  ["Mixing", "prd_mixing"],
 ];
 
 /**

@@ -40,7 +40,7 @@ import { STOCK_ADJUSTMENT_TRANSITIONS } from "./stock-adjustment-workflow";
 import { STOCK_REVALUATION_TRANSITIONS } from "./stock-revaluation-workflow";
 import { STOCK_ISSUE_TRANSITIONS } from "./stock-issue-workflow";
 import { STOCK_TRANSFER_RECEIPT_TRANSITIONS, STOCK_TRANSFER_TRANSITIONS } from "./stock-transfer-workflow";
-import { GRADING_WORKFLOW, QC_CHECK_WORKFLOW, ASSIGN_WORKFLOW } from "./production-execution-workflow";
+import { GRADING_WORKFLOW, MIXING_WORKFLOW, QC_CHECK_WORKFLOW, ASSIGN_WORKFLOW } from "./production-execution-workflow";
 import { PURCHASE_INVOICE_TRANSITIONS } from "./ap-invoice-workflow";
 import { PURCHASE_REQUEST_TRANSITIONS } from "./purchase-request-workflow";
 import { PURCHASE_ORDER_TRANSITIONS } from "./purchase-order-workflow";
@@ -268,7 +268,16 @@ const BOX_EVENTS: Record<string, AuditEventLabel> = {
 
 const JOB_ORDER_EVENTS: Record<string, AuditEventLabel> = {
   ...COMMON,
-  post: { label: "Job Order diposting — No. Stok dan No. Job baru", icon: "clip", tone: "neutral" },
+  post: { label: "Job Order dimulai — No. Stok dan No. Job baru Sedang Dikerjakan", icon: "clip", tone: "neutral" },
+  finish_line: { label: "Baris Job Order selesai — Job ke tahap berikutnya", icon: "check", tone: "neutral" },
+  finish: { label: "Job Order selesai — semua baris selesai", icon: "check", tone: "primary" },
+};
+
+const MIXING_EVENTS: Record<string, AuditEventLabel> = {
+  ...COMMON,
+  create: { label: "Mixing dibuat", icon: "layers", tone: "neutral" },
+  post: fromTransition(MIXING_WORKFLOW.transitions.post, "Diposting — No. Stok hasil campuran lahir"),
+  cancel: fromTransition(MIXING_WORKFLOW.transitions.cancel, "Dibatalkan"),
 };
 
 const WORK_EVENTS: Record<string, AuditEventLabel> = {
@@ -496,6 +505,7 @@ const BY_ENTITY: Record<string, Record<string, AuditEventLabel>> = {
   prd_transfer: TRANSFER_EVENTS,
   prd_cleaning: WORK_EVENTS,
   prd_job_order: JOB_ORDER_EVENTS,
+  prd_mixing: MIXING_EVENTS,
   prd_box: BOX_EVENTS,
   pur_request: PURCHASE_REQUEST_EVENTS,
   pur_order: PURCHASE_ORDER_EVENTS,

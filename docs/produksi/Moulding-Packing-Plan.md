@@ -1,6 +1,6 @@
-# Rencana Moulding dan Packing
+| dibangun 09/12/2026 || dibangun 09/12/2026 || dibangun 09/12/2026 || dibangun 09/12/2026 || dibangun 09/12/2026 || dibangun 09/12/2026 || dibangun 09/12/2026 || dibangun 09/12/2026 |# Rencana Moulding dan Packing
 
-> **Status:** disepakati user 08/12/2026. **Moulding** (Mixing dan Job Order): P374, W163. **Packing**: P375, W164. **Belum dibangun.**
+> **Status:** disepakati user 08/12/2026. **Moulding** (Mixing dan Job Order): P374, W163. **Packing**: P375, W164. **Moulding dibangun 09/12/2026** (langkah 0, A1–A3, B1–B4); Packing belum.
 > Rencana utama ini menggantikan `Moulding-Mixing-Plan.md` dan rencana Packing yang belum ditulis sebagai file.
 > **Urutan pembangunan: Mixing → Job Order → Packing** (§7). Tandai setiap langkah saat selesai.
 > Ketiga dokumen mengikuti `Production-Process-Convention.md` (P376): Mixing dan Packing **Pola Hasil**, Job Order **Pola Kerja**.
@@ -137,14 +137,14 @@ Barang Running dibedakan dari yang menunggu lewat baris Job Order `Running` yang
 |---|---|---|
 | 0 | **Reset data produksi sekali** (`db:reset-production`, lokal; Neon dicek dulu). Kotak dan Job Order yang ada tidak dikonversi | — |
 | **A** | **Mixing** | |
-| A1 | Migrasi `moulding_mixing`: enum `Mixing`, tabel Mixing, izin, jenis dokumen, DBML Bagian C | — |
+| A1 | Migrasi `moulding_mixing` (juga memuat B1): enum `Mixing`, tabel Mixing, izin, jenis dokumen, DBML Bagian C | — |
 | A2 | `production-mixing.ts` (simpan, posting, batalkan, baca; satu kolam; tautan semua-ke-semua). Test: nilai, BJL semua, gram melebihi input, sebagian, beda partai ditolak | — |
 | A3 | Layar Mixing: form, register, Workspace *Buat Mixing*, master Unit menampilkan Mixing | — |
 | **B** | **Job Order** | |
 | B1 | Migrasi `job_order_running`: status header dan baris, `employee_id`, `finished_at` / `finished_by`; menolak database yang masih punya Job Order | — |
 | B2 | Buku produksi: `produceIntoBucket` bisa menaruh di langkahnya sendiri; Selesai tanpa biaya | — |
 | B3 | Job Order: *Mulai* ke Running, Selesai per baris, karyawan wajib, status header diturunkan. Test: sebagian, satu input dua baris, lintas Mixing satu partai, beda partai ditolak, Selesai satu baris tidak menyentuh baris lain, Selesai tanpa journal | — |
-| B4 | Layar Job Order (modal per baris, *Selesai* per baris), Workspace UML; seed UML; `db:reconcile` (Mixing masuk = keluar + scrap; Running = bucket Sedang Dikerjakan); `Produksi Walet (Real).md` | — |
+| B4 | Layar Job Order (keranjang per baris: No. Stok, Jenis dan Karyawan lalu *Buat Job*, bukan modal; *Selesai* per baris), Workspace UML; seed UML; `db:reconcile` (Mixing masuk = keluar + scrap; Running = bucket Sedang Dikerjakan); `Produksi Walet (Real).md` | — |
 | **C** | **Packing** | |
 | C1 | Migrasi `packing`: rename `Assembly` → `Packing`; drop BoM dan `prd_box*` dengan salinan dan trigger-nya; tabel `prd_packing*`, `prd_aux_use.packing_id`, izin baru, izin lama dihapus | — |
 | C2 | `production-packing.ts` mengikuti pola `production-grading.ts` (kolam per baris, `chargeUnit`, `linkTracking` per baris, `postToErp`); `production-box*` dihapus. Test: dua barang jadi dari partai berbeda satu dokumen, tautan per baris, bahan penolong menurut gram | — |

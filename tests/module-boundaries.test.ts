@@ -163,7 +163,11 @@ const TABLE_OWNERS: Record<string, string[]> = {
   prdGradingOutput: ["src/lib/erp/production-grading.ts"],
   prdAssign: ["src/lib/erp/production-assign.ts"],
   prdAssignLine: ["src/lib/erp/production-assign.ts"],
-  prdAuxUse: ["src/lib/erp/production-grading.ts", "src/lib/erp/production-assign.ts"],
+  prdMixing: ["src/lib/erp/production-mixing.ts"],
+  prdMixingInput: ["src/lib/erp/production-mixing.ts"],
+  prdMixingOutput: ["src/lib/erp/production-mixing.ts"],
+  prdMixingEmployee: ["src/lib/erp/production-mixing.ts"],
+  prdAuxUse: ["src/lib/erp/production-grading.ts", "src/lib/erp/production-assign.ts", "src/lib/erp/production-mixing.ts"],
   prdQcCheck: ["src/lib/erp/production-qc.ts"],
   prdQcCheckLine: ["src/lib/erp/production-qc.ts"],
   prdCleaning: ["src/lib/erp/production-work.ts"],
@@ -338,7 +342,7 @@ const PRODUCTION_TABLES = [
   "prd_tracking", "m_employee", "prd_user_unit",
   "prd_partai", "prd_job", "prd_tracking_info",
   "prd_balance", "prd_ledger", "prd_tracking_link",
-  "prd_grading", "prd_grading_input", "prd_grading_output", "prd_grading_employee", "prd_assign", "prd_assign_line", "prd_aux_use",
+  "prd_grading", "prd_grading_input", "prd_grading_output", "prd_grading_employee", "prd_mixing", "prd_mixing_input", "prd_mixing_output", "prd_mixing_employee", "prd_assign", "prd_assign_line", "prd_aux_use",
   "prd_qc_check", "prd_qc_check_line", "prd_transfer", "prd_transfer_line", "prd_receipt", "prd_receipt_line", "prd_issue", "prd_issue_line", "prd_cleaning", "prd_cleaning_line", "prd_cleaning_employee", "prd_job_order", "prd_job_order_line", "prd_job_order_input", "prd_box", "prd_box_piece", "prd_box_component",
 ];
 

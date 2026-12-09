@@ -85,7 +85,7 @@ async function activeUnit(tx: Tx, id: number) {
 // ---------------------------------------------------------------- steps
 
 /** One step of a Unit (T1); seq 1 is where goods received enter. */
-export type UnitStep = { id: number; seq: number; process: "Grading" | "JobOrder" | "Assign" | "Work" | "Assembly" };
+export type UnitStep = { id: number; seq: number; process: "Grading" | "Mixing" | "JobOrder" | "Assign" | "Work" | "Assembly" };
 
 const stepCache = new WeakMap<object, Map<number, UnitStep[]>>();
 
@@ -404,10 +404,10 @@ export async function takeFromBucket(tx: Tx, t: ProductionTake): Promise<TakenFr
 }
 
 /**
- * Selesai of a Cabut (T13, P282, P371): a whole bucket of the Pengerjaan process
- * (always the Unit's first) on to what follows it, keeping No. Stok, Partai and Job,
- * at `value`, what the contribution rule gave it (P370); the value it carried when
- * omitted. Goods came into the process by Mulai Proses; there is no way back but QC Balik.
+ * Selesai of a Pola Kerja document (P376) — a Cabut (T13, P282, P371) or a Job Order
+ * line (P374): a whole bucket of the process it is worked in on to what follows it,
+ * keeping No. Stok, Partai and Job, at `value`, what the contribution rule gave it
+ * (P370); the value it carried when omitted. There is no way back but QC Balik.
  */
 export async function moveWork(
   tx: Tx,
@@ -415,10 +415,8 @@ export async function moveWork(
 ): Promise<{ value: number; toBucketId: number; qty: number }> {
   const from = await lockBucketById(tx, m.bucketId);
   if (!from || !from.qty.gt(0)) throw new ProductionRefusal("Saldo produksi tidak ditemukan. Pilih ulang.");
-  const first = await firstStep(tx, from.unitId);
-  if (first.process !== "Work") throw new ProductionRefusal("Unit ini tidak memulai dengan proses Cabut.");
-  if (from.stage !== "Working" || from.stepId !== first.id) throw new ProductionRefusal("Barang ini tidak lagi Sedang Dikerjakan.");
-  const dest = await destinationAfter(tx, first.id);
+  if (from.stage !== "Working" || from.stepId == null) throw new ProductionRefusal("Barang ini tidak lagi Sedang Dikerjakan.");
+  const dest = await destinationAfter(tx, from.stepId);
   const item = await productionItem(tx, from.itemId);
   const to = await openBucket(
     tx,
@@ -484,13 +482,14 @@ export async function consumeBucket(tx: Tx, t: ProductionTake): Promise<TakenInp
 
 /**
  * Places a process result at its Unit: straight into the next process, or QC Check / Stand By after the last (§2.1).
+ * `stay` keeps it in the process that made it, Sedang Dikerjakan until its Selesai (a Job Order line, P374).
  */
 export async function produceIntoBucket(
   tx: Tx,
-  p: { lotId: number; itemId: number; unitId: number; afterStepId: number; partaiId: number | null; jobId: number | null; baseQty: number | string | Dec; value: number; date: Date; source: ProductionSource; actorId: number }
+  p: { lotId: number; itemId: number; unitId: number; afterStepId: number; stay?: boolean; partaiId: number | null; jobId: number | null; baseQty: number | string | Dec; value: number; date: Date; source: ProductionSource; actorId: number }
 ): Promise<{ bucketId: number }> {
   const item = await productionItem(tx, p.itemId);
-  const to = await destinationAfter(tx, p.afterStepId);
+  const to = p.stay ? { stage: "Working" as const, stepId: p.afterStepId } : await destinationAfter(tx, p.afterStepId);
   const bucket = await openBucket(tx, { lotId: p.lotId, unitId: p.unitId, stage: to.stage, stepId: to.stepId, partaiId: p.partaiId, jobId: p.jobId, itemId: p.itemId, uomId: item.base_uom_id }, p.actorId);
   await write(tx, bucket, { movement: "Produced", qty: new D(p.baseQty), value: new D(p.value), date: p.date, source: p.source, actorId: p.actorId });
   return { bucketId: bucket.id };

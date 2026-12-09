@@ -6,7 +6,8 @@ import { authorizeAction } from "@/lib/erp/auth";
 import { assertUnit } from "@/lib/erp/production-access";
 import { isAccessDenied } from "@/lib/erp/auth-errors";
 import type { ProdDocAction, ProdDocWorkflow } from "@/lib/erp/production-doc-workflow";
-import { GRADING_PATH, GRADING_WORKFLOW, QC_CHECK_PATH, QC_CHECK_WORKFLOW, ASSIGN_PATH, ASSIGN_WORKFLOW } from "@/lib/erp/production-execution-workflow";
+import { GRADING_PATH, GRADING_WORKFLOW, MIXING_PATH, MIXING_WORKFLOW, QC_CHECK_PATH, QC_CHECK_WORKFLOW, ASSIGN_PATH, ASSIGN_WORKFLOW } from "@/lib/erp/production-execution-workflow";
+import { createMixing, mixingUnitId, transitionMixing, updateMixing, type MixingInput, type MixingResult } from "@/lib/erp/production-mixing";
 import { createGrading, gradingUnitId, transitionGrading, updateGrading, type GradingInput, type GradingResult } from "@/lib/erp/production-grading";
 import { createQcCheck, qcCheckUnitId, transitionQcCheck, updateQcCheck, type QcInput, type QcResult } from "@/lib/erp/production-qc";
 import { createAssign, transitionAssign, assignUnitId, updateAssign, type AssignInput, type AssignResult } from "@/lib/erp/production-assign";
@@ -106,4 +107,20 @@ export async function transitionQcCheckAction(id: number, action: ProdDocAction,
   const g = await authorize(QC_CHECK_WORKFLOW.transitions[action].permission, async () => [await qcCheckUnitId(id)]);
   if (!g.ok) return g.denial;
   return finish(QC_CHECK_WORKFLOW, id, action, () => transitionQcCheck(id, action, g.actor.user.id, reason));
+}
+
+// ----------------------------------------------------------------- mixing
+
+export async function saveMixingAction(id: number | null, input: MixingInput): Promise<MixingResult> {
+  const g = await authorize(id ? "PRODUCTION_MIXING_EDIT" : "PRODUCTION_MIXING_CREATE", async () => [...(id ? [await mixingUnitId(id)] : []), Number(input.unit_id) || null]);
+  if (!g.ok) return g.denial;
+  const result = id ? await updateMixing(id, input, g.actor.user.id) : await createMixing(input, g.actor.user.id);
+  if (result.ok) revalidate(MIXING_PATH, result.id);
+  return result;
+}
+
+export async function transitionMixingAction(id: number, action: ProdDocAction, reason: string): Promise<ExecutionRunResult> {
+  const g = await authorize(MIXING_WORKFLOW.transitions[action].permission, async () => [await mixingUnitId(id)]);
+  if (!g.ok) return g.denial;
+  return finish(MIXING_WORKFLOW, id, action, () => transitionMixing(id, action, g.actor.user.id, reason));
 }

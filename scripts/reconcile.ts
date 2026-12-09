@@ -974,7 +974,8 @@ export const CHECKS: Check[] = [
                    (SELECT COALESCE(SUM(base_process_amount), 0) FROM connect_prd_posting_cost) AS cost,
                    (SELECT COALESCE(-SUM(value_change), 0) FROM prd_ledger WHERE movement = 'Released') AS released,
                    (SELECT COALESCE(SUM(base_scrap_amount), 0) FROM prd_grading WHERE status = 'Posted')
-                     + (SELECT COALESCE(SUM(base_scrap_amount), 0) FROM prd_assign WHERE status = 'Posted') AS scrap) x
+                     + (SELECT COALESCE(SUM(base_scrap_amount), 0) FROM prd_assign WHERE status = 'Posted')
+                     + (SELECT COALESCE(SUM(base_scrap_amount), 0) FROM prd_mixing WHERE status = 'Posted') AS scrap) x
           WHERE held <> issued + cost - released - scrap`,
   },
   {
@@ -1164,9 +1165,19 @@ export const CHECKS: Check[] = [
   },
   {
     area: "production",
+    name: "a posted Mixing gives out what went in: inputs + unit cost + bahan penolong = outputs + beban, gram out within gram in (P374)",
+    sql: `SELECT m.mixing_no FROM prd_mixing m
+          LEFT JOIN (SELECT mixing_id, SUM(base_cost_amount) AS v, SUM(base_process_amount) AS c, SUM(grams) AS g FROM prd_mixing_input GROUP BY 1) i ON i.mixing_id = m.id
+          LEFT JOIN (SELECT mixing_id, SUM(base_cost_amount) AS v, SUM(grams) AS g FROM prd_mixing_output GROUP BY 1) o ON o.mixing_id = m.id
+          WHERE m.status = 'Posted' AND (m.base_input_amount <> COALESCE(i.v, 0) OR m.base_process_amount <> COALESCE(i.c, 0) OR m.grams <> COALESCE(i.g, 0)
+             OR m.base_input_amount + m.base_process_amount + m.base_aux_amount <> COALESCE(o.v, 0) + m.base_scrap_amount OR COALESCE(o.g, 0) > m.grams)`,
+  },
+  {
+    area: "production",
     name: "the unit cost of each execution equals its cost entries (V1)",
     sql: `WITH d AS (SELECT ${docType("prd_grading")} AS t, id, grading_no AS no, base_process_amount FROM prd_grading WHERE status = 'Posted'
-                     UNION ALL SELECT ${docType("prd_assign")}, id, assign_no, base_process_amount FROM prd_assign WHERE status = 'Posted')
+                     UNION ALL SELECT ${docType("prd_assign")}, id, assign_no, base_process_amount FROM prd_assign WHERE status = 'Posted'
+                     UNION ALL SELECT ${docType("prd_mixing")}, id, mixing_no, base_process_amount FROM prd_mixing WHERE status = 'Posted')
           SELECT d.no, d.base_process_amount, COALESCE(SUM(e.base_process_amount), 0) AS entries
           FROM d LEFT JOIN (SELECT c.*, p.source_doc_type_id, p.source_doc_id FROM connect_prd_posting_cost c JOIN connect_prd_posting p ON p.id = c.prd_posting_id) e ON e.source_doc_type_id = d.t AND e.source_doc_id = d.id
           GROUP BY d.no, d.base_process_amount HAVING d.base_process_amount <> COALESCE(SUM(e.base_process_amount), 0)`,
@@ -1194,6 +1205,15 @@ export const CHECKS: Check[] = [
     sql: `SELECT l.id FROM prd_job_order_line l
           LEFT JOIN (SELECT job_order_line_id, SUM(grams) AS g, SUM(base_cost_amount) AS v FROM prd_job_order_input GROUP BY 1) i ON i.job_order_line_id = l.id
           WHERE l.grams <> COALESCE(i.g, 0) OR l.base_cost_amount <> COALESCE(i.v, 0)`,
+  },
+  {
+    area: "production",
+    name: "a running Job Order line holds its whole output in its Job Order process; a finished one has left it, and a document is Finished exactly when no line runs (P374)",
+    sql: `SELECT l.job_order_no FROM prd_job_order_line l JOIN prd_job_order j ON j.id = l.job_order_id
+          JOIN prd_balance b ON b.id = l.to_bucket_id
+          WHERE (l.status = 'Running' AND (b.stage <> 'Working' OR b.unit_step_id IS DISTINCT FROM j.unit_step_id OR b.qty_balance <> l.grams))
+             OR (l.status = 'Finished' AND b.stage = 'Working' AND b.unit_step_id = j.unit_step_id)
+             OR ((j.status = 'Finished') <> NOT EXISTS (SELECT 1 FROM prd_job_order_line x WHERE x.job_order_id = j.id AND x.status = 'Running'))`,
   },
   {
     area: "production",

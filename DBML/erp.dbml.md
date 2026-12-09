@@ -837,7 +837,7 @@ table ref_unit_step {
 
   unit_id                     int [not null, ref : > ref_unit.id]
   seq                         int [not null]
-  process                     enum('Grading', 'JobOrder', 'Assign', 'Work', 'Assembly') [not null]
+  process                     enum('Grading', 'Mixing', 'JobOrder', 'Assign', 'Work', 'Assembly') [not null]
 
   indexes {
     (unit_id, seq) [unique]
@@ -3847,7 +3847,7 @@ table connect_ref_unit_step {
   id                          int [pk, not null] // = ref_unit_step.id
   unit_id                     int [not null, ref : > connect_ref_unit.id] // cascade
   seq                         int [not null]
-  process                     enum('Grading', 'JobOrder', 'Assign', 'Work', 'Assembly') [not null]
+  process                     enum('Grading', 'Mixing', 'JobOrder', 'Assign', 'Work', 'Assembly') [not null]
 
   indexes {
     (unit_id, seq) [unique]
@@ -4334,13 +4334,73 @@ table prd_assign_line {
 
 table prd_aux_use {
   id                          int [pk, increment]
-  grading_id                  int [ref: > prd_grading.id] // exactly one of the two
+  grading_id                  int [ref: > prd_grading.id] // exactly one of the three
   assign_id                     int [ref: > prd_assign.id]
+  mixing_id                   int [ref: > prd_mixing.id]
   line_no                     int [not null]
   bucket_id                   int [not null]
   job_id                      int
   base_qty                    decimal(18,6) [not null]
   base_cost_amount            decimal(18,2) [not null, default: 0]
+}
+
+// Mixing (P374, MX1–MX3): a partai's goods in the Mixing process become new No. Stok without a
+// No. Job. One pool per document, shared by gram over the non-BJL outputs (P370); every output linked to
+// every input. MIX_<unit>_<ddmmyy>_<NNNNN>, Draft → Posting; the Unit rate is charged here.
+table prd_mixing {
+  id                          int [pk, increment]
+  mixing_no                   text [unique, not null]
+  mixing_date                 date [not null]
+  unit_id                     int [not null, ref: > connect_ref_unit.id]
+  partai_id                   int [ref: > prd_partai.id]
+  status                      enum('Draft', 'Posted', 'Cancelled') [not null, default: 'Draft']
+  grams                       decimal(18,6) [not null, default: 0]
+  base_input_amount           decimal(18,2) [not null, default: 0]
+  base_process_amount         decimal(18,2) [not null, default: 0]
+  base_aux_amount             decimal(18,2) [not null, default: 0]
+  base_scrap_amount           decimal(18,2) [not null, default: 0]
+  note                        text
+  status_reason               text
+  created_by                  int [not null]
+  updated_by                  int
+  created_at                  timestamptz [not null]
+  updated_at                  timestamptz [not null]
+}
+
+table prd_mixing_input {
+  id                          int [pk, increment]
+  mixing_id                   int [not null, ref: > prd_mixing.id]
+  line_no                     int [not null]
+  job_id                      int // a Job is taken whole; a No. Stok without one in part
+  bucket_id                   int [not null]
+  base_qty                    decimal(18,6) [not null]
+  grams                       decimal(18,6) [not null, default: 0]
+  base_cost_amount            decimal(18,2) [not null, default: 0]
+  base_process_amount         decimal(18,2) [not null, default: 0]
+}
+
+table prd_mixing_output {
+  id                          int [pk, increment]
+  mixing_id                   int [not null, ref: > prd_mixing.id]
+  line_no                     int [not null]
+  item_id                     int [not null, ref: > connect_m_item.id]
+  base_qty                    decimal(18,6) [not null]
+  grams                       decimal(18,6) [not null]
+  is_bjl                      boolean [not null, default: false]
+  tracking_id                 int
+  tracking_no                 text
+  base_cost_amount            decimal(18,2) [not null, default: 0]
+  to_bucket_id                int
+}
+
+table prd_mixing_employee {
+  id                          int [pk, increment, not null]
+  mixing_id                   int [not null, ref : > prd_mixing.id]
+  employee_id                 int [not null, ref : > m_employee.id]
+
+  indexes {
+    (mixing_id, employee_id) [unique]
+  }
 }
 
 table prd_qc_check {
@@ -4563,9 +4623,10 @@ table prd_cleaning_line {
   }
 }
 
-// Job Order (P283, T7): several No. Stok (in part) and one target jenis become one new No. Stok
-// <largest input>-<n> with its own No. Job and JO_<job no>. JOD_<unit>_<ddmmyy>_<NNNNN>, posted in one
-// step; gram unchanged, no Unit rate; a journal only when WIP accounts differ.
+// Job Order (P283, T7; Pola Kerja, P374): per line one karyawan, several Mixing results (in part) and one
+// target jenis become one new No. Stok <largest input>-<n> with its own No. Job and JO_<job no>, Sedang
+// Dikerjakan at Mulai; Selesai per line moves it on, gram and value unchanged. JOD_<unit>_<ddmmyy>_<NNNNN>;
+// its status follows its lines.
 table prd_job_order {
   id                          int [pk, increment, not null]
 
@@ -4574,6 +4635,7 @@ table prd_job_order {
   unit_id                     int [not null, ref : > connect_ref_unit.id]
   unit_step_id                int [not null, ref : > connect_ref_unit_step.id] // its Job Order step
   partai_id                   int [ref : > prd_partai.id]
+  status                      enum('Running', 'Finished') [not null, default: 'Running'] // derived from the lines
   note                        varchar
 
   created_by                  int [not null]
@@ -4596,7 +4658,11 @@ table prd_job_order_line {
   job_id                      int [not null, ref : > prd_job.id]
   tracking_id                 int [not null] // the new No. Stok
   tracking_no                 varchar [not null]
-  to_bucket_id                int [not null]
+  to_bucket_id                int [not null] // where the output is: in the process while Running, moved on once Finished
+  employee_id                 int [not null, ref : > m_employee.id]
+  status                      enum('Running', 'Finished') [not null, default: 'Running'] // CHECK Finished ⇔ finished_at
+  finished_at                 timestamptz
+  finished_by                 int
 
   indexes {
     (job_order_id, line_no) [unique]

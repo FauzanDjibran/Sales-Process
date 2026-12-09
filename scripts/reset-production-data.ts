@@ -11,7 +11,9 @@
  *   prd_qc_check(_line), prd_assign(_line), prd_grading(_input, _output), prd_aux_use
  *   prd_tracking_link, connect_prd_posting(_move, _cost), prd_ledger, prd_balance,
  *   prd_tracking_info, prd_job, prd_partai,         the production books
- *   prd_tracking                                  and its No. Stok register (P341)
+ *   prd_tracking (Produksi's own rows)            and its No. Stok register (P341, P346)
+ *   connect_ copies of the shipments and connect_prd_usage (P345, P350)
+ *   Delivery Notes of goods production made, with what they delivered on the orders (P374)
  *   log_stock_issue, log_stock_receipt (_line, _tracking), prd_receipt, prd_issue (_line)
  *   the stock and valuation ledger rows, journals and audit rows those wrote,
  *   and the No. Stok production registered (outputs of a grading)
@@ -65,9 +67,40 @@ async function main() {
 
   await prisma.$transaction(
     async (tx) => {
-      const buckets = await tx.logStockLedger.findMany({ where: bySource, select: { warehouse_id: true, location_id: true, tracking_id: true, stock_status_id: true }, distinct: ["warehouse_id", "location_id", "tracking_id", "stock_status_id"] });
-      const items = (await tx.logStockValuationLedger.findMany({ where: bySource, select: { item_id: true }, distinct: ["item_id"] })).map((r) => r.item_id);
-      const journals = (await tx.accJournal.findMany({ where: bySource, select: { id: true } })).map((j) => j.id);
+      // Goods production made and a warehouse then sent to a customer: their Delivery Note goes too,
+      // or the stock would read below nothing (P374 step 0, the user's choice 08/12/2026).
+      const dnType = await tx.sysDocType.findFirstOrThrow({ where: { doc_table: "log_delivery_note" }, select: { id: true } });
+      const fromProduction = (await tx.logStockLedger.findMany({ where: { ...bySource, qty_change: { gt: 0 } }, select: { tracking_id: true }, distinct: ["tracking_id"] })).map((r) => r.tracking_id);
+      const notes = await tx.logDeliveryNote.findMany({ where: { lines: { some: { trackings: { some: { tracking_id: { in: fromProduction } } } } } }, include: { lines: true } });
+      const noteLineIds = notes.flatMap((n) => n.lines.map((l) => l.id));
+      if (noteLineIds.length && ((await tx.finArInvoiceLine.count({ where: { delivery_note_line_id: { in: noteLineIds } } })) || (await tx.salReturnLine.count({ where: { delivery_note_line_id: { in: noteLineIds } } })))) {
+        throw new Error(`${notes.map((n) => n.dn_no).join(", ")} sudah ditagih atau diretur: hapus dokumen itu dulu.`);
+      }
+      const byNote = { source_doc_type_id: dnType.id, source_doc_id: { in: notes.map((n) => n.id) } };
+      const bucketsOf = (where: object) => tx.logStockLedger.findMany({ where, select: { warehouse_id: true, location_id: true, tracking_id: true, stock_status_id: true }, distinct: ["warehouse_id", "location_id", "tracking_id", "stock_status_id"] });
+      const buckets = [...(await bucketsOf(bySource)), ...(await bucketsOf(byNote))];
+      const items = [...new Set((await tx.logStockValuationLedger.findMany({ where: { OR: [bySource, byNote] }, select: { item_id: true }, distinct: ["item_id"] })).map((r) => r.item_id))];
+      const journals = (await tx.accJournal.findMany({ where: { OR: [bySource, byNote] }, select: { id: true } })).map((j) => j.id);
+      for (const n of notes) {
+        console.log(`Delivery Note ${n.dn_no} dihapus, terkirim di ${n.source_no} dikembalikan.`);
+        // What the note recorded as delivered, taken back down the order chain (Delivery Order → Sales Order → PO Customer).
+        for (const l of n.lines) {
+          const doLine = await tx.salDeliveryOrderLine.update({ where: { id: l.source_doc_line_id }, data: { delivered_qty: { decrement: l.qty } }, select: { sales_order_line_id: true } });
+          const soLine = await tx.salOrderLine.update({ where: { id: doLine.sales_order_line_id }, data: { delivered_qty: { decrement: l.qty } }, select: { customer_order_line_id: true } });
+          await tx.salCustomerOrderLine.update({ where: { id: soLine.customer_order_line_id }, data: { delivered_qty: { decrement: l.qty } } });
+        }
+        // An order that closed itself on this delivery opens again; one closed by hand keeps its reason.
+        await tx.salDeliveryOrder.updateMany({ where: { id: n.source_doc_id, status: "Closed", status_reason: null }, data: { status: "Issued" } });
+        const so = await tx.salOrderLine.findMany({ where: { delivery_order_lines: { some: { id: { in: n.lines.map((l) => l.source_doc_line_id) } } } }, select: { order_id: true, customer_order_line: { select: { order_id: true } } } });
+        await tx.salOrder.updateMany({ where: { id: { in: so.map((s) => s.order_id) }, status: "Closed", status_reason: null }, data: { status: "Open" } });
+        await tx.salCustomerOrder.updateMany({ where: { id: { in: so.map((s) => s.customer_order_line.order_id) }, status: "Closed", status_reason: null }, data: { status: "Open" } });
+      }
+      await tx.logStockLedger.deleteMany({ where: byNote });
+      await tx.logStockValuationLedger.deleteMany({ where: byNote });
+      await tx.logDeliveryNoteTracking.deleteMany({ where: { delivery_note_line_id: { in: noteLineIds } } });
+      await tx.logDeliveryNoteLine.deleteMany({ where: { id: { in: noteLineIds } } });
+      await tx.logDeliveryNote.deleteMany({ where: { id: { in: notes.map((n) => n.id) } } });
+      await tx.auditLog.deleteMany({ where: { entity_key: "log_delivery_note", row_id: { in: notes.map((n) => n.id) } } });
       const docIds = {
         issue: (await tx.logStockIssue.findMany({ select: { id: true } })).map((r) => r.id),
         grading: (await tx.prdGrading.findMany({ select: { id: true } })).map((r) => r.id),
@@ -106,7 +139,8 @@ async function main() {
       await tx.prdBalance.deleteMany({});
       await tx.prdTrackingInfo.deleteMany({});
       await tx.prdJob.deleteMany({});
-      await tx.prdTracking.deleteMany({});
+      // Produksi's own No. Stok only: its copies of the ERP's stay, as the ERP keeps them (P346).
+      await tx.prdTracking.deleteMany({ where: { id: { gte: 1_000_000_000 } } });
       await tx.prdPartai.deleteMany({});
       await tx.prdReceiptLine.deleteMany({});
       await tx.prdReceipt.deleteMany({});
@@ -118,6 +152,14 @@ async function main() {
       await tx.logStockIssueTracking.deleteMany({});
       await tx.logStockIssueLine.deleteMany({});
       await tx.logStockIssue.deleteMany({});
+      // What crossed between the two applications, and what Produksi has used (P345, P350).
+      await tx.connectPrdReceipt.deleteMany({});
+      await tx.connectLogStockReceipt.deleteMany({});
+      await tx.connectPrdIssueLine.deleteMany({});
+      await tx.connectPrdIssue.deleteMany({});
+      await tx.connectLogStockIssueLine.deleteMany({});
+      await tx.connectLogStockIssue.deleteMany({});
+      await tx.connectPrdUsage.deleteMany({});
       await tx.logStockLedger.deleteMany({ where: bySource });
       await tx.logStockValuationLedger.deleteMany({ where: bySource });
       await tx.accJournalLine.deleteMany({ where: { journal_id: { in: journals } } });
@@ -126,6 +168,10 @@ async function main() {
       const made = (await tx.logStockTracking.findMany({ where: bySource, select: { id: true } })).map((t) => t.id);
       await tx.logStockBalance.deleteMany({ where: { tracking_id: { in: made } } });
       await tx.logStockTracking.deleteMany({ where: bySource });
+      // The ERP's copies of Produksi's No. Stok (P346) that no stock row names any more.
+      const copies = (await tx.logStockTracking.findMany({ where: { id: { gte: 1_000_000_000 }, ledger: { none: {} } }, select: { id: true } })).map((t) => t.id);
+      await tx.logStockBalance.deleteMany({ where: { tracking_id: { in: copies } } });
+      await tx.logStockTracking.deleteMany({ where: { id: { in: copies } } });
       await tx.auditLog.deleteMany({
         where: {
           OR: [

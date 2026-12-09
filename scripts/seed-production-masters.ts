@@ -33,7 +33,7 @@ const UNITS: [label: string, name: string, workstation: string, steps: string][]
   ["UC1", "CCP-1", "CL", "Assign"],
   ["USR", "Sortir", "CL", "Assign"],
   ["UDA", "Dry A", "ML", "Grading+QC"],
-  ["UML", "Moulding", "ML", "Grading>JobOrder>Assign+QC"],
+  ["UML", "Moulding", "ML", "Mixing>JobOrder+QC"],
   ["UDB", "Dry B", "ML", "Grading+QC"],
   ["UWP", "Wrapping", "WP", "Assign+QC"],
   ["UBC", "Barcoding", "WP", "Grading+QC"],

@@ -9,7 +9,7 @@ import { SearchField } from "@/components/ui/search-field";
 import type { JobOrderRow } from "@/lib/erp/production-job-order";
 import { formatDate, formatQty } from "@/lib/format";
 
-/** The register of Job Order: newest first. Posted in one step, so no status tabs. No prices (P275). */
+/** The register of Job Order: newest first, its status derived from its lines (P374). No prices (P275). */
 export function JobOrderList({ rows: all }: { rows: JobOrderRow[] }) {
   const router = useRouter();
   const [query, setQuery] = useState("");
@@ -33,7 +33,7 @@ export function JobOrderList({ rows: all }: { rows: JobOrderRow[] }) {
             Job Order
           </h1>
         </div>
-        <p className="ph-sub">Dokumen dibuat dari Persiapan Job Order di Workspace Unit. Tiap Job menjadi No. Stok baru dengan No. Job sendiri.</p>
+        <p className="ph-sub">Dibuat dari proses Job Order di Workspace Unit. Tiap baris menjadi No. Stok baru dengan No. Job sendiri, Sedang Dikerjakan sampai diselesaikan.</p>
       </div>
       <div className="card">
         <div className="toolbar">
@@ -50,6 +50,7 @@ export function JobOrderList({ rows: all }: { rows: JobOrderRow[] }) {
                 <thead>
                   <tr>
                     <th style={{ width: 250 }}>Nomor</th>
+                    <th style={{ width: 110 }}>Status</th>
                     <th style={{ width: 100 }}>Tanggal</th>
                     <th style={{ width: 160 }}>Unit</th>
                     <th>Partai</th>
@@ -65,6 +66,7 @@ export function JobOrderList({ rows: all }: { rows: JobOrderRow[] }) {
                           {r.no}
                         </Link>
                       </td>
+                      <td>{r.status === "Running" ? <span className="bdg s-warn">Berjalan · {r.open}</span> : <span className="bdg s-ok">Selesai</span>}</td>
                       <td>{formatDate(r.date)}</td>
                       <td>
                         <span className="lab">{r.unitLabel}</span> {r.unitName}
@@ -87,7 +89,7 @@ export function JobOrderList({ rows: all }: { rows: JobOrderRow[] }) {
               <Icon name="clip" size={18} />
             </div>
             <h4>Belum ada dokumen</h4>
-            <p>Buka Persiapan Job Order sebuah Unit di Workspace dan klik baris barang.</p>
+            <p>Buka proses Job Order sebuah Unit di Workspace dan klik hasil Mixing.</p>
           </div>
         )}
       </div>

@@ -34,6 +34,7 @@ import { stockRevaluationNumbersByIds } from "./stock-revaluation";
 import { stockTransferNumbersByIds } from "./stock-transfer";
 import { transferReceiptNumbersByIds } from "./stock-transfer-receipt";
 import { gradingNumbersByIds } from "./production-grading";
+import { mixingNumbersByIds } from "./production-mixing";
 import { assignNumbersByIds } from "./production-assign";
 import { qcNumbersByIds } from "./production-qc";
 import { transferNumbersByIds } from "./production-transfer";
@@ -124,6 +125,7 @@ const EXTRA_SUBJECTS: Record<string, Subject> = {
   prd_transfer: { label: "Push dan BSTB", resolve: transferNumbersByIds },
   prd_cleaning: { label: "Cabut", resolve: workNumbersByIds },
   prd_job_order: { label: "Job Order", resolve: jobOrderNumbersByIds },
+  prd_mixing: { label: "Mixing", resolve: mixingNumbersByIds },
   prd_box: { label: "Kotak", resolve: boxNumbersByIds },
   pur_request: { label: "Purchase Request", resolve: purchaseRequestNumbersByIds },
   pur_order: { label: "Purchase Order", resolve: purchaseOrderNumbersByIds },

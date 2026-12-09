@@ -33,7 +33,8 @@ import { createDeliveryOrder, transitionDeliveryOrder } from "../src/lib/erp/del
 import { closeBox } from "../src/lib/erp/production-box";
 import { createGrading, transitionGrading, type GradingItemInput } from "../src/lib/erp/production-grading";
 import { sendProductionIssue } from "../src/lib/erp/production-issue";
-import { postJobOrder } from "../src/lib/erp/production-job-order";
+import { finishJobOrderLines, getJobOrder, postJobOrder } from "../src/lib/erp/production-job-order";
+import { createMixing, transitionMixing } from "../src/lib/erp/production-mixing";
 import { closeWork, startWork } from "../src/lib/erp/production-work";
 import { availableBuckets, unitStepsOf, type BucketView } from "../src/lib/erp/production-ledger";
 import { createQcCheck, transitionQcCheck } from "../src/lib/erp/production-qc";
@@ -227,7 +228,15 @@ async function assign(label: string, batch: string, opts: { qcReturn?: boolean; 
       ok(await transitionAssign(d.id, "post", actor), `Posting Assign ${label}`);
     } else if (step.process === "JobOrder") {
       const target = (await item("MLD-A")).id;
-      ok(await postJobOrder({ unit_id: u.id, job_order_date: day(), note: "", lines: [{ target_item_id: target, parts: rows.map((b) => ({ bucket_id: b.id, qty: b.qty })) }] }, actor), `Job Order ${label}`);
+      const made = ok(await postJobOrder({ unit_id: u.id, job_order_date: day(), note: "", lines: [{ target_item_id: target, employee_id: ani, parts: rows.map((b) => ({ bucket_id: b.id, qty: b.qty })) }] }, actor), `Job Order ${label}`);
+      ok(await finishJobOrderLines((await getJobOrder(made.id))!.items.map((x) => x.bucketId), day(), actor), `Selesai Job Order ${label}`);
+    } else if (step.process === "Mixing") {
+      // One pool, mixed into one jenis of the same gram (P374).
+      const jobs = [...new Set(rows.flatMap((b) => (b.jobId ? [b.jobId] : [])))];
+      const inputs = [...jobs.map((j) => ({ job_id: j, bucket_id: null, qty: "" })), ...rows.filter((b) => !b.jobId).map((b) => ({ job_id: null, bucket_id: b.id, qty: String(b.qty) }))];
+      const grams = round(rows.reduce((a, b) => a + (b.grams ?? 0), 0), 2);
+      const d = ok(await createMixing({ unit_id: u.id, mixing_date: day(), note: "", inputs, outputs: [{ item_id: (rows.find((b) => !b.isBjl) ?? rows[0]).itemId, grams: String(grams) }], aux: [], employee_ids: [ani] }, actor), `Mixing ${label}`);
+      ok(await transitionMixing(d.id, "post", actor), `Posting Mixing ${label}`);
     } else throw new Error(`${label}: proses ${step.process} dijalankan tersendiri`);
   }
   if (opts.qc !== false) await qc(label, batch, opts.qcReturn);

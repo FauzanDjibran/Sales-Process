@@ -16,15 +16,15 @@ import type { JobOrderOptions } from "@/lib/erp/production-job-order";
 import { todayIso } from "@/lib/format";
 
 /**
- * Job Order (P283, T7): the No. Stok waiting at the Job Order step are listed
+ * Job Order (P283, T7; Pola Kerja, P374, P376): the No. Stok waiting at the Job Order step are listed
  * with what is still free; the operator types the gram to take from each into
  * the cart, picks a Jenis (it stays chosen) and presses Buat Job. Each Job made
- * becomes one new No. Stok with its own No. Job at Posting. Gram is unchanged;
+ * becomes one new No. Stok with its own No. Job and karyawan at Mulai, Sedang Dikerjakan until Selesai. Gram is unchanged;
  * no prices (P275).
  */
 
 type Part = { bucketId: number; qty: number };
-type Line = { targetId: number; parts: Part[] };
+type Line = { targetId: number; employeeId: number; parts: Part[] };
 const round = (n: number) => Math.round(n * 10_000) / 10_000;
 
 export function JobOrderForm({ options, initialBucketIds }: { options: JobOrderOptions; initialBucketIds: number[] }) {
@@ -36,6 +36,7 @@ export function JobOrderForm({ options, initialBucketIds }: { options: JobOrderO
   const [lines, setLines] = useState<Line[]>([]);
   const [cart, setCart] = useState<Part[]>(() => initialBucketIds.filter((id) => byId.has(id)).map((id) => ({ bucketId: id, qty: byId.get(id)!.qty })));
   const [target, setTarget] = useState<number | null>(null);
+  const [worker, setWorker] = useState<number | null>(null);
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [postedNo, setPostedNo] = useState<string | null>(null);
@@ -50,24 +51,26 @@ export function JobOrderForm({ options, initialBucketIds }: { options: JobOrderO
   const cartGrams = cart.reduce((a, p) => a + p.qty, 0);
   const targets = options.targets.map((t) => ({ id: t.id, label: t.label, name: t.name, active: true }));
   const label = (id: number) => options.targets.find((t) => t.id === id);
+  const employees = options.employees.map((e) => ({ ...e, active: true }));
+  const employeeName = (id: number) => options.employees.find((e) => e.id === id)?.name ?? "";
   const back = workspaceHref(options.unit.label, "JobOrder");
 
   function makeJob() {
-    if (!target || !cart.length) return;
+    if (!target || !worker || !cart.length) return;
     if (new Set(cart.map((p) => byId.get(p.bucketId)!.partaiId)).size > 1) return toast("Lain partai", "Satu dokumen hanya untuk satu partai.", "err");
-    setLines((l) => [...l, { targetId: target, parts: cart }]);
+    setLines((l) => [...l, { targetId: target, employeeId: worker, parts: cart }]);
     setCart([]);
     setErrors({});
   }
 
   async function submit() {
     setBusy(true);
-    const result = await postJobOrderAction({ unit_id: options.unit.id, job_order_date: date, note, lines: lines.map((l) => ({ target_item_id: l.targetId, parts: l.parts.map((p) => ({ bucket_id: p.bucketId, qty: p.qty })) })) });
+    const result = await postJobOrderAction({ unit_id: options.unit.id, job_order_date: date, note, lines: lines.map((l) => ({ target_item_id: l.targetId, employee_id: l.employeeId, parts: l.parts.map((p) => ({ bucket_id: p.bucketId, qty: p.qty })) })) });
     setBusy(false);
     setAsking(false);
     if (!result.ok) {
       setErrors(result.errors);
-      toast(result.errors._form ? "Tidak diizinkan" : "Belum bisa diposting", result.errors._form ?? result.errors._lines ?? Object.values(result.errors)[0] ?? "Periksa kembali isian.", "err");
+      toast(result.errors._form ? "Tidak diizinkan" : "Belum bisa dimulai", result.errors._form ?? result.errors._lines ?? Object.values(result.errors)[0] ?? "Periksa kembali isian.", "err");
       return;
     }
     setPostedNo(`${result.no} · ${lines.length} Job baru`);
@@ -87,7 +90,7 @@ export function JobOrderForm({ options, initialBucketIds }: { options: JobOrderO
           <div className="ph-act">
             <CancelButton href={back} dirty={lines.length > 0} />
             <button className="btn primary" disabled={busy || !lines.length} onClick={() => setAsking(true)}>
-              <Icon name="check" size={15} /> Posting
+              <Icon name="check" size={15} /> Mulai Job Order
             </button>
           </div>
         </div>
@@ -128,7 +131,7 @@ export function JobOrderForm({ options, initialBucketIds }: { options: JobOrderO
           </span>
           <div className="ct">
             <h3>Ambil dari Persiapan</h3>
-            <p>Pilih atau scan No. Stok, isi gram bila sebagian, Tambah; ulangi sampai lengkap. Lalu pilih Jenis dan Buat Job. Sisanya tetap di Persiapan.</p>
+            <p>Pilih atau scan No. Stok hasil Mixing, isi gram bila sebagian, Tambah; ulangi sampai lengkap. Lalu pilih Jenis dan Karyawan, Buat Job. Sisanya tetap di Persiapan.</p>
           </div>
         </div>
         <InputBar
@@ -177,11 +180,14 @@ export function JobOrderForm({ options, initialBucketIds }: { options: JobOrderO
           <div style={{ width: 300 }}>
             <Combobox size="sm" value={target} options={targets} placeholder="Pilih Jenis…" emptyText="Belum ada Barang bersatuan gram." onChange={setTarget} />
           </div>
-          <button className="btn sm primary" disabled={!target || !cart.length} onClick={makeJob}>
+          <div style={{ width: 260 }}>
+            <Combobox size="sm" value={worker} options={employees} placeholder="Pilih Karyawan…" emptyText="Belum ada Karyawan aktif." onChange={setWorker} />
+          </div>
+          <button className="btn sm primary" disabled={!target || !worker || !cart.length} onClick={makeJob}>
             <Icon name="check" size={14} /> Buat Job
           </button>
           <span className="uw-hint">
-            Jenis tetap terpilih. Akan jadi satu Job · {cart.length} No. Stok · {qtyText(cartGrams)} g
+            Jenis dan Karyawan tetap terpilih. Akan jadi satu Job · {cart.length} No. Stok · {qtyText(cartGrams)} g
           </span>
         </div>
       </div>
@@ -194,7 +200,7 @@ export function JobOrderForm({ options, initialBucketIds }: { options: JobOrderO
           <div className="ct">
             <h3>Job Order</h3>
             <p>
-              {lines.length} Job · {qtyText(lines.reduce((a, l) => a + l.parts.reduce((x, p) => x + p.qty, 0), 0))} g. Tiap Job menjadi No. Stok baru dengan No. Job sendiri saat Posting.
+              {lines.length} Job · {qtyText(lines.reduce((a, l) => a + l.parts.reduce((x, p) => x + p.qty, 0), 0))} g. Tiap Job menjadi No. Stok baru dengan No. Job sendiri, Sedang Dikerjakan sampai diselesaikan.
             </p>
           </div>
         </div>
@@ -206,6 +212,7 @@ export function JobOrderForm({ options, initialBucketIds }: { options: JobOrderO
                 <tr>
                   <th style={{ width: 44 }}>No</th>
                   <th style={{ width: 230 }}>Jenis</th>
+                  <th style={{ width: 160 }}>Karyawan</th>
                   <th>Dari No. Stok</th>
                   <th className="num" style={{ width: 100 }}>Gram</th>
                   <th style={{ width: 40 }} />
@@ -216,6 +223,7 @@ export function JobOrderForm({ options, initialBucketIds }: { options: JobOrderO
                   <tr key={k}>
                     <td className="no">{k + 1}</td>
                     <td>{idc(label(l.targetId)?.label ?? "", label(l.targetId)?.name ?? "")}</td>
+                    <td>{employeeName(l.employeeId)}</td>
                     <td className="uw-hint">
                       {l.parts.map((p) => (
                         <span key={p.bucketId} style={{ marginRight: 8 }}>
@@ -237,7 +245,7 @@ export function JobOrderForm({ options, initialBucketIds }: { options: JobOrderO
         ) : (
           <div className="empty sm">
             <h4>Belum ada Job</h4>
-            <p>Isi gram yang diambil, pilih Jenis, lalu Buat Job.</p>
+            <p>Isi gram yang diambil, pilih Jenis dan Karyawan, lalu Buat Job.</p>
           </div>
         )}
       </div>
@@ -252,10 +260,10 @@ export function JobOrderForm({ options, initialBucketIds }: { options: JobOrderO
         open={asking}
         icon="clip"
         tone="brand"
-        title={`Posting ${lines.length} Job Order?`}
+        title={`Mulai ${lines.length} Job Order?`}
         subject={options.unit.label}
-        body="Tiap Job menjadi No. Stok baru dengan No. Job dan Job Order sendiri, lalu masuk proses berikutnya. Gram tetap; biaya Unit dibebankan bila Job Order proses pertama Unit ini. Dokumen yang sudah diposting tidak dapat diubah."
-        confirmLabel="Ya, Posting"
+        body="Tiap Job menjadi No. Stok baru dengan No. Job dan Job Order sendiri, Sedang Dikerjakan oleh karyawannya. Gram tetap. Tiap Job diselesaikan sendiri di Workspace, lalu menuju proses berikutnya."
+        confirmLabel="Ya, Mulai"
         busy={busy}
         onConfirm={submit}
         onCancel={() => setAsking(false)}

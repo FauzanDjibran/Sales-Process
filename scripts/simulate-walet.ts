@@ -24,7 +24,8 @@ import { createQcCheck, transitionQcCheck } from "../src/lib/erp/production-qc";
 import { createAssign, transitionAssign } from "../src/lib/erp/production-assign";
 import { receiveTransfer, sendTransfer, startProcessDoc } from "../src/lib/erp/production-transfer";
 import { closeWork, startWork } from "../src/lib/erp/production-work";
-import { postJobOrder } from "../src/lib/erp/production-job-order";
+import { finishJobOrderLines, getJobOrder, postJobOrder } from "../src/lib/erp/production-job-order";
+import { createMixing, transitionMixing } from "../src/lib/erp/production-mixing";
 import { closeBox } from "../src/lib/erp/production-box";
 import { availableBuckets, unitStepsOf, type BucketView } from "../src/lib/erp/production-ledger";
 
@@ -191,12 +192,29 @@ async function main() {
   await qc("UDA");
   await report("UDA");
   await send("UDA", "UML");
-  // Moulding: Grading → Job Order → Assign + QC; the Unit rate falls at Assign (P281).
+  // Moulding: Mixing → Job Order + QC (P374); the Unit rate falls at Mixing, its first process (P370).
   const uml = await unit("UML");
-  await grade("UML", (b, g) => [{ item_id: b[0].isBjl ? bjl.id : halusB.id, grams: String(g) }]);
+  const mix = await persiapan(uml.id, "Mixing");
+  const mixJobs = [...new Set(mix.flatMap((b) => (b.jobId ? [b.jobId] : [])))];
+  const mixGrams = (bjl: boolean) => mix.filter((b) => b.isBjl === bjl).reduce((a, b) => a + (b.grams ?? 0), 0);
+  const m = ok(
+    await createMixing(
+      {
+        unit_id: uml.id,
+        mixing_date: today,
+        note: "",
+        inputs: [...mixJobs.map((j) => ({ job_id: j, bucket_id: null, qty: "" })), ...mix.filter((b) => !b.jobId).map((b) => ({ job_id: null, bucket_id: b.id, qty: String(b.qty) }))],
+        outputs: [{ item_id: halusB.id, grams: String(mixGrams(false)) }, ...(mixGrams(true) ? [{ item_id: bjl.id, grams: String(mixGrams(true)) }] : [])],
+        aux: [],
+      },
+      actor
+    ),
+    "Mixing UML"
+  );
+  ok(await transitionMixing(m.id, "post", actor), "Posting Mixing UML");
   const jo = await persiapan(uml.id, "JobOrder");
-  ok(await postJobOrder({ unit_id: uml.id, job_order_date: today, note: "", lines: [{ target_item_id: mould.id, parts: jo.filter((b) => !b.isBjl).map((b) => ({ bucket_id: b.id, qty: b.qty })) }, ...jo.filter((b) => b.isBjl).map((b) => ({ target_item_id: bjl.id, parts: [{ bucket_id: b.id, qty: b.qty }] }))] }, actor), "Job Order UML");
-  await assign("UML", ani.id);
+  const made = ok(await postJobOrder({ unit_id: uml.id, job_order_date: today, note: "", lines: [{ target_item_id: mould.id, employee_id: ani.id, parts: jo.filter((b) => !b.isBjl).map((b) => ({ bucket_id: b.id, qty: b.qty })) }, ...jo.filter((b) => b.isBjl).map((b) => ({ target_item_id: bjl.id, employee_id: ani.id, parts: [{ bucket_id: b.id, qty: b.qty }] }))] }, actor), "Job Order UML");
+  ok(await finishJobOrderLines((await getJobOrder(made.id))!.items.map((x) => x.bucketId), today, actor), "Selesai Job Order UML");
   await qc("UML");
   await report("UML");
   await send("UML", "UDB");

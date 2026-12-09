@@ -7,7 +7,8 @@ import { createGrading, transitionGrading } from "../src/lib/erp/production-grad
 import { createQcCheck, transitionQcCheck } from "../src/lib/erp/production-qc";
 import { createAssign, transitionAssign } from "../src/lib/erp/production-assign";
 import { closeWork, startWork } from "../src/lib/erp/production-work";
-import { postJobOrder } from "../src/lib/erp/production-job-order";
+import { finishJobOrderLines, getJobOrder, postJobOrder } from "../src/lib/erp/production-job-order";
+import { createMixing, transitionMixing } from "../src/lib/erp/production-mixing";
 import { closeBox } from "../src/lib/erp/production-box";
 import { receiveTransfer, sendTransfer } from "../src/lib/erp/production-transfer";
 import { sendProductionIssue } from "../src/lib/erp/production-issue";
@@ -23,7 +24,7 @@ import { purchasingWorld, type PurchasingWorld } from "./purchasing-helpers";
  *
  *   PO → Receipt Note → BSTB Issue ke UGH → UGH › UPC › UPY (sebelum partai)
  *   → BSTB Penyebaran (partai lahir) → UPW › UCL (Cabut) › UC1 › USR › UDA
- *   (checkpoint) › UML (Grading, Job Order, Assign) › UDB › UWP › UBC
+ *   (checkpoint) › UML (Mixing, Job Order) › UDB › UWP › UBC
  *   (checkpoint; 11 keping) › UP5 (Kotak 10 keping) → BSTB ke Finish Goods,
  *   dan keping sisa → BSTB Pengeluaran Tanpa nilai.
  *
@@ -39,7 +40,7 @@ const PRE = ["UGH", "UPC", "UPY"];
 
 let w: PurchasingWorld;
 const ids = {} as Record<string, number>;
-const docs = { rn: [] as number[], si: [] as number[], ng: [] as number[], qc: [] as number[], asg: [] as number[], tr: [] as number[], work: [] as number[], jo: [] as number[], box: [] as number[] };
+const docs = { rn: [] as number[], si: [] as number[], ng: [] as number[], qc: [] as number[], asg: [] as number[], tr: [] as number[], work: [] as number[], jo: [] as number[], mix: [] as number[], box: [] as number[] };
 const items: number[] = [];
 const partais = new Set<number>();
 let activeBefore: number[] = [];
@@ -100,10 +101,21 @@ async function workAt(label: string) {
       const working = rows;
       const done = await closeWork(working.map((b) => b.id), "finish", today, w.actor);
       assert.ok(done.ok, `${label} selesai cabut: ${JSON.stringify(done)}`);
+    } else if (step.process === "Mixing") {
+      // One pool: every Job whole and every loose No. Stok, mixed into one jenis of the same gram (P374).
+      const jobs = [...new Set(rows.flatMap((b) => (b.jobId ? [b.jobId] : [])))];
+      const inputs = [...jobs.map((j) => ({ job_id: j, bucket_id: null, qty: "" })), ...rows.filter((b) => !b.jobId).map((b) => ({ job_id: null, bucket_id: b.id, qty: String(b.qty) }))];
+      const r = await createMixing({ unit_id: u.id, mixing_date: today, note: "", inputs, outputs: [{ item_id: ids.graded, grams: String(gramsOf(rows)) }], aux: [] }, w.actor);
+      assert.ok(r.ok, `${label} mixing: ${JSON.stringify(r)}`);
+      docs.mix.push(r.id);
+      const p = await transitionMixing(r.id, "post", w.actor);
+      assert.ok(p.ok, `${label} mixing post: ${JSON.stringify(p)}`);
     } else if (step.process === "JobOrder") {
-      const r = await postJobOrder({ unit_id: u.id, job_order_date: today, note: "", lines: [{ target_item_id: ids.moulded, parts: rows.map((b) => ({ bucket_id: b.id, qty: b.qty })) }] }, w.actor);
+      const r = await postJobOrder({ unit_id: u.id, job_order_date: today, note: "", lines: [{ target_item_id: ids.moulded, employee_id: ids.employee, parts: rows.map((b) => ({ bucket_id: b.id, qty: b.qty })) }] }, w.actor);
       assert.ok(r.ok, `${label} job order: ${JSON.stringify(r)}`);
       docs.jo.push(r.id);
+      const done = await finishJobOrderLines((await getJobOrder(r.id))!.items.map((i) => i.bucketId), today, w.actor);
+      assert.ok(done.ok, `${label} selesai job order: ${JSON.stringify(done)}`);
     } else {
       assert.fail(`${label}: proses ${step.process} tidak dijalankan oleh simulasi ini`);
     }
@@ -183,6 +195,8 @@ before(async () => {
 after(async () => {
   await prisma.prdBox.deleteMany({ where: { id: { in: docs.box } } });
   await prisma.prdJobOrder.deleteMany({ where: { id: { in: docs.jo } } });
+  await prisma.prdAuxUse.deleteMany({ where: { mixing_id: { in: docs.mix } } });
+  await prisma.prdMixing.deleteMany({ where: { id: { in: docs.mix } } });
   await prisma.prdCleaning.deleteMany({ where: { id: { in: docs.work } } });
   await prisma.prdAuxUse.deleteMany({ where: { OR: [{ grading_id: { in: docs.ng } }, { assign_id: { in: docs.asg } }] } });
   await prisma.prdTransfer.deleteMany({ where: { id: { in: docs.tr } } });
@@ -190,7 +204,7 @@ after(async () => {
   await prisma.prdAssign.deleteMany({ where: { id: { in: docs.asg } } });
   await prisma.prdQcCheck.deleteMany({ where: { id: { in: docs.qc } } });
   await prisma.auditLog.deleteMany({
-    where: { entity_key: { in: ["prd_grading", "prd_assign", "prd_qc_check", "prd_transfer", "prd_cleaning", "prd_job_order", "prd_box", "log_stock_issue", "log_receipt_note"] }, row_id: { in: [...docs.ng, ...docs.asg, ...docs.qc, ...docs.tr, ...docs.work, ...docs.jo, ...docs.box, ...docs.si, ...docs.rn] } },
+    where: { entity_key: { in: ["prd_grading", "prd_assign", "prd_qc_check", "prd_transfer", "prd_cleaning", "prd_job_order", "prd_mixing", "prd_box", "log_stock_issue", "log_receipt_note"] }, row_id: { in: [...docs.ng, ...docs.asg, ...docs.qc, ...docs.tr, ...docs.work, ...docs.jo, ...docs.mix, ...docs.box, ...docs.si, ...docs.rn] } },
   });
   await cleanupProduction(items);
   await prisma.prdPartai.deleteMany({ where: { id: { in: [...partais] } } });

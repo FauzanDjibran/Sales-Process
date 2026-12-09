@@ -11,6 +11,7 @@ import { Select } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { closeWorkAction } from "@/app/actions/production-work";
+import { finishJobOrderAction } from "@/app/actions/production-job-order";
 import { todayIso, formatQty } from "@/lib/format";
 import { TransferReceiveButton } from "@/components/production/transfer-receive-button";
 import { TRANSFER_KIND_TEXT } from "@/lib/erp/production-transfer-shape";
@@ -110,7 +111,8 @@ function Next({ row }: { row: BoardRow }) {
 
 const EMPTY: Record<string, [string, string]> = {
   Grading: ["Tidak ada barang untuk digrading", "Barang yang proses Gradingnya dimulai muncul di sini. Klik barisnya untuk menggrading."],
-  JobOrder: ["Tidak ada barang untuk Job Order", "Hasil proses sebelumnya muncul di sini. Klik barisnya untuk membuat Job Order."],
+  Mixing: ["Tidak ada barang untuk dicampur", "Barang yang proses Mixingnya dimulai muncul di sini. Klik barisnya untuk membuat Mixing."],
+  JobOrder: ["Tidak ada barang untuk Job Order", "Hasil Mixing muncul di sini. Klik barisnya untuk memulai Job Order; yang sedang dikerjakan dicentang untuk Selesaikan."],
   Assign: ["Tidak ada barang untuk dikerjakan", "Barang di proses Assign muncul di sini. Klik barisnya untuk mencatat Assign."],
   Work: ["Tidak ada barang di proses Cabut", "Barang masuk ke sini lewat Mulai Proses. Centang Job, lalu Mulai Cabut; yang sedang dikerjakan dicentang untuk Selesaikan."],
   QC: ["Tidak ada barang menunggu QC", "Hasil pekerjaan unit ini masuk ke sini. Klik barisnya untuk memeriksa."],
@@ -133,10 +135,10 @@ export function UnitBoard({
   incoming: BoardIncoming[];
   transfers: IncomingTransfer[];
   canReceive: boolean;
-  can: { grading: boolean; assign: boolean; qc: boolean; transfer: boolean; workStart: boolean; workFinish: boolean; jobOrder: boolean; box: boolean; finishGoods: boolean };
+  can: { grading: boolean; assign: boolean; qc: boolean; transfer: boolean; workStart: boolean; workFinish: boolean; jobOrder: boolean; jobOrderFinish: boolean; mixing: boolean; box: boolean; finishGoods: boolean };
   canTakeIn: boolean;
   initialTab: BoardTab;
-  /** Rows of the Cabut process a Cabut already works; `teamWorkId` when that Cabut is a Team (P371). */
+  /** Rows a Cabut or a Job Order line already works; `teamWorkId` when that Cabut is a Team (P371). */
   running?: { id: number; teamWorkId: number | null }[];
 }) {
   const router = useRouter();
@@ -173,7 +175,8 @@ export function UnitBoard({
   const here = tab === "masuk" ? [] : tabRows(tab);
   const stepProcess = tab[0] === "p" && tab !== "persiapan" ? stepOf(Number(tab.slice(1)))?.process : null;
   // Rows that are ticked rather than opened: Persiapan, for Mulai Proses; Cabut, for Mulai Cabut or Selesaikan.
-  const ticking = tab === "persiapan" || stepProcess === "Work";
+  // Job Order: the lines being worked are ticked for Selesaikan (P374).
+  const ticking = tab === "persiapan" || stepProcess === "Work" || stepProcess === "JobOrder";
 
   const q = query.trim().toLowerCase();
   const hit = (g: Group) => !q || g.rows.some((r) => `${r.lotNo} ${r.jobNo ?? ""} ${r.itemLabel} ${r.itemName}`.toLowerCase().includes(q));
@@ -240,6 +243,14 @@ export function UnitBoard({
       if (!can.box) return toast("Tidak diizinkan", "Anda tidak boleh menutup kotak.", "err");
       return router.push(`/production/box/new?unit=${at}`);
     }
+    if (p === "JobOrder" && isRunning(g)) {
+      if (!can.jobOrderFinish) return toast("Tidak diizinkan", "Anda tidak boleh menyelesaikan Job Order.", "err");
+      return toggle(g);
+    }
+    if (p === "Mixing") {
+      if (!can.mixing) return toast("Tidak diizinkan", "Anda tidak boleh membuat Mixing.", "err");
+      return router.push(`/production/mixing/new?${g.job ? `job=${g.job.id}` : `bucket=${g.rows[0].id}`}`);
+    }
     if (p === "JobOrder") {
       if (!can.jobOrder) return toast("Tidak diizinkan", "Anda tidak boleh membuat Job Order.", "err");
       return router.push(`/production/job-order/new?unit=${at}&bucket=${ids}`);
@@ -293,10 +304,13 @@ export function UnitBoard({
             ? pickedRunning
               ? { label: `Selesaikan${picked.length > 1 ? ` (${picked.length})` : ""}`, icon: "check", run: () => setFinishing(true), allowed: can.workFinish, needsPick: true }
               : { label: `Mulai Cabut${picked.length > 1 ? ` (${picked.length})` : ""}`, icon: "clock", href: `/production/work/new?unit=${at}${pickedIds ? `&bucket=${pickedIds}` : ""}`, allowed: can.workStart }
+            : stepProcess === "JobOrder" && pickedRunning
+              ? { label: `Selesaikan${picked.length > 1 ? ` (${picked.length})` : ""}`, icon: "check", run: () => setFinishing(true), allowed: can.jobOrderFinish, needsPick: true }
             : stepProcess
               ? ({
+                  Mixing: { label: "Buat Mixing", icon: "layers" as const, href: `/production/mixing/new?unit=${at}`, allowed: can.mixing },
                   Grading: { label: "Buat Grading", icon: "layers" as const, href: `/production/grading/new?unit=${at}`, allowed: can.grading },
-                  JobOrder: { label: "Buat Job Order", icon: "clip" as const, href: `/production/job-order/new?unit=${at}`, allowed: can.jobOrder },
+                  JobOrder: { label: "Mulai Job Order", icon: "clip" as const, href: `/production/job-order/new?unit=${at}`, allowed: can.jobOrder },
                   Assign: { label: "Catat Assign", icon: "check" as const, href: `/production/assign/new?unit=${at}`, allowed: can.assign },
                   Work: null,
                   Assembly: { label: "Buat Kotak", icon: "box" as const, href: `/production/box/new?unit=${at}`, allowed: can.box },
@@ -307,7 +321,8 @@ export function UnitBoard({
 
   async function finish() {
     setBusy(true);
-    const result = await closeWorkAction(picked.flatMap((g) => g.rows.map((r) => r.id)), "finish", todayIso());
+    const ids = picked.flatMap((g) => g.rows.map((r) => r.id));
+    const result = stepProcess === "JobOrder" ? await finishJobOrderAction(ids, todayIso()) : await closeWorkAction(ids, "finish", todayIso());
     setBusy(false);
     setFinishing(false);
     if (!result.ok) return toast("Belum bisa", Object.values(result.errors)[0] ?? "Periksa kembali.", "err");
@@ -323,7 +338,7 @@ export function UnitBoard({
         : tab === "qc"
           ? EMPTY.QC
           : EMPTY[stepProcess ?? "Assign"];
-  const hint = tab === "persiapan" ? "Centang Job, lalu Mulai Proses." : stepProcess === "Work" ? "Centang Job yang belum dikerjakan untuk Mulai Cabut, atau yang sedang dikerjakan untuk Selesaikan. Cabut Team tercentang bersama." : standby ? "Tujuan mengikuti routing line tiap partai." : "Klik baris, atau tombol di atas untuk mengisi lewat baris input.";
+  const hint = tab === "persiapan" ? "Centang Job, lalu Mulai Proses." : stepProcess === "Work" ? "Centang Job yang belum dikerjakan untuk Mulai Cabut, atau yang sedang dikerjakan untuk Selesaikan. Cabut Team tercentang bersama." : stepProcess === "JobOrder" ? "Klik hasil Mixing untuk memulai Job Order; centang Job yang sedang dikerjakan untuk Selesaikan." : standby ? "Tujuan mengikuti routing line tiap partai." : "Klik baris, atau tombol di atas untuk mengisi lewat baris input.";
 
   // The stages of the Unit, each a count of rows (a Job, or a No. Stok without one).
   const count = (t: BoardTab) => (t === "masuk" ? incoming.length + transfers.length : tabRows(t).length);
@@ -619,7 +634,7 @@ export function UnitBoard({
         tone="brand"
         title={`Selesaikan ${picked.length} Job?`}
         subject={unit.label}
-        body="Biaya Unit dibebankan (Cabut selalu proses pertama), dan Job masuk tahap berikutnya. Cabut Team selesai bersama semua Job-nya."
+        body={stepProcess === "JobOrder" ? "Job masuk tahap berikutnya; gram dan nilai tetap." : "Biaya Unit dibebankan (Cabut selalu proses pertama), dan Job masuk tahap berikutnya. Cabut Team selesai bersama semua Job-nya."}
         confirmLabel="Ya, Selesai"
         busy={busy}
         onConfirm={finish}

@@ -937,6 +937,8 @@ model RefWorkstation {
 /// Unit rate is charged once, at its last step; Pengerjaan is Mulai then Selesai; Assembly stands alone.
 enum PrdStepProcess {
   Grading
+  /// Moulding's first process: a partai's goods mixed into new jenis, the document one pool (P374).
+  Mixing
   JobOrder
   Assign
   Work
@@ -1133,6 +1135,7 @@ model PrdPartai {
   transfers    PrdTransfer[]
   cleanings       PrdCleaning[]
   job_orders   PrdJobOrder[]
+  mixings      PrdMixing[]
   boxes        PrdBox[]
   balances     PrdBalance[]
   ledger       PrdLedger[]
@@ -1284,6 +1287,8 @@ model MEmployee {
   grading_employees PrdGradingEmployee[]
   cleaning_lines       PrdCleaningLine[]
   cleaning_teams       PrdCleaningEmployee[]
+  mixing_employees     PrdMixingEmployee[]
+  job_order_lines      PrdJobOrderLine[]
 
   @@map("m_employee")
 }
@@ -4890,12 +4895,14 @@ model PrdGradingEmployee {
 /// Order number `JO_<job no>`. `JOD_<unit>_<ddmmyy>_<NNNNN>`, posted in one step; no rate, gram
 /// unchanged, a journal only when the WIP accounts differ.
 model PrdJobOrder {
-  id               Int      @id @default(autoincrement())
-  job_order_doc_no String   @unique
-  job_order_date   DateTime @db.Date
+  id               Int               @id @default(autoincrement())
+  job_order_doc_no String            @unique
+  job_order_date   DateTime          @db.Date
   unit_id          Int
   unit_step_id     Int
   partai_id        Int?
+  /// Derived from the lines: Running while one is open (P374, P376).
+  status           PrdJobOrderStatus @default(Running)
   note             String?
   created_by       Int
   created_at       DateTime @default(now()) @db.Timestamptz(6)
@@ -4920,11 +4927,19 @@ model PrdJobOrderLine {
   job_id           Int
   tracking_id      Int
   tracking_no      String
+  /// Where the output waits Sedang Dikerjakan; after Selesai, where it went.
   to_bucket_id     Int
+  /// One karyawan per output (MX2).
+  employee_id      Int
+  /// Each line is finished on its own (MX2); Selesai moves its output on unchanged (MX3).
+  status           PrdJobOrderStatus @default(Running)
+  finished_at      DateTime?         @db.Timestamptz(6)
+  finished_by      Int?
 
   job_order PrdJobOrder        @relation(fields: [job_order_id], references: [id], onDelete: Cascade)
   target    ConnectMItem       @relation(fields: [target_item_id], references: [id])
   job       PrdJob             @relation(fields: [job_id], references: [id])
+  employee  MEmployee          @relation(fields: [employee_id], references: [id])
   inputs    PrdJobOrderInput[]
 
   @@unique([job_order_id, line_no])
@@ -5280,6 +5295,12 @@ model PrdTrackingLink {
 }
 
 /// The lifecycle of the execution documents: Draft → Posted, or Cancelled.
+/// A Job Order and each of its lines: worked, then finished (P374).
+enum PrdJobOrderStatus {
+  Running
+  Finished
+}
+
 enum PrdDocStatus {
   Draft
   Posted
@@ -5434,10 +5455,104 @@ model PrdAssignLine {
 }
 
 /// Bahan penolong used in an execution (W75): it adds value, not gram (W19).
+/// Mixing (P374, MX7): at a Unit's Mixing process, a partai's goods — a Job
+/// whole, a No. Stok without one in part — become new jenis. Inputs and outputs
+/// are not paired: the document is one pool shared by gram over the non-BJL
+/// outputs, and every output is linked to every input. Outputs carry no No. Job.
+model PrdMixing {
+  id                  Int          @id @default(autoincrement())
+  /// `MIX_<unit>_<ddmmyy>_<NNNNN>`.
+  mixing_no           String       @unique
+  mixing_date         DateTime     @db.Date
+  unit_id             Int
+  partai_id           Int?
+  status              PrdDocStatus @default(Draft)
+  /// Gram of the inputs, at Posting.
+  grams               Decimal      @default(0) @db.Decimal(18, 6)
+  base_input_amount   Decimal      @default(0) @db.Decimal(18, 2)
+  base_process_amount Decimal      @default(0) @db.Decimal(18, 2)
+  base_aux_amount     Decimal      @default(0) @db.Decimal(18, 2)
+  /// Value with no receiver, every output being BJL (W32).
+  base_scrap_amount   Decimal      @default(0) @db.Decimal(18, 2)
+  note                String?
+  status_reason       String?
+
+  created_by Int
+  updated_by Int?
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  unit      ConnectRefUnit      @relation(fields: [unit_id], references: [id])
+  partai    PrdPartai?          @relation(fields: [partai_id], references: [id])
+  employees PrdMixingEmployee[]
+  inputs    PrdMixingInput[]
+  outputs   PrdMixingOutput[]
+  aux       PrdAuxUse[]
+
+  @@index([unit_id])
+  @@map("prd_mixing")
+}
+
+model PrdMixingInput {
+  id                  Int     @id @default(autoincrement())
+  mixing_id           Int
+  line_no             Int
+  /// The Job taken whole; empty for a No. Stok without one, taken in part.
+  job_id              Int?
+  bucket_id           Int
+  base_qty            Decimal @db.Decimal(18, 6)
+  grams               Decimal @default(0) @db.Decimal(18, 6)
+  base_cost_amount    Decimal @default(0) @db.Decimal(18, 2)
+  base_process_amount Decimal @default(0) @db.Decimal(18, 2)
+
+  mixing PrdMixing @relation(fields: [mixing_id], references: [id], onDelete: Cascade)
+
+  @@unique([mixing_id, line_no])
+  @@index([bucket_id])
+  @@map("prd_mixing_input")
+}
+
+model PrdMixingOutput {
+  id               Int     @id @default(autoincrement())
+  mixing_id        Int
+  line_no          Int
+  item_id          Int
+  /// In the item's base unit; gram for an item held in GR.
+  base_qty         Decimal @db.Decimal(18, 6)
+  grams            Decimal @db.Decimal(18, 6)
+  /// Copied at Posting (W32).
+  is_bjl           Boolean @default(false)
+  tracking_id      Int?
+  tracking_no      String?
+  base_cost_amount Decimal @default(0) @db.Decimal(18, 2)
+  to_bucket_id     Int?
+
+  mixing PrdMixing    @relation(fields: [mixing_id], references: [id], onDelete: Cascade)
+  item   ConnectMItem @relation(fields: [item_id], references: [id])
+
+  @@unique([mixing_id, line_no])
+  @@index([item_id])
+  @@map("prd_mixing_output")
+}
+
+/// Who mixed: optional, several (QM3).
+model PrdMixingEmployee {
+  id          Int @id @default(autoincrement())
+  mixing_id   Int
+  employee_id Int
+
+  mixing   PrdMixing @relation(fields: [mixing_id], references: [id], onDelete: Cascade)
+  employee MEmployee @relation(fields: [employee_id], references: [id])
+
+  @@unique([mixing_id, employee_id])
+  @@map("prd_mixing_employee")
+}
+
 model PrdAuxUse {
   id               Int     @id @default(autoincrement())
   grading_id       Int?
   assign_id          Int?
+  mixing_id        Int?
   line_no          Int
   bucket_id        Int
   /// On a Assign, the No. Job it went into.
@@ -5447,9 +5562,11 @@ model PrdAuxUse {
 
   grading PrdGrading? @relation(fields: [grading_id], references: [id], onDelete: Cascade)
   assign  PrdAssign?    @relation(fields: [assign_id], references: [id], onDelete: Cascade)
+  mixing  PrdMixing?    @relation(fields: [mixing_id], references: [id], onDelete: Cascade)
 
   @@index([grading_id])
   @@index([assign_id])
+  @@index([mixing_id])
   @@map("prd_aux_use")
 }
 
@@ -6208,6 +6325,7 @@ model ConnectMItem {
   prd_ledger        PrdLedger[]                @relation("PrdLedgerItem")
   grading_outputs   PrdGradingOutput[]
   job_order_targets PrdJobOrderLine[]
+  mixing_outputs    PrdMixingOutput[]
   boxes             PrdBox[]                   @relation("PrdBoxItem")
   boms              ConnectPrdBom[]            @relation("ConnectPrdBom_item_id")
   bom_components    ConnectPrdBomComponent[]   @relation("ConnectPrdBomComponent_item_id")
@@ -6271,6 +6389,7 @@ model ConnectRefUnit {
   jobs          PrdJob[]
   cleanings        PrdCleaning[]
   job_orders    PrdJobOrder[]
+  mixings       PrdMixing[]
   boxes         PrdBox[]
   steps         ConnectRefUnitStep[]        @relation("ConnectRefUnitStep_unit_id")
   routing_steps ConnectPrdRoutingStep[]     @relation("ConnectPrdRoutingStep_unit_id")
