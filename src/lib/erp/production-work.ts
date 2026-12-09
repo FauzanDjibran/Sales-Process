@@ -174,7 +174,8 @@ async function settleStatus(tx: Prisma.TransactionClient, workIds: number[], act
   for (const id of workIds) {
     const lines = await tx.prdCleaningLine.findMany({ where: { cleaning_id: id }, select: { finished_at: true, cancelled_at: true } });
     if (lines.some((l) => !l.finished_at && !l.cancelled_at)) continue;
-    const status: WorkStatus = lines.some((l) => l.finished_at) ? "Finished" : "Cancelled";
+    // A started Job only finishes (P367, P376): no Batal Mulai, so a closed Cabut is Selesai.
+    const status: WorkStatus = "Finished";
     await tx.prdCleaning.update({ where: { id }, data: { status, updated_by: actorId } });
   }
 }
@@ -246,14 +247,14 @@ export async function closeWork(bucketIds: number[], how: "finish", date: string
           for (const [i, l] of group.entries()) {
             await tx.prdCleaningLine.update({
               where: { id: l.id },
-              data: how === "finish" ? { finished_at: now, base_process_amount: costs[i] ?? 0, to_bucket_id: moved.toBucketId, closed_by: actorId } : { cancelled_at: now, to_bucket_id: moved.toBucketId, closed_by: actorId },
+              data: { finished_at: now, base_process_amount: costs[i] ?? 0, to_bucket_id: moved.toBucketId, closed_by: actorId },
             });
           }
           docCost += added;
         }
         await postToErp(tx, { source, docTable: "prd_cleaning", date: on, description: `${k.cleaning_no} · Cabut ${k.unit.unit_label}`, moves, costs: charges, scrap: share.scrap, actorId });
         cost += docCost;
-        await audit(tx, k.id, "UPDATE", how === "finish" ? "finish" : "cancel_start", actorId);
+        await audit(tx, k.id, "UPDATE", "finish", actorId);
       }
       await settleStatus(tx, [...new Set(lines.map((l) => l.cleaning_id))], actorId);
       return { ok: true as const, lines: lines.length, cost };
@@ -275,7 +276,7 @@ export async function listWorks(units: number[] | null = null): Promise<WorkRow[
     id: r.id,
     no: r.cleaning_no,
     date: isoDay(r.cleaning_date),
-    status: r.status,
+    status: r.status as WorkStatus,
     type: r.cleaning_type,
     unitId: r.unit_id,
     unitLabel: r.unit.unit_label,
@@ -311,7 +312,7 @@ export async function getWork(id: number): Promise<WorkView | null> {
     id: k.id,
     no: k.cleaning_no,
     date: isoDay(k.cleaning_date),
-    status: k.status,
+    status: k.status as WorkStatus,
     type: k.cleaning_type,
     unitId: k.unit_id,
     unitLabel: k.unit.unit_label,

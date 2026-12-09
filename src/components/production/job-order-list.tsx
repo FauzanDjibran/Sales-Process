@@ -10,7 +10,7 @@ import type { JobOrderRow } from "@/lib/erp/production-job-order";
 import { formatDate, formatQty } from "@/lib/format";
 
 /** The register of Job Order: newest first, its status derived from its lines (P374). No prices (P275). */
-export function JobOrderList({ rows: all }: { rows: JobOrderRow[] }) {
+export function JobOrderList({ rows: all, canCreate = false }: { rows: JobOrderRow[]; canCreate?: boolean }) {
   const router = useRouter();
   const [query, setQuery] = useState("");
   const q = query.trim().toLowerCase();
@@ -32,8 +32,15 @@ export function JobOrderList({ rows: all }: { rows: JobOrderRow[] }) {
             </span>
             Job Order
           </h1>
+          {canCreate && (
+            <div className="ph-act">
+              <Link className="btn primary" href="/production/job-order/new">
+                <Icon name="plus" size={15} /> Buat Job Order
+              </Link>
+            </div>
+          )}
         </div>
-        <p className="ph-sub">Dibuat dari proses Job Order di Workspace Unit. Tiap baris menjadi No. Stok baru dengan No. Job sendiri, Sedang Dikerjakan sampai diselesaikan.</p>
+        <p className="ph-sub">Dibuat di sini atau dari Workspace Unit. Tiap baris menjadi No. Stok baru dengan No. Job sendiri, Sedang Dikerjakan sampai diselesaikan.</p>
       </div>
       <div className="card">
         <div className="toolbar">

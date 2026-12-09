@@ -310,7 +310,7 @@ export function UnitBoard({
                   Mixing: { label: "Buat Mixing", icon: "layers" as const, href: `/production/mixing/new?unit=${at}`, allowed: can.mixing },
                   Grading: { label: "Buat Grading", icon: "layers" as const, href: `/production/grading/new?unit=${at}`, allowed: can.grading },
                   JobOrder: { label: "Mulai Job Order", icon: "clip" as const, href: `/production/job-order/new?unit=${at}`, allowed: can.jobOrder },
-                  Assign: { label: "Catat Assign", icon: "check" as const, href: `/production/assign/new?unit=${at}`, allowed: can.assign },
+                  Assign: { label: "Buat Assign", icon: "check" as const, href: `/production/assign/new?unit=${at}`, allowed: can.assign },
                   Work: null,
                   Packing: { label: "Buat Packing", icon: "box" as const, href: `/production/packing/new?unit=${at}`, allowed: can.packing },
                 }[stepProcess] ?? null)

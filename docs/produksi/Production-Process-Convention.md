@@ -23,7 +23,7 @@
 Inti temuannya:
 1. **Dua jenis kerja tercampur tanpa nama.** Sebagian dokumen *mencatat hasil yang sudah jadi* (Grading, Assign, QC), sebagian *mengendalikan pekerjaan yang sedang berjalan* (Cabut, Job Order plan). Kata tombolnya berbeda-beda: Posting, Mulai, Tutup Kotak.
 2. **Bentuk baris ada empat** dan tidak ada aturan kapan memakai yang mana.
-3. **Template P368 baru dipakai sebagian**: Assign dan Job Order sekarang belum ber-tab.
+3. **Template P368 baru dipakai sebagian**: Assign dan Job Order sekarang belum ber-tab. *(Diselesaikan P380, 09/12/2026: semua dokumen proses kini memakai anatomi §3.)*
 4. **Karyawan ada di tiga tempat** tanpa aturan.
 5. **Penutup form tidak seragam**: ada yang memberi *Buat Lagi*, ada yang tidak.
 

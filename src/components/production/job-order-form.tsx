@@ -8,8 +8,9 @@ import { Combobox } from "@/components/ui/combobox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DateInput } from "@/components/ui/date-input";
 import { Field, FormBody, FormRow, FormSection } from "@/components/ui/form";
+import { FormTabs, tabHasError } from "@/components/ui/form-tabs";
 import { useToast } from "@/components/ui/toast";
-import { ErrorBox, idc, qtyText, ro, PostedDialog, WorkspaceCrumb, workspaceHref } from "@/components/production/execution-parts";
+import { ErrorBox, idc, qtyText, refs, ro, PostedDialog, WorkspaceCrumb, workspaceHref } from "@/components/production/execution-parts";
 import { InputBar } from "@/components/production/input-bar";
 import { postJobOrderAction } from "@/app/actions/production-job-order";
 import type { JobOrderOptions } from "@/lib/erp/production-job-order";
@@ -20,16 +21,33 @@ import { todayIso } from "@/lib/format";
  * with what is still free; the operator types the qty to take from each into
  * the cart, picks a Jenis (it stays chosen) and presses Buat Job. Each Job made
  * becomes one new No. Stok with its own No. Job and karyawan at Mulai, Sedang Dikerjakan until Selesai. Qty is unchanged;
- * no prices (P275).
+ * no prices (P275). The process form of P376: header Tanggal · Unit · Partai · Catatan, one
+ * tab *Job Order*. Without a Unit (the register's *Buat*) it asks for one first (P368).
  */
 
 type Part = { bucketId: number; qty: number };
 type Line = { targetId: number; employeeId: number; parts: Part[] };
 const round = (n: number) => Math.round(n * 10_000) / 10_000;
 
-export function JobOrderForm({ options, initialBucketIds }: { options: JobOrderOptions; initialBucketIds: number[] }) {
+type Ref = { id: number; label: string; name: string };
+const NO_OPTIONS = { unit: null, buckets: [], targets: [], employees: [] };
+
+export function JobOrderForm({
+  options: given,
+  units,
+  fromMenu = false,
+  initialBucketIds,
+}: {
+  options: JobOrderOptions | null;
+  /** The Job Order Units the user may pick when it is made from the register. */
+  units: Ref[];
+  fromMenu?: boolean;
+  initialBucketIds: number[];
+}) {
   const router = useRouter();
   const toast = useToast();
+  const options = given ?? NO_OPTIONS;
+  const unit = options.unit;
   const byId = new Map(options.buckets.map((b) => [b.id, b]));
   const [date, setDate] = useState(todayIso());
   const [note, setNote] = useState("");
@@ -53,7 +71,7 @@ export function JobOrderForm({ options, initialBucketIds }: { options: JobOrderO
   const label = (id: number) => options.targets.find((t) => t.id === id);
   const employees = options.employees.map((e) => ({ ...e, active: true }));
   const employeeName = (id: number) => options.employees.find((e) => e.id === id)?.name ?? "";
-  const back = workspaceHref(options.unit.label, "JobOrder");
+  const back = fromMenu || !unit ? "/production/job-order" : workspaceHref(unit.label, "JobOrder");
 
   function makeJob() {
     if (!target || !worker || !cart.length) return;
@@ -65,7 +83,7 @@ export function JobOrderForm({ options, initialBucketIds }: { options: JobOrderO
 
   async function submit() {
     setBusy(true);
-    const result = await postJobOrderAction({ unit_id: options.unit.id, job_order_date: date, note, lines: lines.map((l) => ({ target_item_id: l.targetId, employee_id: l.employeeId, parts: l.parts.map((p) => ({ bucket_id: p.bucketId, qty: p.qty })) })) });
+    const result = await postJobOrderAction({ unit_id: unit!.id, job_order_date: date, note, lines: lines.map((l) => ({ target_item_id: l.targetId, employee_id: l.employeeId, parts: l.parts.map((p) => ({ bucket_id: p.bucketId, qty: p.qty })) })) });
     setBusy(false);
     setAsking(false);
     if (!result.ok) {
@@ -79,13 +97,13 @@ export function JobOrderForm({ options, initialBucketIds }: { options: JobOrderO
   return (
     <>
       <div className="ph">
-        <WorkspaceCrumb path="/production/job-order" noun="Job Order" no={null} unitLabel={options.unit.label} unitTab="JobOrder" />
+        <WorkspaceCrumb path="/production/job-order" noun="Job Order" no={null} unitLabel={fromMenu ? null : unit?.label} unitTab="JobOrder" />
         <div className="ph-row">
           <h1>
             <span className="ph-ico">
               <Icon name="clip" size={16} />
             </span>
-            Job Order di {options.unit.label}
+            {unit ? `Job Order di ${unit.label}` : "Job Order Baru"}
           </h1>
           <div className="ph-act">
             <CancelButton href={back} dirty={lines.length > 0} />
@@ -98,17 +116,30 @@ export function JobOrderForm({ options, initialBucketIds }: { options: JobOrderO
 
       <div className="card">
         <FormBody>
-          <FormSection>
+          <FormSection title="Pengerjaan">
             <FormRow>
-              <Field label="Unit" span={4}>
-                {ro(
-                  <>
-                    <span className="lab">{options.unit.label}</span> {options.unit.name}
-                  </>
-                )}
-              </Field>
-              <Field label="Tanggal" span={4} required error={errors.job_order_date}>
+              <Field label="Tanggal" span={3} required error={errors.job_order_date}>
                 <DateInput value={date} invalid={Boolean(errors.job_order_date)} onChange={setDate} />
+              </Field>
+              <Field label="Unit" span={5} required locked={Boolean(unit) && (!fromMenu || lines.length > 0 || cart.length > 0)}>
+                {fromMenu && !lines.length && !cart.length ? (
+                  <Combobox
+                    value={unit?.id ?? null}
+                    options={refs(units)}
+                    placeholder="Pilih Unit…"
+                    emptyText="Belum ada Unit dengan proses Job Order yang ditugaskan."
+                    onChange={(v) => {
+                      const u = units.find((x) => x.id === v);
+                      if (u) router.push(`/production/job-order/new?unit=${encodeURIComponent(u.label)}&menu=1`);
+                    }}
+                  />
+                ) : (
+                  ro(
+                    <>
+                      <span className="lab">{unit?.label}</span> {unit?.name}
+                    </>
+                  )
+                )}
               </Field>
               <Field label="Partai" span={4}>
                 {(() => {
@@ -124,7 +155,18 @@ export function JobOrderForm({ options, initialBucketIds }: { options: JobOrderO
         </FormBody>
       </div>
 
-      <div className="card" style={{ marginTop: 14 }}>
+      {unit ? (
+      <FormTabs
+        tabs={[
+          {
+            key: "job-order",
+            label: "Job Order",
+            icon: "clip",
+            count: lines.length,
+            bad: tabHasError(errors, "_lines", "lines."),
+            content: (
+      <>
+      <div className="card">
         <div className="card-h">
           <span className="ci">
             <Icon name="layers" size={15} />
@@ -249,19 +291,32 @@ export function JobOrderForm({ options, initialBucketIds }: { options: JobOrderO
           </div>
         )}
       </div>
+      </>
+            ),
+          },
+        ]}
+      />
+      ) : (
+        <div className="card" style={{ marginTop: 14 }}>
+          <div className="empty">
+            <h4>Pilih Unit dulu…</h4>
+            <p>No. Stok hasil Mixing yang menunggu di proses Job Order Unit itu akan bisa diambil.</p>
+          </div>
+        </div>
+      )}
 
       <PostedDialog
         no={postedNo}
         done="Selesai"
         onDone={() => router.push(back)}
-        onAgain={() => router.push(`/production/job-order/new?unit=${encodeURIComponent(options.unit.label)}&n=${Date.now()}`)}
+        onAgain={() => router.push(`/production/job-order/new?unit=${encodeURIComponent(unit?.label ?? "")}${fromMenu ? "&menu=1" : ""}&n=${Date.now()}`)}
       />
       <ConfirmDialog
         open={asking}
         icon="clip"
         tone="brand"
         title={`Mulai ${lines.length} Job Order?`}
-        subject={options.unit.label}
+        subject={unit?.label}
         body="Tiap Job menjadi No. Stok baru dengan No. Job dan Job Order sendiri, Sedang Dikerjakan oleh karyawannya. Qty tetap. Tiap Job diselesaikan sendiri di Workspace, lalu menuju proses berikutnya."
         confirmLabel="Ya, Mulai"
         busy={busy}

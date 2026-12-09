@@ -14,7 +14,6 @@ import { formatDate, formatQty } from "@/lib/format";
 const TABS: [WorkStatus | "", string][] = [
   ["Running", WORK_STATUS_TEXT.Running],
   ["Finished", WORK_STATUS_TEXT.Finished],
-  ["Cancelled", WORK_STATUS_TEXT.Cancelled],
   ["", "Semua"],
 ];
 

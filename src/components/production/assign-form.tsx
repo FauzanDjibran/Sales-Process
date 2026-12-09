@@ -8,12 +8,12 @@ import { Combobox } from "@/components/ui/combobox";
 import { DateInput } from "@/components/ui/date-input";
 import { Field, FormBody, FormRow, FormSection } from "@/components/ui/form";
 import { MoneyInput } from "@/components/ui/money-input";
+import { FormTabs, tabHasError } from "@/components/ui/form-tabs";
 import { useToast } from "@/components/ui/toast";
-import { PostedDialog, workspaceHref, AuxCard, ErrorBox, ExecutionHeader, idc, money, newKey, qtyText, refs, ro, type AuxRow } from "@/components/production/execution-parts";
+import { PostedDialog, workspaceHref, AuxCard, ErrorBox, ExecutionHeader, idc, newKey, qtyText, refs, ro, type AuxRow } from "@/components/production/execution-parts";
 import { InputBar } from "@/components/production/input-bar";
 import { ProdDocActions } from "@/components/production/production-doc-actions";
 import { saveAssignAction, transitionAssignAction } from "@/app/actions/production-execution";
-import { unitCost } from "@/lib/erp/production-execution";
 import { ASSIGN_PATH, ASSIGN_WORKFLOW } from "@/lib/erp/production-execution-workflow";
 import type { ProdDocAbilities } from "@/lib/erp/production-doc-workflow";
 import type { BucketOption } from "@/lib/erp/production-doc";
@@ -24,7 +24,9 @@ import { formatDate, todayIso } from "@/lib/format";
  * Assign in all three modes (W74, A5): opened from the Workspace with
  * the Jobs ticked there, more added through the input bar. A row is one Job, taken
  * whole (W96), or one No. Stok without a Job, which may be taken in part; each
- * row has exactly one karyawan. One partai per document (W76).
+ * row has exactly one karyawan. One partai per document (W76). The process form of
+ * P376: header Tanggal · Unit · Partai · Catatan, then tabs Assign and Bahan
+ * Penolong; no value on screen (P275).
  */
 
 type Picked = { bucket_id: number; qty: string; employee_id: number | null };
@@ -79,13 +81,15 @@ export function AssignForm({
   };
   const unit = options.units.find((u) => u.id === unitId);
   const unitLabel = assign?.unitLabel ?? unit?.label ?? null;
-  const backToUnit = unitLabel ? workspaceHref(unitLabel, "Assign") : ASSIGN_PATH;
+  // A new form opened from the register stays in the Dokumen menu (P368).
+  const fromMenu = mode === "new" && !initialBucketIds.length && !initialUnitId;
+  const crumbUnit = fromMenu ? null : unitLabel;
+  const backToUnit = crumbUnit ? workspaceHref(crumbUnit, "Assign") : ASSIGN_PATH;
   const byId = new Map(options.inputs.map((b) => [b.id, b]));
   const pickOf = new Map(picked.map((p) => [p.bucket_id, p]));
   const chosen = picked.flatMap((p) => byId.get(p.bucket_id) ?? []);
   const lines = groupsOf(chosen);
   const partai = chosen.find((b) => b.partaiId)?.partaiId ?? null;
-  const posted = assign?.status === "Posted" ? assign : null;
   // What else waits here, of the same partai once one is chosen (W76).
   const waiting = groupsOf(options.inputs.filter((b) => b.unitId === unitId && b.qty > 0 && !pickOf.has(b.id)));
   const addable = waiting.filter((g) => !partai || !g.members[0].partaiId || g.members[0].partaiId === partai);
@@ -137,15 +141,6 @@ export function AssignForm({
     setPostedNo(result.no);
   }
 
-  const qtyOfPick = (b: BucketOption) => Number(pickOf.get(b.id)?.qty) || 0;
-  const totalQty = posted ? posted.lines.reduce((a, l) => a + l.qty, 0) : chosen.reduce((a, b) => a + qtyOfPick(b), 0);
-  const cost = posted ? posted.cost : chosen.reduce((a, b) => a + unitCost(qtyOfPick(b), b.rate ?? 0), 0);
-  const auxValue = posted
-    ? posted.auxValue
-    : aux.reduce((sum, a) => {
-        const b = options.aux.find((x) => x.id === a.bucket_id);
-        return sum + (b && b.qty > 0 ? Math.min(b.value, Math.round((b.value * (Number(a.qty) || 0)) / b.qty)) : 0);
-      }, 0);
   const jobChoices = [...new Map(chosen.filter((b) => b.jobId).map((b) => [b.jobId!, { id: b.jobId!, label: b.jobNo!, name: b.lotNo }])).values()];
   const errorOf = (id: number) => {
     const i = picked.findIndex((p) => p.bucket_id === id);
@@ -168,7 +163,7 @@ export function AssignForm({
         onSave={() => save(false)}
         onPost={can.post ? () => setAsking(true) : undefined}
         backHref={backToUnit}
-        unitLabel={unitLabel}
+        unitLabel={crumbUnit}
         unitTab="Assign"
         actions={
           assign && (
@@ -188,9 +183,23 @@ export function AssignForm({
         <div>
           <div className="card">
             <FormBody>
-              <FormSection title="Assign">
+              <FormSection title="Pengerjaan">
                 <FormRow>
-                  <Field label="Unit" span={4} required={editing} locked={editing && (mode === "edit" || picked.length > 0)} error={errors.unit_id}>
+                  <Field label="Tanggal" span={3} required={editing} help={editing ? "biaya masuk periode ini" : undefined} error={errors.assign_date}>
+                    {editing ? (
+                      <DateInput
+                        value={date}
+                        invalid={Boolean(errors.assign_date)}
+                        onChange={(v) => {
+                          setDate(v);
+                          touched();
+                        }}
+                      />
+                    ) : (
+                      ro(formatDate(date))
+                    )}
+                  </Field>
+                  <Field label="Unit" span={5} required={editing} locked={editing && (mode === "edit" || picked.length > 0)} error={errors.unit_id}>
                     {mode === "new" && !picked.length ? (
                       <Combobox
                         value={unitId}
@@ -208,41 +217,9 @@ export function AssignForm({
                       ro(idc(assign?.unitLabel ?? unit?.label ?? "", assign?.unitName ?? unit?.name ?? ""))
                     )}
                   </Field>
-                  <Field label="Tanggal" span={3} required={editing} help={editing ? "biaya masuk periode ini" : undefined} error={errors.assign_date}>
-                    {editing ? (
-                      <DateInput
-                        value={date}
-                        invalid={Boolean(errors.assign_date)}
-                        onChange={(v) => {
-                          setDate(v);
-                          touched();
-                        }}
-                      />
-                    ) : (
-                      ro(formatDate(date))
-                    )}
-                  </Field>
-                  <Field label="Partai" span={3}>
+                  <Field label="Partai" span={4}>
                     {chosen[0]?.partaiNo ? ro(<span className="mono">{chosen.find((b) => b.partaiNo)!.partaiNo}</span>) : <div className="ro nil">{chosen.length ? "sebelum partai" : "mengikuti baris"}</div>}
                   </Field>
-                  {(unit?.resultNote || resultNote) && (
-                    <Field label="Catatan Hasil" span={12} help={editing ? "jenis dan berat, dibawa ke Penyebaran" : undefined}>
-                      {editing ? (
-                        <textarea
-                          className="ta"
-                          rows={2}
-                          value={resultNote}
-                          placeholder="mis. Jenis A, 500 g"
-                          onChange={(e) => {
-                            setResultNote(e.target.value);
-                            touched();
-                          }}
-                        />
-                      ) : (
-                        <div className="ro multi">{resultNote}</div>
-                      )}
-                    </Field>
-                  )}
                   <Field label="Catatan" span={12}>
                     {editing ? (
                       <textarea
@@ -271,7 +248,16 @@ export function AssignForm({
             </FormBody>
           </div>
 
-          <div className="card" style={{ marginTop: 14 }}>
+          <FormTabs
+            tabs={[
+              {
+                key: "assign",
+                label: "Assign",
+                icon: "users",
+                count: lines.length,
+                bad: tabHasError(errors, "_lines", "lines.", "result_note"),
+                content: (
+          <div className="card">
             <div className="card-h">
               <span className="ci">
                 <Icon name="users" size={15} />
@@ -386,51 +372,54 @@ export function AssignForm({
                 {unitId && <p>Pilih atau scan No. Job / No. Stok di baris input di atas, lalu Tambah.</p>}
               </div>
             )}
+            {(unit?.resultNote || resultNote) && (
+              <FormBody>
+                <FormRow>
+                  <Field label="Catatan Hasil" span={12} help={editing ? "jenis dan berat, dibawa ke Penyebaran" : undefined}>
+                    {editing ? (
+                      <textarea
+                        className="ta"
+                        rows={2}
+                        value={resultNote}
+                        placeholder="mis. Jenis A, 500 g"
+                        onChange={(e) => {
+                          setResultNote(e.target.value);
+                          touched();
+                        }}
+                      />
+                    ) : (
+                      <div className="ro multi">{resultNote}</div>
+                    )}
+                  </Field>
+                </FormRow>
+              </FormBody>
+            )}
           </div>
-
-          {(unitId || aux.length > 0) && (
-            <AuxCard
-              rows={aux}
-              options={options.aux.filter((b) => b.unitId === unitId)}
-              jobs={jobChoices}
-              editing={editing}
-              errors={errors}
-              values={posted ? posted.aux.map((a) => a.value) : undefined}
-              onChange={(r) => {
-                setAux(r);
-                touched();
-              }}
-            />
-          )}
-
-          <div className="uw-pair card" style={{ marginTop: 14 }}>
-            <div className="impact">
-              <div className="ttl">Qty</div>
-              <div className="ir">
-                <span>No. Job</span>
-                <b>{lines.length}</b>
-              </div>
-              <div className="ir tot">
-                <span>Total qty</span>
-                <b>{qtyText(totalQty)}</b>
-              </div>
-            </div>
-            <div className="impact">
-              <div className="ttl">Nilai</div>
-              <div className="ir">
-                <span>Biaya unit</span>
-                <b>{money(cost)}</b>
-              </div>
-              <div className="ir">
-                <span>Bahan penolong</span>
-                <b>{money(auxValue)}</b>
-              </div>
-              <div className="ir tot">
-                <span>Menambah nilai barang</span>
-                <b>{money(cost + auxValue - (posted?.scrap ?? 0))}</b>
-              </div>
-            </div>
-          </div>
+                ),
+              },
+              (editing || aux.length > 0) && {
+                key: "aux",
+                label: "Bahan Penolong",
+                icon: "box",
+                count: aux.length,
+                bad: tabHasError(errors, "aux."),
+                content: (
+                  <AuxCard
+                    rows={aux}
+                    options={options.aux.filter((b) => b.unitId === unitId || aux.some((a) => a.bucket_id === b.id))}
+                    jobs={jobChoices}
+                    editing={editing}
+                    errors={errors}
+                    noValue
+                    onChange={(r) => {
+                      setAux(r);
+                      touched();
+                    }}
+                  />
+                ),
+              },
+            ]}
+          />
         </div>
       </div>
 
@@ -450,7 +439,7 @@ export function AssignForm({
         no={postedNo}
         done="Selesai"
         onDone={() => router.push(backToUnit)}
-        onAgain={unitLabel ? () => router.push(`/production/assign/new?unit=${encodeURIComponent(unitLabel)}&n=${Date.now()}`) : undefined}
+        onAgain={() => router.push(crumbUnit ? `${ASSIGN_PATH}/new?unit=${encodeURIComponent(crumbUnit)}&n=${Date.now()}` : `${ASSIGN_PATH}/new?n=${Date.now()}`)}
       />
     </>
   );
