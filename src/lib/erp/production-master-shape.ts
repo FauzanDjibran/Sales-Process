@@ -49,6 +49,8 @@ export type StepDraft = {
   unit_id: number | null;
   is_checkpoint: boolean;
   is_skippable: boolean;
+  /** Buat Partai: what leaves this step for the next becomes one partai (P379). */
+  forms_partai: boolean;
 };
 
 export type RateDraft = {
@@ -87,48 +89,36 @@ export type ExitRoute = "Push" | "BSTB";
 export const EXIT_ROUTE_LABEL: Record<ExitRoute, string> = { Push: "Dokumen Push", BSTB: "BSTB" };
 
 /**
- * How goods leave each step, worked out and never typed (W64). The last step of
- * the segment before the partai leaves by the BSTB that forms the partai; a
- * line's last step has no next Unit, so it says nothing.
+ * How goods leave each step, worked out and never typed (W64). The last step
+ * has no next Unit, so it says nothing.
  */
-export function exitRoutes(workstations: (number | null)[], hasLine: boolean): (ExitRoute | null)[] {
+export function exitRoutes(workstations: (number | null)[]): (ExitRoute | null)[] {
   return workstations.map((ws, i) => {
-    if (i === workstations.length - 1) return hasLine ? null : "BSTB";
+    if (i === workstations.length - 1) return null;
     return ws != null && ws === workstations[i + 1] ? "Push" : "BSTB";
   });
 }
 
 /**
- * The rules that need the Units themselves, shared by the Server Action and the
- * seed. The segment before the partai ends at a Grading Unit, Penyebaran on the
- * Reguler line, and the partai is born on the BSTB leaving it (W73). So a line's
- * routing starts in another Workstation and never holds that Unit.
+ * The rules of a Line's one routing (P379), shared by the Server Action and the seed. At most one
+ * step forms the partai, never the last; goods at or before it hold no partai, so no checkpoint
+ * (which sends a partai whole) and no Job Order (which mixes No. Stok, P347) stand there. A routing
+ * without the mark never has a partai.
  */
 export function stepRuleErrors(
-  steps: Pick<StepDraft, "unit_id" | "is_checkpoint">[],
-  hasLine: boolean,
-  unitOf: (unitId: number) => RouteUnit | undefined,
-  segmentEnd: RouteUnit | null
+  steps: Pick<StepDraft, "unit_id" | "is_checkpoint" | "forms_partai">[],
+  unitOf: (unitId: number) => RouteUnit | undefined
 ): string[] {
   const out: string[] = [];
   if (steps.length === 0) return ["Routing butuh minimal satu langkah."];
-  const units = steps.map((s) => unitOf(s.unit_id!));
-  if (!hasLine && !units[units.length - 1]?.processes.includes("Grading")) {
-    out.push("Routing tanpa line harus berakhir di unit Grading, tempat BSTB keluarnya melahirkan partai.");
+  const marks = steps.map((s, i) => (s.forms_partai ? i : -1)).filter((i) => i >= 0);
+  if (marks.length > 1) out.push("Hanya satu langkah yang boleh bertanda Buat Partai.");
+  if (marks.includes(steps.length - 1)) out.push("Langkah terakhir tidak bisa Buat Partai: tidak ada Unit sesudahnya.");
+  const born = marks.length ? marks[0] : steps.length - 1; // the last index without a partai
+  if (steps.some((s, i) => s.is_checkpoint && i <= born)) {
+    out.push(marks.length ? "Checkpoint hanya boleh sesudah langkah Buat Partai." : "Checkpoint butuh langkah Buat Partai sebelumnya.");
   }
-  // Every version of the segment ends at the Unit that forms the partai (P347).
-  if (!hasLine && segmentEnd && units[units.length - 1] && units[units.length - 1]!.id !== segmentEnd.id) {
-    out.push("Setiap versi segmen sebelum partai harus berakhir di Unit pembentuk partai yang sama dengan segmen aktif.");
-  }
-  // Produksi 1 holds each No. Stok whole: no Job Order or Mix before the partai (P347).
-  if (!hasLine && units.some((u) => u?.processes.includes("JobOrder"))) {
-    out.push("Segmen sebelum partai tidak boleh berisi Unit dengan proses Job Order.");
-  }
-  if (hasLine && segmentEnd) {
-    if (units.some((u) => u?.id === segmentEnd.id)) out.push("Routing milik line dimulai sesudah partai lahir. Akhir segmen sebelum partai tidak boleh ada di sini.");
-    else if (units[0]?.workstation_id === segmentEnd.workstation_id) out.push("Langkah pertama harus di Workstation lain, karena partai lahir pada BSTB.");
-  }
-  const cps = steps.map((s, i) => (s.is_checkpoint ? i : -1)).filter((i) => i >= 0);
-  if (cps[0] === 0) out.push("Langkah pertama tidak bisa menjadi checkpoint.");
+  const jobOrder = steps.findIndex((s, i) => i <= born && unitOf(s.unit_id!)?.processes.includes("JobOrder"));
+  if (jobOrder >= 0) out.push(`Langkah ${jobOrder + 1}: Unit dengan proses Job Order hanya boleh sesudah langkah Buat Partai.`);
   return out;
 }

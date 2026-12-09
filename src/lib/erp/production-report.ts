@@ -44,12 +44,12 @@ export type StageFigures = Record<ProductionStage, number>;
 const noStages = (): StageFigures => ({ Preparation: 0, Working: 0, QcCheck: 0, StandBy: 0, InTransit: 0 });
 const processText = (p: string | null | undefined) => (p ? (PROCESS_TEXT[p] ?? p) : null);
 
-/** Units in the order goods pass them: the segment before the partai, then the lines; a Unit on no routing comes last. */
+/** Units in the order goods pass them along each Line's routing; a Unit on no routing comes last. */
 async function unitOrder(): Promise<(unitId: number) => number> {
   const at = new Map<number, number>();
   for (const route of (await routeMap()).routings) {
     route.steps.forEach((step, i) => {
-      const place = (route.lineId === null ? 0 : 1000) + i;
+      const place = i;
       at.set(step.unitId, Math.min(at.get(step.unitId) ?? Infinity, place));
     });
   }

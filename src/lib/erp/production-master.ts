@@ -32,13 +32,13 @@ import {
 
 // -------------------------------------------------------------------- reads
 
-/** The Unit goods enter production at: the first step of the segment before the partai (W2). */
-export async function firstProductionUnit(db: Prisma.TransactionClient | typeof prisma = prisma): Promise<number | null> {
-  const segment = await db.prdRouting.findFirst({
-    where: { line_id: null, status: "Active" },
+/** The Unit goods for a Line enter production at: the first step of its active routing (W2, P379). */
+export async function firstProductionUnit(lineId: number, db: Prisma.TransactionClient | typeof prisma = prisma): Promise<number | null> {
+  const routing = await db.prdRouting.findFirst({
+    where: { line_id: lineId, status: "Active" },
     select: { steps: { orderBy: { seq: "asc" }, take: 1, select: { unit_id: true } } },
   });
-  return segment?.steps[0]?.unit_id ?? null;
+  return routing?.steps[0]?.unit_id ?? null;
 }
 
 export async function routingCollections(routingId: number): Promise<{ steps: StepDraft[] }> {
@@ -50,6 +50,7 @@ export async function routingCollections(routingId: number): Promise<{ steps: St
       unit_id: r.unit_id,
       is_checkpoint: r.is_checkpoint,
       is_skippable: r.is_skippable,
+      forms_partai: r.forms_partai,
     })),
   };
 }
@@ -81,35 +82,23 @@ async function stillOffered(routingId: number | null, unit: UnitInfo): Promise<b
 }
 
 /**
- * One active routing per line, and one active segment before the partai (P347): a changed flow is a
- * new routing, the old one deactivated first; partai already running keep theirs. Older versions stay.
+ * One active routing per line (P347): a changed flow is a new routing, the old one deactivated first;
+ * partai already running keep theirs. Older versions stay.
  */
 export async function activeRoutingClash(lineId: number | null, routingId: number | null): Promise<string | null> {
+  if (!lineId) return null;
   const other = await prisma.prdRouting.findFirst({
     where: { line_id: lineId, status: "Active", ...(routingId ? { id: { not: routingId } } : {}) },
     select: { routing_label: true },
   });
-  if (!other) return null;
-  return lineId
-    ? `Line ini sudah punya routing aktif: ${other.routing_label}. Nonaktifkan dulu routing itu.`
-    : `Segmen sebelum partai yang aktif: ${other.routing_label}. Nonaktifkan dulu segmen itu.`;
-}
-
-/** The last Unit of the segment before the partai, where every line's routing takes over: the same Unit in every version (P347). */
-export async function segmentEnd(exceptRoutingId: number | null = null): Promise<RouteUnit | null> {
-  const step = await prisma.prdRoutingStep.findFirst({
-    where: { routing: { line_id: null, status: "Active", ...(exceptRoutingId ? { id: { not: exceptRoutingId } } : {}) } },
-    orderBy: { seq: "desc" },
-    select: { unit: { select: { id: true, workstation_id: true, steps: { select: { process: true } } } } },
-  });
-  return step ? { id: step.unit.id, workstation_id: step.unit.workstation_id, processes: step.unit.steps.map((s) => s.process) } : null;
+  return other ? `Line ini sudah punya routing aktif: ${other.routing_label}. Nonaktifkan dulu routing itu.` : null;
 }
 
 /** A routing goods follow keeps its steps: a different order is a new routing (P227). */
 async function changesUsedRouting(routingId: number | null, steps: RoutingCollections["steps"]): Promise<boolean> {
   if (!routingId || !(await routingInUse(routingId))) return false;
   const stored = await prisma.prdRoutingStep.findMany({ where: { routing_id: routingId }, orderBy: { seq: "asc" } });
-  const shape = (s: RoutingCollections["steps"][number]) => [s.unit_id, s.is_checkpoint, s.is_skippable].join("|");
+  const shape = (s: RoutingCollections["steps"][number]) => [s.unit_id, s.is_checkpoint, s.is_skippable, s.forms_partai].join("|");
   return stored.map(shape).join(",") !== steps.map(shape).join(",");
 }
 
@@ -144,13 +133,10 @@ export async function checkRoutingCollections(
       unit_id: unit.id,
       is_checkpoint: Boolean(s.is_checkpoint),
       is_skippable: Boolean(s.is_skippable),
+      forms_partai: Boolean(s.forms_partai),
     });
   }
-  if (!problems.length) {
-    const hasLine = Number(values.line_id) > 0;
-    // shortcut: a segment saved after its lines is not rechecked against them; a used one is locked anyway.
-    problems.push(...stepRuleErrors(clean.steps, hasLine, (id) => units.get(id), await segmentEnd(hasLine ? null : routingId)));
-  }
+  if (!problems.length) problems.push(...stepRuleErrors(clean.steps, (id) => units.get(id)));
   const errors: Record<string, string> = problems.length ? { [STEPS_KEY]: problems.join(" ") } : {};
   const clash = values.status === "Inactive" ? null : await activeRoutingClash(Number(values.line_id) || null, routingId);
   if (clash) errors.status = clash;
@@ -251,9 +237,9 @@ export async function checkUnitCollections(
       if (!next.includes(row.process) && (await stepInUse(row.id))) problems.push(`Proses ${row.process} sudah dipakai barang atau Standard Cost: tidak dapat dihapus.`);
     }
   }
-  // Produksi 1 holds each No. Stok whole: a Unit of the segment before the partai does no Job Order (P347).
-  if (!problems.length && unitId && valid.some((s) => s.process === "JobOrder") && (await prisma.prdRoutingStep.count({ where: { unit_id: unitId, routing: { line_id: null } } })) > 0) {
-    problems.push("Unit ini ada di segmen sebelum partai: proses Job Order tidak diizinkan di sana.");
+  // Goods hold no partai up to the Buat Partai step: a Unit there does no Job Order (P347, P379).
+  if (!problems.length && unitId && valid.some((s) => s.process === "JobOrder") && (await unitBeforePartai(unitId))) {
+    problems.push("Unit ini ada di routing sebelum atau pada langkah Buat Partai: proses Job Order tidak diizinkan di sana.");
   }
   if (!problems.length) clean.steps = valid.map((s) => ({ process: s.process! }));
   return { errors: problems.length ? { [UNIT_STEPS_KEY]: problems.join(" ") } : {}, clean };
@@ -272,6 +258,12 @@ export async function writeUnitCollections(tx: Prisma.TransactionClient, unitId:
     if (row) await tx.refUnitStep.update({ where: { id: row.id }, data: { seq: i + 1 } });
     else await tx.refUnitStep.create({ data: { unit_id: unitId, seq: i + 1, process: s.process } });
   }
+}
+
+/** Whether the Unit stands, on any routing, at or before its Buat Partai step — or on one without it. */
+async function unitBeforePartai(unitId: number): Promise<boolean> {
+  const at = await prisma.prdRoutingStep.findMany({ where: { unit_id: unitId }, select: { seq: true, routing: { select: { steps: { where: { forms_partai: true }, select: { seq: true } } } } } });
+  return at.some((s) => !s.routing.steps.length || s.seq <= s.routing.steps[0].seq);
 }
 
 // --------------------------------------------------------------- page facts
@@ -300,10 +292,10 @@ export async function unitCountsByWorkstation(): Promise<Map<number, number>> {
   return new Map(groups.flatMap((g) => (g.workstation_id == null ? [] : [[g.workstation_id, g._count._all]])));
 }
 
-/** Units in the order goods meet them: the segment, then each line's routing, the rest after. */
+/** Units in the order goods meet them: each line's routing in turn, the rest after. */
 export async function unitRoutingOrder(): Promise<Map<number, number>> {
   const steps = await prisma.prdRoutingStep.findMany({
-    orderBy: [{ routing: { line_id: { sort: "asc", nulls: "first" } } }, { routing_id: "asc" }, { seq: "asc" }],
+    orderBy: [{ routing: { line_id: "asc" } }, { routing_id: "asc" }, { seq: "asc" }],
     select: { unit_id: true },
   });
   const order = new Map<number, number>();

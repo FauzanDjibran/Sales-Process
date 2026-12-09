@@ -1323,14 +1323,14 @@ export const ENTITIES: Entity[] = [
   },
 
   {
-    // The ordered Units a line's goods pass; a line may have several (P227).
-    // Without a line it is the one segment before the partai, shared by every line.
+    // The ordered Units a line's goods pass, from its first Unit; one active per line, a step
+    // marked Buat Partai where the partai is born (P379).
     key: "prd_routing",
     slug: "routing",
     module: "master",
     name: "Routing",
     icon: "tree",
-    desc: "Urutan unit yang dilalui barang. Ada dua macam: tanpa line, dari unit pertama sampai unit tempat partai lahir saat keluar; dan milik line, dari unit sesudahnya sampai akhir. Langkah terkunci begitu dipakai partai.",
+    desc: "Urutan unit yang dilalui barang sebuah Line, dari unit pertama sampai akhir. Barang yang keluar dari langkah bertanda Buat Partai menjadi satu partai. Langkah terkunci begitu dipakai barang.",
     codeField: "routing_code",
     codePrefix: "rout",
     labelField: "routing_label",
@@ -1353,7 +1353,7 @@ export const ENTITIES: Entity[] = [
         label: "Nama Routing",
         type: "text",
         required: true,
-        placeholder: "Reguler dari Pre Wash sampai Packing 95",
+        placeholder: "Reguler dari Grading Halus sampai Packing 95",
         help: "nama lengkap",
       },
       {
@@ -1361,9 +1361,10 @@ export const ENTITIES: Entity[] = [
         label: "Line",
         type: "ref",
         ref: "prd_line",
+        required: true,
         locked: true,
         span: 4,
-        help: "kosong = segmen sebelum partai",
+        help: "line pemilik routing ini",
       },
       STATUS_FIELD,
       NOTE_FIELD,
@@ -1962,7 +1963,7 @@ export const ENTITIES: Entity[] = [
   connectMaster({ key: "connect_prd_line", slug: "line", name: "Line Produksi", icon: "tree", code: "line_code", label: ["line_label", "Label"], title: ["line_name", "Nama Line"] }),
   connectMaster({
     key: "connect_prd_routing", slug: "routing", name: "Routing", icon: "tree", code: "routing_code", label: ["routing_label", "Label"], title: ["routing_name", "Nama Routing"],
-    fields: [{ name: "line_id", label: "Line Produksi", type: "ref", ref: "connect_prd_line", help: "kosong = segmen sebelum partai" }],
+    fields: [{ name: "line_id", label: "Line Produksi", type: "ref", ref: "connect_prd_line", help: "line pemilik routing ini" }],
     columns: [{ field: "line_id", label: "Line", isRef: true, width: "200px", filter: "ref", toolbarFilter: true }],
   }),
   connectMaster({ key: "connect_prd_rate_version", slug: "standard-cost", name: "Standard Cost", icon: "calc", code: "rate_code", label: ["rate_label", "Label"], title: ["rate_name", "Nama Versi"] }),

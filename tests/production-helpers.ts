@@ -24,12 +24,11 @@ export type ProductionFixture = {
   wsB: number;
   /** 1.000 base units of the material at Rp 1.000.000. */
   lot: number;
-  /** The fixture's own Line, its routing and a segment routing (inactive, beside the real one). */
+  /** The fixture's own Line and its one routing (P379). */
   line: number;
   lineRouting: number;
-  segment: number;
   /** Stamps No. Stok with a Line, as a Production Receipt would (Line-Rate-Plan §3.1); the fixture's by default. */
-  stamp: (lotIds: number[], s?: { lineId: number; routingId: number; lineRoutingId: number }) => Promise<void>;
+  stamp: (lotIds: number[], s?: { lineId: number; routingId: number }) => Promise<void>;
   key: (s: string) => string;
   teardown: () => Promise<void>;
 };
@@ -66,10 +65,9 @@ export async function makeProductionFixture(tag: string): Promise<ProductionFixt
   const items = [material, product, byproduct];
   const line = (await prisma.prdLine.create({ data: { line_code: `test.${key("FLN")}`, line_label: key("FLN"), line_name: "Line Uji", created_by: actor } })).id;
   const lineRouting = (await prisma.prdRouting.create({ data: { routing_code: `test.${key("FRT")}`, routing_label: key("FRT"), routing_name: "Routing Uji", line_id: line, created_by: actor } })).id;
-  const segment = (await prisma.prdRouting.create({ data: { routing_code: `test.${key("FSG")}`, routing_label: key("FSG"), routing_name: "Segmen Uji", status: "Inactive", created_by: actor } })).id;
-  const stampLots = async (lotIds: number[], st = { lineId: line, routingId: segment, lineRoutingId: lineRouting }) => {
+  const stampLots = async (lotIds: number[], st = { lineId: line, routingId: lineRouting }) => {
     for (const id of lotIds) {
-      const data = { line_id: st.lineId, routing_id: st.routingId, line_routing_id: st.lineRoutingId, created_by: actor };
+      const data = { line_id: st.lineId, routing_id: st.routingId, created_by: actor };
       await prisma.prdTrackingInfo.upsert({ where: { tracking_id: id }, create: { tracking_id: id, ...data }, update: data });
     }
   };
@@ -90,13 +88,12 @@ export async function makeProductionFixture(tag: string): Promise<ProductionFixt
     lot,
     line,
     lineRouting,
-    segment,
     stamp: stampLots,
     key,
     teardown: async () => {
       await cleanupProduction(items);
       await prisma.prdPartai.deleteMany({ where: { line_id: line } });
-      await prisma.prdRouting.deleteMany({ where: { id: { in: [lineRouting, segment] } } });
+      await prisma.prdRouting.deleteMany({ where: { line_id: line } });
       await prisma.prdLine.deleteMany({ where: { id: line } });
       await cleanupStock(items);
       await prisma.mItem.deleteMany({ where: { id: { in: items } } });

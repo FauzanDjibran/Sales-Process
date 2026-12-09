@@ -22,7 +22,6 @@ const nextDay = new Date("2026-05-20T00:00:00Z");
 const restore: (() => Promise<void>)[] = [];
 const ids = {} as Record<string, number>;
 let activeBefore: number[] = [];
-let ownSegment = false;
 const tx = <T,>(fn: Parameters<typeof prisma.$transaction>[0] extends never ? never : (t: Parameters<Parameters<typeof prisma.$transaction>[0]>[0]) => Promise<T>) =>
   prisma.$transaction(fn as never) as Promise<T>;
 
@@ -54,9 +53,6 @@ before(async () => {
       },
     })
   ).id;
-  const segment = await prisma.prdRouting.findFirst({ where: { line_id: null } });
-  ownSegment = !segment;
-  ids.segment = segment?.id ?? (await prisma.prdRouting.create({ data: { routing_code: `test.${f.key("SG")}`, routing_label: f.key("SG"), routing_name: "Segmen", created_by: a } })).id;
   await tx((t) => enterProduction(t, { lotId: f.lot, itemId: f.material, unitId: f.wsA, baseQty: 100, value: 100_000, date, source: s, actorId: a }));
 });
 
@@ -64,7 +60,7 @@ after(async () => {
   await cleanupProduction([f.material, f.product, f.byproduct]);
   await prisma.prdPartai.deleteMany({ where: { line_id: ids.line } });
   await prisma.prdRoutingStep.deleteMany({ where: { routing_id: ids.routing } });
-  await prisma.prdRouting.deleteMany({ where: { id: { in: ownSegment ? [ids.routing, ids.segment] : [ids.routing] } } });
+  await prisma.prdRouting.deleteMany({ where: { id: ids.routing } });
   await prisma.prdLine.deleteMany({ where: { id: { in: [ids.line, ids.other] } } });
   await prisma.prdRateVersionLine.deleteMany({ where: { rate_version_id: { in: [ids.v1, ids.v2] } } });
   await prisma.prdRateVersion.deleteMany({ where: { id: { in: [ids.v1, ids.v2] } } });
@@ -134,11 +130,10 @@ describe("a partai keeps what it started on", () => {
 });
 
 describe("the Line a No. Stok carries, and standard cost", () => {
-  test("a No. Stok coming in takes its Line and the active routings; held in production, it may not come in for another Line", async () => {
-    const segment = await prisma.prdRouting.findFirstOrThrow({ where: { line_id: null, status: "Active" } });
+  test("a No. Stok coming in takes its Line and that Line's active routing; held in production, it may not come in for another Line", async () => {
     await prisma.prdTrackingInfo.deleteMany({ where: { tracking_id: f.lot } }); // entered by the test helper under its own Line
     const first = await tx((t) => stampReceived(t, { lotId: f.lot, lineId: ids.line, date, actorId: f.actor }));
-    assert.deepEqual(first, { lineId: ids.line, routingId: segment.id, lineRoutingId: ids.routing });
+    assert.deepEqual(first, { lineId: ids.line, routingId: ids.routing });
     const again = await tx((t) => stampReceived(t, { lotId: f.lot, lineId: ids.line, date, actorId: f.actor }));
     assert.deepEqual(again, first, "the same Line keeps its stamp");
     await assert.rejects(tx((t) => stampReceived(t, { lotId: f.lot, lineId: ids.other, date, actorId: f.actor })), /masih ada di produksi/);
@@ -147,9 +142,9 @@ describe("the Line a No. Stok carries, and standard cost", () => {
   test("goods of two Lines never mix (Line-Rate-Plan §3.1)", async () => {
     const lot2 = await prisma.prdTracking.create({ data: { tracking_no: f.key("L2"), tracking_date: date, item_id: f.material, source_no: s.no, created_by: f.actor } });
     try {
-      await f.stamp([lot2.id], { lineId: ids.line, routingId: ids.segment, lineRoutingId: ids.routing });
+      await f.stamp([lot2.id], { lineId: ids.line, routingId: ids.routing });
       assert.equal((await oneLine(prisma, [f.lot, lot2.id])).lineId, ids.line);
-      await f.stamp([lot2.id], { lineId: ids.other, routingId: ids.segment, lineRoutingId: ids.routing });
+      await f.stamp([lot2.id], { lineId: ids.other, routingId: ids.routing });
       await assert.rejects(oneLine(prisma, [f.lot, lot2.id]), /beda Line/);
     } finally {
       await prisma.prdTrackingInfo.deleteMany({ where: { tracking_id: lot2.id } });

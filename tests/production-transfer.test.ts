@@ -81,10 +81,10 @@ after(async () => {
   await prisma.auditLog.deleteMany({ where: { entity_key: "prd_transfer", row_id: { in: transfers } } });
   await prisma.prdTransfer.deleteMany({ where: { id: { in: transfers } } });
   await cleanupProduction([f.material, f.product, f.byproduct]);
-  await prisma.prdPartai.deleteMany({ where: { id: { in: [ids.partai, ids.other, ids.cp, ids.born].filter(Boolean) } } });
-  await prisma.prdRouting.deleteMany({ where: { id: { in: [ids.routing, ids.segment].filter(Boolean) } } });
+  await prisma.prdPartai.deleteMany({ where: { id: { in: [ids.partai, ids.other, ids.cp, ids.born, ids.pushed].filter(Boolean) } } });
+  await prisma.prdRouting.deleteMany({ where: { id: { in: [ids.routing, ...routings] } } });
   await prisma.prdLine.deleteMany({ where: { id: ids.line } });
-  await prisma.refUnit.deleteMany({ where: { id: { in: [ids.c, ids.z].filter(Boolean) } } });
+  await prisma.refUnit.deleteMany({ where: { id: { in: [ids.c, ids.z, ids.y].filter(Boolean) } } });
   await f.teardown();
   await prisma.refWorkstation.deleteMany({ where: { id: { in: [ids.ws1, ids.ws2] } } });
   await cleanupFixtures();
@@ -229,18 +229,27 @@ describe("BSTB between Workstations", () => {
   });
 });
 
-describe("BSTB Penyebaran forms the partai of its Jobs (P347, W92)", () => {
-  test("two No. Stok leave as two Jobs, one per pickup, and both are the new partai's at Terima", async () => {
+/** A routing of the test Line whose first step, Unit `first`, is marked Buat Partai; kept inactive beside the Line's active one. */
+async function partaiRouting(tag: string, first: number) {
+  const id = (
+    await prisma.prdRouting.create({
+      data: { routing_code: `test.${f.key(tag)}`, routing_label: f.key(tag), routing_name: tag, line_id: ids.line, status: "Inactive", created_by: f.actor, steps: { create: [{ seq: 1, unit_id: first, forms_partai: true }, { seq: 2, unit_id: ids.a }, { seq: 3, unit_id: ids.b }, { seq: 4, unit_id: ids.c }] } },
+    })
+  ).id;
+  routings.push(id);
+  return id;
+}
+const routings: number[] = [];
+
+describe("leaving the step marked Buat Partai forms a partai (P379)", () => {
+  test("by BSTB: two No. Stok leave as two Jobs, one per pickup, and both are the new partai's at Terima", async () => {
     const a = f.actor;
-    // A segment before the partai ending at Unit Z, kept inactive: the goods follow the version they locked.
     ids.z = (await prisma.refUnit.create({ data: { unit_code: `test.${f.key("Z")}`, unit_label: f.key("Z"), unit_name: "Z", workstation_id: ids.ws2, created_by: a, steps: { create: [{ seq: 1, process: "Grading" }] } } })).id;
-    ids.segment = (
-      await prisma.prdRouting.create({ data: { routing_code: `test.${f.key("SG")}`, routing_label: f.key("SG"), routing_name: "Segmen uji", line_id: null, status: "Inactive", created_by: a, steps: { create: [{ seq: 1, unit_id: ids.z }] } } })
-    ).id;
+    const routing = await partaiRouting("RZ", ids.z);
     const lots: number[] = [];
     for (const qty of [40, 60]) {
       const b = await stand(ids.z, qty, null);
-      await f.stamp([b.lotId], { lineId: ids.line, routingId: ids.segment, lineRoutingId: ids.routing });
+      await f.stamp([b.lotId], { lineId: ids.line, routingId: routing });
       lots.push(b.lotId);
     }
     const held = (await standBy(ids.z)).filter((b) => lots.includes(b.lotId));
@@ -256,7 +265,29 @@ describe("BSTB Penyebaran forms the partai of its Jobs (P347, W92)", () => {
     assert.ok(partai, "the partai is born at Terima");
     const jobs = await prisma.prdJob.findMany({ where: { id: { in: lines.map((l) => l.job_id!) } } });
     assert.deepEqual(jobs.map((j) => j.partai_id), [partai, partai], "both Jobs are the new partai's");
+    assert.equal((await prisma.prdPartai.findUniqueOrThrow({ where: { id: partai! } })).routing_id, routing, "the partai follows its goods' routing");
     ids.born = partai!;
+  });
+
+  test("by Push: the partai is born at once, and goods of another Line may not join it", async () => {
+    const a = f.actor;
+    ids.y = (await prisma.refUnit.create({ data: { unit_code: `test.${f.key("Y")}`, unit_label: f.key("Y"), unit_name: "Y", workstation_id: ids.ws1, created_by: a, steps: { create: [{ seq: 1, process: "Grading" }] } } })).id;
+    const routing = await partaiRouting("RY", ids.y);
+    const mine = await stand(ids.y, 30, null);
+    const theirs = await stand(ids.y, 20, null);
+    await f.stamp([mine.lotId], { lineId: ids.line, routingId: routing });
+    await f.stamp([theirs.lotId], { lineId: f.line, routingId: routing });
+    const mixed = await send({ from_unit_id: ids.y, to_unit_id: ids.a, lines: [mine, theirs].map((b) => ({ bucket_id: b.id, qty: b.qty })) });
+    assert.ok(!mixed.ok && /satu Line/.test(mixed.errors._lines), JSON.stringify(mixed));
+    const r = await send({ from_unit_id: ids.y, to_unit_id: ids.a, lines: [{ bucket_id: mine.id, qty: mine.qty }] });
+    assert.ok(r.ok, JSON.stringify(r));
+    assert.deepEqual([r.kind, r.status], ["Push", "Received"]);
+    const doc = await prisma.prdTransfer.findUniqueOrThrow({ where: { id: r.id }, include: { lines: { include: { job: true } } } });
+    assert.ok(doc.partai_id, "born on the Push");
+    assert.deepEqual(doc.lines.map((l) => l.job?.partai_id), [doc.partai_id]);
+    const landed = (await persiapan(ids.a)).find((b) => b.lotId === mine.lotId)!;
+    assert.equal(landed.partaiId, doc.partai_id, "the goods arrive in the partai");
+    ids.pushed = doc.partai_id!;
   });
 });
 

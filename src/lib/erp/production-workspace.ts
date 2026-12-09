@@ -2,7 +2,7 @@ import "server-only";
 
 import { prisma } from "@/lib/prisma";
 import { availableBuckets, type UnitStep } from "./production-ledger";
-import { endsLine, nextStep, routeMap, type RouteMap } from "./production-route";
+import { endsLine, nextStep, routeMap, type RouteMap, beforePartai } from "./production-route";
 import { gradingDraftBucketIds } from "./production-grading";
 import { resultNotesOfJobs, assignDraftBucketIds } from "./production-assign";
 import { qcDraftBucketIds } from "./production-qc";
@@ -46,15 +46,15 @@ const toUnit = (u: UnitRow): WorkspaceUnit => ({
   allowRework: u.allow_rework,
 });
 
-/** Where a Unit sits on the routings: the lines it serves, or the segment before the partai. */
+/** Where a Unit sits on the routings: the lines it serves, and whether its goods hold no partai yet (P379). */
 function placesOf(map: RouteMap, unitId: number) {
   const on = map.routings.filter((r) => r.active && r.steps.some((s) => s.unitId === unitId));
   return {
-    pre: on.some((r) => r.lineId === null),
-    lineIds: [...new Set(on.flatMap((r) => (r.lineId ? [r.lineId] : [])))],
+    pre: on.length > 0 && on.every((r) => beforePartai(map, r.id, unitId)),
+    lineIds: [...new Set(on.map((r) => r.lineId))],
     checkpoint: on.some((r) => r.steps.some((s) => s.unitId === unitId && s.checkpoint)),
-    // The BSTB leaving the last Unit of the segment before the partai forms the partai (W73).
-    formsPartai: on.some((r) => r.lineId === null && r.steps[r.steps.length - 1]?.unitId === unitId),
+    // What leaves the step marked Buat Partai becomes one partai (P379).
+    formsPartai: on.some((r) => r.steps.some((s) => s.unitId === unitId && s.formsPartai)),
     // Its Stand By goes to Finish Goods (P303).
     endsLine: endsLine(map, unitId),
     // Past the checkpoint a Job may hold several partai (W103).
@@ -75,7 +75,7 @@ export async function unitCards(only: number[] | null = null): Promise<Workspace
     routeMap(),
   ]);
   const order = new Map<number, number>();
-  for (const r of map.routings.slice().sort((a, b) => (a.lineId === null ? -1 : b.lineId === null ? 1 : 0))) for (const s of r.steps) if (!order.has(s.unitId)) order.set(s.unitId, order.size);
+  for (const r of map.routings.filter((x) => x.active)) for (const s of r.steps) if (!order.has(s.unitId)) order.set(s.unitId, order.size);
   return {
     units: units
       .map((u) => ({ ...toUnit(u), ...placesOf(map, u.id) }))
@@ -131,10 +131,10 @@ export async function unitBoard(unitId: number): Promise<BoardRow[]> {
   const notes = await resultNotesOfJobs([...new Set(goods.flatMap((b) => (b.jobId ? [b.jobId] : [])))]);
   const nextIds = new Set<number>();
   const steps = new Map<string, ReturnType<typeof nextStep>>();
-  const keyOf = (b: (typeof goods)[number]) => `${b.routingId ?? 0}:${b.lineRoutingId ?? 0}`;
+  const keyOf = (b: (typeof goods)[number]) => String(b.routingId ?? 0);
   for (const b of goods) {
     const key = keyOf(b);
-    if (!steps.has(key)) steps.set(key, nextStep(map, unitId, b.routingId, b.lineRoutingId));
+    if (!steps.has(key)) steps.set(key, nextStep(map, unitId, b.routingId));
     const s = steps.get(key);
     if (s) nextIds.add(s.unitId);
   }

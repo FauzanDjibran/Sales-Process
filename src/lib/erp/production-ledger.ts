@@ -600,11 +600,11 @@ export async function linkTracking(
 }
 
 /**
- * The stamp of a No. Stok (Line-Rate-Plan §3.1): the Line its Stock Issue named, the segment before
- * the partai and the Line's routing it locked when it came in. Every No. Stok made from it carries
- * the same one, and goods of two Lines never mix.
+ * The stamp of a No. Stok (Line-Rate-Plan §3.1, P379): the Line its Stock Issue named and that Line's
+ * routing it locked when it came in. Every No. Stok made from it carries the same one, and goods of
+ * two Lines never mix.
  */
-export type Stamp = { lineId: number; routingId: number; lineRoutingId: number };
+export type Stamp = { lineId: number; routingId: number };
 
 /** A process document works the goods of one Line: what it shares (bahan penolong, a pool) never crosses Lines. */
 export const ONE_LINE = "Satu dokumen hanya untuk satu Line: barang antar Line tidak boleh dicampur.";
@@ -612,8 +612,8 @@ export const ONE_LINE = "Satu dokumen hanya untuk satu Line: barang antar Line t
 /** The stamp of each No. Stok; one without a stamp (bahan penolong) is refused. */
 export async function stampsOf(db: Db, lotIds: number[]): Promise<Map<number, Stamp>> {
   const ids = [...new Set(lotIds)];
-  const rows = ids.length ? await db.prdTrackingInfo.findMany({ where: { tracking_id: { in: ids } }, select: { tracking_id: true, line_id: true, routing_id: true, line_routing_id: true } }) : [];
-  const found = new Map(rows.map((r) => [r.tracking_id, { lineId: r.line_id, routingId: r.routing_id, lineRoutingId: r.line_routing_id }]));
+  const rows = ids.length ? await db.prdTrackingInfo.findMany({ where: { tracking_id: { in: ids } }, select: { tracking_id: true, line_id: true, routing_id: true } }) : [];
+  const found = new Map(rows.map((r) => [r.tracking_id, { lineId: r.line_id, routingId: r.routing_id }]));
   const missing = ids.find((id) => !found.has(id));
   if (missing !== undefined) {
     const t = await db.prdTracking.findUnique({ where: { id: missing }, select: { tracking_no: true } });
@@ -795,7 +795,7 @@ export async function issueJob(
 
 /**
  * Stamps a No. Stok coming in by its Production Receipt (Line-Rate-Plan §3.1): the Line its Stock
- * Issue named, the active segment before the partai and that Line's active routing. A No. Stok
+ * Issue named and that Line's active routing (P379). A No. Stok
  * production still holds keeps the stamp it has, and may not come in for another Line; one that left
  * production is stamped anew.
  */
@@ -810,20 +810,18 @@ export async function stampReceived(tx: Tx, s: { lotId: number; lineId: number; 
       ]);
       throw new ProductionRefusal(`No. Stok ${lot?.tracking_no} masih ada di produksi untuk Line ${line?.line_name}: barang antar Line tidak boleh dicampur.`);
     }
-    return { lineId: known.line_id, routingId: known.routing_id, lineRoutingId: known.line_routing_id };
+    return { lineId: known.line_id, routingId: known.routing_id };
   }
-  const [line, segment, routing] = await Promise.all([
+  const [line, routing] = await Promise.all([
     tx.connectPrdLine.findUnique({ where: { id: s.lineId }, select: { line_label: true, status: true } }),
-    tx.connectPrdRouting.findFirst({ where: { line_id: null, status: "Active" }, select: { id: true } }),
     tx.connectPrdRouting.findFirst({ where: { line_id: s.lineId, status: "Active" }, select: { id: true } }),
   ]);
   if (!line) throw new ProductionRefusal("Line tidak ditemukan.");
   if (line.status !== "Active") throw new ProductionRefusal(`Line ${line.line_label} nonaktif.`);
-  if (!segment) throw new ProductionRefusal("Belum ada routing sebelum partai yang aktif. Buat dulu di Master.");
   if (!routing) throw new ProductionRefusal(`Line ${line.line_label} belum punya routing aktif. Buat dulu di Master.`);
-  const stamp = { lineId: s.lineId, routingId: segment.id, lineRoutingId: routing.id };
+  const stamp = { lineId: s.lineId, routingId: routing.id };
   await writeStamp(tx, s.lotId, stamp, s.actorId);
-  await markUsed(tx, [{ table: "prd_routing", id: segment.id }, { table: "prd_routing", id: routing.id }], s.date);
+  await markUsed(tx, [{ table: "prd_routing", id: routing.id }], s.date);
   return stamp;
 }
 
@@ -833,7 +831,7 @@ export async function inheritStamp(tx: Tx, lotId: number, stamp: Stamp, actorId:
 }
 
 async function writeStamp(tx: Tx, lotId: number, s: Stamp, actorId: number) {
-  const data = { line_id: s.lineId, routing_id: s.routingId, line_routing_id: s.lineRoutingId, created_by: actorId };
+  const data = { line_id: s.lineId, routing_id: s.routingId, created_by: actorId };
   await tx.prdTrackingInfo.upsert({ where: { tracking_id: lotId }, create: { tracking_id: lotId, ...data }, update: data });
 }
 
@@ -915,10 +913,8 @@ export type BucketView = {
   /** The Line of the goods, from their stamp (Line-Rate-Plan §3.1); none for bahan penolong. */
   lineId: number | null;
   lineName: string | null;
-  /** The routing they follow now: the partai's, or before it the segment the No. Stok locked. */
+  /** The routing they follow: the partai's, or before it the one the No. Stok locked (P379). */
   routingId: number | null;
-  /** The Line's routing the partai will follow, from the stamp. */
-  lineRoutingId: number | null;
   jobId: number | null;
   jobNo: string | null;
   /** Bahan penolong (V8). */
@@ -934,7 +930,7 @@ export type BucketView = {
 };
 
 const bucketInclude = {
-  tracking: { select: { tracking_no: true, expiry_date: true, prd_info: { select: { line_id: true, routing_id: true, line_routing_id: true, line: { select: { line_name: true } } } } } },
+  tracking: { select: { tracking_no: true, expiry_date: true, prd_info: { select: { line_id: true, routing_id: true, line: { select: { line_name: true } } } } } },
   item: { select: { item_label: true, item_name: true, is_bjl: true } },
   uom: { select: { uom_label: true } },
   unit: { select: { unit_label: true, unit_name: true } },
@@ -964,7 +960,6 @@ const view = (b: BucketRow): BucketView => ({
   lineId: b.tracking.prd_info?.line_id ?? null,
   lineName: b.tracking.prd_info?.line.line_name ?? null,
   routingId: b.partai?.routing_id ?? b.tracking.prd_info?.routing_id ?? null,
-  lineRoutingId: b.tracking.prd_info?.line_routing_id ?? null,
   jobId: b.job_id,
   jobNo: b.job?.job_no ?? null,
   auxiliary: b.auxiliary,
@@ -1032,13 +1027,13 @@ export async function wipByItem(db: Db = prisma): Promise<Map<number, number>> {
   return new Map(rows.map((r) => [r.item_id, r._sum.value_balance?.toNumber() ?? 0]));
 }
 
-/** The Assign Unit before the partai: they carry a result note to Penyebaran (W42). */
+/** The Assign Units before the partai is born: they carry a result note to Penyebaran (W42, P379). */
 export async function preparationNoteUnits(db: Db = prisma): Promise<Set<number>> {
   const steps = await db.connectPrdRoutingStep.findMany({
-    where: { routing: { line_id: null, status: "Active" }, unit: { steps: { some: { process: "Assign" } } } },
-    select: { unit_id: true },
+    where: { routing: { status: "Active" }, unit: { steps: { some: { process: "Assign" } } } },
+    select: { unit_id: true, seq: true, routing: { select: { steps: { where: { forms_partai: true }, select: { seq: true } } } } },
   });
-  return new Set(steps.map((s) => s.unit_id));
+  return new Set(steps.filter((s) => s.routing.steps[0] && s.seq < s.routing.steps[0].seq).map((s) => s.unit_id));
 }
 
 /**

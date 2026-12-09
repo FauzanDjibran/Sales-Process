@@ -1035,7 +1035,7 @@ model PrdRouting {
   routing_code  String       @unique
   routing_label String
   routing_name  String
-  line_id       Int?
+  line_id       Int
   note          String?
   status        ActiveStatus @default(Active)
 
@@ -1044,7 +1044,7 @@ model PrdRouting {
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  line  PrdLine?         @relation(fields: [line_id], references: [id])
+  line  PrdLine          @relation(fields: [line_id], references: [id])
   steps PrdRoutingStep[]
 
   @@index([line_id])
@@ -1061,6 +1061,8 @@ model PrdRoutingStep {
   /// Goods leave this step only with the whole partai (W71).
   is_checkpoint Boolean @default(false)
   is_skippable  Boolean @default(false)
+  /// Buat Partai: what leaves this step for the next becomes one partai (P379).
+  forms_partai  Boolean @default(false)
 
   routing PrdRouting @relation(fields: [routing_id], references: [id], onDelete: Cascade)
   unit    RefUnit    @relation(fields: [unit_id], references: [id])
@@ -1186,21 +1188,17 @@ model PrdTrackingInfo {
   id              Int      @id @default(autoincrement())
   tracking_id     Int      @unique
   line_id         Int
-  /// The segment before the partai.
+  /// The Line's routing, which its partai follows (P379).
   routing_id      Int
-  /// The Line's routing, which the partai follows.
-  line_routing_id Int
   created_by      Int
   created_at      DateTime @default(now()) @db.Timestamptz(6)
 
   tracking     PrdTracking       @relation(fields: [tracking_id], references: [id])
   line         ConnectPrdLine    @relation(fields: [line_id], references: [id])
-  routing      ConnectPrdRouting @relation("PrdTrackingInfo_routing", fields: [routing_id], references: [id])
-  line_routing ConnectPrdRouting @relation("PrdTrackingInfo_line_routing", fields: [line_routing_id], references: [id])
+  routing      ConnectPrdRouting @relation(fields: [routing_id], references: [id])
 
   @@index([line_id])
   @@index([routing_id])
-  @@index([line_routing_id])
   @@map("prd_tracking_info")
 }
 
@@ -6391,13 +6389,12 @@ model ConnectPrdRouting {
   routing_code  String       @unique
   routing_label String
   routing_name  String
-  line_id       Int?
+  line_id       Int
   status        ActiveStatus
 
-  line           ConnectPrdLine?         @relation("ConnectPrdRouting_line_id", fields: [line_id], references: [id])
+  line           ConnectPrdLine          @relation("ConnectPrdRouting_line_id", fields: [line_id], references: [id])
   partais        PrdPartai[]
-  tracking_infos PrdTrackingInfo[] @relation("PrdTrackingInfo_routing")
-  line_tracking_infos PrdTrackingInfo[] @relation("PrdTrackingInfo_line_routing")
+  tracking_infos PrdTrackingInfo[]
   steps          ConnectPrdRoutingStep[] @relation("ConnectPrdRoutingStep_routing_id")
 
   @@index([line_id])
@@ -6412,6 +6409,7 @@ model ConnectPrdRoutingStep {
   unit_id       Int
   is_checkpoint Boolean
   is_skippable  Boolean
+  forms_partai  Boolean @default(false)
 
   routing ConnectPrdRouting @relation("ConnectPrdRoutingStep_routing_id", fields: [routing_id], references: [id], onDelete: Cascade)
   unit    ConnectRefUnit    @relation("ConnectPrdRoutingStep_unit_id", fields: [unit_id], references: [id])

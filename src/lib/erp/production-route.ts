@@ -11,30 +11,35 @@ export type RouteMap = {
   /** Active lines, for the Workspace's Line tabs. */
   lines: { id: number; label: string; name: string }[];
   /** Every routing, an inactive one too: goods keep the version they locked (P347). Only an active one starts goods. */
-  routings: { id: number; lineId: number | null; active: boolean; steps: { unitId: number; workstationId: number | null; checkpoint: boolean }[] }[];
+  routings: { id: number; lineId: number; active: boolean; steps: { unitId: number; workstationId: number | null; checkpoint: boolean; formsPartai: boolean }[] }[];
 };
 
 /**
- * Where goods at a Unit go next, by the routing they follow: their partai's, or
- * the segment before the partai. The last Unit of the segment hands over, by the
- * BSTB that forms the partai, to the first Unit of the Line's routing the goods
- * were stamped with (Line-Rate-Plan §3.4).
+ * Where goods at a Unit go next, by the routing they follow: their partai's, or the one their No.
+ * Stok was stamped with. `formsPartai`: the Unit is the routing's Buat Partai step, so what leaves it
+ * becomes one partai (P379).
  */
-export function nextStep(map: RouteMap, unitId: number, routingId: number | null, lineRoutingId: number | null = null): { unitId: number; exit: "Push" | "BSTB" } | null {
-  const routing = routingId ? map.routings.find((r) => r.id === routingId) : map.routings.find((r) => r.lineId === null && r.active);
+export function nextStep(map: RouteMap, unitId: number, routingId: number | null): { unitId: number; exit: "Push" | "BSTB"; formsPartai: boolean } | null {
+  const routing = map.routings.find((r) => r.id === routingId);
   if (!routing) return null;
   const i = routing.steps.findIndex((s) => s.unitId === unitId);
-  if (i < 0) return null;
   const here = routing.steps[i];
   const next = routing.steps[i + 1];
-  if (next) return { unitId: next.unitId, exit: here.workstationId != null && here.workstationId === next.workstationId ? "Push" : "BSTB" };
-  if (routing.lineId !== null) return null;
-  const first = map.routings.find((r) => r.id === lineRoutingId)?.steps[0];
-  return first ? { unitId: first.unitId, exit: "BSTB" } : null;
+  if (!here || !next) return null;
+  return { unitId: next.unitId, exit: here.workstationId != null && here.workstationId === next.workstationId ? "Push" : "BSTB", formsPartai: here.formsPartai };
+}
+
+/** The Unit stands, on this routing, at or before its Buat Partai step — or the routing has none: its goods hold no partai (P379). */
+export function beforePartai(map: RouteMap, routingId: number | null, unitId: number): boolean {
+  const routing = map.routings.find((r) => r.id === routingId);
+  if (!routing) return false;
+  const i = routing.steps.findIndex((s) => s.unitId === unitId);
+  const mark = routing.steps.findIndex((s) => s.formsPartai);
+  return i >= 0 && (mark < 0 || i <= mark);
 }
 
 /** The Unit ends a line's routing: what leaves its Stand By goes to Finish Goods (P303). */
-export const endsLine = (map: RouteMap, unitId: number) => map.routings.some((r) => r.lineId !== null && r.active && r.steps.at(-1)?.unitId === unitId);
+export const endsLine = (map: RouteMap, unitId: number) => map.routings.some((r) => r.active && r.steps.at(-1)?.unitId === unitId);
 
 /**
  * Every routing in order, active or kept for the goods that follow it, with the Workstation of each step: which lines
@@ -46,7 +51,7 @@ export async function routeMap(): Promise<RouteMap> {
     prisma.connectPrdLine.findMany({ where: { status: "Active" }, orderBy: { line_code: "asc" }, select: { id: true, line_label: true, line_name: true } }),
     prisma.connectPrdRouting.findMany({
       orderBy: { id: "asc" },
-      select: { id: true, line_id: true, status: true, steps: { orderBy: { seq: "asc" }, select: { unit_id: true, is_checkpoint: true, unit: { select: { workstation_id: true } } } } },
+      select: { id: true, line_id: true, status: true, steps: { orderBy: { seq: "asc" }, select: { unit_id: true, is_checkpoint: true, forms_partai: true, unit: { select: { workstation_id: true } } } } },
     }),
   ]);
   return {
@@ -55,7 +60,7 @@ export async function routeMap(): Promise<RouteMap> {
       id: r.id,
       lineId: r.line_id,
       active: r.status === "Active",
-      steps: r.steps.map((s) => ({ unitId: s.unit_id, workstationId: s.unit.workstation_id, checkpoint: s.is_checkpoint })),
+      steps: r.steps.map((s) => ({ unitId: s.unit_id, workstationId: s.unit.workstation_id, checkpoint: s.is_checkpoint, formsPartai: s.forms_partai })),
     })),
   };
 }

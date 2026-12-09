@@ -188,19 +188,9 @@ describe("a purpose without a Unit charges an expense and nobody receives it (P3
 });
 
 describe("which Unit takes what", () => {
-  test("material enters at the first Unit of the routing; bahan penolong at any Unit", async () => {
-    const existing = await prisma.prdRouting.findFirst({ where: { line_id: null } });
-    const own = existing
-      ? null
-      : await prisma.prdRouting.create({
-          data: {
-            routing_code: `test.${f.key("SG")}`,
-            routing_label: f.key("SG"),
-            routing_name: "Segmen",
-            created_by: f.actor,
-            steps: { create: [{ seq: 1, unit_id: f.wsB }] },
-          },
-        });
+  test("material enters at the first Unit of its Line's routing; bahan penolong at any Unit", async () => {
+    // The fixture's Line starts at Unit B (P379).
+    await prisma.prdRoutingStep.create({ data: { routing_id: f.lineRouting, seq: 1, unit_id: f.wsB } });
     try {
       const wrong = await create(header({ purpose: "production_issue", unit_id: f.wsA }), [line(1, [{ lot: f.lot, qty: 1 }])]);
       assert.ok(!wrong.ok && /Unit pertama routing/.test(wrong.errors.unit_id));
@@ -210,28 +200,18 @@ describe("which Unit takes what", () => {
       const aux = await create(header({ unit_id: f.wsA }), [line(1, [{ lot: f.lot, qty: 1 }])]);
       assert.ok(aux.ok, "bahan penolong goes to any Unit");
       await transitionStockIssue(aux.id, "cancel", f.actor, "uji");
-      if (own) {
-        const right = await create(header({ purpose: "production_issue", unit_id: f.wsB }), [line(1, [{ lot: f.lot, qty: 1 }])]);
-        assert.ok(right.ok, JSON.stringify(right));
-        await transitionStockIssue(right.id, "cancel", f.actor, "uji");
-      }
+      const right = await create(header({ purpose: "production_issue", unit_id: f.wsB }), [line(1, [{ lot: f.lot, qty: 1 }])]);
+      assert.ok(right.ok, JSON.stringify(right));
+      await transitionStockIssue(right.id, "cancel", f.actor, "uji");
     } finally {
-      if (own) {
-        await prisma.prdRoutingStep.deleteMany({ where: { routing_id: own.id } });
-        await prisma.prdRouting.delete({ where: { id: own.id } });
-      }
+      await prisma.prdRoutingStep.deleteMany({ where: { routing_id: f.lineRouting } });
     }
   });
 
   test("goods to be worked enter under a No. Job of their own, with their Sejak (W98, W111, P262)", async () => {
-    const existing = await prisma.prdRouting.findFirst({ where: { line_id: null, status: "Active" } });
-    const own = existing
-      ? null
-      : await prisma.prdRouting.create({
-          data: { routing_code: `test.${f.key("SJ")}`, routing_label: f.key("SJ"), routing_name: "Segmen", created_by: f.actor, steps: { create: [{ seq: 1, unit_id: f.wsB }] } },
-        });
+    await prisma.prdRoutingStep.create({ data: { routing_id: f.lineRouting, seq: 1, unit_id: f.wsB } });
     try {
-      const first = (await firstProductionUnit())!;
+      const first = (await firstProductionUnit(f.line))!;
       const r = await create(header({ purpose: "production_issue", unit_id: first }), [line(2, [{ lot: f.lot, qty: 2 }])]);
       assert.ok(r.ok, JSON.stringify(r));
       ids.push(r.id);
@@ -244,10 +224,7 @@ describe("which Unit takes what", () => {
       const aux = await prisma.prdBalance.findFirstOrThrow({ where: { tracking_id: f.lot, unit_id: f.wsA, auxiliary: true } });
       assert.equal(aux.job_id, null, "bahan penolong takes no No. Job");
     } finally {
-      if (own) {
-        await prisma.prdRoutingStep.deleteMany({ where: { routing_id: own.id } });
-        await prisma.prdRouting.delete({ where: { id: own.id } });
-      }
+      await prisma.prdRoutingStep.deleteMany({ where: { routing_id: f.lineRouting } });
     }
   });
 

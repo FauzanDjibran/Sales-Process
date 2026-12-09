@@ -15,7 +15,7 @@ import type { ProductionReceiptPurpose, ProductionReceiptStatus } from "./produc
  *
  * The Unit makes it from one waiting shipment, whole (C-4, K4): a Draft names the
  * shipment and its day. **Terima** registers each No. Stok in Produksi's register, locks
- * the Standard Cost and the segment active that day (P347),
+ * the active routing of its Line (P347, P379),
  * puts it in the Unit's Persiapan at the value the warehouse froze — bahan under a
  * No. Job of its own (W98), bahan penolong under none — with no journal (the value
  * became WIP at Kirim), and tells the ERP, which marks its Stock Issue Diterima.

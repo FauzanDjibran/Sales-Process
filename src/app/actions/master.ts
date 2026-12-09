@@ -784,9 +784,9 @@ export async function toggleStatus(
   if (!guard.ok) return { ok: false, message: guard.denial.errors._form };
   const actor = guard.actor;
 
-  // One active routing per line, and one active segment before the partai (P347).
+  // One active routing per line (P347).
   if (entity.key === "prd_routing" && nextActive) {
-    const clash = await activeRoutingClash((row.line_id as number | null) ?? null, id);
+    const clash = await activeRoutingClash(row.line_id as number, id);
     if (clash) return { ok: false, message: clash };
   }
 

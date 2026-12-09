@@ -1273,7 +1273,7 @@ export const CHECKS: Check[] = [
     name: "a partai is of one Line: its goods carry the partai's Line and routing (Line-Rate-Plan §3.1)",
     sql: `SELECT p.partai_no, t.tracking_no FROM prd_balance b JOIN prd_partai p ON p.id = b.partai_id
           JOIN prd_tracking t ON t.id = b.tracking_id JOIN prd_tracking_info i ON i.tracking_id = b.tracking_id
-          WHERE NOT b.auxiliary AND (i.line_id <> p.line_id OR i.line_routing_id <> p.routing_id)`,
+          WHERE NOT b.auxiliary AND (i.line_id <> p.line_id OR i.routing_id <> p.routing_id)`,
   },
   {
     area: "production",

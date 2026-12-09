@@ -53,8 +53,6 @@ async function check(db: Db, input: JobOrderInput) {
   const step = unit ? (await unitStepsOf(db, unit.id)).find((s) => s.process === "JobOrder") : undefined;
   if (!unit) errors.unit_id = "Pilih Unit.";
   else if (!step) errors.unit_id = `${unit.unit_label} tidak punya proses Job Order.`;
-  // Produksi 1 holds each No. Stok whole: no Job Order before the partai (P347).
-  else if ((await db.connectPrdRoutingStep.count({ where: { unit_id: unit.id, routing: { line_id: null } } })) > 0) errors.unit_id = `${unit.unit_label} ada di segmen sebelum partai: Job Order tidak diizinkan.`;
   if (!DAY.test(input.job_order_date)) errors.job_order_date = "Isi tanggal.";
 
   const raw = Array.isArray(input.lines) ? input.lines : [];
@@ -110,6 +108,8 @@ async function check(db: Db, input: JobOrderInput) {
   if (!unit || !step || Object.keys(errors).length) return { ok: false as const, errors };
   const all = lines.flatMap((l) => l.parts);
   if (new Set(all.map((p) => p.bucket.partaiId)).size > 1) return { ok: false as const, errors: { _lines: "Satu dokumen hanya untuk satu partai." } };
+  // Before the partai each No. Stok is held whole: no Job Order there (P347, P379).
+  if (all[0].bucket.partaiId == null) return { ok: false as const, errors: { _lines: "Barang belum berpartai: Job Order hanya sesudah partai lahir." } };
   return { ok: true as const, unit, step, lines, partaiId: all[0].bucket.partaiId, date: asDate(input.job_order_date), note: text(input.note) };
 }
 

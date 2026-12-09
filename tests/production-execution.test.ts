@@ -26,7 +26,6 @@ const docs = { grading: [] as number[], assign: [] as number[], qc: [] as number
 const saved = new Map<string, string | null | undefined>();
 let activeBefore: number[] = [];
 let restoreRateDay = async () => {};
-let ownSegment = false;
 
 const tx = <T,>(fn: (t: Parameters<Parameters<typeof prisma.$transaction>[0]>[0]) => Promise<T>) => prisma.$transaction(fn as never) as Promise<T>;
 
@@ -102,9 +101,6 @@ before(async () => {
       },
     })
   ).id;
-  const segment = await prisma.prdRouting.findFirst({ where: { line_id: null } });
-  ownSegment = !segment;
-  ids.segment = segment?.id ?? (await prisma.prdRouting.create({ data: { routing_code: `test.${f.key("SG")}`, routing_label: f.key("SG"), routing_name: "Segmen", created_by: a } })).id;
   ids.line = (await prisma.prdLine.create({ data: { line_code: `test.${f.key("LN")}`, line_label: f.key("LN"), line_name: "Uji", created_by: a } })).id;
   ids.routing = (await prisma.prdRouting.create({ data: { routing_code: `test.${f.key("RT")}`, routing_label: f.key("RT"), routing_name: "Uji", line_id: ids.line, created_by: a } })).id;
   const employee = async (t: string) =>
@@ -122,7 +118,7 @@ after(async () => {
   await prisma.auditLog.deleteMany({ where: { entity_key: { in: ["prd_grading", "prd_assign", "prd_qc_check"] }, row_id: { in: [...docs.grading, ...docs.assign, ...docs.qc] } } });
   await cleanupProduction([f.material, f.product, f.byproduct]);
   await prisma.prdPartai.deleteMany({ where: { line_id: ids.line } });
-  await prisma.prdRouting.deleteMany({ where: { id: { in: ownSegment ? [ids.routing, ids.segment] : [ids.routing] } } });
+  await prisma.prdRouting.deleteMany({ where: { id: ids.routing } });
   await prisma.prdLine.deleteMany({ where: { id: ids.line } });
   await prisma.connectPrdPostingCost.deleteMany({ where: { rate_version_id: ids.version } });
   await prisma.prdRateVersionLine.deleteMany({ where: { rate_version_id: ids.version } });

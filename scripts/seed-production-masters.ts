@@ -42,26 +42,21 @@ const UNITS: [label: string, name: string, workstation: string, steps: string][]
 // Moulding was two units, UMG and UMP, until the simulation merged them into UML (T1).
 const RETIRED = ["UMP"];
 
-type Step = [unit: string, flags?: { checkpoint?: boolean; skippable?: boolean }];
+type Step = [unit: string, flags?: { checkpoint?: boolean; skippable?: boolean; partai?: boolean }];
 
-const ROUTINGS: { label: string; name: string; line: string | null; steps: Step[] }[] = [
-  {
-    label: "PRA-PARTAI",
-    name: "Sebelum partai, sama untuk semua line",
-    line: null,
-    steps: [["UGH"], ["UPC"], ["UPY"]],
-  },
+// One routing per line from its first Unit; the partai is born leaving Penyebaran (P379).
+const ROUTINGS: { label: string; name: string; line: string; steps: Step[] }[] = [
   {
     label: "REG-1",
-    name: "Reguler, Pre Wash sampai Packing 95",
+    name: "Reguler, Grading Halus sampai Packing 95",
     line: "REG",
-    steps: [["UPW"], ["UCL"], ["UC1"], ["USR"], ["UDA", { checkpoint: true }], ["UML"], ["UDB"], ["UWP"], ["UBC", { checkpoint: true }], ["UP5"]],
+    steps: [["UGH"], ["UPC"], ["UPY", { partai: true }], ["UPW"], ["UCL"], ["UC1"], ["USR"], ["UDA", { checkpoint: true }], ["UML"], ["UDB"], ["UWP"], ["UBC", { checkpoint: true }], ["UP5"]],
   },
   {
     label: "MIE-1",
-    name: "Mie, Pre Wash sampai Packing 95 tanpa Moulding",
+    name: "Mie, Grading Halus sampai Packing 95 tanpa Moulding",
     line: "MIE",
-    steps: [["UPW"], ["UCL"], ["UC1"], ["USR"], ["UDA", { checkpoint: true }], ["UWP"], ["UBC", { checkpoint: true }], ["UP5"]],
+    steps: [["UGH"], ["UPC"], ["UPY", { partai: true }], ["UPW"], ["UCL"], ["UC1"], ["USR"], ["UDA", { checkpoint: true }], ["UWP"], ["UBC", { checkpoint: true }], ["UP5"]],
   },
 ];
 
@@ -139,21 +134,20 @@ async function main() {
     lineId.set(label, line.id);
   }
 
-  let end: RouteUnit | null = null;
   for (const r of ROUTINGS) {
-    const routeLineId = r.line ? lineId.get(r.line)! : null;
+    const routeLineId = lineId.get(r.line)!;
     const steps = r.steps.map(([unit, flags], i) => ({
       seq: i + 1,
       unit_id: unitId.get(unit)!,
       is_checkpoint: Boolean(flags?.checkpoint),
       is_skippable: Boolean(flags?.skippable),
+      forms_partai: Boolean(flags?.partai),
     }));
     // The same rules the form applies.
-    const problems = stepRuleErrors(steps, Boolean(routeLineId), (id) => units.get(id), end);
+    const problems = stepRuleErrors(steps, (id) => units.get(id));
     if (problems.length) throw new Error(`${r.label}: ${problems.join(" ")}`);
-    if (!routeLineId) end = units.get(steps[steps.length - 1].unit_id)!;
 
-    const existing = await prisma.prdRouting.findFirst({ where: r.line ? { routing_label: r.label } : { line_id: null } });
+    const existing = await prisma.prdRouting.findFirst({ where: { routing_label: r.label } });
     if (existing) {
       if (await routingInUse(existing.id)) {
         console.log(`  ${r.label}: sudah dipakai, dibiarkan`);
@@ -174,8 +168,8 @@ async function main() {
         },
       });
     }
-    const routes = exitRoutes(steps.map((s) => units.get(s.unit_id)?.workstation_id ?? null), Boolean(routeLineId));
-    console.log(`  ${r.label}: ${r.steps.map((s, i) => `${s[0]}${routes[i] === "BSTB" ? " ⇒" : routes[i] ? " →" : ""}`).join(" ")}`);
+    const routes = exitRoutes(steps.map((s) => units.get(s.unit_id)?.workstation_id ?? null));
+    console.log(`  ${r.label}: ${r.steps.map((s, i) => `${s[0]}${s[1]?.partai ? "*" : ""}${routes[i] === "BSTB" ? " ⇒" : routes[i] ? " →" : ""}`).join(" ")}`);
   }
   console.log(`Workstation ${wsId.size}, Unit ${unitId.size} sesuai rencana.`);
 }

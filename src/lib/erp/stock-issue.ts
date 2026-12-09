@@ -9,7 +9,6 @@ import { checkTransactionDate, holdPostingPeriod, PeriodShut } from "./fiscal";
 import { PostingDryRun, describeJournalLines, journalNumbersByIds, postJournal, type JournalLineInput, type JournalPreviewResult } from "./journal";
 import { InventoryRefusal, issueStock, locationLabelsByIds, lotOptions, lotTrackedItems, type LotOption } from "./inventory";
 import { HandoverRefusal, deliver, type HandoverLine, type HandoverMessage } from "./handover";
-import { firstProductionUnit } from "./production-master";
 import { fallbackAccounts, isTransitWarehouse, notTransitWarehouse, TRANSIT_WAREHOUSE_REFUSED } from "./system-settings";
 import { accountsForItems } from "./item-account";
 import { DEFAULT_STOCK_ISSUE_PURPOSE, stockIssuePurpose } from "./stock-issue-purposes";
@@ -107,7 +106,8 @@ export type StockIssueOptions = {
   /** Production Lines with an active routing: what Bahan ke Produksi is issued for. */
   lines: StockIssuePlace[];
   /** The first Unit of the routing, the only one `production_issue` may name. */
-  firstUnitId: number | null;
+  /** Each Line's first Unit, where its goods enter production (P379). */
+  firstUnitByLine: Record<number, number>;
   /** Barang with Kelola Stok — the only items that leave by lot (P120). */
   items: StockIssueItem[];
   /** The lots each item may be picked from, per warehouse id, then item id; earliest expiry first. */
@@ -145,7 +145,7 @@ export async function stockIssueOptions(
     db.prdLine.findMany({
       where: { OR: [{ status: "Active", routings: { some: { status: "Active" } } }, ...(current?.lineId ? [{ id: current.lineId }] : [])] },
       orderBy: { line_label: "asc" },
-      select: { id: true, line_label: true, line_name: true, status: true, routings: { where: { status: "Active" }, select: { id: true } } },
+      select: { id: true, line_label: true, line_name: true, status: true, routings: { where: { status: "Active" }, select: { id: true, steps: { orderBy: { seq: "asc" }, take: 1, select: { unit_id: true } } } } },
     }),
   ]);
   const byWarehouse = await lotOptions(
@@ -154,14 +154,13 @@ export async function stockIssueOptions(
     db,
     current?.lotIds ?? []
   );
-  const firstUnitId = await firstProductionUnit(db);
   const lots: StockIssueOptions["lots"] = {};
   for (const [w, byItem] of byWarehouse) lots[w] = Object.fromEntries(byItem.entries());
   return {
     warehouses: warehouses.map((w) => ({ id: w.id, label: w.warehouse_label, name: w.warehouse_name, active: w.status === "Active" })),
     units: units.map((w) => ({ id: w.id, label: w.unit_label, name: w.unit_name, active: w.status === "Active" })),
     lines: prodLines.map((l) => ({ id: l.id, label: l.line_label, name: l.line_name, active: l.status === "Active" && l.routings.length > 0 })),
-    firstUnitId,
+    firstUnitByLine: Object.fromEntries(prodLines.flatMap((l) => (l.routings[0]?.steps[0] ? [[l.id, l.routings[0].steps[0].unit_id]] : []))),
     items: items.map((i) => ({ id: i.id, label: i.item_label, name: i.item_name, uomId: i.base_uom_id, uomLabel: i.base_uom.uom_label, active: i.status === "Active" })),
     lots,
   };
@@ -238,10 +237,8 @@ export async function checkStockIssue(
     if (!unitId) errors.unit_id = "Pilih Unit.";
     else if (!unit || (!unit.active && (forPosting || stored?.unit_id !== unitId))) {
       errors.unit_id = "Unit tidak ditemukan atau nonaktif.";
-    } else if (purpose.firstUnitOnly && !options.firstUnitId) {
-      errors.unit_id = "Belum ada routing sebelum partai. Buat dulu di Master.";
-    } else if (purpose.firstUnitOnly && unitId !== options.firstUnitId) {
-      errors.unit_id = "Bahan masuk produksi lewat Unit pertama routing.";
+    } else if (purpose.firstUnitOnly && Number(header.line_id) && unitId !== options.firstUnitByLine[Number(header.line_id)]) {
+      errors.unit_id = "Bahan masuk produksi lewat Unit pertama routing Line.";
     }
   }
 

@@ -26,7 +26,11 @@ async function lotAt(unit: number, qty: number, value: number) {
   const lot = await prisma.prdTracking.create({
     data: { tracking_no: f.key(`J${Math.random().toString(36).slice(2, 6)}`), tracking_date: date, item_id: f.material, source_no: s.no, created_by: f.actor },
   });
-  await prisma.$transaction((t) => enterProduction(t, { lotId: lot.id, itemId: f.material, unitId: unit, baseQty: qty, value, date, source: s, actorId: f.actor }));
+  // Job Order works goods that hold a partai (P379).
+  await prisma.$transaction(async (t) => {
+    const e = await enterProduction(t, { lotId: lot.id, itemId: f.material, unitId: unit, baseQty: qty, value, date, source: s, actorId: f.actor });
+    await t.prdBalance.update({ where: { id: e.bucketId }, data: { partai_id: ids.partai } });
+  });
   await startAll(unit, f.actor);
   return (await prep(unit)).find((b) => b.lotId === lot.id)!;
 }
@@ -44,6 +48,9 @@ before(async () => {
   ids.emp = (await prisma.mEmployee.create({ data: { employee_code: `test.${f.key("E")}`, employee_label: f.key("E"), employee_name: "Uji", created_by: f.actor } })).id;
   ids.m = (
     await prisma.refUnit.create({ data: { unit_code: `test.${f.key("M")}`, unit_label: f.key("M"), unit_name: "Moulding", created_by: f.actor, steps: { create: [{ seq: 1, process: "JobOrder" }, { seq: 2, process: "Assign" }] } } })
+  ).id;
+  ids.partai = (
+    await prisma.prdPartai.create({ data: { partai_no: f.key("P"), partai_date: date, line_id: f.line, routing_id: f.lineRouting, source_doc_type_id: s.docTypeId, source_doc_id: s.docId, source_no: s.no, created_by: f.actor } })
   ).id;
 });
 

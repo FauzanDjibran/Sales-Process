@@ -865,8 +865,8 @@ table prd_line {
   updated_at                  timestamptz [not null, default: `now()`]
 }
 
-// Routing (P227, P347): the ordered Units of a line, or with no line the segment before the partai;
-// one active per line and one active segment (partial unique prd_routing_one_active), older versions kept inactive
+// Routing (P227, P347, P379): the ordered Units of a line from its first Unit, a step marked Buat Partai
+// where the partai is born; one active per line (partial unique prd_routing_one_active), older versions kept inactive
 table prd_routing {
   id                          int [pk, increment, not null]
 
@@ -874,7 +874,7 @@ table prd_routing {
 
   routing_label               varchar [not null]
   routing_name                varchar [not null]
-  line_id                     int [ref : > prd_line.id]
+  line_id                     int [not null, ref : > prd_line.id]
 
   note                        varchar
 
@@ -895,6 +895,7 @@ table prd_routing_step {
   unit_id                     int [not null, ref : > ref_unit.id]
   is_checkpoint               boolean [not null, default: false] // from here a partai moves whole (W28)
   is_skippable                boolean [not null, default: false]
+  forms_partai                boolean [not null, default: false] // Buat Partai: what leaves this step becomes one partai; at most one per routing (P379)
 
   indexes {
     (routing_id, seq) [unique]
@@ -3832,7 +3833,7 @@ table connect_prd_routing {
   routing_code                varchar [not null, unique]
   routing_label               varchar [not null]
   routing_name                varchar [not null]
-  line_id                     int [ref : > connect_prd_line.id] // empty = the segment before the partai
+  line_id                     int [not null, ref : > connect_prd_line.id]
   status                      enum('Active', 'Inactive') [not null]
 
   indexes {
@@ -3848,6 +3849,7 @@ table connect_prd_routing_step {
   unit_id                     int [not null, ref : > connect_ref_unit.id]
   is_checkpoint               boolean [not null]
   is_skippable                boolean [not null]
+  forms_partai                boolean [not null, default: false]
 
   indexes {
     (routing_id, seq) [unique]
@@ -4008,7 +4010,7 @@ table prd_tracking {
   }
 }
 
-// A partai (P227): names its line and the routing it follows, both copied from its goods' stamp (P378)
+// A partai (P227): names its line and the routing it follows, both copied from its goods' stamp (P378); born leaving the Buat Partai step (P379)
 table prd_partai {
   id                          int [pk, increment, not null]
 
@@ -4043,14 +4045,13 @@ table prd_job {
   created_at                  timestamptz [not null, default: `now()`]
 }
 
-// A No. Stok's stamp (P378): the Line it is for and the routings it follows, set at Terima and inherited by what is made of it
+// A No. Stok's stamp (P378, P379): the Line it is for and the routing it follows, set at Terima and inherited by what is made of it
 table prd_tracking_info {
   id                          int [pk, increment, not null]
 
   tracking_id                 int [not null, unique, ref : > prd_tracking.id]
   line_id                     int [not null, ref : > connect_prd_line.id]
-  routing_id                  int [not null, ref : > connect_prd_routing.id] // the segment before the partai
-  line_routing_id             int [not null, ref : > connect_prd_routing.id] // the Line's routing, which its partai takes
+  routing_id                  int [not null, ref : > connect_prd_routing.id] // the Line's active routing, which its partai takes
 
   created_by                  int [not null]
   created_at                  timestamptz [not null, default: `now()`]

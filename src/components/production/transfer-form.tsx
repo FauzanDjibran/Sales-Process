@@ -86,12 +86,12 @@ export function TransferForm({
   const partaiChoices = [
     ...new Map(all.filter((w) => w.partaiId).map((w) => [w.partaiId!, { id: w.partaiId!, label: w.partaiNo ?? "", name: `${all.filter((x) => x.partaiId === w.partaiId).length} baris`, active: true }])).values(),
   ];
-  // The routes of the goods picked: the one routing they follow, and before the partai their Line's (Line-Rate-Plan §3.4).
+  // The route of the goods picked: the one routing they follow (P379).
   const first = rows[0]?.buckets[0];
   // Mulai Proses has one route, into the Unit's own first process, whatever routing the goods follow.
   const routes = start
     ? routeOptions
-    : routeOptions.filter((r) => !first || (r.routingId === first.routingId && (r.lineRoutingId === null || r.lineRoutingId === first.lineRoutingId)));
+    : routeOptions.filter((r) => !first || r.routingId === first.routingId);
   const routeId = (r: TransferRoute) => `${r.toUnitId}:${r.line?.id ?? ""}`;
   const route = routes.find((r) => routeId(r) === routeKey) ?? (routes.length === 1 ? routes[0] : null);
   const back = fromMenu || !unit ? TRANSFER_PATH : workspaceHref(unit.label, start ? "persiapan" : "standby");

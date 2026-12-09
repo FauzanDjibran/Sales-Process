@@ -59,7 +59,7 @@ after(async () => {
   await disconnect();
 });
 
-const step = (unit: number, over: Record<string, unknown> = {}) => ({ unit_id: unit, is_checkpoint: false, is_skippable: false, ...over });
+const step = (unit: number, over: Record<string, unknown> = {}) => ({ unit_id: unit, is_checkpoint: false, is_skippable: false, forms_partai: false, ...over });
 
 describe("Unit, Workstation and the masters around them", () => {
   test("a Unit belongs to a Workstation and does its steps in order (T1)", async () => {
@@ -104,12 +104,13 @@ describe("a routing is the order of Units (P230)", () => {
     const routing = await prisma.prdRouting.create({
       data: { routing_code: `test.${key("R")}`, routing_label: key("R"), routing_name: "Uji", line_id: f.line, created_by: actor },
     });
-    const values = { line_id: f.line, [STEPS_KEY]: JSON.stringify([step(f.grade), step(f.mould, { is_checkpoint: true }), step(f.pack, { is_skippable: true })]) };
+    const values = { line_id: f.line, [STEPS_KEY]: JSON.stringify([step(f.grade, { forms_partai: true }), step(f.mould, { is_checkpoint: true }), step(f.pack, { is_skippable: true })]) };
     const checked = await checkRoutingCollections(values, routing.id);
     assert.deepEqual(checked.errors, {});
     await prisma.$transaction((tx) => writeRoutingCollections(tx, routing.id, checked.clean));
     const back = (await routingCollections(routing.id)).steps;
     assert.deepEqual(back.map((s) => s.unit_id), [f.grade, f.mould, f.pack]);
+    assert.equal(back[0].forms_partai, true);
     assert.equal(back[1].is_checkpoint, true);
     assert.equal(back[2].is_skippable, true);
   });
@@ -120,28 +121,21 @@ describe("a routing is the order of Units (P230)", () => {
   });
 
   test("Keluar Lewat is worked out: Push inside a Workstation, BSTB across (W64)", () => {
-    assert.deepEqual(exitRoutes([1, 1, 2, 2], true), ["Push", "BSTB", "Push", null]);
-    assert.deepEqual(exitRoutes([1, 1], false), ["Push", "BSTB"], "the segment leaves by the BSTB that forms the partai");
-    assert.deepEqual(exitRoutes([null, null], true), ["BSTB", null], "no Workstation is never taken for the same one");
+    assert.deepEqual(exitRoutes([1, 1, 2, 2]), ["Push", "BSTB", "Push", null]);
+    assert.deepEqual(exitRoutes([null, null]), ["BSTB", null], "no Workstation is never taken for the same one");
   });
 
-  test("the segment before the partai ends at a Grading Unit; a line starts in another Workstation (W73)", () => {
-    const u = (id: number, process: string, workstation_id: number) => ({ id, processes: [process], workstation_id });
-    const units = new Map([[1, u(1, "Assign", 7)], [2, u(2, "Grading", 7)], [3, u(3, "Assign", 8)], [4, u(4, "Assign", 7)]]);
-    const of = (id: number) => units.get(id);
-    assert.deepEqual(stepRuleErrors([step(1), step(2)] as never, false, of, null), []);
-    assert.match(stepRuleErrors([step(1)] as never, false, of, null).join(" "), /unit Grading/);
-    const end = units.get(2)!;
-    assert.deepEqual(stepRuleErrors([step(3), step(4)] as never, true, of, end), []);
-    assert.match(stepRuleErrors([step(4)] as never, true, of, end).join(" "), /Workstation lain/);
-    assert.match(stepRuleErrors([step(3), step(2)] as never, true, of, end).join(" "), /sesudah partai lahir/);
-  });
-
-  test("several checkpoints are allowed, but never the first step (T5)", () => {
-    const of = (id: number) => ({ id, processes: ["Grading"], workstation_id: 1 });
-    assert.deepEqual(stepRuleErrors([step(1), step(2, { is_checkpoint: true }), step(3, { is_checkpoint: true })] as never, true, of, null), []);
-    assert.match(stepRuleErrors([step(1, { is_checkpoint: true }), step(2)] as never, true, of, null).join(" "), /pertama/);
-    assert.deepEqual(stepRuleErrors([step(1), step(2, { is_checkpoint: true })] as never, true, of, null), []);
+  test("one Buat Partai at most, never last; checkpoints and Job Order only after it (P379)", () => {
+    const of = (id: number) => ({ id, processes: [id === 9 ? "JobOrder" : "Grading"], workstation_id: 1 });
+    const mark = { forms_partai: true };
+    assert.deepEqual(stepRuleErrors([step(1), step(2, mark), step(3, { is_checkpoint: true }), step(9), step(4, { is_checkpoint: true })] as never, of), [], "several checkpoints after the mark");
+    assert.deepEqual(stepRuleErrors([step(1), step(2)] as never, of), [], "a routing without a partai");
+    assert.match(stepRuleErrors([step(1, mark), step(2, mark), step(3)] as never, of).join(" "), /Hanya satu/);
+    assert.match(stepRuleErrors([step(1), step(2, mark)] as never, of).join(" "), /terakhir/);
+    assert.match(stepRuleErrors([step(1, { is_checkpoint: true }), step(2, mark), step(3)] as never, of).join(" "), /sesudah langkah Buat Partai/);
+    assert.match(stepRuleErrors([step(1), step(2, { is_checkpoint: true })] as never, of).join(" "), /butuh langkah Buat Partai/);
+    assert.match(stepRuleErrors([step(9), step(2, mark), step(3)] as never, of).join(" "), /Job Order/);
+    assert.match(stepRuleErrors([step(1), step(9)] as never, of).join(" "), /Job Order/, "no partai, no Job Order");
   });
 
   test("another line's routing is only data: a different order of the same Units is accepted", async () => {

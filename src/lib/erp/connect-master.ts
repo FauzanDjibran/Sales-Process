@@ -24,7 +24,7 @@ export async function connectParts(key: string, id: number): Promise<ConnectPart
       return (await prisma.connectPrdRoutingStep.findMany({ where: { routing_id: id }, orderBy: { seq: "asc" }, include: { unit: true } })).map((s) => ({
         id: s.unit_id,
         label: `${s.seq} · ${s.unit.unit_label}`,
-        name: [s.unit.unit_name, s.is_checkpoint ? "checkpoint" : "", s.is_skippable ? "boleh dilewati" : ""].filter(Boolean).join(" · "),
+        name: [s.unit.unit_name, s.forms_partai ? "buat partai" : "", s.is_checkpoint ? "checkpoint" : "", s.is_skippable ? "boleh dilewati" : ""].filter(Boolean).join(" · "),
       }));
     case "connect_prd_rate_version":
       return (await prisma.connectPrdRateVersionLine.findMany({ where: { rate_version_id: id }, include: { unit: true }, orderBy: { unit: { unit_label: "asc" } } })).map((l) => ({

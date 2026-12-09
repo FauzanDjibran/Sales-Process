@@ -9,8 +9,8 @@ import type { CardUnit, WorkspaceCards } from "@/lib/erp/production-workspace";
 /**
  * The Workspace's Unit cards: information only — the Unit, its Workstation, its
  * processes in order and where it sits — never what it holds
- * (`Workspace-Alur-Proses-Plan.md` §2.4). Line tabs, a search, the segment before the
- * partai first, then each Workstation.
+ * (`Workspace-Alur-Proses-Plan.md` §2.4). Line tabs, a search, the Units before the
+ * partai is born first (P379), then each Workstation.
  */
 export const PROCESS_TEXT = { Grading: "Grading", Mixing: "Mixing", JobOrder: "Job Order", Assign: "Assign", Work: "Cabut", Packing: "Packing" } as const;
 

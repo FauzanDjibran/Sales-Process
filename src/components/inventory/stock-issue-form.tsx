@@ -79,11 +79,12 @@ export function StockIssueForm({
   const itemById = useMemo(() => new Map(options.items.map((i) => [i.id, i])), [options.items]);
 
   // With one Line to issue for, it is already chosen.
+  const firstUnitOf = (lineId: number | null) => (lineId ? options.firstUnitByLine[lineId] ?? null : null);
   const onlyLine = options.lines.filter((l) => l.active).length === 1 ? options.lines.find((l) => l.active)!.id : null;
   const [header, setHeader] = useState<StockIssueHeaderInput>(() =>
     issue
       ? { ...issue.header }
-      : { purpose: DEFAULT_STOCK_ISSUE_PURPOSE, warehouse_id: null, unit_id: options.firstUnitId, line_id: onlyLine, issue_date: todayIso(), note: "" }
+      : { purpose: DEFAULT_STOCK_ISSUE_PURPOSE, warehouse_id: null, unit_id: firstUnitOf(onlyLine), line_id: onlyLine, issue_date: todayIso(), note: "" }
   );
   const [rows, setRows] = useState<RowState[]>(() =>
     (issue?.lines ?? []).flatMap((l): RowState[] =>
@@ -198,7 +199,7 @@ export function StockIssueForm({
                   ariaLabel="Tujuan"
                   onChange={(v) => {
                     set("purpose", v);
-                    set("unit_id", stockIssuePurpose(v)?.firstUnitOnly ? options.firstUnitId : null);
+                    set("unit_id", stockIssuePurpose(v)?.firstUnitOnly ? firstUnitOf(onlyLine) : null);
                     set("line_id", stockIssuePurpose(v)?.needsLine ? onlyLine : null);
                     touch("note");
                   }}
@@ -223,7 +224,10 @@ export function StockIssueForm({
                     placeholder="Pilih Line…"
                     emptyText="Belum ada Line dengan routing aktif."
                     invalid={Boolean(errors.line_id)}
-                    onChange={(v) => set("line_id", v)}
+                    onChange={(v) => {
+                      set("line_id", v);
+                      if (purpose?.firstUnitOnly) set("unit_id", firstUnitOf(v));
+                    }}
                   />
                 ) : (
                   place(options.lines.find((l) => l.id === header.line_id))
@@ -250,9 +254,9 @@ export function StockIssueForm({
               {editing ? (
                 <Combobox
                   value={header.unit_id}
-                  options={options.units.filter((w) => (w.active || w.id === header.unit_id) && (!purpose?.firstUnitOnly || w.id === options.firstUnitId))}
+                  options={options.units.filter((w) => (w.active || w.id === header.unit_id) && (!purpose?.firstUnitOnly || w.id === firstUnitOf(header.line_id ?? null)))}
                   placeholder="Pilih Unit…"
-                  emptyText={purpose?.firstUnitOnly ? "Belum ada routing sebelum partai." : "Belum ada Unit yang aktif."}
+                  emptyText={purpose?.firstUnitOnly ? "Pilih Line dulu…" : "Belum ada Unit yang aktif."}
                   invalid={Boolean(errors.unit_id)}
                   onChange={(v) => set("unit_id", v)}
                 />
