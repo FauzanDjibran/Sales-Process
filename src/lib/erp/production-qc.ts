@@ -164,7 +164,7 @@ export async function transitionQcCheck(id: number, action: ProdDocAction, actor
 
 // ------------------------------------------------------------------- reads
 
-export type QcListRow = { id: number; no: string; date: string; status: ProdDocStatus; unitLabel: string; unitName: string; partaiNo: string | null; lines: number; grams: number };
+export type QcListRow = { id: number; no: string; date: string; status: ProdDocStatus; unitLabel: string; unitName: string; partaiNo: string | null; lines: number; qty: number };
 
 /** The buckets a Draft of this document names: *Ada di Draft* in the Workspace (P263). */
 export async function qcDraftBucketIds(): Promise<number[]> {
@@ -196,7 +196,7 @@ export async function listQcChecks(units: number[] | null = null): Promise<QcLis
       partaiNo: held.find((x) => x.b?.partaiNo)?.b?.partaiNo ?? null,
       // A row is a Job, or a No. Stok without one (A4.2).
       lines: new Set(held.map(({ l, b }) => (b?.jobId ? `j${b.jobId}` : `b${l.bucket_id}`))).size,
-      grams: held.reduce((a, { l, b }) => a + l.base_qty.toNumber() * (b?.gramsEach ?? 0), 0),
+      qty: held.reduce((a, { l }) => a + l.base_qty.toNumber(), 0),
     };
   });
 }
@@ -233,7 +233,7 @@ export async function getQcCheck(id: number): Promise<QcView | null> {
   };
 }
 
-export type QcRow = Pick<BucketView, "id" | "lotNo" | "itemLabel" | "itemName" | "uomLabel" | "unitId" | "partaiId" | "partaiNo" | "jobId" | "jobNo" | "grams" | "gramsEach" | "isBjl" | "qty" | "value">;
+export type QcRow = Pick<BucketView, "id" | "lotNo" | "itemLabel" | "itemName" | "uomLabel" | "unitId" | "partaiId" | "partaiNo" | "jobId" | "jobNo" | "isBjl" | "qty" | "value">;
 
 export type QcOptions = { units: { id: number; label: string; name: string; waiting: number }[]; rows: QcRow[] };
 
@@ -248,8 +248,6 @@ const row = (b: BucketView): QcRow => ({
   partaiNo: b.partaiNo,
   jobId: b.jobId,
   jobNo: b.jobNo,
-  grams: b.grams,
-  gramsEach: b.gramsEach,
   isBjl: b.isBjl,
   qty: b.qty,
   value: b.value,

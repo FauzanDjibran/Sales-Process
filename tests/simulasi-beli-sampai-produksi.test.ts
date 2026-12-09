@@ -181,7 +181,7 @@ describe("dari beli sampai dikerjakan di produksi", () => {
         unit_id: ugh.id,
         grading_date: today,
         note: "",
-        items: [{ job_id: ids.job, bucket_id: null, qty: "", outputs: [{ item_id: ids.gradeA, grams: "1500" }, { item_id: ids.gradeB, grams: "1200" }, { item_id: ids.bjl, grams: "300" }] }],
+        items: [{ job_id: ids.job, bucket_id: null, qty: "", outputs: [{ item_id: ids.gradeA, qty: "1500" }, { item_id: ids.gradeB, qty: "1200" }, { item_id: ids.bjl, qty: "300" }] }],
         aux: [],
       },
       w.actor
@@ -200,7 +200,7 @@ describe("dari beli sampai dikerjakan di produksi", () => {
     const waiting = await at(ugh.id, "QcCheck");
     assert.equal(waiting.length, 3, "tiga hasil menunggu di QC Check");
     assert.ok(waiting.every((b) => b.jobId === null), "grading melepas No. Job");
-    say("No. Grading", `${g.no}: 3.000 g → ${g.outputs.map((o) => `${o.trackingNo} (${o.grams} g)`).join(", ")}`);
+    say("No. Grading", `${g.no}: 3.000 g → ${g.outputs.map((o) => `${o.trackingNo} (${o.qty} g)`).join(", ")}`);
   });
 
   test("5. QC Check di UGH: semua Lulus, barang menunggu di Stand By", async () => {
@@ -244,7 +244,7 @@ describe("dari beli sampai dikerjakan di produksi", () => {
     assert.ok(p.ok, JSON.stringify(p));
     const after = await at(upc.id, "QcCheck");
     assert.equal(after.length, 3, "hasil menunggu di QC Check UPC");
-    assert.equal(after.reduce((a, b) => a + (b.grams ?? 0), 0), 3_000, "gram tidak berubah");
+    assert.equal(after.reduce((a, b) => a + b.qty, 0), 3_000, "gram tidak berubah");
     // 3.000 g × Rp 5 = Rp 15.000; the BJL Job (300 g) has no non-BJL to give its Rp 1.500 to, so it is Beban Pemusnahan (P370).
     assert.equal(after.reduce((a, b) => a + b.value, 0), valueBefore + 15_000 - 1_500);
     say("Assign", `${rows.length} Job dikerjakan, biaya Rp 15.000 (Rp 1.500 Job BJL ke Beban Pemusnahan), nilai ${valueBefore} → ${valueBefore + 13_500}`);
@@ -259,7 +259,7 @@ describe("dari beli sampai dikerjakan di produksi", () => {
     assert.ok((await transitionQcCheck(qc.id, "post", w.actor)).ok);
     const done = await at(upc.id, "StandBy");
     assert.equal(done.length, 3);
-    assert.deepEqual(done.map((b) => b.grams).sort((a, b) => (a ?? 0) - (b ?? 0)), [300, 1200, 1500]);
+    assert.deepEqual(done.map((b) => b.qty).sort((a, b) => a - b), [300, 1200, 1500]);
 
     // The books agree: WIP in production = Σ buckets; stock left + production = what was bought + the unit cost absorbed.
     const wip = (await wipByItem()).get(ids.gradeA) ?? 0;

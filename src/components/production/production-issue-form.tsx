@@ -37,7 +37,6 @@ function rowsOf(buckets: BucketView[]): Row[] {
   }
   return [...out.values()];
 }
-const gramOf = (r: Row) => r.buckets.reduce((a, b) => a + (b.grams ?? 0), 0);
 const qtyOf = (r: Row) => r.buckets.reduce((a, b) => a + b.qty, 0);
 
 export function ProductionIssueForm({ options, initialBucketIds }: { options: ProductionIssueOptions; initialBucketIds: number[] }) {
@@ -205,15 +204,13 @@ export function ProductionIssueForm({ options, initialBucketIds }: { options: Pr
           </div>
         )}
         <InputBar
-          choices={addable.map((w) => ({ key: w.key, jobNo: w.jobNo, lotNo: w.buckets[0].lotNo, itemName: w.buckets[0].itemName, count: w.buckets.length, partaiId: w.buckets[0].partaiId, partaiNo: w.buckets[0].partaiNo, grams: gramOf(w) }))}
-          // Goods without grams (bahan penolong) are added whole; their quantity is edited on the row.
-          partial={(c) => isReturn && !c.jobNo && c.grams > 0}
+          choices={addable.map((w) => ({ key: w.key, jobNo: w.jobNo, lotNo: w.buckets[0].lotNo, itemName: w.buckets[0].itemName, count: w.buckets.length, partaiId: w.buckets[0].partaiId, partaiNo: w.buckets[0].partaiNo, qty: qtyOf(w), uomLabel: w.buckets[0].uomLabel }))}
+          partial={(c) => isReturn && !c.jobNo && c.qty > 0}
           emptyText={isReturn ? `Tidak ada lagi di Persiapan atau Stand By ${options.unit.label}.` : `Tidak ada lagi di Stand By ${options.unit.label}.`}
-          onAdd={(k, grams) => {
+          onAdd={(k, taken) => {
             const w = addable.find((x) => x.key === k)!;
             const b = w.buckets[0];
-            // The gram typed is turned into the bucket's own quantity (a gram item's quantity is its gram).
-            if (partial(w) && grams != null) setQty((q) => ({ ...q, [b.id]: String(b.grams ? Math.round((grams / b.grams) * b.qty * 10_000) / 10_000 : grams) }));
+            if (partial(w) && taken != null) setQty((q) => ({ ...q, [b.id]: String(taken) }));
             setKeys((x) => [...x, k]);
             touched();
           }}

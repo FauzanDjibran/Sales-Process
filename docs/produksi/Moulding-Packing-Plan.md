@@ -62,7 +62,7 @@ Aturan yang sama di ketiganya:
 | PK3 | **Inti: satu barang jadi menjawab dari input apa saja ia dibuat**, per baris |
 | PK4 | **Tidak ada Partai di header**: satu dokumen boleh mencampur partai. Partai barang jadi = partai inputnya bila satu, kosong bila campuran |
 | PK5 | **Draft**: Simpan Draft → Posting; Draft bisa dibatalkan |
-| PK6 | Qty barang jadi **diketik** dalam satuan dasar itemnya; gram barang jadi = Σ gram input barisnya |
+| PK6 | Qty barang jadi **diketik** dalam satuan dasar itemnya, bebas, tidak dibandingkan dengan input (P377: tidak ada gram di samping qty) |
 | PK7 | **Bahan Penolong** satu tab untuk seluruh dokumen. Tanpa tab Karyawan |
 | PK8 | Kode ikut diganti (`prd_box*` → `prd_packing*`), seperti P217 |
 
@@ -160,7 +160,7 @@ Mixing lebih dulu karena Job Order membaca hasilnya; Job Order sebelum Packing k
 - **QM2 Batal Job Order** ditunda (MX4).
 - **QM3 Karyawan di Mixing** opsional; tab dihapus bila tidak dibutuhkan.
 - **QP1 No. Stok Packing `PCK-<ddmmyy>-<nnn>`**: dipakai; tidak bentrok, karena nomor dokumennya `PCK_<unit>_…` (garis bawah) dan No. Stok lain tidak memakai `PCK-`.
-- **Barang jadi bersatuan gram**: qty-nya tidak diketik, mengikuti gram inputnya (PK6), supaya gram dan qty No. Stok itu tidak berbeda.
+- ~~**Barang jadi bersatuan gram**: qty-nya tidak diketik, mengikuti gram inputnya (PK6).~~ Dihapus oleh P377: qty barang jadi selalu diketik.
 - **Skrip penjelasan Packing** (bagian C4) belum ditulis.
 
 ## 9. Yang diubah

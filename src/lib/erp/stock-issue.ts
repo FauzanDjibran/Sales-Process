@@ -589,7 +589,7 @@ export async function transitionStockIssue(
             where: { stock_issue_line_id_pick_no: { stock_issue_line_id: stored.id, pick_no: p.pick_no } },
             data: { base_qty: baseQty, base_cost_amount: out.cost },
           });
-          sent.push({ trackingNo: p.tracking_no, itemCode: codes.get(line.item_id)!, qty: String(baseQty), value: out.cost, expiry: isoDay(p.expiry_date) || null, grams: null, jobNo: null, partaiNo: null });
+          sent.push({ trackingNo: p.tracking_no, itemCode: codes.get(line.item_id)!, qty: String(baseQty), value: out.cost, expiry: isoDay(p.expiry_date) || null, jobNo: null, partaiNo: null });
           cost += out.cost;
         }
         await tx.logStockIssueLine.update({ where: { id: stored.id }, data: { base_qty: line.base_qty, base_cost_amount: cost } });

@@ -96,7 +96,7 @@ async function keep(tx: Tx, m: Posted, docTypeId: number): Promise<void> {
         tracking_no: c.trackingNo,
         partai_no: c.partaiNo,
         line_id: c.lineCode ? (line.get(c.lineCode) ?? null) : null,
-        grams: c.grams,
+        base_qty: c.qty,
         rate: c.rate,
         base_process_amount: c.amount,
         is_rework: c.isRework,

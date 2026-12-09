@@ -22,15 +22,15 @@ export type ProdDocListRow = {
   /** The partai it is about (W76); none before a partai. */
   partai?: string | null;
   lines: number;
-  /** Gram it holds (A7.2); posted documents show what they took. */
-  grams?: number | null;
+  /** Qty it holds (A7.2), summed from its lines. */
+  qty?: number | null;
   /** Shown for a posted document only. */
   value: number | null;
 };
 
 /**
  * The register every production document shares (R5, R7, R8, A7): status tabs
- * with their counts, then Nomor, Status, Tanggal, Unit, Partai, Baris and Gram;
+ * with their counts, then Nomor, Status, Tanggal, Unit, Partai, Baris and Qty;
  * no value (P275). Drafts sort first, then newest first.
  */
 const TABS: [ProdDocStatus | "", string][] = [
@@ -81,7 +81,7 @@ export function ProdDocList({
   );
   const paging = usePaging(rows, `${q}|${status}`);
   const hasPartai = all.some((o) => o.partai !== undefined);
-  const hasGrams = all.some((o) => o.grams !== undefined);
+  const hasQty = all.some((o) => o.qty !== undefined);
   const newButton = canCreate && (
     <Link className="btn primary" href={`${path}/new`}>
       <Icon name="plus" size={15} /> Buat {title}
@@ -142,9 +142,9 @@ export function ProdDocList({
                     <th className="num" style={{ width: 70 }}>
                       Baris
                     </th>
-                    {hasGrams && (
+                    {hasQty && (
                       <th className="num" style={{ width: 120 }}>
-                        Gram
+                        Qty
                       </th>
                     )}
                   </tr>
@@ -176,7 +176,7 @@ export function ProdDocList({
                       ))}
                       {hasPartai && <td className="mono">{o.partai ?? <span className="dash">—</span>}</td>}
                       <td className="num">{o.lines}</td>
-                      {hasGrams && <td className="num">{o.grams != null ? formatQty(o.grams) : <span className="dash">—</span>}</td>}
+                      {hasQty && <td className="num">{o.qty != null ? formatQty(o.qty) : <span className="dash">—</span>}</td>}
                     </tr>
                   ))}
                 </tbody>

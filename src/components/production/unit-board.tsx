@@ -53,18 +53,17 @@ type BoardProcess = keyof typeof PROCESS_TEXT;
 
 /** `masuk`, `persiapan`, `p<step>` (goods in that process), `qc`, `standby`. */
 export type BoardTab = string;
-/** `grams` is null when none of its goods has a gram to read. */
-type Group = { key: string; job: { id: number; no: string } | null; rows: BoardRow[]; grams: number | null };
+/** `qty` adds the goods' quantities as they are, whatever their unit (P377). */
+type Group = { key: string; job: { id: number; no: string } | null; rows: BoardRow[]; qty: number };
 
-const gram = formatQty;
 
 function groupsOf(rows: BoardRow[]): Group[] {
   const out = new Map<string, Group>();
   for (const r of rows) {
     const key = r.jobId ? `j${r.jobId}` : `b${r.id}`;
-    const g: Group = out.get(key) ?? { key, job: r.jobId ? { id: r.jobId, no: r.jobNo ?? "" } : null, rows: [], grams: null };
+    const g: Group = out.get(key) ?? { key, job: r.jobId ? { id: r.jobId, no: r.jobNo ?? "" } : null, rows: [], qty: 0 };
     g.rows.push(r);
-    if (r.grams != null) g.grams = (g.grams ?? 0) + r.grams;
+    g.qty += r.qty;
     out.set(key, g);
   }
   return [...out.values()];
@@ -441,7 +440,7 @@ export function UnitBoard({
                 <span className="uw-hint">{hint}</span>
                 <span className="tspace" />
                 <span className="count">
-                  <b>{filtered.length}</b> baris · <b>{filtered.filter((g) => g.job).length}</b> Job · <b>{gram(filtered.reduce((a, g) => a + (g.grams ?? 0), 0))}</b> g
+                  <b>{filtered.length}</b> baris · <b>{filtered.filter((g) => g.job).length}</b> Job · qty <b>{formatQty(filtered.reduce((a, g) => a + g.qty, 0))}</b>
                 </span>
               </div>
 
@@ -464,7 +463,7 @@ export function UnitBoard({
                           <th style={{ width: 160 }}>No. Stok</th>
                           <th>Item</th>
                           <th style={{ width: 220 }}>Partai</th>
-                          <th className="num" style={{ width: 96 }}>Gram</th>
+                          <th className="num" style={{ width: 96 }}>Qty</th>
                           {standby && <th style={{ width: 130 }}>Tujuan</th>}
                           <th style={{ width: 96 }}>Sejak</th>
                           <th>Keterangan</th>
@@ -508,7 +507,7 @@ export function UnitBoard({
                               <td>
                                 <PartaiCell rows={g.rows} />
                               </td>
-                              <td className="num">{g.grams != null ? gram(g.grams) : <span className="dash">—</span>}</td>
+                              <td className="num">{formatQty(g.qty)}</td>
                               {standby && (
                                 <td>
                                   <Next row={r} />
@@ -541,7 +540,7 @@ export function UnitBoard({
                       <th style={{ width: 120 }}>Dari</th>
                       <th style={{ width: 100 }}>Tanggal</th>
                       <th className="num" style={{ width: 70 }}>Baris</th>
-                      <th className="num" style={{ width: 96 }}>Gram</th>
+                      <th className="num" style={{ width: 96 }}>Qty</th>
                       <th style={{ width: 110 }} />
                     </tr>
                   </thead>
@@ -555,7 +554,7 @@ export function UnitBoard({
                         <td>{t.fromLabel}</td>
                         <td>{formatDate(t.date)}</td>
                         <td className="num">{t.lines.length}</td>
-                        <td className="num">{gram(t.lines.reduce((a, l) => a + (l.grams ?? 0), 0))}</td>
+                        <td className="num">{formatQty(t.lines.reduce((a, l) => a + l.qty, 0))}</td>
                         <td onClick={(e) => e.stopPropagation()}>{canReceive && <TransferReceiveButton id={t.id} subject={t.no} from={t.fromLabel} partai={t.kind === "BstbPartai"} small />}</td>
                       </tr>
                     ))}
@@ -568,7 +567,7 @@ export function UnitBoard({
                         <td>{d.warehouseName}</td>
                         <td>{formatDate(d.date)}</td>
                         <td className="num">{d.lines.length}</td>
-                        <td className="num">{gram(d.lines.reduce((a, l) => a + (l.uomLabel === "GR" ? l.qty : 0), 0))}</td>
+                        <td className="num">{formatQty(d.lines.reduce((a, l) => a + l.qty, 0))}</td>
                         <td onClick={(e) => e.stopPropagation()}>
                           {canTakeIn && (
                             <Link className="btn sm primary" href={`${PRODUCTION_RECEIPT_PATH}/new?source=${d.id}`}>
@@ -597,7 +596,7 @@ export function UnitBoard({
         open={inside !== null}
         icon="layers"
         title={inside?.job ? `Isi ${inside.job.no}` : "Isi Job"}
-        subtitle={inside ? `${inside.rows.length} No. Stok${inside.grams != null ? ` · ${gram(inside.grams)} g` : ""}` : undefined}
+        subtitle={inside ? `${inside.rows.length} No. Stok · qty ${formatQty(inside.qty)}` : undefined}
         width={640}
         onClose={() => setInside(null)}
       >
@@ -608,7 +607,7 @@ export function UnitBoard({
                 <tr>
                   <th style={{ width: 160 }}>No. Stok</th>
                   <th>Item</th>
-                  <th className="num" style={{ width: 96 }}>Gram</th>
+                  <th className="num" style={{ width: 96 }}>Qty</th>
                 </tr>
               </thead>
               <tbody>
@@ -619,7 +618,9 @@ export function UnitBoard({
                       {idc(r.itemLabel, r.itemName)}
                       {r.isBjl && <span className="bdg s-mute">BJL</span>}
                     </td>
-                    <td className="num">{r.grams != null ? gram(r.grams) : <span className="dash">—</span>}</td>
+                    <td className="num">
+                      {formatQty(r.qty)} {r.uomLabel}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -634,7 +635,7 @@ export function UnitBoard({
         tone="brand"
         title={`Selesaikan ${picked.length} Job?`}
         subject={unit.label}
-        body={stepProcess === "JobOrder" ? "Job masuk tahap berikutnya; gram dan nilai tetap." : "Biaya Unit dibebankan (Cabut selalu proses pertama), dan Job masuk tahap berikutnya. Cabut Team selesai bersama semua Job-nya."}
+        body={stepProcess === "JobOrder" ? "Job masuk tahap berikutnya; qty dan nilai tetap." : "Biaya Unit dibebankan (Cabut selalu proses pertama), dan Job masuk tahap berikutnya. Cabut Team selesai bersama semua Job-nya."}
         confirmLabel="Ya, Selesai"
         busy={busy}
         onConfirm={finish}

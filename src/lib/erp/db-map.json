@@ -773,7 +773,6 @@
     "connect_prd_routing_step",
     "connect_ref_unit",
     "connect_ref_unit_step",
-    "connect_ref_uom",
     "m_employee",
     "m_item",
     "prd_line",

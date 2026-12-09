@@ -7,7 +7,7 @@ import { useToast } from "@/components/ui/toast";
 import { finishJobOrderAction } from "@/app/actions/production-job-order";
 import { todayIso } from "@/lib/format";
 
-/** Selesai of one Job Order line (P374): its output moves on, gram and value unchanged. */
+/** Selesai of one Job Order line (P374): its output moves on, qty and value unchanged. */
 export function JobOrderFinish({ bucketId, jobNo }: { bucketId: number; jobNo: string }) {
   const toast = useToast();
   const [asking, setAsking] = useState(false);
@@ -25,7 +25,7 @@ export function JobOrderFinish({ bucketId, jobNo }: { bucketId: number; jobNo: s
       <button className="btn sm" onClick={() => setAsking(true)}>
         <Icon name="check" size={14} /> Selesai
       </button>
-      <ConfirmDialog open={asking} icon="check" tone="brand" title="Selesaikan Job ini?" subject={jobNo} body="Job masuk tahap berikutnya; gram dan nilai tetap." confirmLabel="Ya, Selesai" busy={busy} onConfirm={run} onCancel={() => setAsking(false)} />
+      <ConfirmDialog open={asking} icon="check" tone="brand" title="Selesaikan Job ini?" subject={jobNo} body="Job masuk tahap berikutnya; qty dan nilai tetap." confirmLabel="Ya, Selesai" busy={busy} onConfirm={run} onCancel={() => setAsking(false)} />
     </>
   );
 }

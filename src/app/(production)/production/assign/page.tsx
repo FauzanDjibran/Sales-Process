@@ -17,7 +17,7 @@ export default async function Page() {
       icon="check"
       sub={own ? "Dokumen dari Unit yang ditugaskan ke Anda. Dokumen dibuat dari Workspace Unit." : "Dokumen dibuat dari Workspace Unit."}
       path={ASSIGN_PATH}
-      rows={rows.map((r) => ({ id: r.id, no: r.no, date: r.date, status: r.status, places: [{ label: r.unitLabel, name: r.unitName }], partai: r.partaiNo, lines: r.lines, grams: r.grams, value: r.value }))}
+      rows={rows.map((r) => ({ id: r.id, no: r.no, date: r.date, status: r.status, places: [{ label: r.unitLabel, name: r.unitName }], partai: r.partaiNo, lines: r.lines, qty: r.qty, value: r.value }))}
       placeColumns={["Unit"]}
       canCreate={ASSIGN_WORKFLOW.abilities(actor.permissions).create}
       emptyText="Assign menyatakan Job sudah dikerjakan di unit Assign."

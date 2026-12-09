@@ -111,7 +111,6 @@ export async function takeReceiptSent(tx: Tx, m: Extract<HandoverMessage, { type
           expiry_date: l.expiry ? asDate(l.expiry) : null,
           job_no: l.jobNo,
           base_qty: l.qty,
-          grams: l.grams == null ? null : Number(l.grams).toFixed(6),
           base_cost_amount: l.value,
         })),
       },
@@ -135,7 +134,6 @@ export type SourceRow = {
   expiry: string | null;
   jobNo: string | null;
   qty: number;
-  grams: number | null;
   value: number;
   locationId: number | null;
 };
@@ -189,7 +187,6 @@ async function shipmentViews(where: Prisma.ConnectPrdIssueWhereInput, db: Db): P
         expiry: l.expiry_date ? isoDay(l.expiry_date) : null,
         jobNo: l.job_no,
         qty: l.base_qty.toNumber(),
-        grams: l.grams?.toNumber() ?? null,
         value: l.base_cost_amount.toNumber(),
         locationId: null,
       };
@@ -213,7 +210,7 @@ async function bonusViews(filter: { warehouseIds?: number[] | null; ids?: number
     note: null,
     rows: n.lines.map((l) => {
       const i = items.get(l.itemId)!;
-      return { key: l.key, shipmentLineId: null, itemId: l.itemId, itemLabel: i.item_label, itemName: i.item_name, uomLabel: i.base_uom.uom_label, hasExpiry: i.has_expiry, lotNo: l.lotNo, expiry: l.expiry, jobNo: null, qty: l.baseQty, grams: null, value: 0, locationId: l.locationId };
+      return { key: l.key, shipmentLineId: null, itemId: l.itemId, itemLabel: i.item_label, itemName: i.item_name, uomLabel: i.base_uom.uom_label, hasExpiry: i.has_expiry, lotNo: l.lotNo, expiry: l.expiry, jobNo: null, qty: l.baseQty, value: 0, locationId: l.locationId };
     }),
   }));
 }
@@ -308,7 +305,7 @@ export type StockReceiptInput = {
 };
 export type StockReceiptResult = { ok: true; id: number; no: string } | { ok: false; errors: Record<string, string> };
 
-type Row = { itemId: number; trackingNo: string; expiry: Date | null; shipmentLineId: number | null; grams: string | null; baseQty: string; value: number; locationId: number | null; statusId: number };
+type Row = { itemId: number; trackingNo: string; expiry: Date | null; shipmentLineId: number | null; baseQty: string; value: number; locationId: number | null; statusId: number };
 
 async function check(db: Db, input: StockReceiptInput, exceptId: number | null) {
   const errors: Record<string, string> = {};
@@ -362,7 +359,6 @@ async function check(db: Db, input: StockReceiptInput, exceptId: number | null) 
         trackingNo,
         expiry: expiry && DAY.test(expiry) ? asDate(expiry) : null,
         shipmentLineId: r.shipmentLineId,
-        grams: r.grams == null ? null : r.grams.toFixed(6),
         baseQty: r.qty.toFixed(6),
         value: p.valueRule === "zero" ? 0 : r.value,
         ...place(g, i),
@@ -385,7 +381,7 @@ async function check(db: Db, input: StockReceiptInput, exceptId: number | null) 
       else if (!/^\d+(\.\d{1,4})?$/.test(String(qty))) errors[`rows.${i}.base_qty`] = "Paling banyak 4 angka desimal.";
       const value = num(g.value);
       if (!(value >= 0) || !Number.isInteger(value)) errors[`rows.${i}.value`] = "Isi nilai dalam rupiah utuh, tidak negatif.";
-      rows.push({ itemId: item?.id ?? 0, trackingNo, expiry: expiry && DAY.test(expiry) ? asDate(expiry) : null, shipmentLineId: null, grams: null, baseQty: qty > 0 ? qty.toFixed(6) : "0", value: value >= 0 ? value : 0, ...place(g, i) });
+      rows.push({ itemId: item?.id ?? 0, trackingNo, expiry: expiry && DAY.test(expiry) ? asDate(expiry) : null, shipmentLineId: null, baseQty: qty > 0 ? qty.toFixed(6) : "0", value: value >= 0 ? value : 0, ...place(g, i) });
     });
   }
   // A bonus and a typed receipt bring new No. Stok (W10), each once.
@@ -416,7 +412,7 @@ function linesOf(c: Checked) {
     base_qty: rs.reduce((a, r) => a.add(r.baseQty), new Prisma.Decimal(0)).toFixed(6),
     base_cost_amount: rs.reduce((a, r) => a + r.value, 0),
     trackings: {
-      create: rs.map((r, n) => ({ seq: n + 1, tracking_no: r.trackingNo, expiry_date: r.expiry, connect_prd_issue_line_id: r.shipmentLineId, base_qty: r.baseQty, grams: r.grams, base_cost_amount: r.value, location_id: r.locationId, stock_status_id: r.statusId })),
+      create: rs.map((r, n) => ({ seq: n + 1, tracking_no: r.trackingNo, expiry_date: r.expiry, connect_prd_issue_line_id: r.shipmentLineId, base_qty: r.baseQty, base_cost_amount: r.value, location_id: r.locationId, stock_status_id: r.statusId })),
     },
   }));
 }
@@ -663,7 +659,6 @@ export type StockReceiptView = StockReceiptRow & {
     expiry: string | null;
     jobNo: string | null;
     qty: number;
-    grams: number | null;
     value: number;
     locationId: number | null;
     locationLabel: string | null;
@@ -712,7 +707,6 @@ export async function getStockReceipt(id: number): Promise<StockReceiptView | nu
       expiry: t.expiry_date ? isoDay(t.expiry_date) : null,
       jobNo: t.shipment_line?.job_no ?? null,
       qty: t.base_qty.toNumber(),
-      grams: t.grams?.toNumber() ?? null,
       value: t.base_cost_amount.toNumber(),
       locationId: t.location_id,
       locationLabel: t.location_id ? (labels.get(t.location_id) ?? null) : null,

@@ -3256,7 +3256,6 @@ table connect_prd_issue_line {
   expiry_date                 date
   job_no                      varchar // production's, as printed
   base_qty                    decimal(18,6) [not null] // CHECK > 0
-  grams                       decimal(18,6)
   base_cost_amount            decimal(18,2) [not null, default: 0] // frozen by the sender
 
   indexes {
@@ -3299,7 +3298,6 @@ table log_stock_receipt_tracking {
   expiry_date                 date
   connect_prd_issue_line_id   int [ref : > connect_prd_issue_line.id] // from production: its shipment line, where the No. Job is read (P354)
   base_qty                    decimal(18,6) [not null] // CHECK > 0
-  grams                       decimal(18,6)
   base_cost_amount            decimal(18,2) [not null, default: 0] // frozen by the sender
   location_id                 int // ref_warehouse_location.id, no FK; chosen on the Draft
   stock_status_id             int [not null] // sys_stock_status.id, no FK; chosen on the Draft
@@ -3560,7 +3558,7 @@ table log_stock_transfer_receipt_tracking {
 //
 /////////////////////////////////
 
-// Standard Cost (P226): the rate per gram of each Unit; never edited once saved, one Active (partial unique index);
+// Standard Cost (P226): the rate per quantity (base unit) of each Unit; never edited once saved, one Active (partial unique index);
 // saving a new version closes the active one, and a partai keeps the id it started on
 table prd_rate_version {
   id                          int [pk, increment, not null]
@@ -3636,7 +3634,7 @@ table connect_prd_posting_move {
   }
 }
 
-// Standard cost absorbed (P227, V1): grams × rate at one Unit — the old prd_cost_entry
+// Standard cost absorbed (P227, V1): quantity × rate at one Unit — the old prd_cost_entry
 table connect_prd_posting_cost {
   id                          int [pk, increment, not null]
   prd_posting_id              int [not null, ref : > connect_prd_posting.id]
@@ -3645,7 +3643,7 @@ table connect_prd_posting_cost {
   tracking_no                 varchar [not null] // production's No. Stok, as printed (P341)
   partai_no                   varchar // production's No. Partai, as printed (P318)
   line_id                     int [ref : > prd_line.id]
-  grams                       decimal(18,6) [not null]
+  base_qty                    decimal(18,6) [not null]
   rate                        decimal(18,6) [not null]
   base_process_amount         decimal(18,2) [not null]
   is_rework                   boolean [not null, default: false] // W66
@@ -3871,7 +3869,7 @@ table connect_prd_rate_version_line {
   id                          int [pk, not null] // = prd_rate_version_line.id
   rate_version_id             int [not null, ref : > connect_prd_rate_version.id] // cascade
   unit_id                     int [not null, ref : > connect_ref_unit.id]
-  rate                        decimal(18,6) [not null] // per gram
+  rate                        decimal(18,6) [not null] // per quantity in the base unit
 
   indexes {
     (rate_version_id, unit_id) [unique]
@@ -4048,8 +4046,6 @@ table prd_tracking_info {
   tracking_id                 int [not null, unique, ref : > prd_tracking.id]
   rate_version_id             int [not null, ref : > connect_prd_rate_version.id]
   routing_id                  int [ref : > connect_prd_routing.id]
-  grams                       decimal(18,6)
-  form                        enum('Bulk', 'Piece', 'Box') [not null, default: 'Bulk']
 
   created_by                  int [not null]
   created_at                  timestamptz [not null, default: `now()`]
@@ -4171,7 +4167,6 @@ table prd_grading {
   unit_id                     int [not null, ref: > ref_unit.id]
   status                      enum('Draft', 'Posted', 'Cancelled') [not null, default: 'Draft']
   job_id                      int [ref: > prd_job.id] // the Job taken whole (W97); empty: one No. Stok without a Job, in part (W96)
-  grams                       decimal(18,6) [not null, default: 0]
   rate                        decimal(18,6) [not null, default: 0]
   base_input_amount           decimal(18,2) [not null, default: 0]
   base_process_amount         decimal(18,2) [not null, default: 0]
@@ -4194,7 +4189,6 @@ table prd_grading_input {
   job_id                      int // the Job of that line
   bucket_id                   int [not null]
   base_qty                    decimal(18,6) [not null]
-  grams                       decimal(18,6) [not null, default: 0]
   base_cost_amount            decimal(18,2) [not null, default: 0]
   base_process_amount         decimal(18,2) [not null, default: 0]
 }
@@ -4206,7 +4200,6 @@ table prd_grading_output {
   group_no                    int [not null, default: 1] // the document line whose inputs it comes from (T6)
   item_id                     int [not null, ref: > m_item.id]
   base_qty                    decimal(18,6) [not null]
-  grams                       decimal(18,6) [not null]
   is_bjl                      boolean [not null, default: false]
   tracking_id                 int
   tracking_no                 text
@@ -4253,7 +4246,6 @@ table prd_assign_line {
   job_id                      int
   employee_id                 int [not null, ref: > m_employee.id]
   base_qty                    decimal(18,6) [not null]
-  grams                       decimal(18,6) [not null, default: 0]
   base_input_amount           decimal(18,2) [not null, default: 0]
   base_process_amount         decimal(18,2) [not null, default: 0]
   base_aux_amount             decimal(18,2) [not null, default: 0]
@@ -4275,7 +4267,7 @@ table prd_aux_use {
 }
 
 // Mixing (P374, MX1–MX3): a partai's goods in the Mixing process become new No. Stok without a
-// No. Job. One pool per document, shared by gram over the non-BJL outputs (P370); every output linked to
+// No. Job. One pool per document, shared by quantity over the non-BJL outputs (P370); every output linked to
 // every input. MIX_<unit>_<ddmmyy>_<NNNNN>, Draft → Posting; the Unit rate is charged here.
 table prd_mixing {
   id                          int [pk, increment]
@@ -4284,7 +4276,6 @@ table prd_mixing {
   unit_id                     int [not null, ref: > connect_ref_unit.id]
   partai_id                   int [ref: > prd_partai.id]
   status                      enum('Draft', 'Posted', 'Cancelled') [not null, default: 'Draft']
-  grams                       decimal(18,6) [not null, default: 0]
   base_input_amount           decimal(18,2) [not null, default: 0]
   base_process_amount         decimal(18,2) [not null, default: 0]
   base_aux_amount             decimal(18,2) [not null, default: 0]
@@ -4304,7 +4295,6 @@ table prd_mixing_input {
   job_id                      int // a Job is taken whole; a No. Stok without one in part
   bucket_id                   int [not null]
   base_qty                    decimal(18,6) [not null]
-  grams                       decimal(18,6) [not null, default: 0]
   base_cost_amount            decimal(18,2) [not null, default: 0]
   base_process_amount         decimal(18,2) [not null, default: 0]
 }
@@ -4315,7 +4305,6 @@ table prd_mixing_output {
   line_no                     int [not null]
   item_id                     int [not null, ref: > connect_m_item.id]
   base_qty                    decimal(18,6) [not null]
-  grams                       decimal(18,6) [not null]
   is_bjl                      boolean [not null, default: false]
   tracking_id                 int
   tracking_no                 text
@@ -4430,7 +4419,6 @@ table prd_issue_line {
   job_id                      int // prd_job.id, no FK
   partai_id                   int // prd_partai.id, no FK
   base_qty                    decimal(18,6) [not null] // CHECK > 0
-  grams                       decimal(18,6)
   base_cost_amount            decimal(18,2) [not null, default: 0] // frozen at Kirim
   from_bucket_id              int [not null] // prd_balance.id, no FK
   transit_bucket_id           int [not null] // prd_balance.id, no FK; this document's own row
@@ -4478,7 +4466,6 @@ table prd_transfer_line {
   job_id                      int [ref : > prd_job.id] // the Job sent, or the one this pickup made
   is_new_job                  boolean [not null, default: false]
   base_qty                    decimal(18,6) [not null] // CHECK > 0
-  grams                       decimal(18,6)
   base_cost_amount            decimal(18,2) [not null, default: 0]
   transit_bucket_id           int
   to_bucket_id                int
@@ -4538,7 +4525,6 @@ table prd_cleaning_line {
   job_id                      int [ref : > prd_job.id]
   employee_id                 int [ref : > m_employee.id] // Single only; a Team names prd_cleaning_employee
   base_qty                    decimal(18,6) [not null] // CHECK > 0
-  grams                       decimal(18,6)
   is_rework                   boolean [not null, default: false] // a Balik QC row worked again
   base_cost_amount            decimal(18,2) [not null, default: 0] // carried in at Mulai
   base_process_amount         decimal(18,2) [not null, default: 0] // the Unit rate Selesai charged
@@ -4555,7 +4541,7 @@ table prd_cleaning_line {
 
 // Job Order (P283, T7; Pola Kerja, P374): per line one karyawan, several Mixing results (in part) and one
 // target jenis become one new No. Stok <largest input>-<n> with its own No. Job and JO_<job no>, Sedang
-// Dikerjakan at Mulai; Selesai per line moves it on, gram and value unchanged. JOD_<unit>_<ddmmyy>_<NNNNN>;
+// Dikerjakan at Mulai; Selesai per line moves it on, quantity and value unchanged. JOD_<unit>_<ddmmyy>_<NNNNN>;
 // its status follows its lines.
 table prd_job_order {
   id                          int [pk, increment, not null]
@@ -4583,7 +4569,7 @@ table prd_job_order_line {
   line_no                     int [not null]
   target_item_id              int [not null, ref : > connect_m_item.id] // the jenis chosen
   job_order_no                varchar [not null, unique] // JO_<job no>
-  grams                       decimal(18,6) [not null] // Σ inputs, no loss; CHECK > 0
+  base_qty                    decimal(18,6) [not null] // Σ inputs, no loss; CHECK > 0
   base_cost_amount            decimal(18,2) [not null, default: 0]
   job_id                      int [not null, ref : > prd_job.id]
   tracking_id                 int [not null] // the new No. Stok
@@ -4606,7 +4592,6 @@ table prd_job_order_input {
   bucket_id                   int [not null]
   tracking_id                 int [not null]
   base_qty                    decimal(18,6) [not null] // what is taken; the rest stays. CHECK > 0
-  grams                       decimal(18,6) [not null]
   base_cost_amount            decimal(18,2) [not null, default: 0]
 
   indexes {
@@ -4616,8 +4601,8 @@ table prd_job_order_input {
 
 // Packing (P375, PK1–PK8): at a Unit's Packing process, each line is one finished good typed in its
 // item's base unit and the inputs it was made from (a Job whole, a No. Stok without one in part). No
-// Partai in the header: partai may mix (PK4). Each line one pool (inputs + Unit rate × their gram +
-// its share of bahan penolong by gram, P370), a new No. Stok PCK-<ddmmyy>-<nnn> in Stand By without a
+// Partai in the header: partai may mix (PK4). Each line one pool (inputs + Unit rate × their quantity +
+// its share of bahan penolong by quantity, P370), a new No. Stok PCK-<ddmmyy>-<nnn> in Stand By without a
 // Job, linked only to its own inputs. PCK_<unit>_<ddmmyy>_<NNNNN>, Draft → Posting.
 table prd_packing {
   id                          int [pk, increment, not null]
@@ -4625,7 +4610,6 @@ table prd_packing {
   packing_date                date [not null]
   unit_id                     int [not null, ref: > connect_ref_unit.id]
   status                      enum('Draft', 'Posted', 'Cancelled') [not null, default: 'Draft']
-  grams                       decimal(18,6) [not null, default: 0]
   base_input_amount           decimal(18,2) [not null, default: 0]
   base_process_amount         decimal(18,2) [not null, default: 0]
   base_aux_amount             decimal(18,2) [not null, default: 0]
@@ -4647,8 +4631,7 @@ table prd_packing_line {
   packing_id                  int [not null, ref: > prd_packing.id]
   line_no                     int [not null]
   item_id                     int [not null, ref: > connect_m_item.id] // the finished good
-  base_qty                    decimal(18,6) [not null] // typed; an item in GR: its inputs' gram. CHECK > 0
-  grams                       decimal(18,6) [not null, default: 0] // Σ its inputs', at Posting
+  base_qty                    decimal(18,6) [not null] // typed freely in its unit (P377). CHECK > 0
   is_bjl                      boolean [not null, default: false]
   partai_id                   int [ref: > prd_partai.id] // the inputs' when one, else empty
   tracking_id                 int
@@ -4670,7 +4653,6 @@ table prd_packing_input {
   job_id                      int // a Job is taken whole; a No. Stok without one in part
   bucket_id                   int [not null]
   base_qty                    decimal(18,6) [not null]
-  grams                       decimal(18,6) [not null, default: 0]
   base_cost_amount            decimal(18,2) [not null, default: 0]
   base_process_amount         decimal(18,2) [not null, default: 0]
 

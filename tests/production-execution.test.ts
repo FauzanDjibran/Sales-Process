@@ -140,18 +140,18 @@ after(async () => {
 
 describe("the sharing arithmetic (V2, V3, W32)", () => {
   test("a grading shares by gram over non-BJL, the remainder to the largest; BJL is 0 (A18)", () => {
-    const r = shareModal(1000, [{ grams: 30, isBjl: false }, { grams: 30, isBjl: false }, { grams: 40, isBjl: false }, { grams: 50, isBjl: true }]);
+    const r = shareModal(1000, [{ qty: 30, isBjl: false }, { qty: 30, isBjl: false }, { qty: 40, isBjl: false }, { qty: 50, isBjl: true }]);
     assert.deepEqual(r, { values: [300, 300, 400, 0], scrap: 0 });
-    assert.equal(shareModal(1001, [{ grams: 1, isBjl: false }, { grams: 2, isBjl: false }]).values.reduce((a, v) => a + v, 0), 1001);
+    assert.equal(shareModal(1001, [{ qty: 1, isBjl: false }, { qty: 2, isBjl: false }]).values.reduce((a, v) => a + v, 0), 1001);
   });
   test("only BJL outputs leave the whole value as scrap (A19)", () => {
-    assert.deepEqual(shareModal(500, [{ grams: 10, isBjl: true }]), { values: [0], scrap: 500 });
+    assert.deepEqual(shareModal(500, [{ qty: 10, isBjl: true }]), { values: [0], scrap: 500 });
   });
   test("assign keeps each line's own modal, moves a BJL line's modal to its Job, and bahan penolong into its Job (P370)", () => {
     const lines = [
-      { key: "a", grams: 100, isBjl: false, input: 1000, cost: 200 },
-      { key: "b", grams: 100, isBjl: false, input: 500, cost: 200 },
-      { key: "a", grams: 50, isBjl: true, input: 40, cost: 100 },
+      { key: "a", qty: 100, isBjl: false, input: 1000, cost: 200 },
+      { key: "b", qty: 100, isBjl: false, input: 500, cost: 200 },
+      { key: "a", qty: 50, isBjl: true, input: 40, cost: 100 },
     ];
     const r = shareAssign(lines, [{ key: "b", value: 70 }]);
     assert.deepEqual(r.values, [1340, 770, 0]);
@@ -160,13 +160,13 @@ describe("the sharing arithmetic (V2, V3, W32)", () => {
   });
   test("a Job of BJL alone sends its modal to scrap, never to another Job (P370)", () => {
     const r = sharePassThrough([
-      { key: "a", grams: 100, isBjl: false, modal: 1000 },
-      { key: "b", grams: 50, isBjl: true, modal: 300 },
+      { key: "a", qty: 100, isBjl: false, modal: 1000 },
+      { key: "b", qty: 50, isBjl: true, modal: 300 },
     ]);
     assert.deepEqual(r, { values: [1000, 0], scrap: 300 });
   });
   test("assign on BJL alone has no receiver", () => {
-    assert.equal(shareAssign([{ key: "a", grams: 10, isBjl: true, input: 0, cost: 30 }], [{ key: null, value: 5 }]).scrap, 35);
+    assert.equal(shareAssign([{ key: "a", qty: 10, isBjl: true, input: 0, cost: 30 }], [{ key: null, value: 5 }]).scrap, 35);
   });
 });
 
@@ -181,7 +181,7 @@ describe("Dokumen Grading", () => {
 
   test("Posting makes new No. Stok, shares value by gram and leaves the rest as balance (A11, A18)", async () => {
     const [b] = await persiapan(f.wsA);
-    const r = await grade({ bucket_id: b.id, qty: 600, outputs: [{ item_id: f.product, grams: 300 }, { item_id: f.byproduct, grams: 250 }] });
+    const r = await grade({ bucket_id: b.id, qty: 600, outputs: [{ item_id: f.product, qty: 300 }, { item_id: f.byproduct, qty: 250 }] });
     assert.ok(r.ok);
     assert.match(r.no, new RegExp(`^NG_${f.key("WSA")}_\\d{6}_00001$`));
     const p = await transitionGrading(r.id, "post", f.actor);
@@ -204,7 +204,7 @@ describe("Dokumen Grading", () => {
 
   test("the numbers run on across pickups of one No. Stok (W60)", async () => {
     const [b] = await persiapan(f.wsA);
-    const r = await grade({ bucket_id: b.id, qty: 100, outputs: [{ item_id: f.product, grams: 100 }] });
+    const r = await grade({ bucket_id: b.id, qty: 100, outputs: [{ item_id: f.product, qty: 100 }] });
     assert.ok(r.ok);
     assert.ok((await transitionGrading(r.id, "post", f.actor)).ok);
     const lot = (await prisma.logStockTracking.findUniqueOrThrow({ where: { id: f.lot } })).tracking_no;
@@ -213,7 +213,7 @@ describe("Dokumen Grading", () => {
 
   test("a grading of BJL alone charges the whole value to Beban Pemusnahan (A19)", async () => {
     const [b] = await persiapan(f.wsA);
-    const r = await grade({ bucket_id: b.id, qty: 50, outputs: [{ item_id: f.byproduct, grams: 50 }] });
+    const r = await grade({ bucket_id: b.id, qty: 50, outputs: [{ item_id: f.byproduct, qty: 50 }] });
     assert.ok(r.ok);
     const p = await transitionGrading(r.id, "post", f.actor);
     assert.ok(p.ok, JSON.stringify(p));
@@ -223,12 +223,12 @@ describe("Dokumen Grading", () => {
     assert.equal(scrap?.debit_amount.toNumber(), 55_000);
   });
 
-  test("outputs weighing more than the input are refused at Posting, not on a Draft (P307)", async () => {
+  test("outputs of more qty than the input are refused at Posting, not on a Draft (P307)", async () => {
     const [b] = await persiapan(f.wsA);
-    const r = await grade({ bucket_id: b.id, qty: 10, outputs: [{ item_id: f.product, grams: 8 }, { item_id: f.byproduct, grams: 2.0001 }] });
+    const r = await grade({ bucket_id: b.id, qty: 10, outputs: [{ item_id: f.product, qty: 8 }, { item_id: f.byproduct, qty: 2.0001 }] });
     assert.ok(r.ok, "a Draft may still be incomplete");
     const p = await transitionGrading(r.id, "post", f.actor);
-    assert.ok(!p.ok && /Output 10.0001 g melebihi input 10 g/.test(p.errors._form), JSON.stringify(p));
+    assert.ok(!p.ok && /Output 10.0001 melebihi input 10./.test(p.errors._form), JSON.stringify(p));
     assert.equal((await persiapan(f.wsA)).find((x) => x.id === b.id)?.qty, b.qty, "nothing moved");
     assert.ok((await transitionGrading(r.id, "cancel", f.actor, "salah timbang")).ok);
   });
@@ -236,9 +236,9 @@ describe("Dokumen Grading", () => {
   test("a Draft can be changed and cancelled, and moves nothing", async () => {
     const [b] = await persiapan(f.wsA);
     const before = b.qty;
-    const r = await grade({ bucket_id: b.id, qty: 10, outputs: [{ item_id: f.product, grams: 10 }] });
+    const r = await grade({ bucket_id: b.id, qty: 10, outputs: [{ item_id: f.product, qty: 10 }] });
     assert.ok(r.ok);
-    const u = await updateGrading(r.id, shape({ bucket_id: b.id, qty: 20, outputs: [{ item_id: f.product, grams: 20 }] }), f.actor);
+    const u = await updateGrading(r.id, shape({ bucket_id: b.id, qty: 20, outputs: [{ item_id: f.product, qty: 20 }] }), f.actor);
     assert.ok(u.ok);
     assert.equal((await getGrading(r.id))!.inputs[0].qty, 20);
     assert.ok(!(await transitionGrading(r.id, "cancel", f.actor)).ok, "a reason is required");
@@ -279,7 +279,7 @@ describe("QC Check", () => {
 
   test("goods worked again pay the unit cost again, recorded as rework (A26)", async () => {
     const back = (await persiapan(f.wsA)).find((b) => b.qcCheckId != null)!;
-    const r = await grade({ bucket_id: back.id, qty: back.qty, outputs: [{ item_id: f.product, grams: back.qty }] });
+    const r = await grade({ bucket_id: back.id, qty: back.qty, outputs: [{ item_id: f.product, qty: back.qty }] });
     assert.ok(r.ok);
     assert.ok((await transitionGrading(r.id, "post", f.actor)).ok);
     const entry = await prisma.connectPrdPostingCost.findFirstOrThrow({ where: { prd_posting: { source_no: r.no } } });
@@ -304,7 +304,7 @@ describe("Assign", () => {
   test("a No. Job needs exactly one karyawan (A13, W74)", async () => {
     await tx((t) => enterProduction(t, { lotId: f.lot, itemId: f.material, unitId: f.wsA, baseQty: 200, value: 200_000, date, source: s, actorId: f.actor }));
     const [b] = (await persiapan(f.wsA)).filter((x) => x.itemId === f.material);
-    const g = await grade({ bucket_id: b.id, qty: 200, outputs: [{ item_id: f.product, grams: 100 }, { item_id: f.product, grams: 100 }] });
+    const g = await grade({ bucket_id: b.id, qty: 200, outputs: [{ item_id: f.product, qty: 100 }, { item_id: f.product, qty: 100 }] });
     assert.ok(g.ok);
     assert.ok((await transitionGrading(g.id, "post", f.actor)).ok);
     await decide(f.wsA, (await inQc(f.wsA)).map((x) => [x.id, "Pass"]));
@@ -352,7 +352,7 @@ describe("Assign", () => {
     const w = (await getAssign(r.id))!;
     assert.equal(w.auxValue, 2_000);
     assert.equal(w.lines[0].value, goods.value + goods.qty * 10 + 2_000);
-    assert.equal(w.lines[0].grams, goods.qty);
+    assert.equal(w.lines[0].qty, goods.qty);
   });
 
   test("a grading drops the No. Job; the partai stays (W92, T2)", async () => {
@@ -369,7 +369,7 @@ describe("Assign", () => {
     const moved = await tx((t) => transferBucket(t, { bucketId: ready.id, baseQty: ready.qty, toUnitId: ids.releaser, date, source: s, actorId: f.actor }));
     assert.ok(moved.toBucketId && ready.jobId, "goods arrive with their Job");
     await startAll(ids.releaser, f.actor);
-    const r = await grade({ unit_id: ids.releaser, job_id: ready.jobId, outputs: [{ item_id: f.product, grams: ready.qty }] });
+    const r = await grade({ unit_id: ids.releaser, job_id: ready.jobId, outputs: [{ item_id: f.product, qty: ready.qty }] });
     assert.ok(r.ok);
     assert.ok((await transitionGrading(r.id, "post", f.actor)).ok);
     const [out] = await standBy(ids.releaser);
@@ -390,10 +390,10 @@ describe("No. Grading per Job (W97)", () => {
       return j;
     });
     const held = (await persiapan(f.wsA)).filter((b) => b.jobId === job.id);
-    const part = await grade({ bucket_id: held[0].id, qty: 10, outputs: [{ item_id: f.product, grams: 10 }] });
+    const part = await grade({ bucket_id: held[0].id, qty: 10, outputs: [{ item_id: f.product, qty: 10 }] });
     assert.ok(!part.ok && /utuh/.test(part.errors["items.0.bucket_id"]), "a Job's No. Stok is not graded alone");
 
-    const r = await grade({ job_id: job.id, outputs: [{ item_id: f.product, grams: 60 }, { item_id: f.product, grams: 35 }] });
+    const r = await grade({ job_id: job.id, outputs: [{ item_id: f.product, qty: 60 }, { item_id: f.product, qty: 35 }] });
     assert.ok(r.ok, JSON.stringify(r));
     const twin = await grade({ job_id: job.id, outputs: [] });
     assert.ok(!twin.ok && /Draft/.test(twin.errors["items.0.job_id"]), "one Draft per Job");
@@ -437,8 +437,8 @@ describe("No. Grading per Job (W97)", () => {
       grading_date: today,
       note: "",
       items: [
-        { job_id: one.job.id, bucket_id: null, qty: "", outputs: [{ item_id: f.product, grams: 30 }] },
-        { job_id: two.job.id, bucket_id: null, qty: "", outputs: [{ item_id: f.product, grams: 25 }, { item_id: f.product, grams: 25 }] },
+        { job_id: one.job.id, bucket_id: null, qty: "", outputs: [{ item_id: f.product, qty: 30 }] },
+        { job_id: two.job.id, bucket_id: null, qty: "", outputs: [{ item_id: f.product, qty: 25 }, { item_id: f.product, qty: 25 }] },
       ],
       aux: [],
     };

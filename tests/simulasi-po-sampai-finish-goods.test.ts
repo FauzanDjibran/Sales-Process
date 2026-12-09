@@ -52,7 +52,7 @@ const at = async (unitId: number, stage: BucketView["stage"]) => {
   for (const b of rows) if (b.partaiId) partais.add(b.partaiId);
   return rows;
 };
-const gramsOf = (rows: BucketView[]) => rows.reduce((a, b) => a + (b.grams ?? 0), 0);
+const gramsOf = (rows: BucketView[]) => rows.reduce((a, b) => a + b.qty, 0);
 
 /** Every process of a Unit in its order, then its QC Check: what the floor does there. */
 async function workAt(label: string) {
@@ -79,7 +79,7 @@ async function workAt(label: string) {
             bucket_id: g[0].jobId ? null : g[0].id,
             qty: g[0].jobId ? "" : g[0].qty,
             // Barcoding cuts keping of 5 g; elsewhere the goods keep their gram as a new No. Stok.
-            outputs: pieces ? Array.from({ length: 11 }, () => ({ item_id: ids.piece, grams: "5" })) : [{ item_id: ids.graded, grams: String(gramsOf(g)) }],
+            outputs: pieces ? Array.from({ length: 11 }, () => ({ item_id: ids.piece, qty: "5" })) : [{ item_id: ids.graded, qty: String(gramsOf(g)) }],
           })),
         },
         w.actor
@@ -105,7 +105,7 @@ async function workAt(label: string) {
       // One pool: every Job whole and every loose No. Stok, mixed into one jenis of the same gram (P374).
       const jobs = [...new Set(rows.flatMap((b) => (b.jobId ? [b.jobId] : [])))];
       const inputs = [...jobs.map((j) => ({ job_id: j, bucket_id: null, qty: "" })), ...rows.filter((b) => !b.jobId).map((b) => ({ job_id: null, bucket_id: b.id, qty: String(b.qty) }))];
-      const r = await createMixing({ unit_id: u.id, mixing_date: today, note: "", inputs, outputs: [{ item_id: ids.graded, grams: String(gramsOf(rows)) }], aux: [] }, w.actor);
+      const r = await createMixing({ unit_id: u.id, mixing_date: today, note: "", inputs, outputs: [{ item_id: ids.graded, qty: String(gramsOf(rows)) }], aux: [] }, w.actor);
       assert.ok(r.ok, `${label} mixing: ${JSON.stringify(r)}`);
       docs.mix.push(r.id);
       const p = await transitionMixing(r.id, "post", w.actor);
@@ -278,7 +278,7 @@ describe("simulasi 7.8: dari PO sampai Gudang Finish Goods", () => {
     }
     const pieces = await at((await unit("UP5")).id, "Preparation");
     assert.equal(pieces.length, 11, "UBC memotong 11 keping 5 g");
-    assert.ok(pieces.every((p) => p.grams === 5));
+    assert.ok(pieces.every((p) => p.qty === 5));
   });
 
   test("4. UP5: Packing 10 keping 50 g menjadi satu barang jadi; BSTB ke Finish Goods; keping sisa keluar Tanpa nilai", async () => {

@@ -13,7 +13,7 @@ export type HandoverDoc = {
   date: string;
   receivedAt: string | null;
   note: string | null;
-  items: { lineNo: number; lotNo: string; itemName: string; uomLabel: string; jobNo: string | null; qty: number; grams?: number | null }[];
+  items: { lineNo: number; lotNo: string; itemName: string; uomLabel: string; jobNo: string | null; qty: number }[];
 };
 
 /** A Production Receipt or Production Issue, read (P317). No prices (P275). */
@@ -77,7 +77,6 @@ export function HandoverView({ doc, title, icon, base, purpose, statusText, badg
                 <th style={{ width: 200 }}>No. Job</th>
                 <th>No. Stok</th>
                 <th className="num" style={{ width: 130 }}>Jumlah</th>
-                <th className="num" style={{ width: 110 }}>Gram</th>
               </tr>
             </thead>
             <tbody>
@@ -89,7 +88,6 @@ export function HandoverView({ doc, title, icon, base, purpose, statusText, badg
                   <td className="num">
                     {qtyText(l.qty)} {l.uomLabel}
                   </td>
-                  <td className="num">{l.grams != null ? qtyText(l.grams) : <span className="dash">—</span>}</td>
                 </tr>
               ))}
             </tbody>

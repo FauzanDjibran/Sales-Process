@@ -366,7 +366,7 @@ async function relatedTabs(key: string, row: Row, refs: Record<string, RefOption
 const CONNECT_PARTS: Record<string, { label: string; icon: "tree" | "calc" | "box"; desc: string; empty: string; href?: (id: number) => string }> = {
   connect_ref_unit: { label: "Proses", icon: "tree", desc: "Pekerjaan di unit ini, berurutan.", empty: "Unit ini belum punya proses." },
   connect_prd_routing: { label: "Langkah", icon: "tree", desc: "Urutan unit yang diikuti partai.", empty: "Routing ini belum punya langkah.", href: (id) => `/production/unit/${id}` },
-  connect_prd_rate_version: { label: "Rate per Unit", icon: "calc", desc: "Biaya per gram, dibebankan di proses pertama unit.", empty: "Versi ini belum punya rate.", href: (id) => `/production/unit/${id}` },
+  connect_prd_rate_version: { label: "Rate per Unit", icon: "calc", desc: "Biaya per qty (satuan dasar), dibebankan di proses pertama unit.", empty: "Versi ini belum punya rate.", href: (id) => `/production/unit/${id}` },
 };
 
 export async function EntityEditPage({

@@ -126,11 +126,10 @@ export async function sendProductionIssue(input: ProductionIssueInput, actorId: 
         data: { issue_no: no, purpose: c.purpose, reason: c.reason, value_mode: c.valueMode, unit_id: c.unit.id, warehouse_id: c.warehouse.id, issue_date: c.date, note: c.note, created_by: actorId },
       });
       const source = { docTypeId: await docTypeId(tx, "prd_issue"), docId: header.id, no };
-      const made: { row: (typeof c.rows)[number]; value: number; grams: number | null }[] = [];
+      const made: { row: (typeof c.rows)[number]; value: number }[] = [];
       for (const row of c.rows) {
         const b = row.bucket;
         const moved = await sendInTransit(tx, { bucketId: b.id, baseQty: row.qty, date: c.date, source, actorId, doc: source, fromPreparation: c.purpose === "return" });
-        const grams = b.gramsEach != null ? row.qty * b.gramsEach : b.grams;
         await tx.prdIssueLine.create({
           data: {
             issue_id: header.id,
@@ -140,13 +139,12 @@ export async function sendProductionIssue(input: ProductionIssueInput, actorId: 
             job_id: b.jobId,
             partai_id: b.partaiId,
             base_qty: row.qty,
-            grams,
             base_cost_amount: moved.value,
             from_bucket_id: b.id,
             transit_bucket_id: moved.toBucketId,
           },
         });
-        made.push({ row, value: moved.value, grams });
+        made.push({ row, value: moved.value });
       }
       const codes = new Map((await tx.connectMItem.findMany({ where: { id: { in: made.map((m) => m.row.bucket.itemId) } }, select: { id: true, item_code: true } })).map((i) => [i.id, i.item_code]));
       await deliver(
@@ -160,13 +158,12 @@ export async function sendProductionIssue(input: ProductionIssueInput, actorId: 
           warehouseCode: c.warehouse.code,
           note: [c.reason ? PRODUCTION_ISSUE_REASONS[c.reason] : null, c.note].filter(Boolean).join(" · ") || null,
           valueMode: c.valueMode,
-          lines: made.map(({ row: { bucket: b, qty }, value, grams }) => ({
+          lines: made.map(({ row: { bucket: b, qty }, value }) => ({
             trackingNo: b.lotNo,
             itemCode: codes.get(b.itemId)!,
             qty: String(qty),
             value,
             expiry: b.expiry,
-            grams: grams == null ? null : String(grams),
             jobNo: b.jobNo,
             partaiNo: b.partaiNo,
           })),
@@ -269,7 +266,7 @@ export type ProductionIssueView = ProductionIssueRow & {
   valueMode: ProductionValueMode;
   receivedAt: string | null;
   note: string | null;
-  items: { lineNo: number; lotNo: string; itemLabel: string; itemName: string; uomLabel: string; jobNo: string | null; partaiNo: string | null; qty: number; grams: number | null }[];
+  items: { lineNo: number; lotNo: string; itemLabel: string; itemName: string; uomLabel: string; jobNo: string | null; partaiNo: string | null; qty: number }[];
 };
 
 export async function getProductionIssue(id: number): Promise<ProductionIssueView | null> {
@@ -305,7 +302,6 @@ export async function getProductionIssue(id: number): Promise<ProductionIssueVie
         jobNo: l.job_id ? (jobs.get(l.job_id)?.no ?? null) : null,
         partaiNo: l.partai_id ? (partai.get(l.partai_id) ?? null) : null,
         qty: l.base_qty.toNumber(),
-        grams: l.grams?.toNumber() ?? null,
       };
     }),
   };

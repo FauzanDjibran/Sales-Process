@@ -55,7 +55,7 @@ export function JobOrderList({ rows: all }: { rows: JobOrderRow[] }) {
                     <th style={{ width: 160 }}>Unit</th>
                     <th>Partai</th>
                     <th className="num" style={{ width: 110 }}>Job</th>
-                    <th className="num" style={{ width: 96 }}>Gram</th>
+                    <th className="num" style={{ width: 96 }}>Qty</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -75,7 +75,7 @@ export function JobOrderList({ rows: all }: { rows: JobOrderRow[] }) {
                       <td className="num">
                         {r.lines}
                       </td>
-                      <td className="num">{r.grams ? formatQty(r.grams) : <span className="dash">—</span>}</td>
+                      <td className="num">{r.qty ? formatQty(r.qty) : <span className="dash">—</span>}</td>
                     </tr>
                   ))}
                 </tbody>

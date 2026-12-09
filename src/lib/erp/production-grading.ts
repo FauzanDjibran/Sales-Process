@@ -27,7 +27,7 @@ import {
   type BucketOption,
   type ValueMove,
 } from "./production-doc";
-import { type CostCharge, availableBuckets, bucketsByIds, consumeBucket, jobsByIds, unitStepsOf, type BucketView, gramsOf, linkTracking, lockRateVersion, produceIntoBucket, chargeUnit, recordTrackingInfo, registerDerivedStock } from "./production-ledger";
+import { type CostCharge, availableBuckets, bucketsByIds, consumeBucket, jobsByIds, unitStepsOf, type BucketView, linkTracking, lockRateVersion, produceIntoBucket, chargeUnit, recordTrackingInfo, registerDerivedStock } from "./production-ledger";
 import { GRADING_WORKFLOW } from "./production-execution-workflow";
 import { prodDocTransitionAllowed, type ProdDocAction, type ProdDocStatus } from "./production-doc-workflow";
 
@@ -40,15 +40,15 @@ import { prodDocTransitionAllowed, type ProdDocAction, type ProdDocStatus } from
  * `prd_grading_output`, with the bahan penolong it used in `prd_aux_use`.
  *
  * **Posting**, in one transaction: each input leaves Persiapan at its value and
- * pays gram × its locked rate (V1, again for goods QC turned back, W66), the
+ * pays qty × its locked rate (V1, again for goods QC turned back, W66), the
  * bahan penolong leaves the Unit's balance, and the whole is shared over the
- * non-BJL outputs by gram. Outputs go to the next step of the Unit, or Stand By
+ * non-BJL outputs by quantity (P377). Outputs go to the next step of the Unit, or Stand By
  * after the last (T4). Grading always drops the No. Job (T2); the partai stays. With only BJL outputs the value is Beban Pemusnahan (W32).
  */
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
-export type GradingOutputInput = { item_id: number | null; grams: number | string };
+export type GradingOutputInput = { item_id: number | null; qty: number | string };
 /** One document line: a Job taken whole, or one loose No. Stok taken in part (T6), with the outputs made from it. */
 export type GradingItemInput = { job_id: number | null; bucket_id: number | null; qty: number | string; outputs: GradingOutputInput[] };
 export type GradingInput = {
@@ -62,9 +62,7 @@ export type GradingInput = {
 };
 export type GradingResult = { ok: true; id: number; no: string } | { ok: false; errors: Record<string, string> };
 
-const GRAM_UOM = "GR";
-
-/** The unit to take the output's item in: gram for a bulk item, else one piece (W16). */
+/** The output items, checked before they are used. */
 async function outputItems(ids: number[], db: Db) {
   const rows = await db.connectMItem.findMany({
     where: { id: { in: ids } },
@@ -78,7 +76,7 @@ type CheckedGroup = {
   job_id: number | null;
   parentLotId: number;
   inputs: { line_no: number; bucket_id: number; qty: number; bucket: BucketView }[];
-  outputs: { line_no: number; item_id: number; qty: number; grams: number }[];
+  outputs: { line_no: number; item_id: number; qty: number }[];
 };
 
 async function check(db: Db, input: GradingInput, strict: boolean, selfId: number | null = null) {
@@ -143,19 +141,19 @@ async function check(db: Db, input: GradingInput, strict: boolean, selfId: numbe
     raw.forEach((o, i) => {
       const k = (f: string) => key(`outputs.${i}.${f}`);
       const item = items.get(Number(o.item_id));
-      const grams = parseQty(o.grams);
+      const qty = parseQty(o.qty);
       if (!item) errors[k("item_id")] = "Pilih Item.";
       else if (item.item_type !== "Barang" || !item.track_stock || item.status !== "Active") errors[k("item_id")] = `${item.item_label} bukan Barang aktif dengan Kelola Stok.`;
-      if (!(grams > 0)) errors[k("grams")] = "Isi gram lebih dari 0.";
-      else if (!fourDecimals(grams)) errors[k("grams")] = "Paling banyak 4 angka desimal.";
-      if (item && grams > 0) outputs.push({ line_no: ++outNo, item_id: item.id, qty: item.base_uom.uom_label === GRAM_UOM ? grams : 1, grams });
+      if (!(qty > 0)) errors[k("qty")] = "Isi qty lebih dari 0.";
+      else if (!fourDecimals(qty)) errors[k("qty")] = "Paling banyak 4 angka desimal.";
+      if (item && qty > 0) outputs.push({ line_no: ++outNo, item_id: item.id, qty });
     });
     if (strict && !raw.length) errors[key("outputs")] = "Isi minimal satu output.";
-    // Grading loses gram, never makes it; a Draft may still be incomplete (P307).
-    const gramsIn = inputs.reduce((a, i) => a + i.qty * (i.bucket.gramsEach ?? NaN), 0);
-    const gramsOut = outputs.reduce((a, o) => a + o.grams, 0);
-    if (strict && inputs.length && units(gramsOut) > units(gramsIn)) {
-      errors[key("outputs")] = `Output ${fromUnits(units(gramsOut))} g melebihi input ${fromUnits(units(gramsIn))} g.`;
+    // Grading loses quantity, never makes it; a Draft may still be incomplete (P307, P377).
+    const qtyIn = inputs.reduce((a, i) => a + i.qty, 0);
+    const qtyOut = outputs.reduce((a, o) => a + o.qty, 0);
+    if (strict && inputs.length && units(qtyOut) > units(qtyIn)) {
+      errors[key("outputs")] = `Output ${fromUnits(units(qtyOut))} melebihi input ${fromUnits(units(qtyIn))}.`;
     }
     if (inputs.length) groups.push({ group_no: g + 1, job_id: jobId, parentLotId: parentLotId!, inputs, outputs });
   }
@@ -192,7 +190,7 @@ async function nextNo(tx: Prisma.TransactionClient, series: string) {
 }
 
 const inputRows = (groups: CheckedGroup[]) => groups.flatMap((g) => g.inputs.map((i) => ({ line_no: i.line_no, group_no: g.group_no, job_id: g.job_id, bucket_id: i.bucket_id, base_qty: i.qty })));
-const outputRows = (groups: CheckedGroup[]) => groups.flatMap((g) => g.outputs.map((o) => ({ line_no: o.line_no, group_no: g.group_no, item_id: o.item_id, base_qty: o.qty, grams: o.grams })));
+const outputRows = (groups: CheckedGroup[]) => groups.flatMap((g) => g.outputs.map((o) => ({ line_no: o.line_no, group_no: g.group_no, item_id: o.item_id, base_qty: o.qty })));
 
 export async function createGrading(input: GradingInput, actorId: number): Promise<GradingResult> {
   const c = await check(prisma, input, false);
@@ -253,7 +251,7 @@ const asInput = (g: Prisma.PrdGradingGetPayload<{ include: { inputs: true; outpu
         job_id: job,
         bucket_id: job ? null : ins[0].bucket_id,
         qty: job ? "" : ins[0].base_qty.toString(),
-        outputs: g.outputs.filter((o) => o.group_no === n).sort((x, y) => x.line_no - y.line_no).map((o) => ({ item_id: o.item_id, grams: o.grams.toString() })),
+        outputs: g.outputs.filter((o) => o.group_no === n).sort((x, y) => x.line_no - y.line_no).map((o) => ({ item_id: o.item_id, qty: o.base_qty.toString() })),
       };
     }),
     aux: g.aux.sort((x, y) => x.line_no - y.line_no).map((a) => ({ bucket_id: a.bucket_id, qty: a.base_qty.toString() })),
@@ -288,23 +286,22 @@ export async function transitionGrading(id: number, action: ProdDocAction, actor
       const date = c.data.grading_date;
       const common = { date, source, actorId };
 
-      // Each input leaves at its value and pays gram × its own locked rate (V1, W66).
+      // Each input leaves at its value and pays qty × its own locked rate (V1, W66).
       const moves: ValueMove[] = [];
       const costs: (CostCharge | null)[] = [];
-      type Taken = { bucketId: number; lotId: number; grams: number; value: number; cost: number; rate: number; rateVersionId: number; routingId: number | null };
+      type Taken = { bucketId: number; lotId: number; qty: number; value: number; cost: number; rate: number; rateVersionId: number; routingId: number | null };
       const takenBy = new Map<number, Taken[]>();
       let partaiId: number | null = null;
       for (const grp of c.groups) {
         const list: Taken[] = [];
         for (const i of grp.inputs) {
           const t = await consumeBucket(tx, { bucketId: i.bucket_id, baseQty: i.qty, ...common });
-          const grams = await gramsOf(tx, { lotId: t.lotId, itemId: t.itemId, qty: i.qty });
           const locked = await lockRateVersion(tx, { lotId: t.lotId, partaiId: t.partaiId, actorId });
-          // The Unit rate multiplies the gram taken in, at the Unit's first process (P370).
-          const cost = await chargeUnit(tx, { unitId: c.data.unit_id, stepId: c.step.id, rateVersionId: locked.rateVersionId, lotId: t.lotId, partaiId: t.partaiId, grams, isRework: t.qcCheckId != null, date });
+          // The Unit rate multiplies the quantity taken in, at the Unit's first process (P370).
+          const cost = await chargeUnit(tx, { unitId: c.data.unit_id, stepId: c.step.id, rateVersionId: locked.rateVersionId, lotId: t.lotId, partaiId: t.partaiId, qty: i.qty, isRework: t.qcCheckId != null, date });
           costs.push(cost.charge);
           moves.push({ itemId: t.itemId, amount: -t.value });
-          list.push({ bucketId: i.bucket_id, lotId: t.lotId, grams: grams.toNumber(), value: t.value, cost: cost.amount, rate: Number(cost.rate), ...locked });
+          list.push({ bucketId: i.bucket_id, lotId: t.lotId, qty: i.qty, value: t.value, cost: cost.amount, rate: Number(cost.rate), ...locked });
           partaiId = t.partaiId;
         }
         takenBy.set(grp.group_no, list);
@@ -317,9 +314,9 @@ export async function transitionGrading(id: number, action: ProdDocAction, actor
         auxValue += used.value;
       }
 
-      // Bahan penolong is shared over the lines by the gram each took, whole rupiah to the last.
-      const lineGrams = c.groups.map((grp) => takenBy.get(grp.group_no)!.reduce((x, t) => x + t.grams, 0));
-      const auxShare = shareByWeight(auxValue, lineGrams);
+      // Bahan penolong is shared over the lines by the quantity each took, whole rupiah to the last.
+      const lineQty = c.groups.map((grp) => takenBy.get(grp.group_no)!.reduce((x, t) => x + t.qty, 0));
+      const auxShare = shareByWeight(auxValue, lineQty);
       let scrapTotal = 0;
       for (const [gi, grp] of c.groups.entries()) {
         const taken = takenBy.get(grp.group_no)!;
@@ -328,13 +325,11 @@ export async function transitionGrading(id: number, action: ProdDocAction, actor
         // One pool per input line (P370).
         const share = shareModal(total, flagged);
         scrapTotal += share.scrap;
-        const weights = taken.map((t) => t.grams);
+        const weights = taken.map((t) => t.qty);
         for (const [i, o] of flagged.entries()) {
           const made = await registerDerivedStock(tx, { parentLotId: grp.parentLotId, itemId: o.item_id, ...common });
           await recordTrackingInfo(tx, {
             lotId: made.id,
-            grams: o.grams,
-            form: c.items.get(o.item_id)!.base_uom.uom_label === GRAM_UOM ? "Bulk" : "Piece",
             rateVersionId: taken[0].rateVersionId,
             routingId: taken[0].routingId,
             actorId,
@@ -351,7 +346,7 @@ export async function transitionGrading(id: number, action: ProdDocAction, actor
             value: share.values[i],
             ...common,
           });
-          // Every output comes from every input of its line (W97), shared by the inputs gram.
+          // Every output comes from every input of its line (W97), shared by the inputs' quantity.
           const qtys = shareQty(o.qty, weights);
           const values = shareByWeight(share.values[i], weights);
           for (const [k, t] of taken.entries()) await linkTracking(tx, { fromBucketId: t.bucketId, fromLotId: t.lotId, toLotId: made.id, qty: qtys[k], value: values[k], source });
@@ -368,7 +363,7 @@ export async function transitionGrading(id: number, action: ProdDocAction, actor
         data: c.groups.flatMap((grp) =>
           grp.inputs.map((x, k) => {
             const t = takenBy.get(grp.group_no)![k];
-            return { grading_id: id, line_no: x.line_no, group_no: grp.group_no, job_id: grp.job_id, bucket_id: x.bucket_id, base_qty: x.qty, grams: t.grams, base_cost_amount: t.value, base_process_amount: t.cost };
+            return { grading_id: id, line_no: x.line_no, group_no: grp.group_no, job_id: grp.job_id, bucket_id: x.bucket_id, base_qty: x.qty, base_cost_amount: t.value, base_process_amount: t.cost };
           })
         ),
       });
@@ -376,11 +371,10 @@ export async function transitionGrading(id: number, action: ProdDocAction, actor
       const flat = [...takenBy.values()].flat();
       const inputValue = flat.reduce((x, t) => x + t.value, 0);
       const costAmount = flat.reduce((x, t) => x + t.cost, 0);
-      const grams = flat.reduce((x, t) => x + t.grams, 0);
       await postToErp(tx, { source, docTable: "prd_grading", date, description: `${g.grading_no} · Grading ${c.unit.unit_label}`, moves, costs, scrap: scrapTotal, actorId });
       await tx.prdGrading.update({
         where: { id },
-        data: { grams, rate: flat[0].rate, base_input_amount: inputValue, base_process_amount: costAmount, base_aux_amount: auxValue, base_scrap_amount: scrapTotal},
+        data: { rate: flat[0].rate, base_input_amount: inputValue, base_process_amount: costAmount, base_aux_amount: auxValue, base_scrap_amount: scrapTotal},
       });
       await audit(tx, id, "UPDATE", "post", actorId);
     });
@@ -401,8 +395,8 @@ export type GradingListRow = {
   jobNo: string | null;
   partaiNo: string | null;
   lines: number;
-  /** Gram taken: stored at Posting, else what the inputs hold now. */
-  grams: number;
+  /** Qty taken, from the inputs. */
+  qty: number;
   value: number;
 };
 
@@ -426,7 +420,7 @@ export async function listGradings(units: number[] | null = null): Promise<Gradi
   const rows = await prisma.prdGrading.findMany({
     where: units ? { unit_id: { in: units } } : undefined,
     orderBy: [{ grading_date: "desc" }, { id: "desc" }],
-    include: { unit: true, inputs: { select: { bucket_id: true, grams: true, job_id: true } }, _count: { select: { outputs: true } } },
+    include: { unit: true, inputs: { select: { bucket_id: true, base_qty: true, job_id: true } }, _count: { select: { outputs: true } } },
   });
   const [buckets, jobs] = await Promise.all([bucketsByIds(rows.flatMap((r) => r.inputs.map((i) => i.bucket_id))), jobsByIds(rows.flatMap((r) => r.inputs.flatMap((i) => (i.job_id ? [i.job_id] : []))))]);
   return rows.map((r) => {
@@ -441,7 +435,7 @@ export async function listGradings(units: number[] | null = null): Promise<Gradi
       jobNo: [...new Set(r.inputs.flatMap((i) => (i.job_id ? [jobs.get(i.job_id)?.no ?? ""] : [])))].join(", ") || null,
       partaiNo: held.find((b) => b?.partaiNo)?.partaiNo ?? null,
       lines: r._count.outputs,
-      grams: r.status === "Posted" ? r.grams.toNumber() : held.reduce((a, b) => a + (b?.grams ?? 0), 0),
+      qty: r.inputs.reduce((a, i) => a + i.base_qty.toNumber(), 0),
       value: r.base_input_amount.add(r.base_process_amount).add(r.base_aux_amount).toNumber(),
     };
   });
@@ -460,8 +454,8 @@ export type GradingView = {
   /** The number of each Job a line takes, by id. */
   jobNos: Record<number, string>;
   /** What it takes: stored figures once posted. `groupNo` is its document line, `jobId` that line Job. */
-  inputs: { bucketId: number; groupNo: number; jobId: number | null; qty: number; grams: number; value: number; cost: number }[];
-  grams: number;
+  inputs: { bucketId: number; groupNo: number; jobId: number | null; qty: number; value: number; cost: number }[];
+  qty: number;
   rate: number;
   inputValue: number;
   cost: number;
@@ -472,7 +466,7 @@ export type GradingView = {
   /** Who graded (P286). */
   employeeIds: number[];
   /** The journal Posting wrote (A7.4); none when nothing changed in the books. */
-  outputs: { groupNo: number; itemId: number; grams: number; qty: number; isBjl: boolean; trackingNo: string | null; value: number }[];
+  outputs: { groupNo: number; itemId: number; qty: number; isBjl: boolean; trackingNo: string | null; value: number }[];
   aux: { bucketId: number; qty: number; value: number }[];
 };
 
@@ -495,8 +489,8 @@ export async function getGrading(id: number): Promise<GradingView | null> {
     jobId: g.job_id,
     jobNo: job?.no ?? null,
     jobNos: Object.fromEntries([...jobMap].map(([k, v]) => [k, v.no])),
-    inputs: g.inputs.map((i) => ({ bucketId: i.bucket_id, groupNo: i.group_no, jobId: i.job_id, qty: i.base_qty.toNumber(), grams: i.grams.toNumber(), value: i.base_cost_amount.toNumber(), cost: i.base_process_amount.toNumber() })),
-    grams: g.grams.toNumber(),
+    inputs: g.inputs.map((i) => ({ bucketId: i.bucket_id, groupNo: i.group_no, jobId: i.job_id, qty: i.base_qty.toNumber(), value: i.base_cost_amount.toNumber(), cost: i.base_process_amount.toNumber() })),
+    qty: g.inputs.reduce((a, i) => a + i.base_qty.toNumber(), 0),
     rate: g.rate.toNumber(),
     inputValue: g.base_input_amount.toNumber(),
     cost: g.base_process_amount.toNumber(),
@@ -505,7 +499,7 @@ export async function getGrading(id: number): Promise<GradingView | null> {
     note: g.note,
     reason: g.status_reason,
     employeeIds: g.employees.map((e) => e.employee_id),
-    outputs: g.outputs.map((o) => ({ groupNo: o.group_no, itemId: o.item_id, grams: o.grams.toNumber(), qty: o.base_qty.toNumber(), isBjl: o.is_bjl, trackingNo: o.tracking_no, value: o.base_cost_amount.toNumber() })),
+    outputs: g.outputs.map((o) => ({ groupNo: o.group_no, itemId: o.item_id, qty: o.base_qty.toNumber(), isBjl: o.is_bjl, trackingNo: o.tracking_no, value: o.base_cost_amount.toNumber() })),
     aux: g.aux.map((a) => ({ bucketId: a.bucket_id, qty: a.base_qty.toNumber(), value: a.base_cost_amount.toNumber() })),
   };
 }

@@ -79,7 +79,7 @@ export function TransferList({ rows: all, canCreate }: { rows: TransferRow[]; ca
                     <th style={{ width: 100 }}>Tanggal</th>
                     <th style={{ width: 170 }}>Dari → Ke</th>
                     <th className="num" style={{ width: 70 }}>Baris</th>
-                    <th className="num" style={{ width: 96 }}>Gram</th>
+                    <th className="num" style={{ width: 96 }}>Qty</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -99,7 +99,7 @@ export function TransferList({ rows: all, canCreate }: { rows: TransferRow[]; ca
                         <span className="lab">{r.fromLabel}</span> → <span className="lab">{r.toLabel}</span>
                       </td>
                       <td className="num">{r.lines}</td>
-                      <td className="num">{r.grams ? formatQty(r.grams) : <span className="dash">—</span>}</td>
+                      <td className="num">{r.qty ? formatQty(r.qty) : <span className="dash">—</span>}</td>
                     </tr>
                   ))}
                 </tbody>

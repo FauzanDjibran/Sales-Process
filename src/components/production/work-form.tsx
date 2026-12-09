@@ -49,7 +49,7 @@ function rowsOf(buckets: BucketView[]): Row[] {
   }
   return [...out.values()];
 }
-const gramOf = (r: Row) => r.buckets.reduce((a, b) => a + (b.grams ?? 0), 0);
+const qtyOf = (r: Row) => r.buckets.reduce((a, b) => a + b.qty, 0);
 
 export function WorkForm({
   options,
@@ -242,7 +242,8 @@ export function WorkForm({
                       count: w.buckets.length,
                       partaiId: w.partaiId,
                       partaiNo: w.partaiNo,
-                      grams: gramOf(w),
+                      qty: qtyOf(w),
+                      uomLabel: w.buckets[0].uomLabel,
                     }))}
                     emptyText={`Tidak ada Job menunggu di proses Cabut ${unit?.label ?? ""}${rows.length ? " untuk partai ini" : ""}. Mulai Proses dulu dari Persiapan.`}
                     extra={
@@ -267,7 +268,7 @@ export function WorkForm({
                         <tr>
                           <th>No. Job / No. Stok</th>
                           <th className="num" style={{ width: 110 }}>
-                            Gram
+                            Qty
                           </th>
                           {single && <th style={{ width: 260 }}>Karyawan</th>}
                           <th style={{ width: 40 }} />
@@ -285,7 +286,7 @@ export function WorkForm({
                                 </div>
                               ))}
                             </td>
-                            <td className="num">{qtyText(gramOf(r))}</td>
+                            <td className="num">{qtyText(qtyOf(r))}</td>
                             {single && (
                               <td>
                                 <Select

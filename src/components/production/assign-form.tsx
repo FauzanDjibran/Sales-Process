@@ -137,10 +137,9 @@ export function AssignForm({
     setPostedNo(result.no);
   }
 
-  const gramsOf = (b: BucketOption, qty: number) => (b.qty > 0 ? ((b.grams ?? 0) * qty) / b.qty : 0);
-  const gramOfPick = (b: BucketOption) => gramsOf(b, Number(pickOf.get(b.id)?.qty) || 0);
-  const totalGrams = posted ? posted.lines.reduce((a, l) => a + l.grams, 0) : chosen.reduce((a, b) => a + gramOfPick(b), 0);
-  const cost = posted ? posted.cost : chosen.reduce((a, b) => a + unitCost(gramOfPick(b), b.rate ?? 0), 0);
+  const qtyOfPick = (b: BucketOption) => Number(pickOf.get(b.id)?.qty) || 0;
+  const totalQty = posted ? posted.lines.reduce((a, l) => a + l.qty, 0) : chosen.reduce((a, b) => a + qtyOfPick(b), 0);
+  const cost = posted ? posted.cost : chosen.reduce((a, b) => a + unitCost(qtyOfPick(b), b.rate ?? 0), 0);
   const auxValue = posted
     ? posted.auxValue
     : aux.reduce((sum, a) => {
@@ -297,13 +296,14 @@ export function AssignForm({
                   count: g.members.length,
                   partaiId: g.members[0].partaiId,
                   partaiNo: g.members[0].partaiNo,
-                  grams: g.members.reduce((a, b) => a + (b.grams ?? 0), 0),
+                  qty: g.members.reduce((a, b) => a + b.qty, 0),
+                  uomLabel: g.members[0].uomLabel,
                 }))}
                 partial={(c) => !c.jobNo}
                 emptyText={`Tidak ada lagi di Persiapan ${unit?.label ?? ""}${partai ? " untuk partai ini" : ""}.`}
-                onAdd={(k, grams) => {
+                onAdd={(k, taken) => {
                   const g = addable.find((x) => x.key === k)!;
-                  setPicked((p) => [...p, ...g.members.map((b) => ({ bucket_id: b.id, qty: g.members[0].jobNo ? String(b.qty) : ((b: { grams: number | null; qty: number }, grams: number | null) => String(grams != null && b.grams ? Math.round(((grams / b.grams) * b.qty) * 10_000) / 10_000 : b.qty))(b, grams), employee_id: null }))]);
+                  setPicked((p) => [...p, ...g.members.map((b) => ({ bucket_id: b.id, qty: g.members[0].jobNo ? String(b.qty) : String(taken ?? b.qty), employee_id: null }))]);
                   touched();
                 }}
               />
@@ -317,9 +317,6 @@ export function AssignForm({
                       <th>No. Job / No. Stok</th>
                       <th className="num" style={{ width: 190 }}>
                         Jumlah
-                      </th>
-                      <th className="num" style={{ width: 120 }}>
-                        Gram
                       </th>
                       <th style={{ width: 230 }}>Karyawan</th>
                       {editing && <th style={{ width: 40 }} />}
@@ -363,7 +360,6 @@ export function AssignForm({
                               members.map((b) => <div key={b.id}>{`${qtyText(Number(pickOf.get(b.id)?.qty ?? b.qty))} ${b.uomLabel}`}</div>)
                             )}
                           </td>
-                          <td className="num">{qtyText(members.reduce((a, b) => a + gramOfPick(b), 0))}</td>
                           <td>
                             {editing ? (
                               <Combobox size="sm" value={pick?.employee_id ?? null} options={refs(options.employees)} placeholder="Pilih karyawan…" emptyText="Belum ada Karyawan." onChange={(v) => setWorker(members, v)} />
@@ -409,14 +405,14 @@ export function AssignForm({
 
           <div className="uw-pair card" style={{ marginTop: 14 }}>
             <div className="impact">
-              <div className="ttl">Gram</div>
+              <div className="ttl">Qty</div>
               <div className="ir">
                 <span>No. Job</span>
                 <b>{lines.length}</b>
               </div>
               <div className="ir tot">
-                <span>Total gram</span>
-                <b>{qtyText(totalGrams)} g</b>
+                <span>Total qty</span>
+                <b>{qtyText(totalQty)}</b>
               </div>
             </div>
             <div className="impact">
@@ -444,7 +440,7 @@ export function AssignForm({
         tone="brand"
         title="Posting Assign?"
         subject={unitLabel ?? undefined}
-        body={`${lines.length} No. Job dikerjakan. Gram dan No. Stok tetap; dokumen yang sudah diposting tidak dapat diubah.`}
+        body={`${lines.length} No. Job dikerjakan. Qty dan No. Stok tetap; dokumen yang sudah diposting tidak dapat diubah.`}
         confirmLabel="Ya, Posting"
         busy={saving}
         onConfirm={() => save(true)}

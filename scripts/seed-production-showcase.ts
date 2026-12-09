@@ -40,7 +40,7 @@ const ITEMS: ItemSpec[] = [
   { label: "HLS-C", name: "Hasil Grading Ekonomi", category: SB, base: "GR" },
   { label: "HLS-SD", name: "Hasil Grading Sudut", category: SB, base: "GR" },
   { label: "HLS-PT", name: "Hasil Grading Patahan", category: SB, base: "GR" },
-  // BJL (bahan yang dibuang): carries grams and quantity but is always valued 0 (W32).
+  // BJL (bahan yang dibuang): carries its quantity but is always valued 0 (W32).
   { label: "BJL-S", name: "BJL Serpihan", was: "BJL Sortir", category: SB, base: "GR", bjl: true },
   { label: "BJL-B", name: "BJL Bulu", category: SB, base: "GR", bjl: true },
   { label: "BJL-K", name: "BJL Kotoran", category: SB, base: "GR", bjl: true },
@@ -65,7 +65,7 @@ const ITEMS: ItemSpec[] = [
   { label: "BOX", name: "Box", category: "BHN-KEMAS", base: "PCS", buy: true },
 ];
 
-/** Rp per gram per Unit, charged once at the Unit's last process (P281). */
+/** Rp per qty (base unit) per Unit, charged once at the Unit's first process (P370, P377). */
 const RATES: Record<string, string> = {
   UGH: "10",
   UPC: "5",

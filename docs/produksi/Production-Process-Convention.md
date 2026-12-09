@@ -15,7 +15,7 @@
 | Baris | 1 input (Job), output di popup | 1 Job | 1 Job | 1 Job | keranjang No. Stok → *Buat Job* | keping hasil scan | Input & Output terpisah | 1 output, input di modal | 1 barang jadi, input di modal |
 | Karyawan | tab, opsional | per baris | per baris (Single) / tab (Team) | tab *Pemeriksa* | — | — | tab, opsional | per baris | — |
 | Bahan Penolong | tab | ada, **di form utama** | — | — | — | per BoM | tab | — | tab |
-| Ringkasan Gram | ada | — | — | — | — | — | ada | — | ada |
+| Ringkasan Qty | ada | — | — | — | — | — | ada | — | ada |
 | Selesai → *Buat Lagi* | ada | **tidak** | ada | **tidak** | **tidak** | ada | ? | ? | ? |
 | Tombol Workspace | *Buat Grading* | ***Catat** Assign* | *Mulai Cabut* | *QC Check* | *Buat Job Order* | *Buat **Kotak*** | *Buat Mixing* | *Buat Job Order* | *Buat Packing* |
 | Mulai → kata tombol | — | — | *Mulai* | — | — | — | — | ***Posting*** | — |
@@ -55,7 +55,7 @@ Header       Tanggal · Unit · Partai · [satu field penentu] · Catatan
 Tab 1        <nama proses>        ← baris pekerjaan
 Tab 2        Bahan Penolong       ← bila proses memakainya
 Tab 3        Karyawan / Pemeriksa ← bila orangnya milik seluruh dokumen
-Bawah tab    Ringkasan Gram       ← bila proses mengubah gram atau No. Stok
+Bawah tab    Ringkasan Qty        ← bila proses mengubah qty atau No. Stok
 Riwayat
 ```
 
@@ -84,7 +84,7 @@ Aturan yang sama di semua bentuk:
 - **Input selalu diambil dari proses dokumen itu**, yaitu barang yang sudah masuk lewat Mulai Proses (P367).
 - **Gram hasil tidak melebihi gram input**, per kolam, dicek saat Posting (P307).
 - **BJL** bernilai 0, gramnya tetap dihitung; kolam yang semua outputnya BJL masuk Beban Pemusnahan (W32, P370).
-- **Ringkasan Gram** selalu Diambil · Output · Susut, per baris dan total.
+- **Ringkasan Qty** selalu Diambil · Output · Susut, per baris dan total, dalam qty satuan dasar (P377).
 
 ## 5. Identitas: No. Stok dan No. Job
 
@@ -159,7 +159,7 @@ Kartu proses yang ada:
 3. **Mixing**: tidak berubah (sudah Pola A, satu kolam, dua tab baris).
 
 **Di yang sudah dibangun (langkah terpisah, setelah Moulding dan Packing):**
-4. **Assign** memakai template: tab *Assign* dan *Bahan Penolong*; Ringkasan Gram tidak perlu (gram tetap).
+4. **Assign** memakai template: tab *Assign* dan *Bahan Penolong*; Ringkasan Qty tidak perlu (qty tetap).
 5. **Assign dan QC Check** mendapat dialog *Buat Lagi* / *Selesai*.
 6. Tombol Workspace *Catat Assign* → ***Buat Assign***.
 7. **Cabut**: periksa status `Cancelled` di `PrdCleaningStatus`, yang tidak lagi dipakai sejak Batal Mulai dihapus (P367); hapus bila memang tak terpakai.

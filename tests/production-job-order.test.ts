@@ -68,8 +68,8 @@ describe("Job Order", () => {
     assert.match(r.no, new RegExp(`^JOD_${f.key("M")}_\\d{6}_00001$`));
     const doc = (await getJobOrder(r.id))!;
     const line = doc.items[0];
-    assert.equal(line.grams, 350);
-    assert.ok(line.trackingNo.startsWith(`${b.lotNo}-`), "numbered from the input that gave the most gram");
+    assert.equal(line.qty, 350);
+    assert.ok(line.trackingNo.startsWith(`${b.lotNo}-`), "numbered from the input that gave the most quantity");
     assert.equal(line.jobOrderNo, `JO_${line.jobNo}`);
     assert.equal(doc.status, "Running");
     const assign = (await prisma.refUnitStep.findFirstOrThrow({ where: { unit_id: ids.m, process: "Assign" } })).id;

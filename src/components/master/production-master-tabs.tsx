@@ -414,7 +414,7 @@ export function RateLinesTab({ editing, items, error, onChange, context }: Colle
     <CollectionCard
       icon="calc"
       title="Rate per Unit"
-      desc="Rate biaya per gram per Unit, urut routing, dibebankan sekali saat proses pertama Unit diposting, atas gram yang masuk. Yang kosong berarti rate 0. Versi tidak dapat diubah setelah disimpan."
+      desc="Rate biaya per qty (satuan dasar) per Unit, urut routing, dibebankan sekali saat proses pertama Unit diposting, atas qty yang masuk. Yang kosong berarti rate 0. Versi tidak dapat diubah setelah disimpan."
       editing={editing}
       error={error}
     >
@@ -434,7 +434,7 @@ export function RateLinesTab({ editing, items, error, onChange, context }: Colle
                 <th style={{ width: 44 }}>No</th>
                 <th>Unit</th>
                 <th className="num" style={{ width: 220 }}>
-                  Rate per Gram
+                  Rate per Qty
                 </th>
               </tr>
             </thead>

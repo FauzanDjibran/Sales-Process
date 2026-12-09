@@ -9,7 +9,7 @@
  *   → USR → BSTB → UDA → UML (Grading, Job Order, Assign) → UDB → BSTB → UWP →
  *   UBC (keping) → UP5 → Packing BMK50
  *
- * Prints the gram and value the goods carry after every Unit, and at the end
+ * Prints the qty and value the goods carry after every Unit, and at the end
  * the kotak's value split into pieces, the UP5 rate and bahan penolong.
  * `npm run db:simulate-walet`.
  */
@@ -58,20 +58,20 @@ async function persiapan(unitId: number, process: string) {
 async function report(label: string) {
   const u = await unit(label);
   const all = goods(await availableBuckets({ unitIds: [u.id] }));
-  const g = all.reduce((a, b) => a + (b.grams ?? 0), 0);
+  const g = all.reduce((a, b) => a + b.qty, 0);
   const v = all.reduce((a, b) => a + b.value, 0);
-  console.log(`  ${label.padEnd(4)} ${String(Math.round(g * 100) / 100).padStart(8)} g   nilai ${rupiah(v).padStart(14)}   (${all.map((b) => b.stage).filter((s, i, a) => a.indexOf(s) === i).join(", ")})`);
+  console.log(`  ${label.padEnd(4)} ${String(Math.round(g * 100) / 100).padStart(8)} qty   nilai ${rupiah(v).padStart(14)}   (${all.map((b) => b.stage).filter((s, i, a) => a.indexOf(s) === i).join(", ")})`);
 }
 
 /** Grading of everything waiting at the Unit's Grading step: each Job or loose No. Stok becomes the outputs `make` gives it. */
-async function grade(label: string, make: (b: BucketView[], grams: number) => { item_id: number; grams: string }[]) {
+async function grade(label: string, make: (b: BucketView[], total: number) => { item_id: number; qty: string }[]) {
   const u = await unit(label);
   const rows = await persiapan(u.id, "Grading");
   const groups = new Map<string, BucketView[]>();
   for (const b of rows) groups.set(b.jobId ? `j${b.jobId}` : `b${b.id}`, [...(groups.get(b.jobId ? `j${b.jobId}` : `b${b.id}`) ?? []), b]);
   const items: GradingItemInput[] = [...groups.values()].map((g) => {
-    const grams = g.reduce((a, b) => a + (b.grams ?? 0), 0);
-    return g[0].jobId ? { job_id: g[0].jobId, bucket_id: null, qty: "", outputs: make(g, grams) } : { job_id: null, bucket_id: g[0].id, qty: String(g[0].qty), outputs: make(g, grams) };
+    const total = g.reduce((a, b) => a + b.qty, 0);
+    return g[0].jobId ? { job_id: g[0].jobId, bucket_id: null, qty: "", outputs: make(g, total) } : { job_id: null, bucket_id: g[0].id, qty: String(g[0].qty), outputs: make(g, total) };
   });
   const d = ok(await createGrading({ unit_id: u.id, grading_date: today, note: "", items, aux: [] }, actor), `Grading ${label}`);
   ok(await transitionGrading(d.id, "post", actor), `Posting Grading ${label}`);
@@ -153,11 +153,11 @@ async function main() {
   const si1 = await issue("production_issue", ugh.id, [{ item: raw, qty: 1_000 }]);
   const si2 = await issue("auxiliary_issue", up5.id, [{ item: grms, qty: 2 }, { item: stiker, qty: 2 }]);
   console.log(`2. ${si1}: 1.000 g ke Persiapan UGH (No. Job lahir); ${si2}: bahan penolong ke UP5\n`);
-  console.log("Setelah tiap Unit (gram dan nilai yang dibawa barang di Unit itu):");
+  console.log("Setelah tiap Unit (qty dan nilai yang dibawa barang di Unit itu):");
   await report("UGH");
 
   // 3. Segmen sebelum partai.
-  await grade("UGH", (_b, g) => [{ item_id: halusA.id, grams: String(g - 30) }, { item_id: bjl.id, grams: "30" }]);
+  await grade("UGH", (_b, g) => [{ item_id: halusA.id, qty: String(g - 30) }, { item_id: bjl.id, qty: "30" }]);
   await qc("UGH");
   await report("UGH");
   await send("UGH", "UPC");
@@ -165,7 +165,7 @@ async function main() {
   await qc("UPC");
   await report("UPC");
   await send("UPC", "UPY");
-  await grade("UPY", (b, g) => [{ item_id: b[0].itemId, grams: String(g) }]);
+  await grade("UPY", (b, g) => [{ item_id: b[0].itemId, qty: String(g) }]);
   await report("UPY");
   await send("UPY", "UPW", line.id); // BSTB Partai: partai lahir saat Terima
 
@@ -188,7 +188,7 @@ async function main() {
   await assign("USR", ani.id);
   await report("USR");
   await send("USR", "UDA");
-  await grade("UDA", (b, g) => [{ item_id: b[0].itemId, grams: String(g - 10) }, { item_id: bjl.id, grams: "10" }]);
+  await grade("UDA", (b, g) => [{ item_id: b[0].itemId, qty: String(g - 10) }, { item_id: bjl.id, qty: "10" }]);
   await qc("UDA");
   await report("UDA");
   await send("UDA", "UML");
@@ -196,7 +196,7 @@ async function main() {
   const uml = await unit("UML");
   const mix = await persiapan(uml.id, "Mixing");
   const mixJobs = [...new Set(mix.flatMap((b) => (b.jobId ? [b.jobId] : [])))];
-  const mixGrams = (bjl: boolean) => mix.filter((b) => b.isBjl === bjl).reduce((a, b) => a + (b.grams ?? 0), 0);
+  const mixGrams = (bjl: boolean) => mix.filter((b) => b.isBjl === bjl).reduce((a, b) => a + b.qty, 0);
   const m = ok(
     await createMixing(
       {
@@ -204,7 +204,7 @@ async function main() {
         mixing_date: today,
         note: "",
         inputs: [...mixJobs.map((j) => ({ job_id: j, bucket_id: null, qty: "" })), ...mix.filter((b) => !b.jobId).map((b) => ({ job_id: null, bucket_id: b.id, qty: String(b.qty) }))],
-        outputs: [{ item_id: halusB.id, grams: String(mixGrams(false)) }, ...(mixGrams(true) ? [{ item_id: bjl.id, grams: String(mixGrams(true)) }] : [])],
+        outputs: [{ item_id: halusB.id, qty: String(mixGrams(false)) }, ...(mixGrams(true) ? [{ item_id: bjl.id, qty: String(mixGrams(true)) }] : [])],
         aux: [],
       },
       actor
@@ -218,7 +218,7 @@ async function main() {
   await qc("UML");
   await report("UML");
   await send("UML", "UDB");
-  await grade("UDB", (b, g) => [{ item_id: b[0].itemId, grams: String(g) }]);
+  await grade("UDB", (b, g) => [{ item_id: b[0].itemId, qty: String(g) }]);
   await qc("UDB");
   await report("UDB");
   await send("UDB", "UWP");
@@ -228,9 +228,9 @@ async function main() {
   await send("UWP", "UBC");
   // Barcoding: the moulded goods become pieces of 5 g; whatever is left over is BJL.
   await grade("UBC", (b, g) => {
-    if (b[0].isBjl) return [{ item_id: bjl.id, grams: String(g) }];
+    if (b[0].isBjl) return [{ item_id: bjl.id, qty: String(g) }];
     const n = Math.floor(g / 5);
-    return [...Array.from({ length: n }, () => ({ item_id: pcs.id, grams: "5" })), ...(g - n * 5 > 0 ? [{ item_id: bjl.id, grams: String(Math.round((g - n * 5) * 1000) / 1000) }] : [])];
+    return [...Array.from({ length: n }, () => ({ item_id: pcs.id, qty: "5" })), ...(g - n * 5 > 0 ? [{ item_id: bjl.id, qty: String(Math.round((g - n * 5) * 1000) / 1000) }] : [])];
   });
   await qc("UBC");
   await report("UBC");
@@ -255,7 +255,7 @@ async function main() {
   );
   ok(await transitionPacking(pack.id, "post", actor), "Posting Packing");
   const row = await prisma.prdPacking.findUniqueOrThrow({ where: { id: pack.id }, include: { lines: true } });
-  console.log(`\n5. ${pack.no}: barang jadi ${row.lines[0].tracking_no}, ${row.grams.toNumber()} g`);
+  console.log(`\n5. ${pack.no}: barang jadi ${row.lines[0].tracking_no}, ${row.lines[0].base_qty.toNumber()} PCS`);
   console.log(`   nilai input        ${rupiah(row.base_input_amount.toNumber())}`);
   console.log(`   biaya UP5          ${rupiah(row.base_process_amount.toNumber())}`);
   console.log(`   bahan penolong     ${rupiah(row.base_aux_amount.toNumber())}`);

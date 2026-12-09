@@ -224,7 +224,6 @@ export async function sendTransfer(input: TransferInput, actorId: number): Promi
             job_id: jobId,
             is_new_job: isNew,
             base_qty: r.qty,
-            grams: b.gramsEach != null ? r.qty * b.gramsEach : null,
             base_cost_amount: moved.value,
             transit_bucket_id: push ? null : moved.toBucketId,
             to_bucket_id: push ? moved.toBucketId : null,
@@ -338,7 +337,7 @@ export async function startProcessDoc(input: StartInput, actorId: number): Promi
         }
         const moved = await startProcess(tx, { bucketId: b.id, baseQty: r.qty, jobId, date: c.date, source, actorId });
         await tx.prdTransferLine.create({
-          data: { transfer_id: header.id, line_no: r.line_no, from_bucket_id: b.id, tracking_id: b.lotId, job_id: jobId, is_new_job: isNew, base_qty: r.qty, grams: b.gramsEach != null ? r.qty * b.gramsEach : null, base_cost_amount: moved.value, to_bucket_id: moved.toBucketId },
+          data: { transfer_id: header.id, line_no: r.line_no, from_bucket_id: b.id, tracking_id: b.lotId, job_id: jobId, is_new_job: isNew, base_qty: r.qty, base_cost_amount: moved.value, to_bucket_id: moved.toBucketId },
         });
       }
       await audit(tx, header.id, "TAMBAH", "create", actorId);
@@ -359,14 +358,14 @@ export async function startOptions(unitId: number): Promise<TransferOptions | nu
 
 // -------------------------------------------------------------------- reads
 
-export type TransferRow = { id: number; no: string; kind: TransferKind; date: string; status: TransferStatus; fromLabel: string; toLabel: string; fromUnitId: number; toUnitId: number; lines: number; grams: number };
+export type TransferRow = { id: number; no: string; kind: TransferKind; date: string; status: TransferStatus; fromLabel: string; toLabel: string; fromUnitId: number; toUnitId: number; lines: number; qty: number };
 
 /** `units`: the actor's Units, or null for all; a transfer shows to both ends (P260). */
 export async function listTransfers(units: number[] | null = null): Promise<TransferRow[]> {
   const rows = await prisma.prdTransfer.findMany({
     where: units ? { OR: [{ from_unit_id: { in: units } }, { to_unit_id: { in: units } }] } : undefined,
     orderBy: [{ transfer_date: "desc" }, { id: "desc" }],
-    include: { from_unit: true, to_unit: true, lines: { select: { grams: true } } },
+    include: { from_unit: true, to_unit: true, lines: { select: { base_qty: true } } },
   });
   return rows.map((r) => ({
     id: r.id,
@@ -379,7 +378,7 @@ export async function listTransfers(units: number[] | null = null): Promise<Tran
     fromUnitId: r.from_unit_id,
     toUnitId: r.to_unit_id,
     lines: r.lines.length,
-    grams: r.lines.reduce((a, l) => a + (l.grams?.toNumber() ?? 0), 0),
+    qty: r.lines.reduce((a, l) => a + l.base_qty.toNumber(), 0),
   }));
 }
 
@@ -388,7 +387,7 @@ export type TransferView = TransferRow & {
   partaiNo: string | null;
   lineName: string | null;
   note: string | null;
-  items: { lineNo: number; lotNo: string; itemLabel: string; itemName: string; jobNo: string | null; newJob: boolean; qty: number; uomLabel: string; grams: number | null }[];
+  items: { lineNo: number; lotNo: string; itemLabel: string; itemName: string; jobNo: string | null; newJob: boolean; qty: number; uomLabel: string }[];
 };
 
 export async function getTransfer(id: number): Promise<TransferView | null> {
@@ -409,14 +408,14 @@ export async function getTransfer(id: number): Promise<TransferView | null> {
     fromUnitId: t.from_unit_id,
     toUnitId: t.to_unit_id,
     lines: t.lines.length,
-    grams: t.lines.reduce((a, l) => a + (l.grams?.toNumber() ?? 0), 0),
+    qty: t.lines.reduce((a, l) => a + l.base_qty.toNumber(), 0),
     receivedAt: t.received_at ? isoDay(t.received_at) : null,
     partaiNo: t.partai?.partai_no ?? null,
     lineName: t.line?.line_name ?? null,
     note: t.note,
     items: t.lines.map((l) => {
       const x = byId.get(l.tracking_id);
-      return { lineNo: l.line_no, lotNo: x?.no ?? "", itemLabel: x?.itemLabel ?? "", itemName: x?.itemName ?? "", jobNo: l.job?.job_no ?? null, newJob: l.is_new_job, qty: l.base_qty.toNumber(), uomLabel: x?.uomLabel ?? "", grams: l.grams?.toNumber() ?? null };
+      return { lineNo: l.line_no, lotNo: x?.no ?? "", itemLabel: x?.itemLabel ?? "", itemName: x?.itemName ?? "", jobNo: l.job?.job_no ?? null, newJob: l.is_new_job, qty: l.base_qty.toNumber(), uomLabel: x?.uomLabel ?? "" };
     }),
   };
 }
@@ -432,7 +431,7 @@ export async function transferUnits(id: number): Promise<{ from: number; to: num
   return t ? { from: t.from_unit_id, to: t.to_unit_id } : null;
 }
 
-export type IncomingTransfer = { id: number; no: string; kind: TransferKind; date: string; fromLabel: string; toUnitId: number; lines: { lotNo: string; jobNo: string | null; qty: number; grams: number | null }[] };
+export type IncomingTransfer = { id: number; no: string; kind: TransferKind; date: string; fromLabel: string; toUnitId: number; lines: { lotNo: string; jobNo: string | null; qty: number }[] };
 
 /** The BSTB waiting for Terima: the Workspace's Penerimaan beside the BSTB Issue (W20). */
 export async function incomingTransfers(): Promise<IncomingTransfer[]> {
@@ -449,7 +448,7 @@ export async function incomingTransfers(): Promise<IncomingTransfer[]> {
     date: isoDay(r.transfer_date),
     fromLabel: r.from_unit.unit_label,
     toUnitId: r.to_unit_id,
-    lines: r.lines.map((l) => ({ lotNo: trackings.get(l.tracking_id)?.no ?? "", jobNo: l.job?.job_no ?? null, qty: l.base_qty.toNumber(), grams: l.grams?.toNumber() ?? null })),
+    lines: r.lines.map((l) => ({ lotNo: trackings.get(l.tracking_id)?.no ?? "", jobNo: l.job?.job_no ?? null, qty: l.base_qty.toNumber() })),
   }));
 }
 

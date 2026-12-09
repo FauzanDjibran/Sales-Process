@@ -325,7 +325,7 @@ export const PERMISSIONS = [
   { code: "PRODUCTION_PACKING_CANCEL", name: "Batalkan Packing", module: "production", description: "Hanya Draft, dengan alasan." },
   { code: "PRODUCTION_JOB_ORDER_VIEW", name: "Lihat Job Order", module: "production", description: "No. Stok yang dicampur menjadi No. Stok baru dengan No. Job sendiri." },
   { code: "PRODUCTION_JOB_ORDER_POST", name: "Mulai Job Order", module: "production", description: "Mengambil input tiap baris menjadi No. Stok dan No. Job baru yang Sedang Dikerjakan; satu karyawan per baris." },
-  { code: "PRODUCTION_JOB_ORDER_FINISH", name: "Selesaikan Job Order", module: "production", description: "Per baris; barang lanjut ke QC Check atau Stand By tanpa mengubah gram atau nilai." },
+  { code: "PRODUCTION_JOB_ORDER_FINISH", name: "Selesaikan Job Order", module: "production", description: "Per baris; barang lanjut ke QC Check atau Stand By tanpa mengubah qty atau nilai." },
   { code: "PRODUCTION_MIXING_VIEW", name: "Lihat Mixing", module: "production", description: "Termasuk yang masih Draft dan yang dibatalkan." },
   { code: "PRODUCTION_MIXING_CREATE", name: "Buat Mixing", module: "production" },
   { code: "PRODUCTION_MIXING_EDIT", name: "Ubah Mixing", module: "production", description: "Hanya selama masih Draft." },

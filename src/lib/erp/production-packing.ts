@@ -35,7 +35,6 @@ import {
   partaiNosByIds,
   unitStepsOf,
   type BucketView,
-  gramsOf,
   linkTracking,
   lockRateVersion,
   produceIntoBucket,
@@ -51,8 +50,8 @@ import { prodDocTransitionAllowed, type ProdDocAction, type ProdDocStatus } from
  * Packing process each line is **one finished good**: an item, a quantity typed in its base
  * unit, and the inputs it was made from — a Job taken whole, a No. Stok without one in part
  * (W96). No BoM, piece or CAIQ. Partai may mix within a document (PK4). **Each line is one
- * pool**: its inputs' value + the Unit rate on their gram (Packing is its Unit's one process,
- * P370) + its share of the document's bahan penolong by gram. It becomes a new No. Stok
+ * pool**: its inputs' value + the Unit rate on their quantity (Packing is its Unit's one process,
+ * P370) + its share of the document's bahan penolong by quantity (P377). It becomes a new No. Stok
  * `PCK-<ddmmyy>-<nnn>` in Stand By without a Job, linked only to its own inputs; its partai is
  * the inputs' when they share one, else none.
  */
@@ -64,7 +63,6 @@ export type PackingLineInput = { item_id: number | null; qty: number | string; i
 export type PackingInput = { unit_id: number | null; packing_date: string; note: string; lines: PackingLineInput[]; aux: AuxInput[] };
 export type PackingResult = { ok: true; id: number; no: string } | { ok: false; errors: Record<string, string> };
 
-const GRAM_UOM = "GR";
 
 type Take = { seq: number; job_id: number | null; bucket_id: number; qty: number; bucket: BucketView };
 
@@ -137,9 +135,6 @@ async function check(db: Db, input: PackingInput, strict: boolean, selfId: numbe
         }
       }
     }
-    // An item held in gram is its gram: its quantity is what its inputs weigh (PK6).
-    const grams = takes.reduce((a, t) => a + t.qty * (t.bucket.gramsEach ?? NaN), 0);
-    if (strict && item && item.base_uom.uom_label === GRAM_UOM && takes.length && units(qty) !== units(grams)) errors[k("qty")] = `${item.item_label} disimpan dalam gram: qty harus sama dengan gram inputnya (${fromUnits(units(grams))} g).`;
     if (item && qty > 0) lines.push({ line_no: lines.length + 1, item_id: item.id, qty: fromUnits(units(qty)), takes });
   }
 
@@ -260,18 +255,17 @@ export async function transitionPacking(id: number, action: ProdDocAction, actor
       const moves: ValueMove[] = [];
       const costs: (CostCharge | null)[] = [];
 
-      // Every input leaves at its value and, Packing being its Unit's one process, pays gram × its locked rate (P370).
-      type Taken = { lineNo: number; seq: number; bucketId: number; lotId: number; partaiId: number | null; qty: number; grams: number; value: number; cost: number; rateVersionId: number; routingId: number | null };
+      // Every input leaves at its value and, Packing being its Unit's one process, pays qty × its locked rate (P370).
+      type Taken = { lineNo: number; seq: number; bucketId: number; lotId: number; partaiId: number | null; qty: number; value: number; cost: number; rateVersionId: number; routingId: number | null };
       const taken: Taken[] = [];
       for (const l of c.lines) {
         for (const t of l.takes) {
           const out = await consumeBucket(tx, { bucketId: t.bucket_id, baseQty: t.qty, ...common });
-          const grams = await gramsOf(tx, { lotId: out.lotId, itemId: out.itemId, qty: t.qty });
           const locked = await lockRateVersion(tx, { lotId: out.lotId, partaiId: out.partaiId, actorId });
-          const cost = await chargeUnit(tx, { unitId: c.data.unit_id, stepId: c.step.id, rateVersionId: locked.rateVersionId, lotId: out.lotId, partaiId: out.partaiId, grams, isRework: out.qcCheckId != null, date });
+          const cost = await chargeUnit(tx, { unitId: c.data.unit_id, stepId: c.step.id, rateVersionId: locked.rateVersionId, lotId: out.lotId, partaiId: out.partaiId, qty: t.qty, isRework: out.qcCheckId != null, date });
           costs.push(cost.charge);
           moves.push({ itemId: out.itemId, amount: -out.value });
-          taken.push({ lineNo: l.line_no, seq: t.seq, bucketId: t.bucket_id, lotId: out.lotId, partaiId: out.partaiId, qty: t.qty, grams: grams.toNumber(), value: out.value, cost: cost.amount, ...locked });
+          taken.push({ lineNo: l.line_no, seq: t.seq, bucketId: t.bucket_id, lotId: out.lotId, partaiId: out.partaiId, qty: t.qty, value: out.value, cost: cost.amount, ...locked });
         }
       }
       let auxValue = 0;
@@ -283,45 +277,44 @@ export async function transitionPacking(id: number, action: ProdDocAction, actor
       }
 
       const ofLine = (n: number) => taken.filter((t) => t.lineNo === n);
-      const lineGrams = c.lines.map((l) => ofLine(l.line_no).reduce((a, t) => a + t.grams, 0));
-      // Bahan penolong belongs to the whole document: shared over the lines by gram (PK7).
-      const auxShares = shareByWeight(auxValue, lineGrams);
+      const lineQty = c.lines.map((l) => ofLine(l.line_no).reduce((a, t) => a + t.qty, 0));
+      // Bahan penolong belongs to the whole document: shared over the lines by input quantity (PK7).
+      const auxShares = shareByWeight(auxValue, lineQty);
       let scrap = 0;
       for (const [i, l] of c.lines.entries()) {
         const ins = ofLine(l.line_no);
         const item = c.items.get(l.item_id)!;
         // Each line is one pool, its finished good the one output (P370).
-        const share = shareModal(ins.reduce((a, t) => a + t.value + t.cost, 0) + auxShares[i], [{ grams: lineGrams[i], isBjl: item.is_bjl }]);
+        const share = shareModal(ins.reduce((a, t) => a + t.value + t.cost, 0) + auxShares[i], [{ qty: lineQty[i], isBjl: item.is_bjl }]);
         scrap += share.scrap;
         const value = share.values[0];
         const partais = new Set(ins.map((t) => t.partaiId));
         const partaiId = partais.size === 1 ? ins[0].partaiId : null;
         const made = await registerAssembledStock(tx, { prefix: "PCK", itemId: l.item_id, ...common });
-        await recordTrackingInfo(tx, { lotId: made.id, grams: lineGrams[i], form: item.base_uom.uom_label === GRAM_UOM ? "Bulk" : "Piece", rateVersionId: ins[0].rateVersionId, routingId: ins[0].routingId, actorId });
+        await recordTrackingInfo(tx, { lotId: made.id, rateVersionId: ins[0].rateVersionId, routingId: ins[0].routingId, actorId });
         // Stand By (or QC Check) without a Job; the next Push gives it one (W92).
         const placed = await produceIntoBucket(tx, { lotId: made.id, itemId: l.item_id, unitId: c.data.unit_id, afterStepId: c.step.id, partaiId, jobId: null, baseQty: l.qty, value, ...common });
-        // Linked only to its own line's inputs (PK3), shared by their gram.
-        const weights = ins.map((t) => t.grams);
+        // Linked only to its own line's inputs (PK3), shared by their quantity.
+        const weights = ins.map((t) => t.qty);
         const qtys = shareQty(l.qty, weights);
         const values = shareByWeight(value, weights);
         for (const [k, t] of ins.entries()) await linkTracking(tx, { fromBucketId: t.bucketId, fromLotId: t.lotId, toLotId: made.id, qty: qtys[k], value: values[k], source });
         await tx.prdPackingLine.update({
           where: { packing_id_line_no: { packing_id: id, line_no: l.line_no } },
-          data: { grams: lineGrams[i], is_bjl: item.is_bjl, partai_id: partaiId, tracking_id: made.id, tracking_no: made.no, base_cost_amount: value, to_bucket_id: placed.bucketId },
+          data: { is_bjl: item.is_bjl, partai_id: partaiId, tracking_id: made.id, tracking_no: made.no, base_cost_amount: value, to_bucket_id: placed.bucketId },
         });
         moves.push({ itemId: l.item_id, amount: value });
       }
       // What was taken, as taken: a Job's contents are read again at Posting.
       await tx.prdPackingInput.deleteMany({ where: { packing_id: id } });
       await tx.prdPackingInput.createMany({
-        data: taken.map((t) => ({ packing_id: id, line_no: t.lineNo, seq: t.seq, job_id: c.lines.find((l) => l.line_no === t.lineNo)!.takes.find((x) => x.seq === t.seq)!.job_id, bucket_id: t.bucketId, base_qty: t.qty, grams: t.grams, base_cost_amount: t.value, base_process_amount: t.cost })),
+        data: taken.map((t) => ({ packing_id: id, line_no: t.lineNo, seq: t.seq, job_id: c.lines.find((l) => l.line_no === t.lineNo)!.takes.find((x) => x.seq === t.seq)!.job_id, bucket_id: t.bucketId, base_qty: t.qty, base_cost_amount: t.value, base_process_amount: t.cost })),
       });
 
       await postToErp(tx, { source, docTable: "prd_packing", date, description: `${p.packing_no} · Packing ${c.unit.unit_label}`, moves, costs, scrap, actorId });
       await tx.prdPacking.update({
         where: { id },
         data: {
-          grams: lineGrams.reduce((a, g) => a + g, 0),
           base_input_amount: taken.reduce((x, t) => x + t.value, 0),
           base_process_amount: taken.reduce((x, t) => x + t.cost, 0),
           base_aux_amount: auxValue,
@@ -336,7 +329,7 @@ export async function transitionPacking(id: number, action: ProdDocAction, actor
 
 // ------------------------------------------------------------------- reads
 
-export type PackingListRow = { id: number; no: string; date: string; status: ProdDocStatus; unitLabel: string; unitName: string; lines: number; qty: number; grams: number };
+export type PackingListRow = { id: number; no: string; date: string; status: ProdDocStatus; unitLabel: string; unitName: string; lines: number; qty: number };
 
 /** The buckets a Draft names: *Ada di Draft* in the Workspace. */
 export async function packingDraftBucketIds(): Promise<number[]> {
@@ -357,7 +350,7 @@ export async function listPackings(units: number[] | null = null): Promise<Packi
   const rows = await prisma.prdPacking.findMany({
     where: units ? { unit_id: { in: units } } : undefined,
     orderBy: [{ packing_date: "desc" }, { id: "desc" }],
-    include: { unit: true, lines: { select: { base_qty: true } }, inputs: { select: { grams: true, base_qty: true } } },
+    include: { unit: true, lines: { select: { base_qty: true } } },
   });
   return rows.map((r) => ({
     id: r.id,
@@ -368,7 +361,6 @@ export async function listPackings(units: number[] | null = null): Promise<Packi
     unitName: r.unit.unit_name,
     lines: r.lines.length,
     qty: r.lines.reduce((a, l) => a + l.base_qty.toNumber(), 0),
-    grams: r.grams.toNumber(),
   }));
 }
 
@@ -383,7 +375,7 @@ export type PackingView = {
   note: string | null;
   reason: string | null;
   jobNos: Record<number, string>;
-  lines: { lineNo: number; itemId: number; qty: number; grams: number; isBjl: boolean; trackingNo: string | null; partaiNo: string | null; inputs: { bucketId: number; jobId: number | null; qty: number; grams: number }[] }[];
+  lines: { lineNo: number; itemId: number; qty: number; isBjl: boolean; trackingNo: string | null; partaiNo: string | null; inputs: { bucketId: number; jobId: number | null; qty: number }[] }[];
   aux: { bucketId: number; qty: number }[];
 };
 
@@ -412,11 +404,10 @@ export async function getPacking(id: number): Promise<PackingView | null> {
       lineNo: l.line_no,
       itemId: l.item_id,
       qty: l.base_qty.toNumber(),
-      grams: l.grams.toNumber(),
       isBjl: l.is_bjl,
       trackingNo: l.tracking_no,
       partaiNo: l.partai_id ? (partais.get(l.partai_id) ?? null) : null,
-      inputs: p.inputs.filter((i) => i.line_no === l.line_no).map((i) => ({ bucketId: i.bucket_id, jobId: i.job_id, qty: i.base_qty.toNumber(), grams: i.grams.toNumber() })),
+      inputs: p.inputs.filter((i) => i.line_no === l.line_no).map((i) => ({ bucketId: i.bucket_id, jobId: i.job_id, qty: i.base_qty.toNumber() })),
     })),
     aux: p.aux.map((a) => ({ bucketId: a.bucket_id, qty: a.base_qty.toNumber() })),
   };

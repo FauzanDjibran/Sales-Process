@@ -72,7 +72,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
           <div className="ct">
             <h3>Job Order</h3>
             <p>
-              {doc.lines} Job · {qtyText(doc.grams)} g{doc.open ? ` · ${doc.open} sedang dikerjakan` : ""}
+              {doc.lines} Job · {qtyText(doc.qty)}{doc.open ? ` · ${doc.open} sedang dikerjakan` : ""}
             </p>
           </div>
         </div>
@@ -85,7 +85,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
                 <th style={{ width: 220 }}>No. Stok Baru</th>
                 <th style={{ width: 150 }}>Karyawan</th>
                 <th>Dari No. Stok</th>
-                <th className="num" style={{ width: 100 }}>Gram</th>
+                <th className="num" style={{ width: 100 }}>Qty</th>
                 <th style={{ width: 150 }}>Status</th>
               </tr>
             </thead>
@@ -102,11 +102,11 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
                   <td className="uw-hint">
                     {l.from.map((p, i) => (
                       <span key={i} style={{ marginRight: 8 }}>
-                        <span className="mono">{p.lotNo}</span> {qtyText(p.grams)} g
+                        <span className="mono">{p.lotNo}</span> {qtyText(p.qty)}
                       </span>
                     ))}
                   </td>
-                  <td className="num">{qtyText(l.grams)}</td>
+                  <td className="num">{qtyText(l.qty)}</td>
                   <td>
                     {l.status === "Running" ? (
                       canFinish ? <JobOrderFinish bucketId={l.bucketId} jobNo={l.jobNo} /> : <span className="bdg s-warn">Sedang Dikerjakan</span>

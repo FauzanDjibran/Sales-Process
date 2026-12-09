@@ -45,25 +45,25 @@ function decimals(n: number): number {
 }
 
 /** Biaya unit (V1), for a form's preview: the book writes it in exact decimals, rounded once. */
-export function unitCost(grams: number, rate: number): number {
-  return Math.round(Number((grams * rate).toFixed(6)));
+export function unitCost(qty: number, rate: number): number {
+  return Math.round(Number((qty * rate).toFixed(6)));
 }
 
-export type ModalOutput = { grams: number; isBjl: boolean };
+export type ModalOutput = { qty: number; isBjl: boolean };
 
 /**
  * The one rule of contribution in every process (P370): a pool's modal —
- * material + Unit rate + bahan penolong — goes to its non-BJL outputs by gram,
+ * material + Unit rate + bahan penolong — goes to its non-BJL outputs by quantity (P377),
  * BJL always 0 (W32). With no receiver it is `scrap`, for Beban Pemusnahan
  * Produksi. Each document only decides what one pool is.
  */
 export function shareModal(modal: number, outputs: ModalOutput[]): { values: number[]; scrap: number } {
-  const weights = outputs.map((o) => (o.isBjl ? 0 : o.grams));
+  const weights = outputs.map((o) => (o.isBjl ? 0 : o.qty));
   if (!weights.some((w) => w > 0)) return { values: outputs.map(() => 0), scrap: modal };
   return { values: shareByWeight(modal, weights), scrap: 0 };
 }
 
-export type PassLine = { key: string; grams: number; isBjl: boolean; modal: number };
+export type PassLine = { key: string; qty: number; isBjl: boolean; modal: number };
 
 /**
  * Assign and Pengerjaan, where a No. Stok comes out as itself (P370): each
@@ -75,14 +75,14 @@ export function sharePassThrough(lines: PassLine[]): { values: number[]; scrap: 
   let scrap = 0;
   for (const key of new Set(lines.filter((l) => l.isBjl).map((l) => l.key))) {
     const pool = lines.reduce((a, l) => a + (l.isBjl && l.key === key ? l.modal : 0), 0);
-    const s = shareModal(pool, lines.map((l) => ({ grams: l.key === key ? l.grams : 0, isBjl: l.isBjl })));
+    const s = shareModal(pool, lines.map((l) => ({ qty: l.key === key ? l.qty : 0, isBjl: l.isBjl })));
     s.values.forEach((v, i) => (values[i] += v));
     scrap += s.scrap;
   }
   return { values, scrap };
 }
 
-export type AssignLineShare = { key: string; grams: number; isBjl: boolean; input: number; cost: number };
+export type AssignLineShare = { key: string; qty: number; isBjl: boolean; input: number; cost: number };
 
 /**
  * What one Assign gives its lines (V2, W75, P370): `sharePassThrough` over
@@ -90,14 +90,14 @@ export type AssignLineShare = { key: string; grams: number; isBjl: boolean; inpu
  * of BJL alone passes it to the document, and with no receiver at all it is `scrap`.
  */
 export function shareAssign(lines: AssignLineShare[], aux: { key: string | null; value: number }[]): { values: number[]; auxValues: number[]; scrap: number } {
-  const pass = sharePassThrough(lines.map((l) => ({ key: l.key, grams: l.grams, isBjl: l.isBjl, modal: l.input + l.cost })));
+  const pass = sharePassThrough(lines.map((l) => ({ key: l.key, qty: l.qty, isBjl: l.isBjl, modal: l.input + l.cost })));
   const values = pass.values;
   const auxValues = lines.map(() => 0);
   let scrap = pass.scrap;
-  const receives = (l: AssignLineShare) => !l.isBjl && l.grams > 0;
+  const receives = (l: AssignLineShare) => !l.isBjl && l.qty > 0;
   for (const a of aux) {
     const own = lines.some((l) => (a.key == null || l.key === a.key) && receives(l));
-    const s = shareModal(a.value, lines.map((l) => ({ grams: !own || a.key == null || l.key === a.key ? l.grams : 0, isBjl: l.isBjl })));
+    const s = shareModal(a.value, lines.map((l) => ({ qty: !own || a.key == null || l.key === a.key ? l.qty : 0, isBjl: l.isBjl })));
     scrap += s.scrap;
     s.values.forEach((v, i) => {
       values[i] += v;

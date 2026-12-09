@@ -708,7 +708,7 @@ export const ENTITIES: Entity[] = [
         span: 3,
         visibleWhen: "itemIsGoods",
         caption: "BJL",
-        captionDetail: "selalu bernilai 0, gram tetap dihitung",
+        captionDetail: "selalu bernilai 0, qty tetap dihitung",
       },
       STATUS_FIELD,
       NOTE_FIELD,
@@ -1388,7 +1388,7 @@ export const ENTITIES: Entity[] = [
   },
 
   {
-    // Standard cost: the rate per gram of each Unit, in versions (§7). A saved
+    // Standard cost: the rate per quantity (base unit) of each Unit, in versions (§7). A saved
     // version is never edited and one is active; it has no edit or toggle
     // permission at all, so neither operation exists (P226).
     key: "prd_rate_version",
@@ -1396,7 +1396,7 @@ export const ENTITIES: Entity[] = [
     module: "costing",
     name: "Standard Cost",
     icon: "calc",
-    desc: "Rate biaya per gram tiap unit. Setelah disimpan versi tidak dapat diubah, dan menjadi satu-satunya yang aktif: versi sebelumnya otomatis ditutup. Partai tetap memakai versi yang dipakainya sejak mulai.",
+    desc: "Rate biaya per qty (satuan dasar) tiap unit. Setelah disimpan versi tidak dapat diubah, dan menjadi satu-satunya yang aktif: versi sebelumnya otomatis ditutup. Partai tetap memakai versi yang dipakainya sejak mulai.",
     codeField: "rate_code",
     codePrefix: "rate",
     labelField: "rate_label",
@@ -1431,7 +1431,7 @@ export const ENTITIES: Entity[] = [
         key: "rates",
         label: "Rate per Unit",
         icon: "calc",
-        desc: "Rate per gram input untuk tiap unit, urut routing. Yang kosong berarti 0. Tidak dapat diubah setelah disimpan.",
+        desc: "Rate per qty input (satuan dasar) untuk tiap unit, urut routing. Yang kosong berarti 0. Tidak dapat diubah setelah disimpan.",
         kind: "custom",
       },
     ],
@@ -1931,7 +1931,7 @@ export const ENTITIES: Entity[] = [
       { name: "base_uom_id", label: "Satuan Dasar", type: "ref", ref: "connect_ref_uom" },
       { name: "track_stock", label: "Kelola Stok", type: "bool", span: 4, caption: "Kelola Stok" },
       { name: "has_expiry", label: "Kadaluarsa", type: "bool", span: 4, caption: "Memiliki Kadaluarsa" },
-      { name: "is_bjl", label: "BJL", type: "bool", span: 4, caption: "BJL", captionDetail: "selalu bernilai 0, tetap dihitung gram dan jumlahnya" },
+      { name: "is_bjl", label: "BJL", type: "bool", span: 4, caption: "BJL", captionDetail: "selalu bernilai 0, qty-nya tetap dihitung" },
     ],
     columns: [
       { field: "item_type", label: "Tipe", width: "100px", filter: "enum" },

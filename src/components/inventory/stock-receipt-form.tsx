@@ -420,7 +420,6 @@ export function StockReceiptForm({
                           ) : (
                             <>
                               {formatQty(Number(r.base_qty))} {item?.uomLabel}
-                              {sr?.grams != null && <span className="d2">{formatQty(sr.grams)} g</span>}
                             </>
                           )}
                         </td>
@@ -467,7 +466,6 @@ export function StockReceiptForm({
                       {!fromProduction && <td>{r.expiry ? formatDate(r.expiry) : <span className="dash">—</span>}</td>}
                       <td className="num">
                         {formatQty(r.qty)} {r.uomLabel}
-                        {r.grams != null && <span className="d2">{formatQty(r.grams)} g</span>}
                       </td>
                       {showLoc && <td>{r.locationLabel ?? <span className="dash">—</span>}</td>}
                       <td>{r.statusName ?? <span className="dash">—</span>}</td>

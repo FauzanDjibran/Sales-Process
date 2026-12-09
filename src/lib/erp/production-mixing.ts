@@ -27,7 +27,7 @@ import {
   type BucketOption,
   type ValueMove,
 } from "./production-doc";
-import { type CostCharge, availableBuckets, consumeBucket, jobsByIds, unitStepsOf, type BucketView, gramsOf, linkTracking, lockRateVersion, produceIntoBucket, chargeUnit, recordTrackingInfo, registerDerivedStock } from "./production-ledger";
+import { type CostCharge, availableBuckets, consumeBucket, jobsByIds, unitStepsOf, type BucketView, linkTracking, lockRateVersion, produceIntoBucket, chargeUnit, recordTrackingInfo, registerDerivedStock } from "./production-ledger";
 import { MIXING_WORKFLOW } from "./production-execution-workflow";
 import { prodDocTransitionAllowed, type ProdDocAction, type ProdDocStatus } from "./production-doc-workflow";
 
@@ -36,16 +36,16 @@ import { prodDocTransitionAllowed, type ProdDocAction, type ProdDocStatus } from
  * Pola Hasil (P376). At a Unit's Mixing process, a partai's goods — a Job taken whole,
  * a No. Stok without one in part (W96) — are mixed into new jenis. Inputs and outputs
  * are not paired, since on the floor the goods are one heap: **the document is one
- * pool** (input value + the Unit rate on the gram taken, the first process, P370 +
- * bahan penolong) shared over the non-BJL outputs by gram, and every output is linked
- * to every input. Each output is a new No. Stok `<input of most gram>-<n>`, **without a
+ * pool** (input value + the Unit rate on the quantity taken, the first process, P370 +
+ * bahan penolong) shared over the non-BJL outputs by quantity (P377), and every output is linked
+ * to every input. Each output is a new No. Stok `<input of most quantity>-<n>`, **without a
  * No. Job** (P240), the partai kept; it waits in the next process, Job Order.
  */
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
 export type MixingTakeInput = { job_id: number | null; bucket_id: number | null; qty: number | string };
-export type MixingOutputInput = { item_id: number | null; grams: number | string };
+export type MixingOutputInput = { item_id: number | null; qty: number | string };
 export type MixingInput = {
   unit_id: number | null;
   mixing_date: string;
@@ -57,7 +57,6 @@ export type MixingInput = {
 };
 export type MixingResult = { ok: true; id: number; no: string } | { ok: false; errors: Record<string, string> };
 
-const GRAM_UOM = "GR";
 
 async function check(db: Db, input: MixingInput, strict: boolean, selfId: number | null = null) {
   const errors: Record<string, string> = {};
@@ -118,22 +117,22 @@ async function check(db: Db, input: MixingInput, strict: boolean, selfId: number
       })
     ).map((r) => [r.id, r])
   );
-  const outputs: { line_no: number; item_id: number; qty: number; grams: number }[] = [];
+  const outputs: { line_no: number; item_id: number; qty: number }[] = [];
   rawOut.forEach((o, i) => {
     const k = (f: string) => `outputs.${i}.${f}`;
     const item = items.get(Number(o.item_id));
-    const grams = parseQty(o.grams);
+    const qty = parseQty(o.qty);
     if (!item) errors[k("item_id")] = "Pilih Item.";
     else if (item.item_type !== "Barang" || !item.track_stock || item.status !== "Active") errors[k("item_id")] = `${item.item_label} bukan Barang aktif dengan Kelola Stok.`;
-    if (!(grams > 0)) errors[k("grams")] = "Isi gram lebih dari 0.";
-    else if (!fourDecimals(grams)) errors[k("grams")] = "Paling banyak 4 angka desimal.";
-    if (item && grams > 0) outputs.push({ line_no: outputs.length + 1, item_id: item.id, qty: item.base_uom.uom_label === GRAM_UOM ? grams : 1, grams });
+    if (!(qty > 0)) errors[k("qty")] = "Isi qty lebih dari 0.";
+    else if (!fourDecimals(qty)) errors[k("qty")] = "Paling banyak 4 angka desimal.";
+    if (item && qty > 0) outputs.push({ line_no: outputs.length + 1, item_id: item.id, qty });
   });
   if (strict && !rawOut.length) errors._outputs = "Isi minimal satu output.";
-  // Mixing loses gram, never makes it; a Draft may still be incomplete (P307).
-  const gramsIn = taken.reduce((a, t) => a + t.qty * (t.bucket.gramsEach ?? NaN), 0);
-  const gramsOut = outputs.reduce((a, o) => a + o.grams, 0);
-  if (strict && taken.length && units(gramsOut) > units(gramsIn)) errors._outputs = `Output ${fromUnits(units(gramsOut))} g melebihi input ${fromUnits(units(gramsIn))} g.`;
+  // Mixing loses quantity, never makes it; a Draft may still be incomplete (P307, P377).
+  const qtyIn = taken.reduce((a, t) => a + t.qty, 0);
+  const qtyOut = outputs.reduce((a, o) => a + o.qty, 0);
+  if (strict && taken.length && units(qtyOut) > units(qtyIn)) errors._outputs = `Output ${fromUnits(units(qtyOut))} melebihi input ${fromUnits(units(qtyIn))}.`;
 
   const aux = await checkAuxLines(input.aux, unitId, errors, db);
   const wanted = [...new Set((Array.isArray(input.employee_ids) ? input.employee_ids : []).map(Number).filter((n) => n > 0))];
@@ -166,7 +165,7 @@ async function nextNo(tx: Prisma.TransactionClient, series: string) {
 type Checked = Extract<Awaited<ReturnType<typeof check>>, { ok: true }>;
 const rowsOf = (c: Checked) => ({
   inputs: { create: c.taken.map((t) => ({ line_no: t.line_no, job_id: t.job_id, bucket_id: t.bucket_id, base_qty: t.qty })) },
-  outputs: { create: c.outputs.map((o) => ({ line_no: o.line_no, item_id: o.item_id, base_qty: o.qty, grams: o.grams })) },
+  outputs: { create: c.outputs.map((o) => ({ line_no: o.line_no, item_id: o.item_id, base_qty: o.qty })) },
   aux: { create: c.aux.map(({ line_no, bucket_id, qty }) => ({ line_no, bucket_id, base_qty: qty })) },
   employees: { create: c.employeeIds.map((employee_id) => ({ employee_id })) },
 });
@@ -218,7 +217,7 @@ const asInput = (m: Stored): MixingInput => {
       jobs.add(i.job_id);
       return [{ job_id: i.job_id, bucket_id: null, qty: "" }];
     }),
-    outputs: [...m.outputs].sort((x, y) => x.line_no - y.line_no).map((o) => ({ item_id: o.item_id, grams: o.grams.toString() })),
+    outputs: [...m.outputs].sort((x, y) => x.line_no - y.line_no).map((o) => ({ item_id: o.item_id, qty: o.base_qty.toString() })),
     aux: [...m.aux].sort((x, y) => x.line_no - y.line_no).map((a) => ({ bucket_id: a.bucket_id, qty: a.base_qty.toString() })),
     employee_ids: m.employees.map((e) => e.employee_id),
   };
@@ -253,16 +252,15 @@ export async function transitionMixing(id: number, action: ProdDocAction, actorI
       const moves: ValueMove[] = [];
       const costs: (CostCharge | null)[] = [];
 
-      // Each input leaves at its value and, Mixing being the Unit's first process, pays gram × its locked rate (P370).
-      const taken: { bucketId: number; lotId: number; qty: number; grams: number; value: number; cost: number; rateVersionId: number; routingId: number | null }[] = [];
+      // Each input leaves at its value and, Mixing being the Unit's first process, pays qty × its locked rate (P370).
+      const taken: { bucketId: number; lotId: number; qty: number; value: number; cost: number; rateVersionId: number; routingId: number | null }[] = [];
       for (const t of c.taken) {
         const out = await consumeBucket(tx, { bucketId: t.bucket_id, baseQty: t.qty, ...common });
-        const grams = await gramsOf(tx, { lotId: out.lotId, itemId: out.itemId, qty: t.qty });
         const locked = await lockRateVersion(tx, { lotId: out.lotId, partaiId: out.partaiId, actorId });
-        const cost = await chargeUnit(tx, { unitId: c.data.unit_id, stepId: c.step.id, rateVersionId: locked.rateVersionId, lotId: out.lotId, partaiId: out.partaiId, grams, isRework: out.qcCheckId != null, date });
+        const cost = await chargeUnit(tx, { unitId: c.data.unit_id, stepId: c.step.id, rateVersionId: locked.rateVersionId, lotId: out.lotId, partaiId: out.partaiId, qty: t.qty, isRework: out.qcCheckId != null, date });
         costs.push(cost.charge);
         moves.push({ itemId: out.itemId, amount: -out.value });
-        taken.push({ bucketId: t.bucket_id, lotId: out.lotId, qty: t.qty, grams: grams.toNumber(), value: out.value, cost: cost.amount, ...locked });
+        taken.push({ bucketId: t.bucket_id, lotId: out.lotId, qty: t.qty, value: out.value, cost: cost.amount, ...locked });
       }
       let auxValue = 0;
       for (const a of c.aux) {
@@ -276,15 +274,15 @@ export async function transitionMixing(id: number, action: ProdDocAction, actorI
       const total = taken.reduce((x, t) => x + t.value + t.cost, 0) + auxValue;
       const flagged = c.outputs.map((o) => ({ ...o, isBjl: c.items.get(o.item_id)!.is_bjl }));
       const share = shareModal(total, flagged);
-      // Every output is numbered from the input that gave the most gram (T7), the first of them on a tie.
-      const parent = taken.reduce((a, b) => (b.grams > a.grams ? b : a));
-      const weights = taken.map((t) => t.grams);
+      // Every output is numbered from the input that gave the most quantity (T7), the first of them on a tie.
+      const parent = taken.reduce((a, b) => (b.qty > a.qty ? b : a));
+      const weights = taken.map((t) => t.qty);
       for (const [i, o] of flagged.entries()) {
         const made = await registerDerivedStock(tx, { parentLotId: parent.lotId, itemId: o.item_id, ...common });
-        await recordTrackingInfo(tx, { lotId: made.id, grams: o.grams, form: c.items.get(o.item_id)!.base_uom.uom_label === GRAM_UOM ? "Bulk" : "Piece", rateVersionId: parent.rateVersionId, routingId: parent.routingId, actorId });
+        await recordTrackingInfo(tx, { lotId: made.id, rateVersionId: parent.rateVersionId, routingId: parent.routingId, actorId });
         // Outputs carry no No. Job (P240); they wait in the next process, Job Order.
         const placed = await produceIntoBucket(tx, { lotId: made.id, itemId: o.item_id, unitId: c.data.unit_id, afterStepId: c.step.id, partaiId: c.data.partai_id, jobId: null, baseQty: o.qty, value: share.values[i], ...common });
-        // Every output comes from every input, shared by the inputs' gram.
+        // Every output comes from every input, shared by the inputs' quantity.
         const qtys = shareQty(o.qty, weights);
         const values = shareByWeight(share.values[i], weights);
         for (const [k, t] of taken.entries()) await linkTracking(tx, { fromBucketId: t.bucketId, fromLotId: t.lotId, toLotId: made.id, qty: qtys[k], value: values[k], source });
@@ -294,14 +292,13 @@ export async function transitionMixing(id: number, action: ProdDocAction, actorI
       // What was taken, as taken: a Job's contents are read again at Posting.
       await tx.prdMixingInput.deleteMany({ where: { mixing_id: id } });
       await tx.prdMixingInput.createMany({
-        data: c.taken.map((x, k) => ({ mixing_id: id, line_no: x.line_no, job_id: x.job_id, bucket_id: x.bucket_id, base_qty: x.qty, grams: taken[k].grams, base_cost_amount: taken[k].value, base_process_amount: taken[k].cost })),
+        data: c.taken.map((x, k) => ({ mixing_id: id, line_no: x.line_no, job_id: x.job_id, bucket_id: x.bucket_id, base_qty: x.qty, base_cost_amount: taken[k].value, base_process_amount: taken[k].cost })),
       });
 
       await postToErp(tx, { source, docTable: "prd_mixing", date, description: `${m.mixing_no} · Mixing ${c.unit.unit_label}`, moves, costs, scrap: share.scrap, actorId });
       await tx.prdMixing.update({
         where: { id },
         data: {
-          grams: taken.reduce((x, t) => x + t.grams, 0),
           base_input_amount: taken.reduce((x, t) => x + t.value, 0),
           base_process_amount: taken.reduce((x, t) => x + t.cost, 0),
           base_aux_amount: auxValue,
@@ -316,7 +313,7 @@ export async function transitionMixing(id: number, action: ProdDocAction, actorI
 
 // ------------------------------------------------------------------- reads
 
-export type MixingListRow = { id: number; no: string; date: string; status: ProdDocStatus; unitLabel: string; unitName: string; partaiNo: string | null; lines: number; grams: number };
+export type MixingListRow = { id: number; no: string; date: string; status: ProdDocStatus; unitLabel: string; unitName: string; partaiNo: string | null; lines: number; qty: number };
 
 /** The buckets a Draft names: *Ada di Draft* in the Workspace. */
 export async function mixingDraftBucketIds(): Promise<number[]> {
@@ -337,7 +334,7 @@ export async function listMixings(units: number[] | null = null): Promise<Mixing
   const rows = await prisma.prdMixing.findMany({
     where: units ? { unit_id: { in: units } } : undefined,
     orderBy: [{ mixing_date: "desc" }, { id: "desc" }],
-    include: { unit: true, partai: { select: { partai_no: true } }, outputs: { select: { grams: true } } },
+    include: { unit: true, partai: { select: { partai_no: true } }, outputs: { select: { base_qty: true } } },
   });
   return rows.map((r) => ({
     id: r.id,
@@ -348,7 +345,7 @@ export async function listMixings(units: number[] | null = null): Promise<Mixing
     unitName: r.unit.unit_name,
     partaiNo: r.partai?.partai_no ?? null,
     lines: r.outputs.length,
-    grams: r.status === "Posted" ? r.grams.toNumber() : r.outputs.reduce((a, o) => a + o.grams.toNumber(), 0),
+    qty: r.outputs.reduce((a, o) => a + o.base_qty.toNumber(), 0),
   }));
 }
 
@@ -365,8 +362,8 @@ export type MixingView = {
   reason: string | null;
   jobNos: Record<number, string>;
   /** What it takes: stored figures once posted. */
-  inputs: { bucketId: number; jobId: number | null; qty: number; grams: number }[];
-  outputs: { itemId: number; grams: number; isBjl: boolean; trackingNo: string | null }[];
+  inputs: { bucketId: number; jobId: number | null; qty: number }[];
+  outputs: { itemId: number; qty: number; isBjl: boolean; trackingNo: string | null }[];
   aux: { bucketId: number; qty: number }[];
   employeeIds: number[];
 };
@@ -390,8 +387,8 @@ export async function getMixing(id: number): Promise<MixingView | null> {
     note: m.note,
     reason: m.status_reason,
     jobNos: Object.fromEntries([...jobs].map(([k, v]) => [k, v.no])),
-    inputs: m.inputs.map((i) => ({ bucketId: i.bucket_id, jobId: i.job_id, qty: i.base_qty.toNumber(), grams: i.grams.toNumber() })),
-    outputs: m.outputs.map((o) => ({ itemId: o.item_id, grams: o.grams.toNumber(), isBjl: o.is_bjl, trackingNo: o.tracking_no })),
+    inputs: m.inputs.map((i) => ({ bucketId: i.bucket_id, jobId: i.job_id, qty: i.base_qty.toNumber() })),
+    outputs: m.outputs.map((o) => ({ itemId: o.item_id, qty: o.base_qty.toNumber(), isBjl: o.is_bjl, trackingNo: o.tracking_no })),
     aux: m.aux.map((a) => ({ bucketId: a.bucket_id, qty: a.base_qty.toNumber() })),
     employeeIds: m.employees.map((e) => e.employee_id),
   };

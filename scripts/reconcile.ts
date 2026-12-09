@@ -1156,7 +1156,7 @@ export const CHECKS: Check[] = [
   },
   {
     area: "production",
-    name: "a posted Assign gives out what went in, gram unchanged (V2, W19)",
+    name: "a posted Assign gives out what went in, qty unchanged (V2)",
     sql: `SELECT w.assign_no, SUM(l.base_input_amount) + w.base_process_amount + w.base_aux_amount AS masuk, SUM(l.base_cost_amount) + w.base_scrap_amount AS keluar
           FROM prd_assign w JOIN prd_assign_line l ON l.assign_id = w.id
           WHERE w.status = 'Posted' GROUP BY w.id
@@ -1164,12 +1164,12 @@ export const CHECKS: Check[] = [
   },
   {
     area: "production",
-    name: "a posted Mixing gives out what went in: inputs + unit cost + bahan penolong = outputs + beban, gram out within gram in (P374)",
+    name: "a posted Mixing gives out what went in: inputs + unit cost + bahan penolong = outputs + beban, qty out within qty in (P374, P377)",
     sql: `SELECT m.mixing_no FROM prd_mixing m
-          LEFT JOIN (SELECT mixing_id, SUM(base_cost_amount) AS v, SUM(base_process_amount) AS c, SUM(grams) AS g FROM prd_mixing_input GROUP BY 1) i ON i.mixing_id = m.id
-          LEFT JOIN (SELECT mixing_id, SUM(base_cost_amount) AS v, SUM(grams) AS g FROM prd_mixing_output GROUP BY 1) o ON o.mixing_id = m.id
-          WHERE m.status = 'Posted' AND (m.base_input_amount <> COALESCE(i.v, 0) OR m.base_process_amount <> COALESCE(i.c, 0) OR m.grams <> COALESCE(i.g, 0)
-             OR m.base_input_amount + m.base_process_amount + m.base_aux_amount <> COALESCE(o.v, 0) + m.base_scrap_amount OR COALESCE(o.g, 0) > m.grams)`,
+          LEFT JOIN (SELECT mixing_id, SUM(base_cost_amount) AS v, SUM(base_process_amount) AS c, SUM(base_qty) AS g FROM prd_mixing_input GROUP BY 1) i ON i.mixing_id = m.id
+          LEFT JOIN (SELECT mixing_id, SUM(base_cost_amount) AS v, SUM(base_qty) AS g FROM prd_mixing_output GROUP BY 1) o ON o.mixing_id = m.id
+          WHERE m.status = 'Posted' AND (m.base_input_amount <> COALESCE(i.v, 0) OR m.base_process_amount <> COALESCE(i.c, 0)
+             OR m.base_input_amount + m.base_process_amount + m.base_aux_amount <> COALESCE(o.v, 0) + m.base_scrap_amount OR COALESCE(o.g, 0) > COALESCE(i.g, 0))`,
   },
   {
     area: "production",
@@ -1190,38 +1190,36 @@ export const CHECKS: Check[] = [
   },
   {
     area: "production",
-    name: "a posted Packing is each line's inputs, the Unit rate and its bahan penolong; gram is its inputs' (P375)",
+    name: "a posted Packing is each line's inputs, the Unit rate and its bahan penolong (P375)",
     sql: `SELECT p.packing_no FROM prd_packing p
-          LEFT JOIN (SELECT packing_id, SUM(base_cost_amount) AS v, SUM(base_process_amount) AS c, SUM(grams) AS g FROM prd_packing_input GROUP BY 1) i ON i.packing_id = p.id
-          LEFT JOIN (SELECT packing_id, SUM(base_cost_amount) AS v, SUM(grams) AS g FROM prd_packing_line GROUP BY 1) o ON o.packing_id = p.id
+          LEFT JOIN (SELECT packing_id, SUM(base_cost_amount) AS v, SUM(base_process_amount) AS c FROM prd_packing_input GROUP BY 1) i ON i.packing_id = p.id
+          LEFT JOIN (SELECT packing_id, SUM(base_cost_amount) AS v FROM prd_packing_line GROUP BY 1) o ON o.packing_id = p.id
           LEFT JOIN (SELECT packing_id, SUM(base_cost_amount) AS v FROM prd_aux_use WHERE packing_id IS NOT NULL GROUP BY 1) a ON a.packing_id = p.id
           WHERE p.status = 'Posted' AND (p.base_input_amount <> COALESCE(i.v, 0) OR p.base_process_amount <> COALESCE(i.c, 0) OR p.base_aux_amount <> COALESCE(a.v, 0)
-             OR p.grams <> COALESCE(i.g, 0) OR COALESCE(o.g, 0) <> p.grams
              OR p.base_input_amount + p.base_process_amount + p.base_aux_amount <> COALESCE(o.v, 0) + p.base_scrap_amount)`,
   },
   {
     area: "production",
-    name: "a Packing line's finished good is linked to its own inputs only, and its gram is theirs (P375 PK3)",
+    name: "a Packing line's finished good is linked to its own inputs only (P375 PK3)",
     sql: `SELECT l.id FROM prd_packing_line l JOIN prd_packing p ON p.id = l.packing_id AND p.status = 'Posted'
-          LEFT JOIN (SELECT packing_id, line_no, SUM(grams) AS g FROM prd_packing_input GROUP BY 1, 2) i ON i.packing_id = l.packing_id AND i.line_no = l.line_no
-          WHERE l.tracking_id IS NULL OR l.grams <> COALESCE(i.g, 0)
+          WHERE l.tracking_id IS NULL
              OR EXISTS (SELECT 1 FROM prd_tracking_link k WHERE k.to_tracking_id = l.tracking_id AND k.source_no = p.packing_no
                           AND k.from_bucket_id NOT IN (SELECT x.bucket_id FROM prd_packing_input x WHERE x.packing_id = l.packing_id AND x.line_no = l.line_no))
              OR NOT EXISTS (SELECT 1 FROM prd_tracking_link k WHERE k.to_tracking_id = l.tracking_id AND k.source_no = p.packing_no)`,
   },
   {
     area: "production",
-    name: "a Job Order line holds exactly what its inputs gave, in gram and value (P283)",
+    name: "a Job Order line holds exactly what its inputs gave, in qty and value (P283)",
     sql: `SELECT l.id FROM prd_job_order_line l
-          LEFT JOIN (SELECT job_order_line_id, SUM(grams) AS g, SUM(base_cost_amount) AS v FROM prd_job_order_input GROUP BY 1) i ON i.job_order_line_id = l.id
-          WHERE l.grams <> COALESCE(i.g, 0) OR l.base_cost_amount <> COALESCE(i.v, 0)`,
+          LEFT JOIN (SELECT job_order_line_id, SUM(base_qty) AS g, SUM(base_cost_amount) AS v FROM prd_job_order_input GROUP BY 1) i ON i.job_order_line_id = l.id
+          WHERE l.base_qty <> COALESCE(i.g, 0) OR l.base_cost_amount <> COALESCE(i.v, 0)`,
   },
   {
     area: "production",
     name: "a running Job Order line holds its whole output in its Job Order process; a finished one has left it, and a document is Finished exactly when no line runs (P374)",
     sql: `SELECT l.job_order_no FROM prd_job_order_line l JOIN prd_job_order j ON j.id = l.job_order_id
           JOIN prd_balance b ON b.id = l.to_bucket_id
-          WHERE (l.status = 'Running' AND (b.stage <> 'Working' OR b.unit_step_id IS DISTINCT FROM j.unit_step_id OR b.qty_balance <> l.grams))
+          WHERE (l.status = 'Running' AND (b.stage <> 'Working' OR b.unit_step_id IS DISTINCT FROM j.unit_step_id OR b.qty_balance <> l.base_qty))
              OR (l.status = 'Finished' AND b.stage = 'Working' AND b.unit_step_id = j.unit_step_id)
              OR ((j.status = 'Finished') <> NOT EXISTS (SELECT 1 FROM prd_job_order_line x WHERE x.job_order_id = j.id AND x.status = 'Running'))`,
   },
@@ -1252,10 +1250,10 @@ export const CHECKS: Check[] = [
   },
   {
     area: "production",
-    name: "a standard cost entry is round(grams × rate), its rate that of its version (V1)",
+    name: "a standard cost entry is round(qty × rate), its rate that of its version (V1)",
     sql: `SELECT e.id, e.base_process_amount FROM connect_prd_posting_cost e
           LEFT JOIN prd_rate_version_line v ON v.rate_version_id = e.rate_version_id AND v.unit_id = e.unit_id
-          WHERE e.rate <> COALESCE(v.rate, 0) OR e.base_process_amount <> ROUND(e.grams * e.rate)`,
+          WHERE e.rate <> COALESCE(v.rate, 0) OR e.base_process_amount <> ROUND(e.base_qty * e.rate)`,
   },
   {
     area: "production",

@@ -28,14 +28,13 @@ export type HandoverLine = {
   value: number;
   /** YYYY-MM-DD. */
   expiry: string | null;
-  grams: string | null;
   /** Production's identities, as printed. */
   jobNo: string | null;
   partaiNo: string | null;
 };
 
 /** A Unit cost charged to a No. Stok (P281). */
-export type HandoverCost = { unitLabel: string; rateVersionCode: string; trackingNo: string; partaiNo: string | null; lineCode: string | null; grams: string; rate: string; amount: number; isRework: boolean };
+export type HandoverCost = { unitLabel: string; rateVersionCode: string; trackingNo: string; partaiNo: string | null; lineCode: string | null; qty: string; rate: string; amount: number; isRework: boolean };
 
 export type HandoverMessage =
   | { type: "IssueSent"; no: string; purpose: "production_issue" | "auxiliary_issue"; date: string; unitCode: string; unitLabel: string; warehouseCode: string; warehouseName: string; note: string | null; lines: HandoverLine[] }

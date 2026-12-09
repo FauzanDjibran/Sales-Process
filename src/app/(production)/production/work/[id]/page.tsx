@@ -103,7 +103,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
                         <th style={{ width: 190 }}>No. Job</th>
                         <th>No. Stok</th>
                         <th className="num" style={{ width: 100 }}>
-                          Gram
+                          Qty
                         </th>
                         {doc.type === "Single" && <th style={{ width: 170 }}>Karyawan</th>}
                         <th style={{ width: 130 }}>Mulai</th>
@@ -119,7 +119,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
                             {idc(l.lotNo, l.itemName)}
                             {l.rework && <span className="bdg t-bad">Balik QC</span>}
                           </td>
-                          <td className="num">{l.grams != null ? qtyText(l.grams) : <span className="dash">—</span>}</td>
+                          <td className="num">{qtyText(l.qty)} {l.uomLabel}</td>
                           {doc.type === "Single" && <td>{l.employee}</td>}
                           <td>{clock(l.startedAt)}</td>
                           <td>

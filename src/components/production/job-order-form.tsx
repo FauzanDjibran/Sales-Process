@@ -17,9 +17,9 @@ import { todayIso } from "@/lib/format";
 
 /**
  * Job Order (P283, T7; Pola Kerja, P374, P376): the No. Stok waiting at the Job Order step are listed
- * with what is still free; the operator types the gram to take from each into
+ * with what is still free; the operator types the qty to take from each into
  * the cart, picks a Jenis (it stays chosen) and presses Buat Job. Each Job made
- * becomes one new No. Stok with its own No. Job and karyawan at Mulai, Sedang Dikerjakan until Selesai. Gram is unchanged;
+ * becomes one new No. Stok with its own No. Job and karyawan at Mulai, Sedang Dikerjakan until Selesai. Qty is unchanged;
  * no prices (P275).
  */
 
@@ -48,7 +48,7 @@ export function JobOrderForm({ options, initialBucketIds }: { options: JobOrderO
   const partai = anchor ? byId.get(anchor.bucketId)!.partaiId : null;
   // Any No. Stok here may be taken in part, a Job's too: Job Order mixes No. Stok, not Jobs (T7).
   const shown = options.buckets.filter((b) => free(b.id) > 0 && (!anchor || b.partaiId === partai));
-  const cartGrams = cart.reduce((a, p) => a + p.qty, 0);
+  const cartQty = cart.reduce((a, p) => a + p.qty, 0);
   const targets = options.targets.map((t) => ({ id: t.id, label: t.label, name: t.name, active: true }));
   const label = (id: number) => options.targets.find((t) => t.id === id);
   const employees = options.employees.map((e) => ({ ...e, active: true }));
@@ -131,17 +131,17 @@ export function JobOrderForm({ options, initialBucketIds }: { options: JobOrderO
           </span>
           <div className="ct">
             <h3>Ambil dari Persiapan</h3>
-            <p>Pilih atau scan No. Stok hasil Mixing, isi gram bila sebagian, Tambah; ulangi sampai lengkap. Lalu pilih Jenis dan Karyawan, Buat Job. Sisanya tetap di Persiapan.</p>
+            <p>Pilih atau scan No. Stok hasil Mixing, isi qty bila sebagian, Tambah; ulangi sampai lengkap. Lalu pilih Jenis dan Karyawan, Buat Job. Sisanya tetap di Persiapan.</p>
           </div>
         </div>
         <InputBar
           label="No. Stok"
-          choices={shown.map((b) => ({ key: String(b.id), jobNo: null, lotNo: b.lotNo, itemName: b.itemName, count: 1, partaiId: b.partaiId, partaiNo: b.partaiNo, grams: free(b.id) }))}
+          choices={shown.map((b) => ({ key: String(b.id), jobNo: null, lotNo: b.lotNo, itemName: b.itemName, count: 1, partaiId: b.partaiId, partaiNo: b.partaiNo, qty: free(b.id), uomLabel: b.uomLabel }))}
           partial={() => true}
           emptyText="Semua No. Stok di Persiapan Job Order sudah diambil."
-          onAdd={(k, grams) => {
+          onAdd={(k, taken) => {
             const id = Number(k);
-            setCart((c) => [...c, { bucketId: id, qty: grams ?? free(id) }]);
+            setCart((c) => [...c, { bucketId: id, qty: taken ?? free(id) }]);
             setErrors({});
           }}
         />
@@ -152,7 +152,7 @@ export function JobOrderForm({ options, initialBucketIds }: { options: JobOrderO
                 <tr>
                   <th>Akan jadi satu Job</th>
                   <th style={{ width: 200 }}>Partai</th>
-                  <th className="num" style={{ width: 110 }}>Gram</th>
+                  <th className="num" style={{ width: 110 }}>Qty</th>
                   <th style={{ width: 40 }} />
                 </tr>
               </thead>
@@ -178,7 +178,7 @@ export function JobOrderForm({ options, initialBucketIds }: { options: JobOrderO
         )}
         <div className="toolbar">
           <div style={{ width: 300 }}>
-            <Combobox size="sm" value={target} options={targets} placeholder="Pilih Jenis…" emptyText="Belum ada Barang bersatuan gram." onChange={setTarget} />
+            <Combobox size="sm" value={target} options={targets} placeholder="Pilih Jenis…" emptyText="Belum ada Barang aktif." onChange={setTarget} />
           </div>
           <div style={{ width: 260 }}>
             <Combobox size="sm" value={worker} options={employees} placeholder="Pilih Karyawan…" emptyText="Belum ada Karyawan aktif." onChange={setWorker} />
@@ -187,7 +187,7 @@ export function JobOrderForm({ options, initialBucketIds }: { options: JobOrderO
             <Icon name="check" size={14} /> Buat Job
           </button>
           <span className="uw-hint">
-            Jenis dan Karyawan tetap terpilih. Akan jadi satu Job · {cart.length} No. Stok · {qtyText(cartGrams)} g
+            Jenis dan Karyawan tetap terpilih. Akan jadi satu Job · {cart.length} No. Stok · qty {qtyText(cartQty)}
           </span>
         </div>
       </div>
@@ -214,7 +214,7 @@ export function JobOrderForm({ options, initialBucketIds }: { options: JobOrderO
                   <th style={{ width: 230 }}>Jenis</th>
                   <th style={{ width: 160 }}>Karyawan</th>
                   <th>Dari No. Stok</th>
-                  <th className="num" style={{ width: 100 }}>Gram</th>
+                  <th className="num" style={{ width: 100 }}>Qty</th>
                   <th style={{ width: 40 }} />
                 </tr>
               </thead>
@@ -245,7 +245,7 @@ export function JobOrderForm({ options, initialBucketIds }: { options: JobOrderO
         ) : (
           <div className="empty sm">
             <h4>Belum ada Job</h4>
-            <p>Isi gram yang diambil, pilih Jenis dan Karyawan, lalu Buat Job.</p>
+            <p>Isi qty yang diambil, pilih Jenis dan Karyawan, lalu Buat Job.</p>
           </div>
         )}
       </div>
@@ -262,7 +262,7 @@ export function JobOrderForm({ options, initialBucketIds }: { options: JobOrderO
         tone="brand"
         title={`Mulai ${lines.length} Job Order?`}
         subject={options.unit.label}
-        body="Tiap Job menjadi No. Stok baru dengan No. Job dan Job Order sendiri, Sedang Dikerjakan oleh karyawannya. Gram tetap. Tiap Job diselesaikan sendiri di Workspace, lalu menuju proses berikutnya."
+        body="Tiap Job menjadi No. Stok baru dengan No. Job dan Job Order sendiri, Sedang Dikerjakan oleh karyawannya. Qty tetap. Tiap Job diselesaikan sendiri di Workspace, lalu menuju proses berikutnya."
         confirmLabel="Ya, Mulai"
         busy={busy}
         onConfirm={submit}

@@ -189,7 +189,7 @@ export function ErrorBox({ text }: { text?: string }) {
 
 export type AuxRow = { key: string; bucket_id: number | null; qty: string; job_id: number | null };
 
-/** Bahan penolong used from the Unit's balance (V8): value, never gram (W19). */
+/** Bahan penolong used from the Unit's balance (V8): value, never quantity. */
 export function AuxCard({
   rows,
   options,
@@ -224,7 +224,7 @@ export function AuxCard({
         </span>
         <div className="ct">
           <h3>Bahan Penolong</h3>
-          <p>Diambil dari saldo unit. Menambah nilai, bukan gram.</p>
+          <p>Diambil dari saldo unit. Menambah nilai, bukan qty.</p>
         </div>
         {editing && (
           <button className="btn sm" disabled={!options.length} title={options.length ? undefined : "Belum ada saldo bahan penolong di unit ini"} onClick={() => onChange([...rows, { key: newKey(), bucket_id: null, qty: "", job_id: null }])}>

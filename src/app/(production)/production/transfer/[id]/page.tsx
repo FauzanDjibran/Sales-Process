@@ -111,9 +111,6 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
                         <th className="num" style={{ width: 120 }}>
                           Jumlah
                         </th>
-                        <th className="num" style={{ width: 110 }}>
-                          Gram
-                        </th>
                       </tr>
                     </thead>
                     <tbody>
@@ -134,7 +131,6 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
                           <td className="num">
                             {qtyText(l.qty)} {l.uomLabel}
                           </td>
-                          <td className="num">{l.grams != null ? qtyText(l.grams) : <span className="dash">—</span>}</td>
                         </tr>
                       ))}
                     </tbody>

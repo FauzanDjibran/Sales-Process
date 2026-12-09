@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
 import { holdProductionPeriod } from "./production-period";
 import { DAY, Refused, asDate, docTypeId, isoDay, postToErp, nextDailyNumber, refusable, text, unitSeries, type ValueMove } from "./production-doc";
-import { type CostCharge, availableBuckets, bucketsByIds, gramsOf, lockRateVersion, moveWork, chargeUnit, trackingsByIds, unitStepsOf, type BucketView } from "./production-ledger";
+import { type CostCharge, availableBuckets, bucketsByIds, lockRateVersion, moveWork, chargeUnit, trackingsByIds, unitStepsOf, type BucketView } from "./production-ledger";
 import { sharePassThrough } from "./production-execution";
 
 /**
@@ -14,8 +14,8 @@ import { sharePassThrough } from "./production-execution";
  * **Single**: a karyawan per Job, each line finished on its own. **Team**: several
  * karyawan on several Jobs, finished together, so one crew's Selesai never disturbs
  * another's. **Selesai** moves goods on to what follows — the next process, QC Check
- * or Stand By — and charges gram × the Unit rate (P370) with a journal
- * Dr WIP / Cr Biaya Produksi Dibebankan. Gram never changes. No Draft.
+ * or Stand By — and charges qty × the Unit rate (P370) with a journal
+ * Dr WIP / Cr Biaya Produksi Dibebankan. Qty never changes. No Draft.
  */
 
 type Db = Prisma.TransactionClient | typeof prisma;
@@ -150,7 +150,6 @@ export async function startWork(input: WorkInput, actorId: number): Promise<Work
             job_id: r.bucket.jobId,
             employee_id: r.employeeId,
             base_qty: r.bucket.qty,
-            grams: r.bucket.grams,
             is_rework: r.bucket.qcCheckId != null,
             base_cost_amount: r.bucket.value,
           },
@@ -218,15 +217,14 @@ export async function closeWork(bucketIds: number[], how: "finish", date: string
           const held = mine.filter((l) => l.cleaning_bucket_id === id).reduce((a, l) => a + l.base_qty.toNumber(), 0);
           if (Math.abs((views.get(id)?.qty ?? 0) - held) > 1e-9) throw new Refused({ _form: `${views.get(id)?.lotNo ?? "Barang"} berubah sejak ${k.cleaning_no} dimulai. Muat ulang.` });
         }
-        // Cabut is always its Unit's first process, so it charges the rate on the gram it took in (P370).
+        // Cabut is always its Unit's first process, so it charges the rate on the quantity it took in (P370, P377).
         const costsBy = new Map<number, number[]>();
         for (const bucketId of bucketIdsOfWork) {
           const bucket = views.get(bucketId)!;
           const costs: number[] = [];
           for (const l of mine.filter((x) => x.cleaning_bucket_id === bucketId)) {
-            const grams = await gramsOf(tx, { lotId: l.tracking_id, itemId: bucket.itemId, qty: l.base_qty });
             const locked = await lockRateVersion(tx, { lotId: l.tracking_id, partaiId: bucket.partaiId, actorId });
-            const c = await chargeUnit(tx, { unitId: k.unit_id, stepId: k.unit_step_id, rateVersionId: locked.rateVersionId, lotId: l.tracking_id, partaiId: bucket.partaiId, grams, isRework: l.is_rework, date: on });
+            const c = await chargeUnit(tx, { unitId: k.unit_id, stepId: k.unit_step_id, rateVersionId: locked.rateVersionId, lotId: l.tracking_id, partaiId: bucket.partaiId, qty: l.base_qty, isRework: l.is_rework, date: on });
             costs.push(c.amount);
             charges.push(c.charge);
           }
@@ -236,7 +234,7 @@ export async function closeWork(bucketIds: number[], how: "finish", date: string
         const share = sharePassThrough(
           bucketIdsOfWork.map((id) => {
             const b = views.get(id)!;
-            return { key: b.jobId ? `j${b.jobId}` : `b${id}`, grams: b.grams ?? 0, isBjl: b.isBjl, modal: b.value + costsBy.get(id)!.reduce((a, x) => a + x, 0) };
+            return { key: b.jobId ? `j${b.jobId}` : `b${id}`, qty: b.qty, isBjl: b.isBjl, modal: b.value + costsBy.get(id)!.reduce((a, x) => a + x, 0) };
           })
         );
         for (const [bi, bucketId] of bucketIdsOfWork.entries()) {
@@ -266,13 +264,13 @@ export async function closeWork(bucketIds: number[], how: "finish", date: string
 
 // -------------------------------------------------------------------- reads
 
-export type WorkRow = { id: number; no: string; date: string; status: WorkStatus; type: WorkType; unitId: number; unitLabel: string; unitName: string; partaiNo: string | null; lines: number; open: number; grams: number };
+export type WorkRow = { id: number; no: string; date: string; status: WorkStatus; type: WorkType; unitId: number; unitLabel: string; unitName: string; partaiNo: string | null; lines: number; open: number; qty: number };
 
 export async function listWorks(units: number[] | null = null): Promise<WorkRow[]> {
   const rows = await prisma.prdCleaning.findMany({
     where: units ? { unit_id: { in: units } } : undefined,
     orderBy: [{ cleaning_date: "desc" }, { id: "desc" }],
-    include: { unit: true, partai: { select: { partai_no: true } }, lines: { select: { grams: true, finished_at: true, cancelled_at: true } } },
+    include: { unit: true, partai: { select: { partai_no: true } }, lines: { select: { base_qty: true, finished_at: true, cancelled_at: true } } },
   });
   return rows.map((r) => ({
     id: r.id,
@@ -286,7 +284,7 @@ export async function listWorks(units: number[] | null = null): Promise<WorkRow[
     partaiNo: r.partai?.partai_no ?? null,
     lines: r.lines.length,
     open: r.lines.filter((l) => !l.finished_at && !l.cancelled_at).length,
-    grams: r.lines.reduce((a, l) => a + (l.grams?.toNumber() ?? 0), 0),
+    qty: r.lines.reduce((a, l) => a + l.base_qty.toNumber(), 0),
   }));
 }
 
@@ -294,7 +292,7 @@ export type WorkView = WorkRow & {
   note: string | null;
   /** The karyawan of a Team; empty on a Single, whose karyawan are per line. */
   team: string[];
-  items: { lineNo: number; lotNo: string; itemLabel: string; itemName: string; jobNo: string | null; employee: string | null; qty: number; uomLabel: string; grams: number | null; startedAt: string; finishedAt: string | null; cancelledAt: string | null; rework: boolean }[];
+  items: { lineNo: number; lotNo: string; itemLabel: string; itemName: string; jobNo: string | null; employee: string | null; qty: number; uomLabel: string; startedAt: string; finishedAt: string | null; cancelledAt: string | null; rework: boolean }[];
 };
 
 export async function getWork(id: number): Promise<WorkView | null> {
@@ -322,7 +320,7 @@ export async function getWork(id: number): Promise<WorkView | null> {
     partaiNo: k.partai?.partai_no ?? null,
     lines: k.lines.length,
     open: k.lines.filter((l) => !l.finished_at && !l.cancelled_at).length,
-    grams: k.lines.reduce((a, l) => a + (l.grams?.toNumber() ?? 0), 0),
+    qty: k.lines.reduce((a, l) => a + l.base_qty.toNumber(), 0),
     note: k.note,
     team: k.employees.map((e) => e.employee.employee_name).sort(),
     items: k.lines.map((l) => {
@@ -336,7 +334,6 @@ export async function getWork(id: number): Promise<WorkView | null> {
         employee: l.employee?.employee_name ?? null,
         qty: l.base_qty.toNumber(),
         uomLabel: x?.uomLabel ?? "",
-        grams: l.grams?.toNumber() ?? null,
         startedAt: l.started_at.toISOString(),
         finishedAt: iso(l.finished_at),
         cancelledAt: iso(l.cancelled_at),

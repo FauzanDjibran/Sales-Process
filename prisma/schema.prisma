@@ -670,7 +670,7 @@ model MItem {
   track_stock Boolean @default(false)
   /// Barang only. Batch / expiry tracking, meaningful once stock exists.
   has_expiry  Boolean @default(false)
-  /// BJL (W32): always valued 0, still counts in quantity and grams. Locked once used in production.
+  /// BJL (W32): always valued 0, still counts in quantity. Locked once used in production.
   is_bjl      Boolean @default(false)
 
   note   String?
@@ -1070,7 +1070,7 @@ model PrdRoutingStep {
   @@map("prd_routing_step")
 }
 
-/// A standard cost version (P226): the rate per gram of each Unit. Never edited
+/// A standard cost version (P226): the rate per unit of quantity of each Unit. Never edited
 /// once saved; saving a new one closes the active one, and a partial unique
 /// index keeps one Active. A partai and a No. Stok keep the id they started on,
 /// so closing a version changes nothing for them. An empty rate is 0 (W17).
@@ -1096,7 +1096,7 @@ model PrdRateVersion {
 model PrdRateVersionLine {
   id              Int     @id @default(autoincrement())
   rate_version_id Int
-  /// One rate per gram per Unit (P281), charged at its last step.
+  /// One rate per unit of quantity per Unit, charged at its first process (P370, P377).
   unit_id         Int
   rate            Decimal @db.Decimal(18, 6)
 
@@ -1177,22 +1177,13 @@ model PrdJob {
   @@map("prd_job")
 }
 
-/// What a No. Stok is in production. Kept here, not on the stock books (§6).
-enum PrdStockForm {
-  Bulk
-  Piece
-  Box
-}
-
 /// One row per No. Stok that started production: the Standard Cost version and
-/// the pre-partai routing it locked, its grams and its form.
+/// the pre-partai routing it locked.
 model PrdTrackingInfo {
   id              Int          @id @default(autoincrement())
   tracking_id     Int          @unique
   rate_version_id Int
   routing_id      Int?
-  grams           Decimal?     @db.Decimal(18, 6)
-  form            PrdStockForm @default(Bulk)
   created_by      Int
   created_at      DateTime     @default(now()) @db.Timestamptz(6)
 
@@ -1239,7 +1230,7 @@ model ConnectPrdPostingMove {
   @@map("connect_prd_posting_move")
 }
 
-/// Standard cost absorbed: gram × rate at one Unit (V1), the old `prd_cost_entry`. Σ per period
+/// Standard cost absorbed: quantity × rate at one Unit (V1), the old `prd_cost_entry`. Σ per period
 /// is the credit of Biaya Produksi Dibebankan the close compares with actual cost. The rate is
 /// copied, so the row reads as it was posted.
 model ConnectPrdPostingCost {
@@ -1251,7 +1242,7 @@ model ConnectPrdPostingCost {
   tracking_no         String
   partai_no           String?
   line_id             Int?
-  grams               Decimal @db.Decimal(18, 6)
+  base_qty            Decimal @db.Decimal(18, 6)
   rate                Decimal @db.Decimal(18, 6)
   base_process_amount Decimal @db.Decimal(18, 2)
   /// Goods QC turned back, worked again: the cost charged a second time (W66).
@@ -4722,8 +4713,6 @@ model PrdBalance {
   uom_id              Int
   qty_balance         Decimal   @default(0) @db.Decimal(18, 6)
   value_balance       Decimal   @default(0) @db.Decimal(18, 2)
-  /// Gram as the goods entered the Unit's processes, carried like value; the last process charges
-  /// the Unit rate on it. Non-zero only while Working (Workspace-Alur-Proses-Plan §2.3).
   /// Bahan penolong: a balance of the Unit, not goods being worked (V8).
   auxiliary           Boolean   @default(false)
   /// The QC Check that turned these goods back: their own row in Persiapan (W66).
@@ -4778,7 +4767,7 @@ model PrdGradingEmployee {
 
 /// Job Order (P283, T7): at a Unit's Job Order step, several No. Stok (in part, if wanted) and
 /// one target jenis become one new No. Stok `<largest input>-<n>` with its own No. Job and Job
-/// Order number `JO_<job no>`. `JOD_<unit>_<ddmmyy>_<NNNNN>`, posted in one step; no rate, gram
+/// Order number `JO_<job no>`. `JOD_<unit>_<ddmmyy>_<NNNNN>`, posted in one step; no rate, quantity
 /// unchanged, a journal only when the WIP accounts differ.
 model PrdJobOrder {
   id               Int               @id @default(autoincrement())
@@ -4808,7 +4797,7 @@ model PrdJobOrderLine {
   line_no          Int
   target_item_id   Int
   job_order_no     String  @unique
-  grams            Decimal @db.Decimal(18, 6)
+  base_qty         Decimal @db.Decimal(18, 6)
   base_cost_amount Decimal @default(0) @db.Decimal(18, 2)
   job_id           Int
   tracking_id      Int
@@ -4838,7 +4827,6 @@ model PrdJobOrderInput {
   bucket_id         Int
   tracking_id       Int
   base_qty          Decimal @db.Decimal(18, 6)
-  grams             Decimal @db.Decimal(18, 6)
   base_cost_amount  Decimal @default(0) @db.Decimal(18, 2)
 
   line PrdJobOrderLine @relation(fields: [job_order_line_id], references: [id], onDelete: Cascade)
@@ -4904,7 +4892,6 @@ model PrdCleaningLine {
   /// The karyawan of a Single line; empty on a Team, whose karyawan are `prd_cleaning_employee`.
   employee_id         Int?
   base_qty            Decimal   @db.Decimal(18, 6)
-  grams               Decimal?  @db.Decimal(18, 6)
   is_rework           Boolean   @default(false)
   base_cost_amount    Decimal   @default(0) @db.Decimal(18, 2)
   base_process_amount Decimal   @default(0) @db.Decimal(18, 2)
@@ -5031,7 +5018,6 @@ model PrdIssueLine {
   job_id            Int?
   partai_id         Int?
   base_qty          Decimal  @db.Decimal(18, 6)
-  grams             Decimal? @db.Decimal(18, 6)
   /// Whole rupiah, frozen at Kirim.
   base_cost_amount  Decimal  @default(0) @db.Decimal(18, 2)
   from_bucket_id    Int
@@ -5093,8 +5079,6 @@ model PrdTransferLine {
   is_new_job        Boolean  @default(false)
   /// In the item base unit.
   base_qty          Decimal  @db.Decimal(18, 6)
-  /// Gram moved, when the item has a gram to read.
-  grams             Decimal? @db.Decimal(18, 6)
   /// Whole rupiah the move carried; read in the ERP, never shown on a Produksi screen (P275).
   base_cost_amount  Decimal  @default(0) @db.Decimal(18, 2)
   /// The Dalam Perjalanan bucket of a BSTB.
@@ -5133,7 +5117,6 @@ model PrdLedger {
   /// Whole rupiah.
   value_change       Decimal     @db.Decimal(18, 2)
   value_balance      Decimal     @db.Decimal(18, 2)
-  /// The input gram this row moved (Workspace-Alur-Proses-Plan §2.3).
   created_by         Int
   created_at         DateTime    @default(now()) @db.Timestamptz(6)
 
@@ -5205,8 +5188,6 @@ model PrdGrading {
   /// The Job taken whole (W97); empty for goods without one, one No. Stok
   /// taken in part (W96).
   job_id              Int?
-  /// Gram of the inputs, at Posting.
-  grams               Decimal      @default(0) @db.Decimal(18, 6)
   rate                Decimal      @default(0) @db.Decimal(18, 6)
   base_input_amount   Decimal      @default(0) @db.Decimal(18, 2)
   base_process_amount Decimal      @default(0) @db.Decimal(18, 2)
@@ -5234,7 +5215,7 @@ model PrdGrading {
 }
 
 /// What a No. Grading takes from Persiapan: every bucket of its Job, or one
-/// bucket without a Job. Value, gram and cost are written at Posting.
+/// bucket without a Job. Value and cost are written at Posting.
 model PrdGradingInput {
   id                  Int     @id @default(autoincrement())
   grading_id          Int
@@ -5245,7 +5226,6 @@ model PrdGradingInput {
   group_no            Int     @default(1)
   bucket_id           Int
   base_qty            Decimal @db.Decimal(18, 6)
-  grams               Decimal @default(0) @db.Decimal(18, 6)
   base_cost_amount    Decimal @default(0) @db.Decimal(18, 2)
   base_process_amount Decimal @default(0) @db.Decimal(18, 2)
 
@@ -5264,9 +5244,8 @@ model PrdGradingOutput {
   /// The document line whose inputs it comes from (T6).
   group_no         Int     @default(1)
   item_id          Int
-  /// In the item's base unit; gram for an item held in GR.
+  /// In the item's base unit.
   base_qty         Decimal @db.Decimal(18, 6)
-  grams            Decimal @db.Decimal(18, 6)
   /// Copied at Posting (W32).
   is_bjl           Boolean @default(false)
   tracking_id      Int?
@@ -5283,7 +5262,7 @@ model PrdGradingOutput {
 }
 
 /// Assign (W74): No. Job picked from Persiapan at a Assign Unit.
-/// Goods and gram stay; only value is added.
+/// Goods and quantity stay; only value is added.
 model PrdAssign {
   id                  Int          @id @default(autoincrement())
   /// `KRJ_<unit>_<ddmmyy>_<NNNNN>` (W11).
@@ -5323,7 +5302,6 @@ model PrdAssignLine {
   /// One per No. Job (W74); a record of the work, not of the Job (W26).
   employee_id         Int
   base_qty            Decimal @db.Decimal(18, 6)
-  grams               Decimal @default(0) @db.Decimal(18, 6)
   base_input_amount   Decimal @default(0) @db.Decimal(18, 2)
   base_process_amount Decimal @default(0) @db.Decimal(18, 2)
   base_aux_amount     Decimal @default(0) @db.Decimal(18, 2)
@@ -5340,10 +5318,10 @@ model PrdAssignLine {
   @@map("prd_assign_line")
 }
 
-/// Bahan penolong used in an execution (W75): it adds value, not gram (W19).
+/// Bahan penolong used in an execution (W75): it adds value, not quantity (W19).
 /// Mixing (P374, MX7): at a Unit's Mixing process, a partai's goods — a Job
 /// whole, a No. Stok without one in part — become new jenis. Inputs and outputs
-/// are not paired: the document is one pool shared by gram over the non-BJL
+/// are not paired: the document is one pool shared by quantity over the non-BJL
 /// outputs, and every output is linked to every input. Outputs carry no No. Job.
 model PrdMixing {
   id                  Int          @id @default(autoincrement())
@@ -5353,8 +5331,6 @@ model PrdMixing {
   unit_id             Int
   partai_id           Int?
   status              PrdDocStatus @default(Draft)
-  /// Gram of the inputs, at Posting.
-  grams               Decimal      @default(0) @db.Decimal(18, 6)
   base_input_amount   Decimal      @default(0) @db.Decimal(18, 2)
   base_process_amount Decimal      @default(0) @db.Decimal(18, 2)
   base_aux_amount     Decimal      @default(0) @db.Decimal(18, 2)
@@ -5387,7 +5363,6 @@ model PrdMixingInput {
   job_id              Int?
   bucket_id           Int
   base_qty            Decimal @db.Decimal(18, 6)
-  grams               Decimal @default(0) @db.Decimal(18, 6)
   base_cost_amount    Decimal @default(0) @db.Decimal(18, 2)
   base_process_amount Decimal @default(0) @db.Decimal(18, 2)
 
@@ -5403,9 +5378,8 @@ model PrdMixingOutput {
   mixing_id        Int
   line_no          Int
   item_id          Int
-  /// In the item's base unit; gram for an item held in GR.
+  /// In the item's base unit.
   base_qty         Decimal @db.Decimal(18, 6)
-  grams            Decimal @db.Decimal(18, 6)
   /// Copied at Posting (W32).
   is_bjl           Boolean @default(false)
   tracking_id      Int?
@@ -5467,8 +5441,8 @@ enum PrdQcDecision {
 /// Packing (P375, PK1–PK8): at a Unit's Packing process, each line is one finished good
 /// typed in its item's base unit and the inputs it was made from (a Job whole, a No. Stok
 /// without one in part). Pola Hasil (P376): Draft → Posting. No Partai in the header, since
-/// partai may mix here (PK4). Each line is one pool (inputs + the Unit rate on their gram +
-/// its share of bahan penolong by gram) and a new No. Stok `PCK-<ddmmyy>-<nnn>` in Stand By
+/// partai may mix here (PK4). Each line is one pool (inputs + the Unit rate on their quantity +
+/// its share of bahan penolong by quantity) and a new No. Stok `PCK-<ddmmyy>-<nnn>` in Stand By
 /// without a Job, linked only to its own inputs. `PCK_<unit>_<ddmmyy>_<NNNNN>`.
 model PrdPacking {
   id                  Int          @id @default(autoincrement())
@@ -5476,8 +5450,6 @@ model PrdPacking {
   packing_date        DateTime     @db.Date
   unit_id             Int
   status              PrdDocStatus @default(Draft)
-  /// Gram of the inputs, at Posting.
-  grams               Decimal      @default(0) @db.Decimal(18, 6)
   base_input_amount   Decimal      @default(0) @db.Decimal(18, 2)
   base_process_amount Decimal      @default(0) @db.Decimal(18, 2)
   base_aux_amount     Decimal      @default(0) @db.Decimal(18, 2)
@@ -5500,7 +5472,7 @@ model PrdPacking {
   @@map("prd_packing")
 }
 
-/// One finished good: its item, the quantity typed, and at Posting its gram (Σ its inputs'),
+/// One finished good: its item, the quantity typed, and at Posting
 /// its new No. Stok, its partai (the inputs' when one, else empty) and its value.
 model PrdPackingLine {
   id               Int     @id @default(autoincrement())
@@ -5508,7 +5480,6 @@ model PrdPackingLine {
   line_no          Int
   item_id          Int
   base_qty         Decimal @db.Decimal(18, 6)
-  grams            Decimal @default(0) @db.Decimal(18, 6)
   is_bjl           Boolean @default(false)
   partai_id        Int?
   tracking_id      Int?
@@ -5535,7 +5506,6 @@ model PrdPackingInput {
   job_id              Int?
   bucket_id           Int
   base_qty            Decimal @db.Decimal(18, 6)
-  grams               Decimal @default(0) @db.Decimal(18, 6)
   base_cost_amount    Decimal @default(0) @db.Decimal(18, 2)
   base_process_amount Decimal @default(0) @db.Decimal(18, 2)
 
@@ -5782,7 +5752,6 @@ model ConnectPrdIssueLine {
   expiry_date      DateTime? @db.Date
   job_no           String?
   base_qty         Decimal   @db.Decimal(18, 6)
-  grams            Decimal?  @db.Decimal(18, 6)
   base_cost_amount Decimal   @default(0) @db.Decimal(18, 2)
 
   prd_issue ConnectPrdIssue           @relation(fields: [prd_issue_id], references: [id])
@@ -5838,7 +5807,6 @@ model LogStockReceiptTracking {
   /// From production: the shipment line it takes (P354), where its No. Job is read.
   connect_prd_issue_line_id Int?
   base_qty                  Decimal   @db.Decimal(18, 6)
-  grams                     Decimal?  @db.Decimal(18, 6)
   base_cost_amount          Decimal   @default(0) @db.Decimal(18, 2)
   /// The stock lot it became, set at Terima (weak: the inventory's table).
   tracking_id               Int?

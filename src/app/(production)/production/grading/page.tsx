@@ -17,7 +17,7 @@ export default async function Page() {
       icon="layers"
       sub={own ? "Dokumen dari Unit yang ditugaskan ke Anda. Dibuat di sini atau dari Workspace Unit." : "Dibuat di sini atau dari Workspace Unit."}
       path={GRADING_PATH}
-      rows={rows.map((r) => ({ id: r.id, no: r.no, date: r.date, status: r.status, places: [{ label: r.unitLabel, name: r.unitName }], partai: r.partaiNo, lines: r.lines, grams: r.grams, value: r.value }))}
+      rows={rows.map((r) => ({ id: r.id, no: r.no, date: r.date, status: r.status, places: [{ label: r.unitLabel, name: r.unitName }], partai: r.partaiNo, lines: r.lines, qty: r.qty, value: r.value }))}
       placeColumns={["Unit"]}
       canCreate={GRADING_WORKFLOW.abilities(actor.permissions).create}
       emptyText="No. Grading mencatat pengambilan dari Persiapan unit Grading dan hasilnya."

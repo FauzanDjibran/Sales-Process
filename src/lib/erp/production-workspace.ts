@@ -106,7 +106,8 @@ export type BoardRow = {
   lineName: string | null;
   jobId: number | null;
   jobNo: string | null;
-  grams: number | null;
+  qty: number;
+  uomLabel: string;
   value: number;
   isBjl: boolean;
   since: string | null;
@@ -153,7 +154,8 @@ export async function unitBoard(unitId: number): Promise<BoardRow[]> {
       lineName: b.partaiLineName,
       jobId: b.jobId,
       jobNo: b.jobNo,
-      grams: b.grams,
+      qty: b.qty,
+      uomLabel: b.uomLabel,
       value: b.value,
       isBjl: b.isBjl,
       since: b.since,

@@ -23,7 +23,7 @@ import type { HandoverCost } from "./handover";
  * - **Taking** q from a bucket releases round(V × q ÷ Q), or V whole when q
  *   empties it, so a bucket always ends at 0 / 0 (as P114's pools).
  * - **Starting** moves goods from Persiapan into the first process, which
- *   charges the Unit rate on the gram it takes in (P370).
+ *   charges the Unit rate on the quantity it takes in (P370, P377).
  * - **Consuming** takes an execution's input out of its process, and **producing**
  *   places its result in the next process, QC Check or Stand By (W65).
  * - **Deciding** moves a whole QC Check row to Stand By, or back to Persiapan
@@ -42,9 +42,6 @@ import type { HandoverCost } from "./handover";
  * never the reverse (§3.1). It writes no journal — the document posts WIP
  * beside it.
  */
-
-/** The unit a bulk item is held in, so its quantity is its gram (W19). */
-const GRAM_UOM = "GR";
 
 type Db = Prisma.TransactionClient | typeof prisma;
 type Tx = Prisma.TransactionClient;
@@ -603,19 +600,6 @@ export async function linkTracking(
 }
 
 /**
- * The gram of a quantity (W19): for an item held in GR its quantity, otherwise
- * quantity × the gram its No. Stok was made with. Nothing else counts gram, so
- * an item with neither is refused rather than costed as 0.
- */
-export async function gramsOf(tx: Tx, b: { lotId: number; itemId: number; qty: number | string | Dec }): Promise<Dec> {
-  const item = await tx.connectMItem.findUniqueOrThrow({ where: { id: b.itemId }, select: { item_label: true, base_uom: { select: { uom_label: true } } } });
-  if (item.base_uom.uom_label === GRAM_UOM) return new D(b.qty);
-  const info = await tx.prdTrackingInfo.findUnique({ where: { tracking_id: b.lotId }, select: { grams: true } });
-  if (!info?.grams) throw new ProductionRefusal(`${item.item_label} tidak bersatuan ${GRAM_UOM} dan No. Stok-nya tidak punya gram.`);
-  return new D(b.qty).mul(info.grams);
-}
-
-/**
  * The Standard Cost version goods are costed at: their partai's, or before a
  * partai the one their No. Stok locked (§7), locked here the first time a No.
  * Stok is worked (W36). Also says the segment it follows, for its outputs.
@@ -783,7 +767,7 @@ export async function issueJob(
  */
 export async function recordTrackingInfo(
   tx: Tx,
-  i: { lotId: number; grams?: number | string | Dec | null; form?: "Bulk" | "Piece" | "Box"; rateVersionId?: number; routingId?: number | null; actorId: number }
+  i: { lotId: number; rateVersionId?: number; routingId?: number | null; actorId: number }
 ): Promise<{ rateVersionId: number; routingId: number | null }> {
   const known = await tx.prdTrackingInfo.findUnique({ where: { tracking_id: i.lotId } });
   if (known) return { rateVersionId: known.rate_version_id, routingId: known.routing_id };
@@ -799,8 +783,6 @@ export async function recordTrackingInfo(
       tracking_id: i.lotId,
       rate_version_id: rateVersionId,
       routing_id: routingId,
-      grams: i.grams == null ? null : new D(i.grams),
-      form: i.form ?? "Bulk",
       created_by: i.actorId,
     },
   });
@@ -809,28 +791,28 @@ export async function recordTrackingInfo(
 }
 
 /** A Unit's rate charged to one No. Stok, as the ledger worked it out; the ERP records it (P318). */
-export type CostCharge = { unitId: number; rateVersionId: number; lotId: number; partaiId: number | null; grams: Dec; rate: Dec; amount: number; isRework: boolean };
+export type CostCharge = { unitId: number; rateVersionId: number; lotId: number; partaiId: number | null; qty: Dec; rate: Dec; amount: number; isRework: boolean };
 
 /**
- * What the Unit charges for this work (P370): round(gram taken × rate) at the
- * Unit's first step, so every Unit multiplies its rate by the gram that entered
- * it — a Unit left out of the version charges 0 — and nothing at a later one.
+ * What the Unit charges for this work (P370): round(quantity taken × rate) at the
+ * Unit's first step, so every Unit multiplies its rate by the quantity that entered
+ * it (P377) — a Unit left out of the version charges 0 — and nothing at a later one.
  * It records nothing: the document hands its charges to the ERP.
  */
 export async function chargeUnit(
   tx: Tx,
-  c: { unitId: number; stepId: number; rateVersionId: number; lotId: number; partaiId?: number | null; grams: number | string | Dec; isRework?: boolean; date: Date }
+  c: { unitId: number; stepId: number; rateVersionId: number; lotId: number; partaiId?: number | null; qty: number | string | Dec; isRework?: boolean; date: Date }
 ): Promise<{ amount: number; rate: number; charge: CostCharge | null }> {
   const costed = await costedRefusal(tx, c.date);
   if (costed) throw new ProductionRefusal(costed);
-  const grams = new D(c.grams);
-  if (grams.lt(0)) throw new ProductionRefusal("Gram tidak boleh negatif.");
-  // Charged once, at the first process, on the gram it takes in (P370).
-  if (grams.isZero() || !(await isFirstStep(tx, c.stepId))) return { amount: 0, rate: 0, charge: null };
+  const qty = new D(c.qty);
+  if (qty.lt(0)) throw new ProductionRefusal("Qty tidak boleh negatif.");
+  // Charged once, at the first process, on the quantity it takes in (P370, P377).
+  if (qty.isZero() || !(await isFirstStep(tx, c.stepId))) return { amount: 0, rate: 0, charge: null };
   const line = await tx.connectPrdRateVersionLine.findUnique({ where: { rate_version_id_unit_id: { rate_version_id: c.rateVersionId, unit_id: c.unitId } }, select: { rate: true } });
   const rate = line ? new D(line.rate) : new D(0);
-  const amount = grams.mul(rate).toDecimalPlaces(0, D.ROUND_HALF_UP).toNumber();
-  return { amount, rate: rate.toNumber(), charge: { unitId: c.unitId, rateVersionId: c.rateVersionId, lotId: c.lotId, partaiId: c.partaiId ?? null, grams, rate, amount, isRework: c.isRework ?? false } };
+  const amount = qty.mul(rate).toDecimalPlaces(0, D.ROUND_HALF_UP).toNumber();
+  return { amount, rate: rate.toNumber(), charge: { unitId: c.unitId, rateVersionId: c.rateVersionId, lotId: c.lotId, partaiId: c.partaiId ?? null, qty, rate, amount, isRework: c.isRework ?? false } };
 }
 
 /** Charges by name, as a message carries them. */
@@ -853,7 +835,7 @@ export async function describeCharges(tx: Tx, charges: CostCharge[]): Promise<Ha
     trackingNo: no.get(c.lotId)!,
     partaiNo: c.partaiId ? (partai.get(c.partaiId)?.partai_no ?? null) : null,
     lineCode: c.partaiId ? (partai.get(c.partaiId)?.line.line_code ?? null) : null,
-    grams: c.grams.toString(),
+    qty: c.qty.toString(),
     rate: c.rate.toString(),
     amount: c.amount,
     isRework: c.isRework,
@@ -889,10 +871,6 @@ export type BucketView = {
   auxiliary: boolean;
   /** Turned back by this QC Check (W66). */
   qcCheckId: number | null;
-  /** Gram held; null for an item with no gram of its own to read (`gramsOf`). */
-  grams: number | null;
-  /** Gram of one base unit: 1 for an item held in GR; for a document line of this bucket. */
-  gramsEach: number | null;
   isBjl: boolean;
   expiry: string | null;
   qty: number;
@@ -902,7 +880,7 @@ export type BucketView = {
 };
 
 const bucketInclude = {
-  tracking: { select: { tracking_no: true, expiry_date: true, prd_info: { select: { grams: true, routing_id: true } } } },
+  tracking: { select: { tracking_no: true, expiry_date: true, prd_info: { select: { routing_id: true } } } },
   item: { select: { item_label: true, item_name: true, is_bjl: true } },
   uom: { select: { uom_label: true } },
   unit: { select: { unit_label: true, unit_name: true } },
@@ -912,12 +890,6 @@ const bucketInclude = {
 } as const;
 
 type BucketRow = Prisma.PrdBalanceGetPayload<{ include: typeof bucketInclude }>;
-
-function bucketGrams(b: BucketRow): number | null {
-  if (b.uom.uom_label === GRAM_UOM) return b.qty_balance.toNumber();
-  const each = b.tracking.prd_info?.grams;
-  return each ? b.qty_balance.mul(each).toNumber() : null;
-}
 
 const view = (b: BucketRow): BucketView => ({
   id: b.id,
@@ -942,8 +914,6 @@ const view = (b: BucketRow): BucketView => ({
   jobNo: b.job?.job_no ?? null,
   auxiliary: b.auxiliary,
   qcCheckId: b.qc_check_id,
-  grams: bucketGrams(b),
-  gramsEach: b.uom.uom_label === GRAM_UOM ? 1 : (b.tracking.prd_info?.grams?.toNumber() ?? null),
   isBjl: b.item.is_bjl,
   expiry: iso(b.tracking.expiry_date),
   qty: b.qty_balance.toNumber(),

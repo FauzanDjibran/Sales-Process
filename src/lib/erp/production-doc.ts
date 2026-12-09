@@ -17,8 +17,8 @@ import { dailySeries, nextDailyNumber } from "./document-number";
 export type Db = Prisma.TransactionClient | typeof prisma;
 
 /** A bucket as a picker offers it (client-safe shape). */
-export type BucketOption = Pick<BucketView, "id" | "lotId" | "lotNo" | "itemId" | "itemLabel" | "itemName" | "uomLabel" | "unitId" | "stepId" | "stepProcess" | "partaiId" | "partaiNo" | "jobId" | "jobNo" | "auxiliary" | "qcCheckId" | "grams" | "isBjl" | "qty" | "value" | "expiry"> & {
-  /** Rp per gram it would be costed at. */
+export type BucketOption = Pick<BucketView, "id" | "lotId" | "lotNo" | "itemId" | "itemLabel" | "itemName" | "uomLabel" | "unitId" | "stepId" | "stepProcess" | "partaiId" | "partaiNo" | "jobId" | "jobNo" | "auxiliary" | "qcCheckId" | "isBjl" | "qty" | "value" | "expiry"> & {
+  /** Rp per qty (base unit) it would be costed at. */
   rate?: number;
 };
 
@@ -70,7 +70,6 @@ export async function bucketOptions(withIds: number[] = [], db: Db = prisma): Pr
     jobNo: b.jobNo,
     auxiliary: b.auxiliary,
     qcCheckId: b.qcCheckId,
-    grams: b.grams,
     isBjl: b.isBjl,
     qty: b.qty,
     value: b.value,

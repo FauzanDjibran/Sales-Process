@@ -17,7 +17,7 @@ export default async function Page() {
       icon="box"
       sub={own ? "Dokumen dari Unit yang ditugaskan ke Anda. Dibuat di sini atau dari Workspace Unit." : "Dibuat di sini atau dari Workspace Unit."}
       path={PACKING_PATH}
-      rows={rows.map((r) => ({ id: r.id, no: r.no, date: r.date, status: r.status, places: [{ label: r.unitLabel, name: r.unitName }], lines: r.lines, grams: r.grams, value: null }))}
+      rows={rows.map((r) => ({ id: r.id, no: r.no, date: r.date, status: r.status, places: [{ label: r.unitLabel, name: r.unitName }], lines: r.lines, qty: r.qty, value: null }))}
       placeColumns={["Unit"]}
       canCreate={PACKING_WORKFLOW.abilities(actor.permissions).create}
       emptyText="Packing membuat barang jadi dari barang di proses Packing; tiap baris satu No. Stok barang jadi."

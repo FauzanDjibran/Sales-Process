@@ -9,7 +9,6 @@ import {
   availableBuckets,
   bucketsByIds,
   consumeBucket,
-  gramsOf,
   issueJob,
   linkTracking,
   moveWork,
@@ -32,16 +31,15 @@ import { shareModal } from "./production-execution";
  * Stok** `<largest input>-<n>` with **its own No. Job** and Job Order number
  * `JO_<job no>`, worked by **one karyawan** (MX2). *Mulai Job Order* makes them all
  * at once and leaves each output **Sedang Dikerjakan** in the process; **each line is
- * finished on its own**: Selesai moves its output on to QC Check or Stand By with gram,
+ * finished on its own**: Selesai moves its output on to QC Check or Stand By with qty,
  * value and No. Stok unchanged (MX3), no journal. The document only controls its lines
  * and its status follows theirs. No Draft and no Batal (MX4): wrong goods go back by QC
- * Balik. Gram is unchanged; the Unit rate is charged only when Job Order is the Unit's
+ * Balik. Qty is unchanged; the Unit rate is charged only when Job Order is the Unit's
  * first process (P370), which at Moulding it is not. A journal only moves value between
  * WIP accounts when they differ. One partai.
  */
 
 type Db = Prisma.TransactionClient | typeof prisma;
-const GRAM = "GR";
 
 export type JobOrderPart = { bucket_id: number | null; qty: number | string };
 export type JobOrderLineInput = { target_item_id: number | null; employee_id: number | null; parts: JobOrderPart[] };
@@ -83,7 +81,6 @@ async function check(db: Db, input: JobOrderInput) {
     const t = targets.get(Number(l.target_item_id));
     if (!t) errors[key("target_item_id")] = "Pilih jenis.";
     else if (t.status !== "Active" || t.item_type !== "Barang") errors[key("target_item_id")] = `${t.item_label} tidak aktif.`;
-    else if (t.base_uom.uom_label !== GRAM) errors[key("target_item_id")] = `${t.item_label} tidak bersatuan gram.`;
     const emp = employees.get(Number(l.employee_id));
     if (!emp) errors[key("employee_id")] = "Pilih karyawan.";
     else if (emp.status !== "Active") errors[key("employee_id")] = `${emp.employee_name} nonaktif.`;
@@ -96,7 +93,7 @@ async function check(db: Db, input: JobOrderInput) {
       }
       const qty = parseQty(p.qty);
       if (!(qty > 0) || !fourDecimals(qty)) {
-        errors[`lines.${i}.parts.${k}`] = "Isi gram lebih dari 0, paling banyak 4 desimal.";
+        errors[`lines.${i}.parts.${k}`] = "Isi qty lebih dari 0, paling banyak 4 desimal.";
         continue;
       }
       const sum = (takenOf.get(b.id) ?? 0) + scaled(qty);
@@ -149,26 +146,25 @@ export async function postJobOrder(input: JobOrderInput, actorId: number): Promi
         const taken = [];
         for (const p of l.parts) {
           const t = await consumeBucket(tx, { bucketId: p.bucket.id, baseQty: p.qty, ...common });
-          const grams = (await gramsOf(tx, { lotId: t.lotId, itemId: t.itemId, qty: p.qty })).toNumber();
           const locked = await lockRateVersion(tx, { lotId: t.lotId, partaiId: t.partaiId, actorId });
           // Charges only when Job Order is the Unit's first process (P370).
-          const cost = await chargeUnit(tx, { unitId: c.unit.id, stepId: c.step.id, rateVersionId: locked.rateVersionId, lotId: t.lotId, partaiId: t.partaiId, grams, isRework: t.qcCheckId != null, date: c.date });
+          const cost = await chargeUnit(tx, { unitId: c.unit.id, stepId: c.step.id, rateVersionId: locked.rateVersionId, lotId: t.lotId, partaiId: t.partaiId, qty: p.qty, isRework: t.qcCheckId != null, date: c.date });
           costs.push(cost.charge);
           moves.push({ itemId: t.itemId, amount: -t.value });
-          taken.push({ bucketId: p.bucket.id, lotId: t.lotId, qty: p.qty, grams, value: t.value, cost: cost.amount, ...locked });
+          taken.push({ bucketId: p.bucket.id, lotId: t.lotId, qty: p.qty, value: t.value, cost: cost.amount, ...locked });
         }
-        // The new No. Stok is numbered from the input that gave the most gram (T7).
-        const parent = taken.reduce((a, b) => (b.grams > a.grams ? b : a));
-        const grams = taken.reduce((a, t) => a + t.grams, 0);
+        // The new No. Stok is numbered from the input that gave the most quantity (T7).
+        const parent = taken.reduce((a, b) => (b.qty > a.qty ? b : a));
+        const qty = taken.reduce((a, t) => a + t.qty, 0);
         // The whole input of the line is one pool, its one output the mix (P370).
         const target = await tx.connectMItem.findUniqueOrThrow({ where: { id: l.targetId }, select: { is_bjl: true } });
-        const share = shareModal(taken.reduce((a, t) => a + t.value + t.cost, 0), [{ grams, isBjl: target.is_bjl }]);
+        const share = shareModal(taken.reduce((a, t) => a + t.value + t.cost, 0), [{ qty, isBjl: target.is_bjl }]);
         const value = share.values[0];
         scrap += share.scrap;
         const made = await registerDerivedStock(tx, { parentLotId: parent.lotId, itemId: l.targetId, ...common });
-        await recordTrackingInfo(tx, { lotId: made.id, grams, form: "Bulk", rateVersionId: parent.rateVersionId, routingId: parent.routingId, actorId });
+        await recordTrackingInfo(tx, { lotId: made.id, rateVersionId: parent.rateVersionId, routingId: parent.routingId, actorId });
         const job = await issueJob(tx, { unitId: c.unit.id, lotId: made.id, partaiId: c.partaiId, ...common });
-        const placed = await produceIntoBucket(tx, { lotId: made.id, itemId: l.targetId, unitId: c.unit.id, afterStepId: c.step.id, stay: true, partaiId: c.partaiId, jobId: job.id, baseQty: grams, value, ...common });
+        const placed = await produceIntoBucket(tx, { lotId: made.id, itemId: l.targetId, unitId: c.unit.id, afterStepId: c.step.id, stay: true, partaiId: c.partaiId, jobId: job.id, baseQty: qty, value, ...common });
         for (const t of taken) await linkTracking(tx, { fromBucketId: t.bucketId, fromLotId: t.lotId, toLotId: made.id, qty: t.qty, value: t.value, source });
         moves.push({ itemId: l.targetId, amount: value });
         await tx.prdJobOrderLine.create({
@@ -177,14 +173,14 @@ export async function postJobOrder(input: JobOrderInput, actorId: number): Promi
             line_no: l.line_no,
             target_item_id: l.targetId,
             job_order_no: `JO_${job.no}`,
-            grams,
+            base_qty: qty,
             base_cost_amount: value,
             job_id: job.id,
             tracking_id: made.id,
             tracking_no: made.no,
             to_bucket_id: placed.bucketId,
             employee_id: l.employeeId,
-            inputs: { create: taken.map((t) => ({ bucket_id: t.bucketId, tracking_id: t.lotId, base_qty: t.qty, grams: t.grams, base_cost_amount: t.value })) },
+            inputs: { create: taken.map((t) => ({ bucket_id: t.bucketId, tracking_id: t.lotId, base_qty: t.qty, base_cost_amount: t.value })) },
           },
         });
       }
@@ -201,7 +197,7 @@ export type FinishResult = { ok: true; lines: number } | { ok: false; errors: Re
 /**
  * Selesai of Job Order lines, named by the bucket each works (the Workspace's ticked
  * rows, or one line from its document). Each moves on alone (MX2): no other line of
- * its document is touched. Gram, value and No. Stok stay (MX3), so no journal.
+ * its document is touched. Qty, value and No. Stok stay (MX3), so no journal.
  */
 export async function finishJobOrderLines(bucketIds: number[], date: string, actorId: number, units: number[] | null = null): Promise<FinishResult> {
   if (!bucketIds.length) return { ok: false, errors: { _form: "Pilih Job yang Sedang Dikerjakan." } };
@@ -220,7 +216,7 @@ export async function finishJobOrderLines(bucketIds: number[], date: string, act
         const source = { docTypeId: docTypeIdOf, docId: l.job_order.id, no: l.job_order.job_order_doc_no };
         // Selesai moves the line's output whole; anything else in its bucket would not be this line's.
         const moved = await moveWork(tx, { bucketId: l.to_bucket_id, move: "finish", date: on, source, actorId });
-        if (Math.abs(moved.qty - l.grams.toNumber()) > 1e-6) throw new Refused({ _form: `${l.job_order_no} berubah sejak dimulai. Muat ulang.` });
+        if (Math.abs(moved.qty - l.base_qty.toNumber()) > 1e-6) throw new Refused({ _form: `${l.job_order_no} berubah sejak dimulai. Muat ulang.` });
         await tx.prdJobOrderLine.update({ where: { id: l.id }, data: { status: "Finished", finished_at: now, finished_by: actorId, to_bucket_id: moved.toBucketId } });
       }
       for (const id of new Set(lines.map((l) => l.job_order_id))) {
@@ -245,13 +241,13 @@ export async function jobOrderRunningByBuckets(bucketIds: number[]): Promise<Map
 
 // -------------------------------------------------------------------- reads
 
-export type JobOrderRow = { id: number; no: string; date: string; status: PrdJobOrderStatus; unitId: number; unitLabel: string; unitName: string; partaiNo: string | null; lines: number; open: number; grams: number };
+export type JobOrderRow = { id: number; no: string; date: string; status: PrdJobOrderStatus; unitId: number; unitLabel: string; unitName: string; partaiNo: string | null; lines: number; open: number; qty: number };
 
 export async function listJobOrders(units: number[] | null = null): Promise<JobOrderRow[]> {
   const rows = await prisma.prdJobOrder.findMany({
     where: units ? { unit_id: { in: units } } : undefined,
     orderBy: [{ job_order_date: "desc" }, { id: "desc" }],
-    include: { unit: true, partai: { select: { partai_no: true } }, lines: { select: { grams: true, status: true } } },
+    include: { unit: true, partai: { select: { partai_no: true } }, lines: { select: { base_qty: true, status: true } } },
   });
   return rows.map((r) => ({
     id: r.id,
@@ -264,13 +260,13 @@ export async function listJobOrders(units: number[] | null = null): Promise<JobO
     unitName: r.unit.unit_name,
     partaiNo: r.partai?.partai_no ?? null,
     lines: r.lines.length,
-    grams: r.lines.reduce((a, l) => a + l.grams.toNumber(), 0),
+    qty: r.lines.reduce((a, l) => a + l.base_qty.toNumber(), 0),
   }));
 }
 
 export type JobOrderView = JobOrderRow & {
   note: string | null;
-  items: { lineNo: number; bucketId: number; status: PrdJobOrderStatus; finishedAt: string | null; employee: string; jobOrderNo: string; jobNo: string; trackingNo: string; targetLabel: string; targetName: string; grams: number; from: { lotNo: string; grams: number }[] }[];
+  items: { lineNo: number; bucketId: number; status: PrdJobOrderStatus; finishedAt: string | null; employee: string; jobOrderNo: string; jobNo: string; trackingNo: string; targetLabel: string; targetName: string; qty: number; from: { lotNo: string; qty: number }[] }[];
 };
 
 export async function getJobOrder(id: number): Promise<JobOrderView | null> {
@@ -291,7 +287,7 @@ export async function getJobOrder(id: number): Promise<JobOrderView | null> {
     unitName: j.unit.unit_name,
     partaiNo: j.partai?.partai_no ?? null,
     lines: j.lines.length,
-    grams: j.lines.reduce((a, l) => a + l.grams.toNumber(), 0),
+    qty: j.lines.reduce((a, l) => a + l.base_qty.toNumber(), 0),
     note: j.note,
     items: j.lines.map((l) => ({
       lineNo: l.line_no,
@@ -304,8 +300,8 @@ export async function getJobOrder(id: number): Promise<JobOrderView | null> {
       trackingNo: l.tracking_no,
       targetLabel: l.target.item_label,
       targetName: l.target.item_name,
-      grams: l.grams.toNumber(),
-      from: l.inputs.map((i) => ({ lotNo: lots.get(i.tracking_id)?.no ?? "", grams: i.grams.toNumber() })),
+      qty: l.base_qty.toNumber(),
+      from: l.inputs.map((i) => ({ lotNo: lots.get(i.tracking_id)?.no ?? "", qty: i.base_qty.toNumber() })),
     })),
   };
 }
@@ -325,7 +321,7 @@ export async function jobOrderOptions(unitId: number): Promise<JobOrderOptions |
   if (!step) return null;
   const [buckets, targets, employees] = await Promise.all([
     availableBuckets({ unitIds: [unitId], stage: "Working" }),
-    prisma.connectMItem.findMany({ where: { status: "Active", item_type: "Barang", track_stock: true, is_bjl: false, base_uom: { uom_label: GRAM } }, orderBy: { item_label: "asc" }, select: { id: true, item_label: true, item_name: true } }),
+    prisma.connectMItem.findMany({ where: { status: "Active", item_type: "Barang", track_stock: true, is_bjl: false }, orderBy: { item_label: "asc" }, select: { id: true, item_label: true, item_name: true } }),
     prisma.mEmployee.findMany({ where: { status: "Active" }, orderBy: { employee_name: "asc" }, select: { id: true, employee_label: true, employee_name: true } }),
   ]);
   const inProcess = buckets.filter((b) => b.stepId === step.id && !b.auxiliary && b.qty > 0);

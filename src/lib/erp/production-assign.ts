@@ -27,13 +27,13 @@ import {
   type BucketOption,
   type ValueMove,
 } from "./production-doc";
-import { type CostCharge, availableBuckets, bucketsByIds, consumeBucket, gramsOf, unitStepsOf, lockRateVersion, preparationNoteUnits, produceIntoBucket, chargeUnit, type BucketView } from "./production-ledger";
+import { type CostCharge, availableBuckets, bucketsByIds, consumeBucket, unitStepsOf, lockRateVersion, preparationNoteUnits, produceIntoBucket, chargeUnit, type BucketView } from "./production-ledger";
 import { ASSIGN_WORKFLOW } from "./production-execution-workflow";
 import { prodDocTransitionAllowed, type ProdDocAction, type ProdDocStatus } from "./production-doc-workflow";
 
 /**
  * Assign (W74, V2): No. Job picked from Persiapan at a Assign
- * Unit, in one partai (W76), each Job with exactly one karyawan. Goods and gram
+ * Unit, in one partai (W76), each Job with exactly one karyawan. Goods and qty
  * stay; the unit cost and any bahan penolong add value. Its tables are
  * `prd_assign` and `prd_assign_line`, with the bahan penolong in `prd_aux_use`.
  *
@@ -211,7 +211,6 @@ export async function transitionAssign(id: number, action: ProdDocAction, actorI
       let rate = 0;
       for (const l of c.lines) {
         const input = await consumeBucket(tx, { bucketId: l.bucket_id, baseQty: l.qty, ...common });
-        const grams = await gramsOf(tx, { lotId: input.lotId, itemId: input.itemId, qty: l.qty });
         const locked = await lockRateVersion(tx, { lotId: input.lotId, partaiId: input.partaiId, actorId });
         const cost = await chargeUnit(tx, {
           unitId: c.data.unit_id,
@@ -219,14 +218,14 @@ export async function transitionAssign(id: number, action: ProdDocAction, actorI
           rateVersionId: locked.rateVersionId,
           lotId: input.lotId,
           partaiId: input.partaiId,
-          // The gram taken in, at the Unit's first process (P370).
-          grams,
+          // The quantity taken in, at the Unit's first process (P370, P377).
+          qty: l.qty,
           isRework: input.qcCheckId != null,
           date,
         });
         costs.push(cost.charge);
         rate = cost.rate;
-        worked.push({ line: l, input, grams, cost: cost.amount });
+        worked.push({ line: l, input, cost: cost.amount });
       }
 
       const moves: ValueMove[] = [];
@@ -241,7 +240,7 @@ export async function transitionAssign(id: number, action: ProdDocAction, actorI
       }
 
       const share = shareAssign(
-        worked.map((x) => ({ key: String(x.line.job_id ?? `b${x.line.bucket_id}`), grams: x.grams.toNumber(), isBjl: x.line.bucket.isBjl, input: x.input.value, cost: x.cost })),
+        worked.map((x) => ({ key: String(x.line.job_id ?? `b${x.line.bucket_id}`), qty: x.line.qty, isBjl: x.line.bucket.isBjl, input: x.input.value, cost: x.cost })),
         aux
       );
       for (const [i, x] of worked.entries()) {
@@ -258,7 +257,7 @@ export async function transitionAssign(id: number, action: ProdDocAction, actorI
         });
         await tx.prdAssignLine.update({
           where: { assign_id_line_no: { assign_id: id, line_no: x.line.line_no } },
-          data: { grams: x.grams, base_input_amount: x.input.value, base_process_amount: x.cost, base_aux_amount: share.auxValues[i], base_cost_amount: share.values[i], to_bucket_id: placed.bucketId },
+          data: { base_input_amount: x.input.value, base_process_amount: x.cost, base_aux_amount: share.auxValues[i], base_cost_amount: share.values[i], to_bucket_id: placed.bucketId },
         });
         moves.push({ itemId: x.input.itemId, amount: share.values[i] - x.input.value });
       }
@@ -275,7 +274,7 @@ export async function transitionAssign(id: number, action: ProdDocAction, actorI
 
 // ------------------------------------------------------------------- reads
 
-export type AssignListRow = { id: number; no: string; date: string; status: ProdDocStatus; unitLabel: string; unitName: string; partaiNo: string | null; lines: number; grams: number; value: number };
+export type AssignListRow = { id: number; no: string; date: string; status: ProdDocStatus; unitLabel: string; unitName: string; partaiNo: string | null; lines: number; qty: number; value: number };
 
 /** The buckets a Draft of this document names: *Ada di Draft* in the Workspace (P263). */
 export async function assignDraftBucketIds(): Promise<number[]> {
@@ -292,7 +291,7 @@ export async function listAssigns(units: number[] | null = null): Promise<Assign
   const rows = await prisma.prdAssign.findMany({
     where: units ? { unit_id: { in: units } } : undefined,
     orderBy: [{ assign_date: "desc" }, { id: "desc" }],
-    include: { unit: true, lines: { select: { bucket_id: true, job_id: true, base_qty: true, grams: true } } },
+    include: { unit: true, lines: { select: { bucket_id: true, job_id: true, base_qty: true } } },
   });
   const buckets = await bucketsByIds(rows.flatMap((r) => r.lines.map((l) => l.bucket_id)));
   return rows.map((r) => {
@@ -307,7 +306,7 @@ export async function listAssigns(units: number[] | null = null): Promise<Assign
       partaiNo: held.find((x) => x.b?.partaiNo)?.b?.partaiNo ?? null,
       // A row is a Job, or a No. Stok without one (A5.1).
       lines: new Set(r.lines.map((l) => (l.job_id ? `j${l.job_id}` : `b${l.bucket_id}`))).size,
-      grams: held.reduce((a, { l, b }) => a + (r.status === "Posted" ? l.grams.toNumber() : l.base_qty.toNumber() * (b?.gramsEach ?? 0)), 0),
+      qty: held.reduce((a, { l }) => a + l.base_qty.toNumber(), 0),
       value: r.base_process_amount.add(r.base_aux_amount).toNumber(),
     };
   });
@@ -329,7 +328,7 @@ export type AssignView = {
   cost: number;
   auxValue: number;
   scrap: number;
-  lines: { bucketId: number; employeeId: number; qty: number; grams: number; inputValue: number; costAmount: number; value: number }[];
+  lines: { bucketId: number; employeeId: number; qty: number; inputValue: number; costAmount: number; value: number }[];
   aux: { bucketId: number; jobId: number | null; qty: number; value: number }[];
 };
 
@@ -351,7 +350,7 @@ export async function getAssign(id: number): Promise<AssignView | null> {
     cost: w.base_process_amount.toNumber(),
     auxValue: w.base_aux_amount.toNumber(),
     scrap: w.base_scrap_amount.toNumber(),
-    lines: w.lines.map((l) => ({ bucketId: l.bucket_id, employeeId: l.employee_id, qty: l.base_qty.toNumber(), grams: l.grams.toNumber(), inputValue: l.base_input_amount.toNumber(), costAmount: l.base_process_amount.toNumber(), value: l.base_cost_amount.toNumber() })),
+    lines: w.lines.map((l) => ({ bucketId: l.bucket_id, employeeId: l.employee_id, qty: l.base_qty.toNumber(), inputValue: l.base_input_amount.toNumber(), costAmount: l.base_process_amount.toNumber(), value: l.base_cost_amount.toNumber() })),
     aux: w.aux.map((a) => ({ bucketId: a.bucket_id, jobId: a.job_id, qty: a.base_qty.toNumber(), value: a.base_cost_amount.toNumber() })),
   };
 }

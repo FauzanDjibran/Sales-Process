@@ -42,7 +42,7 @@ const rowsOf = (buckets: QcRow[]): Row[] => {
   }
   return [...out.values()];
 };
-const gramOf = (r: Row) => r.buckets.reduce((a, b) => a + (b.grams ?? 0), 0);
+const qtyOf = (r: Row) => r.buckets.reduce((a, b) => a + b.qty, 0);
 
 export function QcForm({
   mode,
@@ -67,11 +67,11 @@ export function QcForm({
   const toast = useToast();
   const editing = mode !== "view";
   const byId = new Map(options.rows.map((r) => [r.id, r]));
-  // A posted check's buckets have moved on: what it took is read from its own lines, at the bucket's gram per unit.
+  // A posted check's buckets have moved on: what it took is read from its own lines.
   const stored = (check?.lines ?? []).flatMap((l) => {
     const b = byId.get(l.bucketId);
     if (!b) return [];
-    return check?.status === "Posted" ? [{ ...b, qty: l.qty, grams: l.qty * (b.gramsEach ?? 0) }] : [b];
+    return check?.status === "Posted" ? [{ ...b, qty: l.qty }] : [b];
   });
   const opened = initialBucketIds.flatMap((id) => byId.get(id) ?? []);
   const start = stored.length ? stored : opened;
@@ -308,7 +308,8 @@ export function QcForm({
                           count: w.buckets.length,
                           partaiId: w.partaiId,
                           partaiNo: w.partaiNo,
-                          grams: gramOf(w),
+                          qty: qtyOf(w),
+                          uomLabel: w.buckets[0].uomLabel,
                         }))}
                         emptyText={`Tidak ada lagi yang menunggu QC di ${unit?.label ?? ""}.`}
                         onAdd={(k) => {
@@ -325,7 +326,7 @@ export function QcForm({
                             <tr>
                               <th>No. Job / No. Stok</th>
                               <th className="num" style={{ width: 120 }}>
-                                Gram
+                                Qty
                               </th>
                               <th style={{ width: 170 }}>Keputusan</th>
                               <th style={{ width: 220 }}>Alasan Balik</th>
@@ -347,7 +348,7 @@ export function QcForm({
                                       </div>
                                     ))}
                                   </td>
-                                  <td className="num">{qtyText(gramOf(r))}</td>
+                                  <td className="num">{qtyText(qtyOf(r))}</td>
                                   <td>
                                     {editing ? (
                                       <span className="dtog" role="group" aria-label={`Keputusan ${r.jobNo ?? r.buckets[0].lotNo}`}>

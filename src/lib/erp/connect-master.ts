@@ -30,7 +30,7 @@ export async function connectParts(key: string, id: number): Promise<ConnectPart
       return (await prisma.connectPrdRateVersionLine.findMany({ where: { rate_version_id: id }, include: { unit: true }, orderBy: { unit: { unit_label: "asc" } } })).map((l) => ({
         id: l.unit_id,
         label: l.unit.unit_label,
-        name: `${formatRate(l.rate.toNumber())} per gram`,
+        name: `${formatRate(l.rate.toNumber())} per qty`,
       }));
     default:
       return null;

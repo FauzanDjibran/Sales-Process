@@ -25,14 +25,13 @@ import { formatDate, todayIso } from "@/lib/format";
  * line — the item and its quantity, added from the toolbar; clicking a line opens its
  * inputs, taken through the input bar (a Job whole, a No. Stok without one in part, any
  * partai). No Partai in the header: partai may mix here (PK4). Then Bahan Penolong,
- * Ringkasan Gram under the tabs, *Simpan* or *Posting*, and Buat Lagi or back. No prices
+ * Ringkasan Qty under the tabs, *Simpan* or *Posting*, and Buat Lagi or back. No prices
  * on the screen (P275).
  */
 
 type Take = { key: string; jobId: number | null; bucketId: number | null; qty: string };
 type Line = { key: string; itemId: number; qty: string; takes: Take[] };
 
-const GRAM_UOM = "GR";
 
 export function PackingForm({
   mode,
@@ -111,28 +110,27 @@ export function PackingForm({
           .filter((i) => (t.jobId ? i.jobId === t.jobId : !i.jobId && i.bucketId === t.bucketId))
           .flatMap((i) => {
             const b = bucketOf.get(i.bucketId);
-            return b ? [{ b, grams: i.grams }] : [];
+            return b ? [{ b, qty: i.qty }] : [];
           })
       : t.jobId
-        ? options.inputs.filter((b) => b.jobId === t.jobId && b.unitId === unitId && b.qty > 0).map((b) => ({ b, grams: b.grams ?? 0 }))
+        ? options.inputs.filter((b) => b.jobId === t.jobId && b.unitId === unitId && b.qty > 0).map((b) => ({ b, qty: b.qty }))
         : (() => {
             const b = t.bucketId ? bucketOf.get(t.bucketId) : undefined;
             if (!b || !(b.qty > 0)) return [];
             const q = Math.min(Number(t.qty) || 0, b.qty);
-            return [{ b, grams: ((b.grams ?? 0) * q) / b.qty }];
+            return [{ b, qty: q }];
           })();
-  const gramsOfLine = (i: number) => lines[i].takes.reduce((a, t) => a + takenOf(i, t).reduce((x, y) => x + y.grams, 0), 0);
-  const isGram = (l: Line) => itemOf.get(l.itemId)?.uomLabel === GRAM_UOM;
-  // An item held in gram is its gram: its quantity follows its inputs (PK6).
-  const qtyOf = (l: Line, i: number) => (isGram(l) ? String(Math.round(gramsOfLine(i) * 10_000) / 10_000) : l.qty);
-  const gramsIn = lines.reduce((a, _, i) => a + gramsOfLine(i), 0);
-  const complete = lines.length > 0 && lines.every((l, i) => l.takes.length > 0 && (Number(qtyOf(l, i)) || 0) > 0);
+  const qtyInOfLine = (i: number) => lines[i].takes.reduce((a, t) => a + takenOf(i, t).reduce((x, y) => x + y.qty, 0), 0);
+  // The finished good's qty is typed in its own unit, never worked out from its inputs (P377).
+  const qtyIn = lines.reduce((a, _, i) => a + qtyInOfLine(i), 0);
+  const qtyOut = lines.reduce((a, l) => a + (Number(l.qty) || 0), 0);
+  const complete = lines.length > 0 && lines.every((l) => l.takes.length > 0 && (Number(l.qty) || 0) > 0);
 
   const payload = () => ({
     unit_id: unitId,
     packing_date: date,
     note,
-    lines: lines.map((l, i) => ({ item_id: l.itemId, qty: qtyOf(l, i), inputs: l.takes.map((t) => ({ job_id: t.jobId, bucket_id: t.jobId ? null : t.bucketId, qty: t.jobId ? "" : t.qty })) })),
+    lines: lines.map((l) => ({ item_id: l.itemId, qty: l.qty, inputs: l.takes.map((t) => ({ job_id: t.jobId, bucket_id: t.jobId ? null : t.bucketId, qty: t.jobId ? "" : t.qty })) })),
     aux: aux.map((a) => ({ bucket_id: a.bucket_id, qty: a.qty })),
   });
 
@@ -192,17 +190,17 @@ export function PackingForm({
       : [
           ...[...new Map(queue.filter((b) => b.jobId && !usedJobs.has(b.jobId)).map((b) => [b.jobId!, b])).values()].map((b) => {
             const rows = queue.filter((x) => x.jobId === b.jobId);
-            return { key: `j${b.jobId}`, jobNo: b.jobNo, lotNo: rows[0].lotNo, itemName: rows[0].itemName, count: rows.length, partaiId: b.partaiId, partaiNo: b.partaiNo, grams: rows.reduce((a, x) => a + (x.grams ?? 0), 0) };
+            return { key: `j${b.jobId}`, jobNo: b.jobNo, lotNo: rows[0].lotNo, itemName: rows[0].itemName, count: rows.length, partaiId: b.partaiId, partaiNo: b.partaiNo, qty: rows.reduce((a, x) => a + x.qty, 0), uomLabel: rows[0].uomLabel };
           }),
           ...queue
             .filter((b) => !b.jobId && !lines[cur].takes.some((t) => t.bucketId === b.id) && takenElsewhere(b.id) < b.qty)
-            .map((b) => ({ key: `b${b.id}`, jobNo: null, lotNo: b.lotNo, itemName: b.itemName, count: 1, partaiId: b.partaiId, partaiNo: b.partaiNo, grams: ((b.grams ?? 0) * (b.qty - takenElsewhere(b.id))) / b.qty })),
+            .map((b) => ({ key: `b${b.id}`, jobNo: null, lotNo: b.lotNo, itemName: b.itemName, count: 1, partaiId: b.partaiId, partaiNo: b.partaiNo, qty: b.qty - takenElsewhere(b.id), uomLabel: b.uomLabel })),
         ];
-  function addTake(k: string, grams: number | null) {
+  function addTake(k: string, taken: number | null) {
     if (cur < 0) return;
     const b = k[0] === "j" ? undefined : bucketOf.get(Number(k.slice(1)));
     const left = b ? b.qty - takenElsewhere(b.id) : 0;
-    const qty = b ? (grams != null && b.grams ? Math.min((grams / b.grams) * b.qty, left) : left) : 0;
+    const qty = b ? Math.min(taken ?? left, left) : 0;
     updateLine(lines[cur].key, (l) => ({ ...l, takes: [...l.takes, { key: newKey(), jobId: k[0] === "j" ? Number(k.slice(1)) : null, bucketId: b?.id ?? null, qty: b ? String(Math.round(qty * 10_000) / 10_000) : "" }] }));
   }
 
@@ -225,7 +223,7 @@ export function PackingForm({
                   <th style={{ width: 160 }}>No. Stok</th>
                   <th>Partai</th>
                   <th className="num" style={{ width: 110 }}>
-                    Gram
+                    Qty
                   </th>
                   {editing && <th style={{ width: 40 }} />}
                 </tr>
@@ -255,7 +253,7 @@ export function PackingForm({
                             onChange={(v) => updateLine(lines[cur].key, (l) => ({ ...l, takes: l.takes.map((x) => (x.key === t.key ? { ...x, qty: v } : x)) }))}
                           />
                         ) : (
-                          qtyText(taken.reduce((a, x) => a + x.grams, 0))
+                          `${qtyText(taken.reduce((a, x) => a + x.qty, 0))} ${b?.uomLabel ?? ""}`
                         )}
                       </td>
                       {editing && (
@@ -401,15 +399,15 @@ export function PackingForm({
                         <div style={{ width: 300 }}>
                           <Combobox value={itemPick} options={refs(options.items)} placeholder="Pilih barang jadi…" emptyText="Belum ada Barang dengan Kelola Stok." onChange={(v) => setItemPick(v)} />
                         </div>
-                        {itemPick && itemOf.get(itemPick)?.uomLabel !== GRAM_UOM && (
+                        {itemPick && (
                           <div style={{ width: 150 }}>
-                            <MoneyInput decimals={4} value={qtyPick} placeholder="Qty" ariaLabel="Qty barang jadi" onChange={(v) => setQtyPick(v)} />
+                            <MoneyInput decimals={4} value={qtyPick} placeholder={`Qty ${itemOf.get(itemPick)?.uomLabel ?? ""}`} ariaLabel="Qty barang jadi" onChange={(v) => setQtyPick(v)} />
                           </div>
                         )}
                         <button type="submit" className="btn primary" disabled={!itemPick}>
                           <Icon name="plus" size={14} /> Tambah Barang Jadi
                         </button>
-                        <span className="uw-hint">{itemPick && itemOf.get(itemPick)?.uomLabel === GRAM_UOM ? "Barang dalam gram: qty-nya mengikuti gram input." : "Qty dalam satuan dasar barang jadi."}</span>
+                        <span className="uw-hint">Qty dalam satuan dasar barang jadi.</span>
                       </form>
                     )}
                     {lines.length ? (
@@ -424,7 +422,7 @@ export function PackingForm({
                               </th>
                               <th style={{ width: 150 }}>Input</th>
                               <th className="num" style={{ width: 110 }}>
-                                Gram
+                                Qty Input
                               </th>
                               <th style={{ width: 180 }}>No. Stok Baru</th>
                               {editing && <th style={{ width: 40 }} />}
@@ -442,15 +440,15 @@ export function PackingForm({
                                     {item?.isBjl && <span className="bdg s-mute">BJL</span>}
                                     {err && <span className="overtag">{err}</span>}
                                   </td>
-                                  <td className="num" onClick={(e) => editing && !isGram(l) && e.stopPropagation()}>
-                                    {editing && !isGram(l) ? (
+                                  <td className="num" onClick={(e) => editing && e.stopPropagation()}>
+                                    {editing ? (
                                       <MoneyInput size="sm" decimals={4} value={l.qty} ariaLabel="Qty barang jadi" onChange={(v) => updateLine(l.key, (x) => ({ ...x, qty: v }))} />
                                     ) : (
-                                      `${qtyText(Number(qtyOf(l, i)))} ${item?.uomLabel ?? ""}`
+                                      `${qtyText(Number(l.qty))} ${item?.uomLabel ?? ""}`
                                     )}
                                   </td>
                                   <td>{l.takes.length ? `${l.takes.length} input · ${[...new Set(l.takes.flatMap((t) => takenOf(i, t).map((x) => x.b.partaiNo ?? "—")))].join(", ")}` : <span className="dash">Pilih input…</span>}</td>
-                                  <td className="num">{qtyText(gramsOfLine(i))}</td>
+                                  <td className="num">{qtyText(qtyInOfLine(i))}</td>
                                   <td className="mono">{packing?.lines[i]?.trackingNo ?? <span className="dash">saat Posting</span>}</td>
                                   {editing && (
                                     <td onClick={(e) => e.stopPropagation()}>
@@ -506,14 +504,14 @@ export function PackingForm({
               lines.length > 0 && (
                 <div className="card" style={{ marginTop: 14, padding: 14 }}>
                   <div className="impact">
-                    <div className="ttl">Ringkasan Gram</div>
+                    <div className="ttl">Ringkasan Qty</div>
                     <div className="ir">
                       <span>Input · {lines.reduce((a, l) => a + l.takes.length, 0)} baris</span>
-                      <b>{qtyText(gramsIn)} g</b>
+                      <b>{qtyText(qtyIn)}</b>
                     </div>
                     <div className="ir tot">
                       <span>Barang jadi · {lines.length} No. Stok baru</span>
-                      <b>{qtyText(gramsIn)} g</b>
+                      <b>{qtyText(qtyOut)}</b>
                     </div>
                   </div>
                 </div>
@@ -527,7 +525,7 @@ export function PackingForm({
         open={cur >= 0}
         icon="box"
         title={cur >= 0 ? `Input · ${itemOf.get(lines[cur].itemId)?.name ?? ""}` : ""}
-        subtitle={cur >= 0 ? `${lines[cur].takes.length} input · ${qtyText(gramsOfLine(cur))} g` : undefined}
+        subtitle={cur >= 0 ? `${lines[cur].takes.length} input · qty ${qtyText(qtyInOfLine(cur))}` : undefined}
         width={780}
         onClose={() => setPopup(null)}
         foot={
@@ -545,7 +543,7 @@ export function PackingForm({
         tone="brand"
         title="Posting Packing?"
         subject={unitLabel ?? undefined}
-        body={`${lines.length} barang jadi dari ${qtyText(gramsIn)} g input, masing-masing menjadi No. Stok baru di Stand By. Dokumen yang sudah diposting tidak dapat diubah.`}
+        body={`${lines.length} barang jadi dari qty input ${qtyText(qtyIn)}, masing-masing menjadi No. Stok baru di Stand By. Dokumen yang sudah diposting tidak dapat diubah.`}
         confirmLabel="Ya, Posting"
         busy={saving}
         onConfirm={() => save(true)}

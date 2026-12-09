@@ -23,13 +23,13 @@ import { formatDate, todayIso } from "@/lib/format";
  * Mixing (P374), Pola Hasil (P376): a partai's goods in the Mixing process are mixed
  * into new jenis. Tab **Input** takes them through the input bar — a Job whole, a No.
  * Stok without one in part; tab **Output** is filled like a scale — the jenis stays
- * chosen, type the gram, Enter. The two are not paired: the document is one pool. Then
- * Bahan Penolong and Karyawan, Ringkasan Gram under the tabs, *Simpan* or *Posting*,
+ * chosen, type the qty, Enter. The two are not paired: the document is one pool. Then
+ * Bahan Penolong and Karyawan, Ringkasan Qty under the tabs, *Simpan* or *Posting*,
  * and Buat Lagi or back. No prices on the screen (P275).
  */
 
 type Take = { key: string; jobId: number | null; bucketId: number | null; qty: string };
-type Out = { key: string; item_id: number | null; grams: string };
+type Out = { key: string; item_id: number | null; qty: string };
 
 export function MixingForm({
   mode,
@@ -73,10 +73,10 @@ export function MixingForm({
     if (opened) return [{ key: newKey(), jobId: null, bucketId: opened.id, qty: String(opened.qty) }];
     return [];
   });
-  const [outs, setOuts] = useState<Out[]>(() => mixing?.outputs.map((o) => ({ key: newKey(), item_id: o.itemId, grams: String(o.grams) })) ?? []);
+  const [outs, setOuts] = useState<Out[]>(() => mixing?.outputs.map((o) => ({ key: newKey(), item_id: o.itemId, qty: String(o.qty) })) ?? []);
   const [aux, setAux] = useState<AuxRow[]>(() => mixing?.aux.map((a) => ({ key: newKey(), bucket_id: a.bucketId, qty: String(a.qty), job_id: null })) ?? []);
   const [jenis, setJenis] = useState<number | null>(null);
-  const [gram, setGram] = useState("");
+  const [outQty, setOutQty] = useState("");
   const [entryError, setEntryError] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [dirty, setDirty] = useState(false);
@@ -84,7 +84,7 @@ export function MixingForm({
   const [asking, setAsking] = useState(false);
   const [postedNo, setPostedNo] = useState<string | null>(null);
   const [partaiPick, setPartaiPick] = useState<number | null>(null);
-  const gramBox = useRef<HTMLDivElement>(null);
+  const qtyBox = useRef<HTMLDivElement>(null);
 
   const touched = () => {
     setDirty(true);
@@ -104,19 +104,19 @@ export function MixingForm({
     posted
       ? posted.inputs.filter((i) => (t.jobId ? i.jobId === t.jobId : !i.jobId && i.bucketId === t.bucketId)).flatMap((i) => {
           const b = bucketOf.get(i.bucketId);
-          return b ? [{ b, grams: i.grams }] : [];
+          return b ? [{ b, qty: i.qty }] : [];
         })
       : t.jobId
-        ? options.inputs.filter((b) => b.jobId === t.jobId && b.unitId === unitId && b.qty > 0).map((b) => ({ b, grams: b.grams ?? 0 }))
+        ? options.inputs.filter((b) => b.jobId === t.jobId && b.unitId === unitId && b.qty > 0).map((b) => ({ b, qty: b.qty }))
         : (() => {
             const b = t.bucketId ? bucketOf.get(t.bucketId) : undefined;
             if (!b || !(b.qty > 0)) return [];
             const q = Math.min(Number(t.qty) || 0, b.qty);
-            return [{ b, grams: ((b.grams ?? 0) * q) / b.qty }];
+            return [{ b, qty: q }];
           })();
-  const gramsIn = takes.reduce((a, t) => a + takenOf(t).reduce((x, y) => x + y.grams, 0), 0);
-  const gramsOut = outs.reduce((a, o) => a + (Number(o.grams) || 0), 0);
-  const over = gramsOut > gramsIn + 1e-9;
+  const qtyIn = takes.reduce((a, t) => a + takenOf(t).reduce((x, y) => x + y.qty, 0), 0);
+  const qtyOut = outs.reduce((a, o) => a + (Number(o.qty) || 0), 0);
+  const over = qtyOut > qtyIn + 1e-9;
   const complete = takes.length > 0 && outs.length > 0 && !over;
 
   const first = takes.length ? (takenOf(takes[0])[0]?.b ?? (takes[0].bucketId ? bucketOf.get(takes[0].bucketId) : undefined)) : undefined;
@@ -130,7 +130,7 @@ export function MixingForm({
     note,
     employee_ids: workers,
     inputs: takes.map((t) => ({ job_id: t.jobId, bucket_id: t.jobId ? null : t.bucketId, qty: t.jobId ? "" : t.qty })),
-    outputs: outs.map((o) => ({ item_id: o.item_id, grams: o.grams })),
+    outputs: outs.map((o) => ({ item_id: o.item_id, qty: o.qty })),
     aux: aux.map((a) => ({ bucket_id: a.bucket_id, qty: a.qty })),
   });
 
@@ -171,30 +171,30 @@ export function MixingForm({
   const choices = [
     ...[...new Map(queue.filter((b) => b.jobId && !usedJobs.has(b.jobId)).map((b) => [b.jobId!, b])).values()].map((b) => {
       const rows = queue.filter((x) => x.jobId === b.jobId);
-      return { key: `j${b.jobId}`, jobNo: b.jobNo, lotNo: rows[0].lotNo, itemName: rows[0].itemName, count: rows.length, partaiId: b.partaiId, partaiNo: b.partaiNo, grams: rows.reduce((a, x) => a + (x.grams ?? 0), 0) };
+      return { key: `j${b.jobId}`, jobNo: b.jobNo, lotNo: rows[0].lotNo, itemName: rows[0].itemName, count: rows.length, partaiId: b.partaiId, partaiNo: b.partaiNo, qty: rows.reduce((a, x) => a + x.qty, 0), uomLabel: rows[0].uomLabel };
     }),
     ...queue
       .filter((b) => !b.jobId && !usedBuckets.has(b.id))
-      .map((b) => ({ key: `b${b.id}`, jobNo: null, lotNo: b.lotNo, itemName: b.itemName, count: 1, partaiId: b.partaiId, partaiNo: b.partaiNo, grams: b.grams ?? 0 })),
+      .map((b) => ({ key: `b${b.id}`, jobNo: null, lotNo: b.lotNo, itemName: b.itemName, count: 1, partaiId: b.partaiId, partaiNo: b.partaiNo, qty: b.qty, uomLabel: b.uomLabel })),
   ];
-  function addTake(k: string, grams: number | null) {
+  function addTake(k: string, taken: number | null) {
     const b = k[0] === "j" ? undefined : bucketOf.get(Number(k.slice(1)));
-    const qty = b ? (grams != null && b.grams ? (grams / b.grams) * b.qty : b.qty) : 0;
+    const qty = b ? (taken ?? b.qty) : 0;
     setTakes((ts) => [...ts, { key: newKey(), jobId: k[0] === "j" ? Number(k.slice(1)) : null, bucketId: b?.id ?? null, qty: b ? String(Math.round(qty * 10_000) / 10_000) : "" }]);
     touched();
   }
 
   // ------------------------------------------------------------ output scale
-  const focusGram = () => setTimeout(() => gramBox.current?.querySelector("input")?.focus(), 0);
+  const focusQty = () => setTimeout(() => qtyBox.current?.querySelector("input")?.focus(), 0);
   function addOutput(e: FormEvent) {
     e.preventDefault();
     if (!jenis) return setEntryError("Pilih Jenis.");
-    if (!((Number(gram) || 0) > 0)) return setEntryError("Isi gram lebih dari 0.");
-    setOuts((os) => [...os, { key: newKey(), item_id: jenis, grams: gram }]);
+    if (!((Number(outQty) || 0) > 0)) return setEntryError("Isi qty lebih dari 0.");
+    setOuts((os) => [...os, { key: newKey(), item_id: jenis, qty: outQty }]);
     touched();
-    setGram("");
+    setOutQty("");
     setEntryError("");
-    focusGram();
+    focusQty();
   }
 
   const takeError = (i: number) => errors[`inputs.${i}.job_id`] ?? errors[`inputs.${i}.bucket_id`] ?? errors[`inputs.${i}.qty`];
@@ -343,7 +343,7 @@ export function MixingForm({
                               <th style={{ width: 170 }}>No. Stok</th>
                               <th>Item</th>
                               <th className="num" style={{ width: 110 }}>
-                                Gram
+                                Qty
                               </th>
                               {editing && <th style={{ width: 40 }} />}
                             </tr>
@@ -378,7 +378,7 @@ export function MixingForm({
                                         }}
                                       />
                                     ) : (
-                                      qtyText(taken.reduce((a, x) => a + x.grams, 0))
+                                      qtyText(taken.reduce((a, x) => a + x.qty, 0))
                                     )}
                                   </td>
                                   {editing && (
@@ -438,17 +438,17 @@ export function MixingForm({
                             emptyText="Belum ada Barang dengan Kelola Stok."
                             onChange={(v) => {
                               setJenis(v);
-                              focusGram();
+                              focusQty();
                             }}
                           />
                         </div>
-                        <div style={{ width: 170 }} ref={gramBox}>
-                          <MoneyInput decimals={4} value={gram} disabled={!jenis} placeholder={jenis ? "0" : "Pilih Jenis dulu…"} ariaLabel="Gram hasil" onChange={(v) => setGram(v)} />
+                        <div style={{ width: 170 }} ref={qtyBox}>
+                          <MoneyInput decimals={4} value={outQty} disabled={!jenis} placeholder={jenis ? "0" : "Pilih Jenis dulu…"} ariaLabel="Qty hasil" onChange={(v) => setOutQty(v)} />
                         </div>
-                        <button type="submit" className="btn primary" disabled={!jenis || !((Number(gram) || 0) > 0)}>
+                        <button type="submit" className="btn primary" disabled={!jenis || !((Number(outQty) || 0) > 0)}>
                           <Icon name="plus" size={14} /> Tambah
                         </button>
-                        <span className="uw-hint">{entryError || "Jenis tetap terpilih; ketik gram lalu Enter."}</span>
+                        <span className="uw-hint">{entryError || "Jenis tetap terpilih; ketik qty lalu Enter."}</span>
                       </form>
                     )}
                     {outs.length ? (
@@ -460,7 +460,7 @@ export function MixingForm({
                               <th>Jenis</th>
                               <th style={{ width: 200 }}>No. Stok Baru</th>
                               <th className="num" style={{ width: 120 }}>
-                                Gram
+                                Qty
                               </th>
                               {editing && <th style={{ width: 40 }} />}
                             </tr>
@@ -472,7 +472,7 @@ export function MixingForm({
                               .reverse()
                               .map(({ o, i }) => {
                                 const item = o.item_id ? itemOf.get(o.item_id) : undefined;
-                                const err = errors[`outputs.${i}.item_id`] ?? errors[`outputs.${i}.grams`];
+                                const err = errors[`outputs.${i}.item_id`] ?? errors[`outputs.${i}.qty`];
                                 return (
                                   <tr key={o.key} className={err ? "overrow" : undefined}>
                                     <td className="no">{i + 1}</td>
@@ -482,7 +482,7 @@ export function MixingForm({
                                       {err && <span className="overtag">{err}</span>}
                                     </td>
                                     <td className="mono">{mixing?.outputs[i]?.trackingNo ?? <span className="dash">saat Posting</span>}</td>
-                                    <td className="num">{qtyText(Number(o.grams))}</td>
+                                    <td className="num">{qtyText(Number(o.qty))}</td>
                                     {editing && (
                                       <td>
                                         <button
@@ -506,7 +506,7 @@ export function MixingForm({
                     ) : (
                       <div className="empty">
                         <h4>Belum ada output</h4>
-                        {editing && <p>Pilih Jenis, ketik gram, lalu Enter.</p>}
+                        {editing && <p>Pilih Jenis, ketik qty, lalu Enter.</p>}
                       </div>
                     )}
                   </div>
@@ -591,18 +591,18 @@ export function MixingForm({
               (takes.length > 0 || outs.length > 0) && (
                 <div className="card" style={{ marginTop: 14, padding: 14 }}>
                   <div className="impact">
-                    <div className="ttl">Ringkasan Gram</div>
+                    <div className="ttl">Ringkasan Qty</div>
                     <div className="ir">
                       <span>Diambil · {takes.length} baris</span>
-                      <b>{qtyText(gramsIn)} g</b>
+                      <b>{qtyText(qtyIn)}</b>
                     </div>
                     <div className="ir">
                       <span>Output · {outs.length} No. Stok baru</span>
-                      <b>{qtyText(gramsOut)} g</b>
+                      <b>{qtyText(qtyOut)}</b>
                     </div>
                     <div className="ir tot">
                       <span>{over ? "Output melebihi input" : "Susut"}</span>
-                      <b>{qtyText(gramsIn - gramsOut)} g</b>
+                      <b>{qtyText(qtyIn - qtyOut)}</b>
                     </div>
                   </div>
                 </div>
@@ -618,7 +618,7 @@ export function MixingForm({
         tone="brand"
         title="Posting Mixing?"
         subject={unitLabel ?? undefined}
-        body={`${qtyText(gramsIn)} g dicampur menjadi ${outs.length} No. Stok baru (${qtyText(gramsOut)} g) yang menunggu Job Order. Dokumen yang sudah diposting tidak dapat diubah.`}
+        body={`Qty ${qtyText(qtyIn)} dicampur menjadi ${outs.length} No. Stok baru (qty ${qtyText(qtyOut)}) yang menunggu Job Order. Dokumen yang sudah diposting tidak dapat diubah.`}
         confirmLabel="Ya, Posting"
         busy={saving}
         onConfirm={() => save(true)}

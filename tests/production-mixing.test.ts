@@ -66,8 +66,8 @@ describe("Mixing", () => {
         { job_id: null, bucket_id: b.id, qty: "200" },
       ],
       outputs: [
-        { item_id: f.product, grams: "200" },
-        { item_id: f.byproduct, grams: "100" },
+        { item_id: f.product, qty: "200" },
+        { item_id: f.byproduct, qty: "100" },
       ],
     });
     assert.ok(r.ok, JSON.stringify(r));
@@ -88,7 +88,7 @@ describe("Mixing", () => {
 
   test("refuses more gram out than in, and no output", async () => {
     const a = await lotAt(ids.m, 100, 1_000);
-    const over = await create({ inputs: [{ job_id: null, bucket_id: a.id, qty: "100" }], outputs: [{ item_id: f.product, grams: "120" }] });
+    const over = await create({ inputs: [{ job_id: null, bucket_id: a.id, qty: "100" }], outputs: [{ item_id: f.product, qty: "120" }] });
     assert.ok(over.ok, "a Draft may be saved");
     const p = await transitionMixing(over.id, "post", f.actor);
     assert.ok(!p.ok, "Posting refuses more gram out than in");

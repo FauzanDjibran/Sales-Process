@@ -9,7 +9,7 @@ import { cleanupProduction, makeProductionFixture, sourceOf, startAll, type Prod
 /**
  * Packing (P375, Pola Hasil). Unit P does Packing alone: each line is one finished good
  * from its own inputs, partai may mix within a document, bahan penolong is shared over the
- * lines by gram, and each finished good is a new No. Stok in Stand By without a Job,
+ * lines by input quantity, and each finished good is a new No. Stok in Stand By without a Job,
  * linked only to its own inputs.
  */
 
@@ -70,7 +70,7 @@ after(async () => {
 });
 
 describe("Packing", () => {
-  test("two finished goods from different partai in one document; links per line; bahan penolong by gram", async () => {
+  test("two finished goods from different partai in one document; links per line; bahan penolong by quantity", async () => {
     const a = await lotAt(30, 3_000, ids.p1);
     const b = await lotAt(10, 2_000, ids.p2);
     const c = await lotAt(20, 1_000, ids.p2);
@@ -97,11 +97,10 @@ describe("Packing", () => {
     assert.ok([made(one.trackingNo), made(two.trackingNo)].every((x) => x.jobId === null), "without a No. Job");
     assert.equal(made(one.trackingNo).partaiId, ids.p1, "one partai in: its partai");
     assert.equal(made(two.trackingNo).partaiId, ids.p2, "both inputs of partai 2: partai 2");
-    // Aux 6 g of value 360 shared 30 : 30 g; no rate for this Unit (inactive version).
+    // Aux 6 of value 360 shared 30 : 30 by input qty; no rate for this Unit (inactive version).
     assert.equal(made(one.trackingNo).value, 3_000 + 180);
     assert.equal(made(two.trackingNo).value, 2_000 + 1_000 + 180);
-    assert.equal(one.grams, 30);
-    assert.equal(two.grams, 30);
+    assert.equal(one.qty, 30, "the qty typed");
     // Linked only to its own line's inputs.
     const links = await prisma.prdTrackingLink.findMany({ where: { source_no: r.no }, select: { from_tracking_id: true, to_tracking: { select: { tracking_no: true } } } });
     assert.equal(links.length, 3);
@@ -132,11 +131,12 @@ describe("Packing", () => {
     assert.equal(doc.lines[1].partaiNo, f.key("P1"));
   });
 
-  test("an item in gram must weigh what its inputs weigh; a line needs inputs", async () => {
+  test("the finished good's qty is typed freely, never checked against its inputs (P377); a line needs inputs", async () => {
     const a = await lotAt(10, 1_000, ids.p1);
-    const wrong = await create({ lines: [{ item_id: f.product, qty: "9", inputs: [{ job_id: null, bucket_id: a.id, qty: "10" }] }] });
-    assert.ok(wrong.ok, "a Draft may be saved");
-    assert.ok(!(await transitionPacking(wrong.id, "post", f.actor)).ok, "Posting refuses a gram item whose qty is not its inputs' gram");
+    const one = await create({ lines: [{ item_id: f.product, qty: "1", inputs: [{ job_id: null, bucket_id: a.id, qty: "10" }] }] });
+    assert.ok(one.ok);
+    assert.ok((await transitionPacking(one.id, "post", f.actor)).ok, "10 in, 1 out: one kotak");
+    assert.equal((await getPacking(one.id))!.lines[0].qty, 1);
     const empty = await create({ lines: [{ item_id: f.product, qty: "1", inputs: [] }] });
     assert.ok(empty.ok);
     assert.ok(!(await transitionPacking(empty.id, "post", f.actor)).ok, "Posting refuses a line without inputs");

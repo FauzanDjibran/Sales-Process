@@ -211,11 +211,11 @@ async function assign(label: string, batch: string, opts: { qcReturn?: boolean; 
       for (const b of rows) groups.set(b.jobId ? `j${b.jobId}` : `b${b.id}`, [...(groups.get(b.jobId ? `j${b.jobId}` : `b${b.id}`) ?? []), b]);
       const items: GradingItemInput[] = [];
       for (const g of groups.values()) {
-        const grams = g.reduce((a, b) => a + (b.grams ?? 0), 0);
+        const total = g.reduce((a, b) => a + b.qty, 0);
         const outputs =
           label === "UBC"
-            ? await pieces(grams)
-            : await Promise.all(outputsOf(label, g[0]).map(async ([l, part]) => ({ item_id: (await item(l)).id, grams: String(round(grams * part, 2)) })));
+            ? await pieces(total)
+            : await Promise.all(outputsOf(label, g[0]).map(async ([l, part]) => ({ item_id: (await item(l)).id, qty: String(round(total * part, 2)) })));
         items.push(g[0].jobId ? { job_id: g[0].jobId, bucket_id: null, qty: "", outputs } : { job_id: null, bucket_id: g[0].id, qty: String(g[0].qty), outputs });
       }
       const d = ok(await createGrading({ unit_id: u.id, grading_date: day(), note: "", items, aux: [], employee_ids: [ani] } as Parameters<typeof createGrading>[0], actor), `Grading ${label}`);
@@ -234,8 +234,8 @@ async function assign(label: string, batch: string, opts: { qcReturn?: boolean; 
       // One pool, mixed into one jenis of the same gram (P374).
       const jobs = [...new Set(rows.flatMap((b) => (b.jobId ? [b.jobId] : [])))];
       const inputs = [...jobs.map((j) => ({ job_id: j, bucket_id: null, qty: "" })), ...rows.filter((b) => !b.jobId).map((b) => ({ job_id: null, bucket_id: b.id, qty: String(b.qty) }))];
-      const grams = round(rows.reduce((a, b) => a + (b.grams ?? 0), 0), 2);
-      const d = ok(await createMixing({ unit_id: u.id, mixing_date: day(), note: "", inputs, outputs: [{ item_id: (rows.find((b) => !b.isBjl) ?? rows[0]).itemId, grams: String(grams) }], aux: [], employee_ids: [ani] }, actor), `Mixing ${label}`);
+      const total = round(rows.reduce((a, b) => a + b.qty, 0), 2);
+      const d = ok(await createMixing({ unit_id: u.id, mixing_date: day(), note: "", inputs, outputs: [{ item_id: (rows.find((b) => !b.isBjl) ?? rows[0]).itemId, qty: String(total) }], aux: [], employee_ids: [ani] }, actor), `Mixing ${label}`);
       ok(await transitionMixing(d.id, "post", actor), `Posting Mixing ${label}`);
     } else throw new Error(`${label}: proses ${step.process} dijalankan tersendiri`);
   }
@@ -243,11 +243,11 @@ async function assign(label: string, batch: string, opts: { qcReturn?: boolean; 
 }
 
 /** Keping of about 5 g, in pairs of 4,9 and 5,1 so ten of them make 50 g; the rest is BJL. */
-async function pieces(grams: number) {
+async function pieces(total: number) {
   const [piece, bjl] = [(await item("PCS-A")).id, (await item("BJL-S")).id];
-  const n = Math.floor(grams / 10) * 2;
-  const left = round(grams - n * 5, 2);
-  return [...Array.from({ length: n }, (_, i) => ({ item_id: piece, grams: i % 2 ? "5.1" : "4.9" })), ...(left > 0 ? [{ item_id: bjl, grams: String(left) }] : [])];
+  const n = Math.floor(total / 10) * 2;
+  const left = round(total - n * 5, 2);
+  return [...Array.from({ length: n }, (_, i) => ({ item_id: piece, qty: i % 2 ? "5.1" : "4.9" })), ...(left > 0 ? [{ item_id: bjl, qty: String(left) }] : [])];
 }
 
 async function qc(label: string, batch: string, returnOne = false) {
@@ -401,9 +401,9 @@ function plan() {
     for (let k = 0; k < 4; k++) {
       const ten = (await at("UP5", "Preparation", A)).filter((b) => b.itemLabel === "PCS-A");
       // Five of each weight, so each finished good weighs 50 g; only those start the Packing process.
-      await start("UP5", A, [...ten.filter((b) => b.grams === 4.9).slice(0, 5), ...ten.filter((b) => b.grams === 5.1).slice(0, 5)]);
+      await start("UP5", A, [...ten.filter((b) => b.qty === 4.9).slice(0, 5), ...ten.filter((b) => b.qty === 5.1).slice(0, 5)]);
       const working = (await at("UP5", "Working", A)).filter((b) => b.itemLabel === "PCS-A" && !used.has(b.id));
-      const pick = [...working.filter((b) => b.grams === 4.9).slice(0, 5), ...working.filter((b) => b.grams === 5.1).slice(0, 5)];
+      const pick = [...working.filter((b) => b.qty === 4.9).slice(0, 5), ...working.filter((b) => b.qty === 5.1).slice(0, 5)];
       pick.forEach((p) => used.add(p.id));
       lines.push({ item_id: bmk50.id, qty: "1", inputs: pick.map((p) => (p.jobId ? { job_id: p.jobId, bucket_id: null, qty: "" } : { job_id: null, bucket_id: p.id, qty: String(p.qty) })) });
     }

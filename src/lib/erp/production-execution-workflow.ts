@@ -21,7 +21,7 @@ export const ASSIGN_WORKFLOW = prodDocWorkflow({
   prefix: "PRODUCTION_ASSIGN",
   path: ASSIGN_PATH,
   postIcon: "check",
-  postBody: "Barang keluar dari Persiapan dengan gram yang sama, dan biaya unit menambah nilainya.",
+  postBody: "Barang keluar dari Persiapan dengan qty yang sama, dan biaya unit menambah nilainya.",
 });
 
 export const QC_CHECK_WORKFLOW = prodDocWorkflow({

@@ -21,7 +21,7 @@ import { todayIso } from "@/lib/format";
 
 /**
  * Kirim from a Unit Stand By (T8, P277): the goods picked in the Workspace, a
- * Tujuan, a date. A Job leaves whole; goods without a Job leave by the gram
+ * Tujuan, a date. A Job leaves whole; goods without a Job leave by the qty
  * typed, each pickup becoming a Job of its own. Inside a Workstation it is a
  * Push, posted at once; across, a BSTB that waits for Terima. No prices (P275).
  *
@@ -43,7 +43,7 @@ function rowsOf(buckets: BucketView[]): Row[] {
   }
   return [...out.values()];
 }
-const gramOf = (r: Row) => r.buckets.reduce((a, b) => a + (b.grams ?? 0), 0);
+const qtyOf = (r: Row) => r.buckets.reduce((a, b) => a + b.qty, 0);
 const routeLabel = (r: TransferRoute) => `${r.toLabel}${r.line ? ` · Line ${r.line.name}` : ""}`;
 
 /** `start`: Mulai Proses — Persiapan into the Unit's first process, inside one Unit (Workspace-Alur-Proses-Plan §2.2). */
@@ -239,8 +239,8 @@ export function TransferForm({
                     <h3>{start ? "Barang yang Masuk Proses" : "Barang yang Dikirim"}</h3>
                     <p>
                       {start
-                        ? "Job masuk utuh. No. Stok tanpa Job masuk sebanyak gram yang diisi, dan tiap ambilan mendapat No. Job sendiri."
-                        : "Job dikirim utuh. No. Stok tanpa Job dikirim sebanyak gram yang diisi, dan tiap ambilan mendapat No. Job sendiri."}
+                        ? "Job masuk utuh. No. Stok tanpa Job masuk sebanyak qty yang diisi, dan tiap ambilan mendapat No. Job sendiri."
+                        : "Job dikirim utuh. No. Stok tanpa Job dikirim sebanyak qty yang diisi, dan tiap ambilan mendapat No. Job sendiri."}
                     </p>
                   </div>
                 </div>
@@ -270,20 +270,14 @@ export function TransferForm({
                       count: w.buckets.length,
                       partaiId: w.partaiId,
                       partaiNo: w.partaiNo,
-                      grams: gramOf(w),
+                      qty: qtyOf(w),
+                      uomLabel: w.buckets[0].uomLabel,
                     }))}
                     partial={(c) => !c.jobNo}
                     emptyText={`Tidak ada lagi di ${place} ${unit.label}${rows.length && !start ? " untuk partai ini" : ""}.`}
-                    onAdd={(k, grams) => {
+                    onAdd={(k, taken) => {
                       const w = addable.find((x) => x.key === k)!;
-                      if (!w.jobNo)
-                        setQty((q) => ({
-                          ...q,
-                          [w.buckets[0].id]: ((b: { grams: number | null; qty: number }, grams: number | null) => String(grams != null && b.grams ? Math.round((grams / b.grams) * b.qty * 10_000) / 10_000 : b.qty))(
-                            w.buckets[0],
-                            grams,
-                          ),
-                        }));
+                      if (!w.jobNo) setQty((q) => ({ ...q, [w.buckets[0].id]: String(taken ?? w.buckets[0].qty) }));
                       setKeys((x) => [...x, k]);
                       touched();
                     }}
@@ -317,7 +311,7 @@ export function TransferForm({
                                 </div>
                               ))}
                             </td>
-                            <td className="num">{qtyText(gramOf(r))}</td>
+                            <td className="num">{qtyText(qtyOf(r))}</td>
                             <td className="num">
                               {r.jobNo ? (
                                 <span className="mut">utuh</span>
@@ -327,7 +321,7 @@ export function TransferForm({
                                   style={{ textAlign: "right" }}
                                   inputMode="decimal"
                                   value={qty[r.buckets[0].id] ?? String(r.buckets[0].qty)}
-                                  aria-label={`Gram ${start ? "masuk proses" : "dikirim"} ${r.buckets[0].lotNo}`}
+                                  aria-label={`Qty ${start ? "masuk proses" : "dikirim"} ${r.buckets[0].lotNo}`}
                                   onChange={(e) => {
                                     setQty((q) => ({ ...q, [r.buckets[0].id]: e.target.value }));
                                     touched();

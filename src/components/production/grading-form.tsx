@@ -25,7 +25,7 @@ import { formatDate, todayIso } from "@/lib/format";
  * No. Grading (W97, W107, T6, P286). The operator first picks the Jobs through
  * the input bar — a Job whole, a No. Stok without a Job in part — so one form
  * records many gradings at once. Each line is then opened in a pop-up worked
- * like a scale: the jenis stays chosen, the gram is focused, Enter adds the
+ * like a scale: the jenis stays chosen, the qty is focused, Enter adds the
  * result. *Simpan* keeps a Draft, *Posting* posts it from the form; afterwards
  * Buat Lagi or back to the Unit. No prices on the screen (P275).
  *
@@ -34,7 +34,7 @@ import { formatDate, todayIso } from "@/lib/format";
  * opened from the Workspace it returns to the Unit's tab.
  */
 
-type OutputRow = { key: string; item_id: number | null; grams: string };
+type OutputRow = { key: string; item_id: number | null; qty: string };
 type Line = {
   key: string;
   jobId: number | null;
@@ -94,7 +94,7 @@ export function GradingForm({
             .map((o) => ({
               key: newKey(),
               item_id: o.itemId,
-              grams: String(o.grams),
+              qty: String(o.qty),
             })),
         };
       });
@@ -132,14 +132,14 @@ export function GradingForm({
   );
   const [popup, setPopup] = useState<string | null>(null);
   const [jenis, setJenis] = useState<number | null>(null);
-  const [gram, setGram] = useState("");
+  const [outQty, setOutQty] = useState("");
   const [entryError, setEntryError] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [asking, setAsking] = useState(false);
   const [postedNo, setPostedNo] = useState<string | null>(null);
-  const gramBox = useRef<HTMLDivElement>(null);
+  const qtyBox = useRef<HTMLDivElement>(null);
 
   const touched = () => {
     setDirty(true);
@@ -162,20 +162,20 @@ export function GradingForm({
           .filter((i) => (l.jobId ? i.jobId === l.jobId : !i.jobId && i.bucketId === l.bucketId))
           .flatMap((i) => {
             const b = bucketOf.get(i.bucketId);
-            return b ? [{ b, qty: i.qty, grams: i.grams }] : [];
+            return b ? [{ b, qty: i.qty }] : [];
           })
       : l.jobId
-      ? options.inputs.filter((b) => b.jobId === l.jobId && b.unitId === unitId && b.qty > 0).map((b) => ({ b, qty: b.qty, grams: b.grams ?? 0 }))
+      ? options.inputs.filter((b) => b.jobId === l.jobId && b.unitId === unitId && b.qty > 0).map((b) => ({ b, qty: b.qty }))
       : (() => {
           const b = l.bucketId ? bucketOf.get(l.bucketId) : undefined;
           if (!b || !(b.qty > 0)) return [];
           const t = Math.min(Number(l.qty) || 0, b.qty);
-          return [{ b, qty: t, grams: ((b.grams ?? 0) * t) / b.qty }];
+          return [{ b, qty: t }];
         })();
-  const gramsIn = (l: Line) => takenOf(l).reduce((a, t) => a + t.grams, 0);
-  const gramsOut = (l: Line) => l.outputs.reduce((a, o) => a + (Number(o.grams) || 0), 0);
+  const qtyIn = (l: Line) => takenOf(l).reduce((a, t) => a + t.qty, 0);
+  const qtyOut = (l: Line) => l.outputs.reduce((a, o) => a + (Number(o.qty) || 0), 0);
   /** A line is complete when it has results and they do not weigh more than it took. */
-  const statusOf = (l: Line): [string, string] => (!l.outputs.length ? ["Belum ada hasil", "t-warn"] : gramsOut(l) > gramsIn(l) + 1e-9 ? ["Output melebihi", "t-bad"] : ["Lengkap", "t-ok"]);
+  const statusOf = (l: Line): [string, string] => (!l.outputs.length ? ["Belum ada hasil", "t-warn"] : qtyOut(l) > qtyIn(l) + 1e-9 ? ["Output melebihi", "t-bad"] : ["Lengkap", "t-ok"]);
   const complete = lines.length > 0 && lines.every((l) => statusOf(l)[0] === "Lengkap");
 
   const first = lines.length ? (takenOf(lines[0])[0]?.b ?? (lines[0].bucketId ? bucketOf.get(lines[0].bucketId) : undefined)) : undefined;
@@ -197,7 +197,7 @@ export function GradingForm({
       job_id: l.jobId,
       bucket_id: l.jobId ? null : l.bucketId,
       qty: l.jobId ? "" : l.qty,
-      outputs: l.outputs.map((o) => ({ item_id: o.item_id, grams: o.grams })),
+      outputs: l.outputs.map((o) => ({ item_id: o.item_id, qty: o.qty })),
     })),
     aux: aux.map((a) => ({ bucket_id: a.bucket_id, qty: a.qty })),
   });
@@ -263,7 +263,7 @@ export function GradingForm({
         count: rows.length,
         partaiId: b.partaiId,
         partaiNo: b.partaiNo,
-        grams: rows.reduce((a, x) => a + (x.grams ?? 0), 0),
+        qty: rows.reduce((a, x) => a + x.qty, 0), uomLabel: rows[0].uomLabel,
       };
     }),
     ...queue
@@ -276,13 +276,13 @@ export function GradingForm({
         count: 1,
         partaiId: b.partaiId,
         partaiNo: b.partaiNo,
-        grams: b.grams ?? 0,
+        qty: b.qty, uomLabel: b.uomLabel,
       })),
   ];
-  /** One row from the input bar: a Job whole, or a No. Stok without a Job by the gram typed (all of it when empty). */
-  function addLine(k: string, grams: number | null) {
+  /** One row from the input bar: a Job whole, or a No. Stok without a Job by the qty typed (all of it when empty). */
+  function addLine(k: string, taken: number | null) {
     const b = k[0] === "j" ? undefined : bucketOf.get(Number(k.slice(1)));
-    const qty = b ? (grams != null && b.grams ? (grams / b.grams) * b.qty : b.qty) : 0;
+    const qty = b ? (taken ?? b.qty) : 0;
     const line: Line = {
       key: newKey(),
       jobId: k[0] === "j" ? Number(k.slice(1)) : null,
@@ -297,22 +297,22 @@ export function GradingForm({
   // ------------------------------------------------------------ the pop-up
   const cur = lines.find((l) => l.key === popup) ?? null;
   const curIndex = cur ? lines.indexOf(cur) : -1;
-  const focusGram = () => setTimeout(() => gramBox.current?.querySelector("input")?.focus(), 0);
+  const focusQty = () => setTimeout(() => qtyBox.current?.querySelector("input")?.focus(), 0);
   useEffect(() => {
-    if (popup && editing) focusGram();
+    if (popup && editing) focusQty();
   }, [popup, editing]);
 
   function addOutput(e: FormEvent) {
     e.preventDefault();
     if (!cur) return;
     if (!jenis) return setEntryError("Pilih Jenis.");
-    if (!((Number(gram) || 0) > 0)) return setEntryError("Isi gram lebih dari 0.");
+    if (!((Number(outQty) || 0) > 0)) return setEntryError("Isi qty lebih dari 0.");
     setLine(cur.key, {
-      outputs: [...cur.outputs, { key: newKey(), item_id: jenis, grams: gram }],
+      outputs: [...cur.outputs, { key: newKey(), item_id: jenis, qty: outQty }],
     });
-    setGram("");
+    setOutQty("");
     setEntryError("");
-    focusGram();
+    focusQty();
   }
 
   const lineError = (i: number) => errors[`items.${i}.job_id`] ?? errors[`items.${i}.bucket_id`] ?? errors[`items.${i}.qty`] ?? errors[`items.${i}.outputs`];
@@ -322,7 +322,7 @@ export function GradingForm({
     return grading.outputs.filter((o) => o.groupNo === groupNo)[outIdx]?.trackingNo ?? null;
   };
   const lineTitle = (l: Line) => (l.jobId ? (jobNoOf(l.jobId) ?? "No. Job") : (bucketOf.get(l.bucketId ?? 0)?.lotNo ?? "No. Stok"));
-  const totals = lines.reduce((a, l) => ({ in: a.in + gramsIn(l), out: a.out + gramsOut(l) }), { in: 0, out: 0 });
+  const totals = lines.reduce((a, l) => ({ in: a.in + qtyIn(l), out: a.out + qtyOut(l) }), { in: 0, out: 0 });
 
   const popupBody = cur && (
     <>
@@ -334,7 +334,7 @@ export function GradingForm({
               <th>Item</th>
               <th style={{ width: 180 }}>Partai</th>
               <th className="num" style={{ width: 110 }}>
-                Gram
+                Qty
               </th>
             </tr>
           </thead>
@@ -347,7 +347,7 @@ export function GradingForm({
                   {t.b.qcCheckId && <span className="bdg s-warn">Balik QC</span>}
                 </td>
                 <td className="mono">{t.b.partaiNo ?? <span className="dash">sebelum partai</span>}</td>
-                <td className="num">{qtyText(t.grams)}</td>
+                <td className="num">{qtyText(t.qty)}</td>
               </tr>
             ))}
           </tbody>
@@ -380,17 +380,17 @@ export function GradingForm({
               emptyText="Belum ada Barang dengan Kelola Stok."
               onChange={(v) => {
                 setJenis(v);
-                focusGram();
+                focusQty();
               }}
             />
           </div>
-          <div style={{ width: 170 }} ref={gramBox}>
-            <MoneyInput decimals={4} value={gram} disabled={!jenis} placeholder={jenis ? "0" : "Pilih Jenis dulu…"} ariaLabel="Gram hasil" onChange={(v) => setGram(v)} />
+          <div style={{ width: 170 }} ref={qtyBox}>
+            <MoneyInput decimals={4} value={outQty} disabled={!jenis} placeholder={jenis ? "0" : "Pilih Jenis dulu…"} ariaLabel="Qty hasil" onChange={(v) => setOutQty(v)} />
           </div>
-          <button type="submit" className="btn primary" disabled={!jenis || !((Number(gram) || 0) > 0)}>
+          <button type="submit" className="btn primary" disabled={!jenis || !((Number(outQty) || 0) > 0)}>
             <Icon name="plus" size={14} /> Tambah
           </button>
-          <span className="uw-hint">{entryError || "Jenis tetap terpilih; ketik gram lalu Enter."}</span>
+          <span className="uw-hint">{entryError || "Jenis tetap terpilih; ketik qty lalu Enter."}</span>
         </form>
       )}
       <div className="tw boxed">
@@ -401,7 +401,7 @@ export function GradingForm({
               <th>Jenis</th>
               <th style={{ width: 190 }}>No. Stok Baru</th>
               <th className="num" style={{ width: 120 }}>
-                Gram
+                Qty
               </th>
               {editing && <th style={{ width: 40 }} />}
             </tr>
@@ -413,7 +413,7 @@ export function GradingForm({
               .reverse()
               .map(({ o, i }) => {
                 const item = o.item_id ? itemOf.get(o.item_id) : undefined;
-                const err = errors[`items.${curIndex}.outputs.${i}.item_id`] ?? errors[`items.${curIndex}.outputs.${i}.grams`];
+                const err = errors[`items.${curIndex}.outputs.${i}.item_id`] ?? errors[`items.${curIndex}.outputs.${i}.qty`];
                 return (
                   <tr key={o.key} className={err ? "overrow" : undefined}>
                     <td className="no">{i + 1}</td>
@@ -423,7 +423,7 @@ export function GradingForm({
                       {err && <span className="overtag">{err}</span>}
                     </td>
                     <td className="mono">{trackingOf(curIndex, i) ?? <span className="dash">saat Posting</span>}</td>
-                    <td className="num">{qtyText(Number(o.grams))}</td>
+                    <td className="num">{qtyText(Number(o.qty))}</td>
                     {editing && (
                       <td>
                         <button
@@ -445,7 +445,7 @@ export function GradingForm({
             {cur.outputs.length === 0 && (
               <tr>
                 <td colSpan={5} className="mut" style={{ textAlign: "center" }}>
-                  Belum ada hasil. Pilih Jenis, ketik gram, lalu Enter.
+                  Belum ada hasil. Pilih Jenis, ketik qty, lalu Enter.
                 </td>
               </tr>
             )}
@@ -455,15 +455,15 @@ export function GradingForm({
       <div className="impact" style={{ marginTop: 12 }}>
         <div className="ir">
           <span>Diambil{cur.jobId ? " (utuh)" : ""}</span>
-          <b>{qtyText(gramsIn(cur))} g</b>
+          <b>{qtyText(qtyIn(cur))}</b>
         </div>
         <div className="ir">
           <span>Output · {cur.outputs.length} No. Stok baru</span>
-          <b>{qtyText(gramsOut(cur))} g</b>
+          <b>{qtyText(qtyOut(cur))}</b>
         </div>
         <div className="ir tot">
           <span>Susut</span>
-          <b>{qtyText(gramsIn(cur) - gramsOut(cur))} g</b>
+          <b>{qtyText(qtyIn(cur) - qtyOut(cur))}</b>
         </div>
       </div>
     </>
@@ -616,7 +616,7 @@ export function GradingForm({
                               <th style={{ width: 150 }}>Isi</th>
                               <th>Item</th>
                               <th className="num" style={{ width: 96 }}>
-                                Gram
+                                Qty
                               </th>
                               <th className="num" style={{ width: 76 }}>
                                 Output
@@ -645,9 +645,9 @@ export function GradingForm({
                                     {b?.qcCheckId && <span className="bdg s-warn">Balik QC</span>}
                                     {err && <span className="overtag">{err}</span>}
                                   </td>
-                                  <td className="num">{qtyText(gramsIn(l))}</td>
+                                  <td className="num">{qtyText(qtyIn(l))}</td>
                                   <td className="num">{l.outputs.length}</td>
-                                  <td className="num">{l.outputs.length ? `${qtyText(gramsIn(l) - gramsOut(l))} g` : <span className="dash">—</span>}</td>
+                                  <td className="num">{l.outputs.length ? `${qtyText(qtyIn(l) - qtyOut(l))}` : <span className="dash">—</span>}</td>
                                   <td>
                                     <span className={`bdg ${tone}`}>{st}</span>
                                   </td>
@@ -759,18 +759,18 @@ export function GradingForm({
               lines.length > 0 && (
                 <div className="card" style={{ marginTop: 14, padding: 14 }}>
                   <div className="impact">
-                    <div className="ttl">Ringkasan Gram · {lines.length} Job</div>
+                    <div className="ttl">Ringkasan Qty · {lines.length} Job</div>
                     <div className="ir">
                       <span>Diambil</span>
-                      <b>{qtyText(totals.in)} g</b>
+                      <b>{qtyText(totals.in)}</b>
                     </div>
                     <div className="ir">
                       <span>Output</span>
-                      <b>{qtyText(totals.out)} g</b>
+                      <b>{qtyText(totals.out)}</b>
                     </div>
                     <div className="ir tot">
                       <span>Susut</span>
-                      <b>{qtyText(totals.in - totals.out)} g</b>
+                      <b>{qtyText(totals.in - totals.out)}</b>
                     </div>
                   </div>
                 </div>
@@ -784,7 +784,7 @@ export function GradingForm({
         open={cur !== null}
         icon="layers"
         title={cur ? `Grading · ${lineTitle(cur)}` : ""}
-        subtitle={cur ? `${takenOf(cur).length} No. Stok · ${qtyText(gramsIn(cur))} g${cur.jobId ? ", diambil utuh" : ""}${partaiNo ? ` · ${partaiNo}` : ""}` : undefined}
+        subtitle={cur ? `${takenOf(cur).length} No. Stok · qty ${qtyText(qtyIn(cur))}${cur.jobId ? ", diambil utuh" : ""}${partaiNo ? ` · ${partaiNo}` : ""}` : undefined}
         width={780}
         onClose={() => setPopup(null)}
         foot={
@@ -802,7 +802,7 @@ export function GradingForm({
         tone="brand"
         title="Posting No. Grading?"
         subject={unitLabel ?? undefined}
-        body={`${lines.length} Job · ${qtyText(totals.in)} g diambil, ${qtyText(totals.out)} g menjadi No. Stok baru. Dokumen yang sudah diposting tidak dapat diubah.`}
+        body={`${lines.length} Job · qty ${qtyText(totals.in)} diambil, qty ${qtyText(totals.out)} menjadi No. Stok baru. Dokumen yang sudah diposting tidak dapat diubah.`}
         confirmLabel="Ya, Posting"
         busy={saving}
         onConfirm={() => save(true)}
