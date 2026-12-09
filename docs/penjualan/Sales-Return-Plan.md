@@ -498,3 +498,28 @@ dan `fin_ar_invoice_credit_use` di lokal dan Neon. Bila ada, migrasi menolak
 | 8 ✓ P329, centang dihapus P330 | **Credit Note jadi kredit terbuka + hapus isian kredit di Invoice** (gabungan 8 lama dan 10) | **Satu migrasi:** `fin_ar_credit_note.apply_to_invoice boolean default false`; drop `fin_ar_invoice.credit_used_amount` (beserta CHECK-nya) dan `fin_ar_invoice_credit_use`. **Helper baru di `ar-item.ts`:** `applyReturnCredit(tx, { returnItemId, invoiceItemId, amount, date, doc, notes })`, yaitu dua `settleArItem` (`ReturnApplied` di item Invoice, `ReturnUsed` di item Retur), dan mengembalikan `{ returnBase, invoiceBase, fx }`. Diambil dari `ar-credit-note.ts` sekitar baris 430 dan dipakai di sana hanya bila `apply_to_invoice`. **Invoice:** hapus `credit_used` dari validasi, simpan, posting (blok `returnItemsForInvoice` sekitar baris 993–1012, `bases.credits` di `buildPosting`) dan `invoice-form.tsx`. `returnItemsForInvoice` dihapus, atau dibiarkan bila langkah 9 memakainya. **Form Credit Note:** centang *Langsung potong Invoice asal* di header, dan preview dry run membaca centang itu. **Reconcile:** buang cek *kredit dipakai = baris credit-use*; cek P292/P295 lain tetap jalan. DBML, `truncate-transactions.ts`, dicatat di `Claude-ERP.md` | Tanpa centang: item Retur terbuka penuh dan Invoice tidak berubah. Dengan centang: angkanya sama dengan P292. Form Invoice tanpa isian kredit. `npm test`, lint, build dan `db:reconcile` hijau |
 | 9 ✓ P332, dicoba di layar dan tab Penggunaan Kredit P335 | **Penerapan Kredit** (SR13, SR14) | **Skema:** `fin_ar_credit_application` (`PKR/…`, customer, currency, tanggal, status, `status_reason`, `journal_id`) dan `_line` (`credit_note_id`, `return_item_id`, `invoice_id`, `invoice_item_id`, `amount`, `base_return_amount`, `base_invoice_amount`, `fx_difference`). Enum status, tipe dokumen di **akhir** seed, izin `SALES_CREDIT_APPLICATION_*` yang diberikan migrasi ke role pemegang `SALES_CREDIT_NOTE_*`. **Modul:** salin kerangka Credit Note (workflow Draft → Posted, Batalkan dengan alasan, actions, list, `DocumentHeader`). Pilihan baris memakai yang sudah ada: kredit = item Retur terbuka per customer dan currency (`returnItemsForInvoice` diubah menyaring partner dan currency, bukan scope); Invoice = `settlementInvoices` / `unpaidSalesInvoiceIds`. **Penahanan:** sisa bebas = saldo item − Draft Penerapan lain − Draft Pengembalian Dana Customer, di kedua arah (`refundableCreditNotes` ikut mengurangi Draft Penerapan). **Posting:** `lockArItems`, lalu `applyReturnCredit` per baris. Rupiah tanpa jurnal; valas dua kaki Piutang pada base masing-masing + Selisih Kurs (pola `bases.credits` dari Invoice lama). Preview dry run (P103). **Menu** Finance › Invoice › *Penerapan Kredit*. **Reconcile:** baris posted = entri buku yang ditulisnya; item Retur `asal − ReturnUsed − refund = saldo`. **Test:** `tests/credit-application.test.ts`, yaitu kredit order A melunasi Invoice order B, Draft menahan, rupiah tanpa jurnal, dan satu kasus USD. Dicatat di `Claude-ERP.md` | Alur lintas order jalan di browser; semua cek hijau |
 | 10 | (lanjut, SR18) Kredit sebagai sumber dana di Penerimaan; Debit Note Pembelian bersama retur pembelian | | Sesuai keputusan saat itu |
+
+## 13. Credit Note terbit otomatis saat retur diterima (P381)
+
+> **Diputuskan dan dibangun 09/12/2026** (user). Mengubah SR8 dan P292 tentang cara
+> Credit Note dibuat; SR2, SR11, SR12 dan Penerapan Kredit tidak berubah.
+
+**Masalahnya.** Bila barang yang sudah ditagih kembali, Receipt Note membalik HPP,
+sedangkan penjualan, PPN dan piutang baru dibalik saat seseorang membuat Credit Note.
+Di antara keduanya laba kotor salah, dan Credit Note bisa terlupa.
+
+**Keputusan.** Barang dianggap kembali **bersama Credit Note-nya**. Credit Note itulah
+yang diperlakukan sebagai nota retur. Menu Nota Retur untuk pajak dikembangkan nanti
+bersama modul Pajak.
+
+| # | Aturan |
+| --- | --- |
+| SR19 | **Posting Receipt Note `sales_return` menerbitkan dan memposting Credit Note Penjualan dalam transaksi yang sama.** Dibuat satu per Invoice Penjualan posted yang menagih baris Delivery Note yang kembali (SR9). Isinya seluruh yang kembali **sesudah** ditagih dan belum dipegang Credit Note hidup lain, dengan angka bagian kumulatif baris Invoice (P112). Barang yang belum ditagih tidak dikredit; Invoice berikutnya menagih qty setelah retur (P291). |
+| SR20 | Tanggalnya Tanggal Terima, atau tanggal Invoice bila Invoice lebih baru. No. Nota Retur diambil dari Sales Return, dan catatannya menyebut Sales Return serta Receipt Note. |
+| SR21 | Kreditnya terbuka seperti SR11: dipotongkan lewat Penerapan Kredit atau dikembalikan lewat Pengembalian Dana Customer. Credit Note manual tetap ada, tetapi ruangnya biasanya sudah habis. |
+| SR22 | Konfirmasi Posting Receipt Note menampilkan kedua journal dengan dry run: Persediaan / HPP, lalu Retur Penjualan · PPN Keluaran / Piutang. Bila Credit Note tidak bisa dibuat (misalnya Account Mapping kosong atau periodenya terkunci), Receipt Note ikut ditolak dengan pesannya. |
+
+**Dependensi.** Receipt Note (Persediaan) tidak memanggil modul Finance secara
+langsung. Server Action mengisi hook `creditReturn` dengan `creditReturnedGoods`
+dari `ar-credit-note.ts`, sama seperti hook pajak (P100). Receipt Note yang
+diposting lewat script tanpa hook tidak membuat Credit Note.

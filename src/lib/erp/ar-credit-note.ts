@@ -383,75 +383,135 @@ export async function transitionCreditNote(
   return refusable(async () => {
     await prisma.$transaction(async (tx) => {
       await holdPostingPeriod(tx, isoDay(n.credit_date));
-      await lockCustomerOrder(tx, n.customer_order_id);
-      const input = asInput(n);
-      const r = await checkCreditNote(tx, input.header, input.lines, id);
-      if (!r.ok) {
-        const first = Object.entries(r.errors).find(([k]) => !k.startsWith("_"))?.[1] ?? Object.values(r.errors)[0];
-        throw new Refused({ _form: `Belum bisa diposting: ${first}` });
-      }
-      const f = r.c.data;
-      const keys = ["receivable_account", "sales_return_account", ...(f.ppn_amount > 0 ? (["output_vat_account"] as const) : [])] as const;
-      const mapped = await postingAccounts(keys);
-      if (!mapped.ok) throw new Refused({ _form: `Lengkapi Account Mapping dulu: ${mapped.missing.join(", ")}.` });
-      const ids = mapped.ids as Record<string, number>;
-
-      const done = await tx.finArCreditNote.updateMany({ where: { id, status: "Draft" }, data: { ...f, status: "Posted", updated_by: actorId } });
-      if (done.count !== 1) throw new Refused({ _form: moved });
-      await tx.finArCreditNoteLine.deleteMany({ where: { credit_note_id: id } });
-      await tx.finArCreditNoteLine.createMany({ data: r.c.lines.map((l) => ({ ...l, credit_note_id: id })) });
-
-      // The Retur item at the credit's total: open customer credit (SR11).
-      const typeId = await docTypeId(tx, "fin_ar_credit_note");
-      const doc = { docTypeId: typeId, docId: id, no: n.credit_no };
-      const date = isoDay(f.credit_date);
-      const returnItem = await createArItem(tx, {
-        type: "Return",
-        partnerId: f.customer_id,
-        currencyId: f.currency_id,
-        date,
-        source: doc,
-        createdBy: doc,
-        scope: { docTypeId: await docTypeId(tx, "sal_customer_order"), docId: f.customer_order_id },
-        amount: f.total_amount,
-        base: f.base_total_amount,
-        note: `Credit Note ${n.credit_no} atas ${r.c.source.invoiceNo}`,
-        actorId,
-      });
-      const cur = r.c.source.currency;
-      const fmtQty = r.c.lines.map((l) => {
-        const s = r.c.source.lines.find((x) => x.id === l.invoice_line_id)!;
-        return `${s.itemLabel} ${qtyText(l.qty)} ${s.uomLabel}`;
-      });
-      const line = (accountId: number, debit: number, credit: number, base: number, description: string, partnerId: number | null = null): JournalLineInput => ({
-        accountId,
-        partnerId,
-        currencyId: f.currency_id,
-        rate: f.exchange_rate,
-        debit,
-        credit,
-        baseAmount: base,
-        description,
-      });
-      const journalLines: JournalLineInput[] = [
-        line(ids.sales_return_account, f.dpp_amount, 0, f.base_dpp_amount, `Retur penjualan ${fmtQty.join(", ")} (${r.c.source.invoiceNo})`),
-        ...(f.ppn_amount > 0 ? [line(ids.output_vat_account, f.ppn_amount, 0, f.base_ppn_amount, `PPN atas retur — ${n.credit_no}`)] : []),
-        line(ids.receivable_account, 0, f.total_amount, f.base_total_amount, `Piutang turun — ${n.credit_no} atas ${r.c.source.invoiceNo}`, f.customer_id),
-      ];
-      const journal = await postJournal(tx, {
-        description: `${n.credit_no} · Credit Note ${r.c.source.invoiceNo} — ${r.c.source.customerName} (${formatMoney(f.total_amount, cur)})`,
-        sourceDocTypeId: typeId,
-        sourceDocId: id,
-        postingDate: f.credit_date,
-        actorId,
-        lines: journalLines,
-      });
-      await tx.finArCreditNote.update({ where: { id }, data: { journal_id: journal.id, ar_item_id: returnItem } });
-      await audit(tx, id, "UPDATE", "post", actorId);
+      const journalLines = await postStoredCreditNote(tx, n, actorId);
       if (options.dryRun) throw new PostingDryRun(journalLines);
     });
     return { ok: true as const };
   });
+}
+
+/**
+ * Posts a stored Draft inside the caller's transaction, the period already
+ * held: the figures worked out anew under the PO Customer's lock, the Retur
+ * item, the journal. Returns the journal's lines.
+ */
+async function postStoredCreditNote(tx: Prisma.TransactionClient, n: Stored, actorId: number): Promise<JournalLineInput[]> {
+  const id = n.id;
+  const moved = "Credit Note berubah saat diproses. Muat ulang halaman.";
+  await lockCustomerOrder(tx, n.customer_order_id);
+  const input = asInput(n);
+  const r = await checkCreditNote(tx, input.header, input.lines, id);
+  if (!r.ok) {
+    const first = Object.entries(r.errors).find(([k]) => !k.startsWith("_"))?.[1] ?? Object.values(r.errors)[0];
+    throw new Refused({ _form: `Belum bisa diposting: ${first}` });
+  }
+  const f = r.c.data;
+  const keys = ["receivable_account", "sales_return_account", ...(f.ppn_amount > 0 ? (["output_vat_account"] as const) : [])] as const;
+  const mapped = await postingAccounts(keys);
+  if (!mapped.ok) throw new Refused({ _form: `Lengkapi Account Mapping dulu: ${mapped.missing.join(", ")}.` });
+  const ids = mapped.ids as Record<string, number>;
+
+  const done = await tx.finArCreditNote.updateMany({ where: { id, status: "Draft" }, data: { ...f, status: "Posted", updated_by: actorId } });
+  if (done.count !== 1) throw new Refused({ _form: moved });
+  await tx.finArCreditNoteLine.deleteMany({ where: { credit_note_id: id } });
+  await tx.finArCreditNoteLine.createMany({ data: r.c.lines.map((l) => ({ ...l, credit_note_id: id })) });
+
+  // The Retur item at the credit's total: open customer credit (SR11).
+  const typeId = await docTypeId(tx, "fin_ar_credit_note");
+  const doc = { docTypeId: typeId, docId: id, no: n.credit_no };
+  const date = isoDay(f.credit_date);
+  const returnItem = await createArItem(tx, {
+    type: "Return",
+    partnerId: f.customer_id,
+    currencyId: f.currency_id,
+    date,
+    source: doc,
+    createdBy: doc,
+    scope: { docTypeId: await docTypeId(tx, "sal_customer_order"), docId: f.customer_order_id },
+    amount: f.total_amount,
+    base: f.base_total_amount,
+    note: `Credit Note ${n.credit_no} atas ${r.c.source.invoiceNo}`,
+    actorId,
+  });
+  const cur = r.c.source.currency;
+  const fmtQty = r.c.lines.map((l) => {
+    const s = r.c.source.lines.find((x) => x.id === l.invoice_line_id)!;
+    return `${s.itemLabel} ${qtyText(l.qty)} ${s.uomLabel}`;
+  });
+  const line = (accountId: number, debit: number, credit: number, base: number, description: string, partnerId: number | null = null): JournalLineInput => ({
+    accountId,
+    partnerId,
+    currencyId: f.currency_id,
+    rate: f.exchange_rate,
+    debit,
+    credit,
+    baseAmount: base,
+    description,
+  });
+  const journalLines: JournalLineInput[] = [
+    line(ids.sales_return_account, f.dpp_amount, 0, f.base_dpp_amount, `Retur penjualan ${fmtQty.join(", ")} (${r.c.source.invoiceNo})`),
+    ...(f.ppn_amount > 0 ? [line(ids.output_vat_account, f.ppn_amount, 0, f.base_ppn_amount, `PPN atas retur — ${n.credit_no}`)] : []),
+    line(ids.receivable_account, 0, f.total_amount, f.base_total_amount, `Piutang turun — ${n.credit_no} atas ${r.c.source.invoiceNo}`, f.customer_id),
+  ];
+  const journal = await postJournal(tx, {
+    description: `${n.credit_no} · Credit Note ${r.c.source.invoiceNo} — ${r.c.source.customerName} (${formatMoney(f.total_amount, cur)})`,
+    sourceDocTypeId: typeId,
+    sourceDocId: id,
+    postingDate: f.credit_date,
+    actorId,
+    lines: journalLines,
+  });
+  await tx.finArCreditNote.update({ where: { id }, data: { journal_id: journal.id, ar_item_id: returnItem } });
+  await audit(tx, id, "UPDATE", "post", actorId);
+  return journalLines;
+}
+
+/**
+ * The Credit Note a return receipt raises by itself (P381): for each posted
+ * Invoice that billed goods of these Delivery Note lines, a Credit Note of
+ * everything that came back after billing and no live Credit Note holds yet,
+ * created and posted in the receipt's own transaction. It is dated the receipt,
+ * or the Invoice when that is later, and carries the Sales Return's Nota Retur
+ * number. Returns its journal lines (all notes) and numbers.
+ */
+export async function creditReturnedGoods(
+  tx: Prisma.TransactionClient,
+  input: { deliveryNoteLineIds: number[]; date: string; customerReturnNo: string | null; note: string; actorId: number }
+): Promise<{ journal: JournalLineInput[]; creditNos: string[] }> {
+  const journal: JournalLineInput[] = [];
+  const creditNos: string[] = [];
+  if (!input.deliveryNoteLineIds.length) return { journal, creditNos };
+  const invoices = await creditSourceInvoices({ deliveryNoteLineIds: input.deliveryNoteLineIds }, tx);
+  for (const inv of await sourceOptions(tx, { ids: invoices.map((i) => i.id) }, null)) {
+    if (inv.status !== "Posted") continue;
+    const lines = inv.lines.filter((l) => roomOf(l) > 0).map((l) => ({ invoice_line_id: l.id, qty: roomOf(l) }));
+    if (!lines.length) continue;
+    const header: CreditNoteHeaderInput = {
+      invoice_id: inv.id,
+      credit_date: input.date > inv.invoiceDate ? input.date : inv.invoiceDate,
+      customer_return_no: input.customerReturnNo ?? "",
+      note: input.note,
+    };
+    const r = await checkCreditNote(tx, header, lines, null);
+    if (!r.ok) {
+      const first = Object.entries(r.errors).find(([k]) => !k.startsWith("_"))?.[1] ?? Object.values(r.errors)[0];
+      throw new Error(`Credit Note atas ${inv.invoiceNo} tidak dapat dibuat: ${first}`);
+    }
+    const row = await tx.finArCreditNote.create({
+      data: { ...r.c.data, credit_no: await nextCreditNo(tx, r.c.data.credit_date, r.c.data.is_taxable), created_by: input.actorId, lines: { create: r.c.lines } },
+      include: { lines: true },
+    });
+    await audit(tx, row.id, "TAMBAH", "create", input.actorId);
+    try {
+      journal.push(...(await postStoredCreditNote(tx, row, input.actorId)));
+    } catch (e) {
+      // The receipt reports the refusal as its own message.
+      if (e instanceof Refused) throw new Error(`Credit Note atas ${inv.invoiceNo}: ${Object.values(e.errors)[0]}`);
+      throw e;
+    }
+    creditNos.push(row.credit_no);
+  }
+  return { journal, creditNos };
 }
 
 // ------------------------------------------------------------------- reads

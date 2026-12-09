@@ -30,8 +30,9 @@ export const SALES_RETURN = "sales_return";
 /** What posting a return does, for its confirmation in place of the purchase wording. */
 export const SALES_RETURN_POST_BODY =
   "Barang masuk kembali ke gudang per lot pada Tanggal Terima, dengan status yang dipilih, senilai saat barang " +
-  "keluar, sehingga HPP dibalik dengan journal di bawah ini. Penjualan, PPN dan piutang belum dikoreksi — itu " +
-  "dilakukan Credit Note bila barangnya sudah ditagih. Receipt Note yang sudah diposting tidak dapat diubah atau dibatalkan.";
+  "keluar, sehingga HPP dibalik. Barang yang sudah ditagih Invoice langsung dikreditkan: Credit Note " +
+  "Penjualan diterbitkan dan diposting bersama, membalik penjualan, PPN dan piutang, dan kreditnya terbuka untuk " +
+  "Penerapan Kredit atau refund. Journal keduanya di bawah ini. Receipt Note yang sudah diposting tidak dapat diubah atau dibatalkan.";
 
 export type ReceiptNoteTransition = {
   label: string;

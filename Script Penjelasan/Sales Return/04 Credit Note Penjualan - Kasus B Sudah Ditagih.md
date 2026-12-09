@@ -8,11 +8,15 @@
 | Penerimaan membaca Invoice bersih | `postedCreditsByInvoices` (`ar-credit-note.ts`), `arReturnAppliedByDocument` (`ar-item.ts`) |
 | Form | `src/components/finance/credit-note-form.tsx` |
 
-Aturan: P292, P293, P329, P330, P335, SR2, SR8, SR9, SR11, SR12, SR16. Angka contoh diuji
+Aturan: P292, P293, P329, P330, P335, P381, SR2, SR8, SR9, SR11, SR12, SR16. Angka contoh diuji
 `tests/sales-return.test.ts`.
 
 ## 1. Yang perlu dipahami
 
+0. **Credit Note terbit sendiri saat barang yang sudah ditagih diterima kembali** (P381, SR19). Posting
+   Receipt Note retur membuat dan memposting Credit Note dalam transaksi yang sama, satu per Invoice, untuk
+   semua yang kembali sesudah ditagih. Credit Note itulah nota returnya. Menu Credit Note manual tetap ada,
+   tetapi ruangnya biasanya sudah habis.
 1. **Satu Credit Note untuk satu Invoice Penjualan yang sudah diposting** (SR9). Nama *Credit Note*,
    bukan *Nota Retur*: di Indonesia Nota Retur adalah dokumen pajak buatan pembeli (SR8).
 2. **Barisnya baris Invoice**, bukan baris Receipt Note. Ruangnya hanya barang yang kembali

@@ -1424,9 +1424,26 @@ export type CreditSourceInvoice = {
   }[];
 };
 
-/** Posted Invoices with goods that came back after billing (`withReturns`), or the ones named. */
-export async function creditSourceInvoices(filter: { ids?: number[]; withReturns?: boolean }, db: Db = prisma): Promise<CreditSourceInvoice[]> {
+/**
+ * Posted Invoices with goods that came back after billing (`withReturns`), the
+ * posted ones billing these Delivery Note lines (`deliveryNoteLineIds`), or the
+ * ones named.
+ */
+export async function creditSourceInvoices(
+  filter: { ids?: number[]; withReturns?: boolean; deliveryNoteLineIds?: number[] },
+  db: Db = prisma
+): Promise<CreditSourceInvoice[]> {
   let ids = filter.ids ?? [];
+  if (filter.deliveryNoteLineIds) {
+    const lines = filter.deliveryNoteLineIds.length
+      ? await db.finArInvoiceLine.findMany({
+          where: { delivery_note_line_id: { in: filter.deliveryNoteLineIds }, invoice: { status: "Posted" } },
+          select: { invoice_id: true },
+          distinct: ["invoice_id"],
+        })
+      : [];
+    ids = lines.map((l) => l.invoice_id);
+  }
   if (filter.withReturns) {
     const dnIds = await returnedNoteLineIds(db);
     const lines = dnIds.length

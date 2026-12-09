@@ -73,7 +73,8 @@ export function ReceiptNoteActions({
     }
     setConfirm(null);
     setReason("");
-    toast(result.message, result.closed.length ? `${subject} · selesai: ${result.closed.join(", ")}` : subject, "ok");
+    const extra = [result.closed.length && `selesai: ${result.closed.join(", ")}`, result.credited.length && `Credit Note: ${result.credited.join(", ")}`].filter(Boolean);
+    toast(result.message, extra.length ? `${subject} · ${extra.join(" · ")}` : subject, "ok");
   };
 
   const actions = availableReceiptNoteActions(status, can);
