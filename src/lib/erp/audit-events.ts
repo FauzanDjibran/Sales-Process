@@ -40,7 +40,7 @@ import { STOCK_ADJUSTMENT_TRANSITIONS } from "./stock-adjustment-workflow";
 import { STOCK_REVALUATION_TRANSITIONS } from "./stock-revaluation-workflow";
 import { STOCK_ISSUE_TRANSITIONS } from "./stock-issue-workflow";
 import { STOCK_TRANSFER_RECEIPT_TRANSITIONS, STOCK_TRANSFER_TRANSITIONS } from "./stock-transfer-workflow";
-import { GRADING_WORKFLOW, MIXING_WORKFLOW, QC_CHECK_WORKFLOW, ASSIGN_WORKFLOW } from "./production-execution-workflow";
+import { GRADING_WORKFLOW, MIXING_WORKFLOW, PACKING_WORKFLOW, QC_CHECK_WORKFLOW, ASSIGN_WORKFLOW } from "./production-execution-workflow";
 import { PURCHASE_INVOICE_TRANSITIONS } from "./ap-invoice-workflow";
 import { PURCHASE_REQUEST_TRANSITIONS } from "./purchase-request-workflow";
 import { PURCHASE_ORDER_TRANSITIONS } from "./purchase-order-workflow";
@@ -261,9 +261,11 @@ const PRODUCTION_ISSUE_EVENTS: Record<string, AuditEventLabel> = {
   receive: { label: "Diterima gudang — barang keluar produksi", icon: "check", tone: "primary" },
 };
 
-const BOX_EVENTS: Record<string, AuditEventLabel> = {
+const PACKING_EVENTS: Record<string, AuditEventLabel> = {
   ...COMMON,
-  post: { label: "Kotak ditutup — No. Stok kotak masuk Stand By", icon: "box", tone: "neutral" },
+  create: { label: "Packing dibuat", icon: "box", tone: "neutral" },
+  post: fromTransition(PACKING_WORKFLOW.transitions.post, "Diposting — No. Stok barang jadi lahir di Stand By"),
+  cancel: fromTransition(PACKING_WORKFLOW.transitions.cancel, "Dibatalkan"),
 };
 
 const JOB_ORDER_EVENTS: Record<string, AuditEventLabel> = {
@@ -506,7 +508,7 @@ const BY_ENTITY: Record<string, Record<string, AuditEventLabel>> = {
   prd_cleaning: WORK_EVENTS,
   prd_job_order: JOB_ORDER_EVENTS,
   prd_mixing: MIXING_EVENTS,
-  prd_box: BOX_EVENTS,
+  prd_packing: PACKING_EVENTS,
   pur_request: PURCHASE_REQUEST_EVENTS,
   pur_order: PURCHASE_ORDER_EVENTS,
   fin_ar_invoice: INVOICE_EVENTS,

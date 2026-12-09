@@ -967,15 +967,14 @@ export const CHECKS: Check[] = [
   },
   {
     area: "production",
-    name: "production's value is what came in from stock and the Unit rates, less what went back to stock and the beban of gradings and Pengerjaan (P305)",
+    name: "production's value is what came in from stock and the Unit rates, less what went back to stock and the beban production posted (P305)",
     sql: `SELECT held, issued, cost, released, scrap FROM (
             SELECT (SELECT COALESCE(SUM(value_balance), 0) FROM prd_balance) AS held,
                    (SELECT COALESCE(SUM(value_change), 0) FROM prd_ledger WHERE movement = 'Issued') AS issued,
                    (SELECT COALESCE(SUM(base_process_amount), 0) FROM connect_prd_posting_cost) AS cost,
                    (SELECT COALESCE(-SUM(value_change), 0) FROM prd_ledger WHERE movement = 'Released') AS released,
-                   (SELECT COALESCE(SUM(base_scrap_amount), 0) FROM prd_grading WHERE status = 'Posted')
-                     + (SELECT COALESCE(SUM(base_scrap_amount), 0) FROM prd_assign WHERE status = 'Posted')
-                     + (SELECT COALESCE(SUM(base_scrap_amount), 0) FROM prd_mixing WHERE status = 'Posted') AS scrap) x
+                   -- Every beban a production posting told the ERP, whatever document wrote it (Cabut included).
+                   (SELECT COALESCE(SUM(base_scrap_amount), 0) FROM connect_prd_posting) AS scrap) x
           WHERE held <> issued + cost - released - scrap`,
   },
   {
@@ -1177,7 +1176,8 @@ export const CHECKS: Check[] = [
     name: "the unit cost of each execution equals its cost entries (V1)",
     sql: `WITH d AS (SELECT ${docType("prd_grading")} AS t, id, grading_no AS no, base_process_amount FROM prd_grading WHERE status = 'Posted'
                      UNION ALL SELECT ${docType("prd_assign")}, id, assign_no, base_process_amount FROM prd_assign WHERE status = 'Posted'
-                     UNION ALL SELECT ${docType("prd_mixing")}, id, mixing_no, base_process_amount FROM prd_mixing WHERE status = 'Posted')
+                     UNION ALL SELECT ${docType("prd_mixing")}, id, mixing_no, base_process_amount FROM prd_mixing WHERE status = 'Posted'
+                     UNION ALL SELECT ${docType("prd_packing")}, id, packing_no, base_process_amount FROM prd_packing WHERE status = 'Posted')
           SELECT d.no, d.base_process_amount, COALESCE(SUM(e.base_process_amount), 0) AS entries
           FROM d LEFT JOIN (SELECT c.*, p.source_doc_type_id, p.source_doc_id FROM connect_prd_posting_cost c JOIN connect_prd_posting p ON p.id = c.prd_posting_id) e ON e.source_doc_type_id = d.t AND e.source_doc_id = d.id
           GROUP BY d.no, d.base_process_amount HAVING d.base_process_amount <> COALESCE(SUM(e.base_process_amount), 0)`,
@@ -1190,14 +1190,24 @@ export const CHECKS: Check[] = [
   },
   {
     area: "production",
-    name: "a Kotak is its pieces, the Unit rate and its bahan penolong, and its pieces fit its BoM (P284)",
-    sql: `SELECT x.id FROM prd_box x JOIN prd_bom m ON m.id = x.bom_id
-          LEFT JOIN (SELECT box_id, SUM(base_cost_amount) AS v, SUM(grams) AS g, COUNT(*) AS n FROM prd_box_piece GROUP BY 1) p ON p.box_id = x.id
-          LEFT JOIN (SELECT box_id, SUM(base_cost_amount) AS v FROM prd_box_component GROUP BY 1) c ON c.box_id = x.id
-          LEFT JOIN (SELECT source_doc_id, SUM(base_process_amount) AS a FROM (SELECT c.*, p.source_doc_type_id, p.source_doc_id FROM connect_prd_posting_cost c JOIN connect_prd_posting p ON p.id = c.prd_posting_id) e JOIN sys_doc_type t ON t.id = e.source_doc_type_id AND t.doc_table = 'prd_box' GROUP BY 1) e ON e.source_doc_id = x.id
-          WHERE x.base_piece_amount <> COALESCE(p.v, 0) OR x.base_aux_amount <> COALESCE(c.v, 0) OR x.base_process_amount <> COALESCE(e.a, 0)
-             OR x.grams <> COALESCE(p.g, 0) OR x.pieces <> COALESCE(p.n, 0)
-             OR ABS(x.grams - m.target_grams) > m.tolerance_grams OR x.pieces NOT BETWEEN m.min_pieces AND m.max_pieces`,
+    name: "a posted Packing is each line's inputs, the Unit rate and its bahan penolong; gram is its inputs' (P375)",
+    sql: `SELECT p.packing_no FROM prd_packing p
+          LEFT JOIN (SELECT packing_id, SUM(base_cost_amount) AS v, SUM(base_process_amount) AS c, SUM(grams) AS g FROM prd_packing_input GROUP BY 1) i ON i.packing_id = p.id
+          LEFT JOIN (SELECT packing_id, SUM(base_cost_amount) AS v, SUM(grams) AS g FROM prd_packing_line GROUP BY 1) o ON o.packing_id = p.id
+          LEFT JOIN (SELECT packing_id, SUM(base_cost_amount) AS v FROM prd_aux_use WHERE packing_id IS NOT NULL GROUP BY 1) a ON a.packing_id = p.id
+          WHERE p.status = 'Posted' AND (p.base_input_amount <> COALESCE(i.v, 0) OR p.base_process_amount <> COALESCE(i.c, 0) OR p.base_aux_amount <> COALESCE(a.v, 0)
+             OR p.grams <> COALESCE(i.g, 0) OR COALESCE(o.g, 0) <> p.grams
+             OR p.base_input_amount + p.base_process_amount + p.base_aux_amount <> COALESCE(o.v, 0) + p.base_scrap_amount)`,
+  },
+  {
+    area: "production",
+    name: "a Packing line's finished good is linked to its own inputs only, and its gram is theirs (P375 PK3)",
+    sql: `SELECT l.id FROM prd_packing_line l JOIN prd_packing p ON p.id = l.packing_id AND p.status = 'Posted'
+          LEFT JOIN (SELECT packing_id, line_no, SUM(grams) AS g FROM prd_packing_input GROUP BY 1, 2) i ON i.packing_id = l.packing_id AND i.line_no = l.line_no
+          WHERE l.tracking_id IS NULL OR l.grams <> COALESCE(i.g, 0)
+             OR EXISTS (SELECT 1 FROM prd_tracking_link k WHERE k.to_tracking_id = l.tracking_id AND k.source_no = p.packing_no
+                          AND k.from_bucket_id NOT IN (SELECT x.bucket_id FROM prd_packing_input x WHERE x.packing_id = l.packing_id AND x.line_no = l.line_no))
+             OR NOT EXISTS (SELECT 1 FROM prd_tracking_link k WHERE k.to_tracking_id = l.tracking_id AND k.source_no = p.packing_no)`,
   },
   {
     area: "production",
@@ -1420,11 +1430,7 @@ export const CHECKS: Check[] = [
           UNION ALL (SELECT 'prd_rate_version' AS master, id FROM ((SELECT "id", "rate_code", "rate_label", "rate_name", "status" FROM prd_rate_version EXCEPT SELECT "id", "rate_code", "rate_label", "rate_name", "status" FROM connect_prd_rate_version)
                  UNION ALL (SELECT "id", "rate_code", "rate_label", "rate_name", "status" FROM connect_prd_rate_version EXCEPT SELECT "id", "rate_code", "rate_label", "rate_name", "status" FROM prd_rate_version)) d)
           UNION ALL (SELECT 'prd_rate_version_line' AS master, id FROM ((SELECT "id", "rate_version_id", "unit_id", "rate" FROM prd_rate_version_line EXCEPT SELECT "id", "rate_version_id", "unit_id", "rate" FROM connect_prd_rate_version_line)
-                 UNION ALL (SELECT "id", "rate_version_id", "unit_id", "rate" FROM connect_prd_rate_version_line EXCEPT SELECT "id", "rate_version_id", "unit_id", "rate" FROM prd_rate_version_line)) d)
-          UNION ALL (SELECT 'prd_bom' AS master, id FROM ((SELECT "id", "bom_code", "bom_label", "bom_name", "item_id", "target_grams", "tolerance_grams", "min_pieces", "max_pieces", "status" FROM prd_bom EXCEPT SELECT "id", "bom_code", "bom_label", "bom_name", "item_id", "target_grams", "tolerance_grams", "min_pieces", "max_pieces", "status" FROM connect_prd_bom)
-                 UNION ALL (SELECT "id", "bom_code", "bom_label", "bom_name", "item_id", "target_grams", "tolerance_grams", "min_pieces", "max_pieces", "status" FROM connect_prd_bom EXCEPT SELECT "id", "bom_code", "bom_label", "bom_name", "item_id", "target_grams", "tolerance_grams", "min_pieces", "max_pieces", "status" FROM prd_bom)) d)
-          UNION ALL (SELECT 'prd_bom_component' AS master, id FROM ((SELECT "id", "bom_id", "item_id", "base_qty", "seq" FROM prd_bom_component EXCEPT SELECT "id", "bom_id", "item_id", "base_qty", "seq" FROM connect_prd_bom_component)
-                 UNION ALL (SELECT "id", "bom_id", "item_id", "base_qty", "seq" FROM connect_prd_bom_component EXCEPT SELECT "id", "bom_id", "item_id", "base_qty", "seq" FROM prd_bom_component)) d)`,
+                 UNION ALL (SELECT "id", "rate_version_id", "unit_id", "rate" FROM connect_prd_rate_version_line EXCEPT SELECT "id", "rate_version_id", "unit_id", "rate" FROM prd_rate_version_line)) d)`,
   },
 ];
 

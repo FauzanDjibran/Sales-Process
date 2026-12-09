@@ -40,7 +40,7 @@ import { qcNumbersByIds } from "./production-qc";
 import { transferNumbersByIds } from "./production-transfer";
 import { workNumbersByIds } from "./production-work";
 import { jobOrderNumbersByIds } from "./production-job-order";
-import { boxNumbersByIds } from "./production-box";
+import { packingNumbersByIds } from "./production-packing";
 import { invoiceNumbersByIds } from "./ar-invoice";
 import { purchaseInvoiceNumbersByIds } from "./ap-invoice";
 import { fakturNumbersByIds, slipNumbersByIds } from "./tax-document";
@@ -126,7 +126,7 @@ const EXTRA_SUBJECTS: Record<string, Subject> = {
   prd_cleaning: { label: "Cabut", resolve: workNumbersByIds },
   prd_job_order: { label: "Job Order", resolve: jobOrderNumbersByIds },
   prd_mixing: { label: "Mixing", resolve: mixingNumbersByIds },
-  prd_box: { label: "Kotak", resolve: boxNumbersByIds },
+  prd_packing: { label: "Packing", resolve: packingNumbersByIds },
   pur_request: { label: "Purchase Request", resolve: purchaseRequestNumbersByIds },
   pur_order: { label: "Purchase Order", resolve: purchaseOrderNumbersByIds },
   fin_ar_invoice: { label: "Invoice Penjualan", resolve: invoiceNumbersByIds },

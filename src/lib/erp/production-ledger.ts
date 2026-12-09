@@ -85,7 +85,7 @@ async function activeUnit(tx: Tx, id: number) {
 // ---------------------------------------------------------------- steps
 
 /** One step of a Unit (T1); seq 1 is where goods received enter. */
-export type UnitStep = { id: number; seq: number; process: "Grading" | "Mixing" | "JobOrder" | "Assign" | "Work" | "Assembly" };
+export type UnitStep = { id: number; seq: number; process: "Grading" | "Mixing" | "JobOrder" | "Assign" | "Work" | "Packing" };
 
 const stepCache = new WeakMap<object, Map<number, UnitStep[]>>();
 

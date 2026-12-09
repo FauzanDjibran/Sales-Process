@@ -116,7 +116,7 @@ const EMPTY: Record<string, [string, string]> = {
   Assign: ["Tidak ada barang untuk dikerjakan", "Barang di proses Assign muncul di sini. Klik barisnya untuk mencatat Assign."],
   Work: ["Tidak ada barang di proses Cabut", "Barang masuk ke sini lewat Mulai Proses. Centang Job, lalu Mulai Cabut; yang sedang dikerjakan dicentang untuk Selesaikan."],
   QC: ["Tidak ada barang menunggu QC", "Hasil pekerjaan unit ini masuk ke sini. Klik barisnya untuk memeriksa."],
-  Assembly: ["Tidak ada keping untuk dikemas", "Keping dari Barcoding masuk ke sini. Klik barisnya untuk membuat kotak."],
+  Packing: ["Tidak ada barang untuk di-packing", "Barang yang sudah Mulai Proses masuk ke sini. Klik barisnya untuk membuat Packing."],
 };
 
 export function UnitBoard({
@@ -135,7 +135,7 @@ export function UnitBoard({
   incoming: BoardIncoming[];
   transfers: IncomingTransfer[];
   canReceive: boolean;
-  can: { grading: boolean; assign: boolean; qc: boolean; transfer: boolean; workStart: boolean; workFinish: boolean; jobOrder: boolean; jobOrderFinish: boolean; mixing: boolean; box: boolean; finishGoods: boolean };
+  can: { grading: boolean; assign: boolean; qc: boolean; transfer: boolean; workStart: boolean; workFinish: boolean; jobOrder: boolean; jobOrderFinish: boolean; mixing: boolean; packing: boolean; finishGoods: boolean };
   canTakeIn: boolean;
   initialTab: BoardTab;
   /** Rows a Cabut or a Job Order line already works; `teamWorkId` when that Cabut is a Team (P371). */
@@ -239,9 +239,9 @@ export function UnitBoard({
       if (!can.grading) return toast("Tidak diizinkan", "Anda tidak boleh membuat No. Grading.", "err");
       return router.push(`/production/grading/new?${g.job ? `job=${g.job.id}` : `bucket=${g.rows[0].id}`}`);
     }
-    if (p === "Assembly") {
-      if (!can.box) return toast("Tidak diizinkan", "Anda tidak boleh menutup kotak.", "err");
-      return router.push(`/production/box/new?unit=${at}`);
+    if (p === "Packing") {
+      if (!can.packing) return toast("Tidak diizinkan", "Anda tidak boleh membuat Packing.", "err");
+      return router.push(`/production/packing/new?${g.job ? `job=${g.job.id}` : `bucket=${g.rows[0].id}`}`);
     }
     if (p === "JobOrder" && isRunning(g)) {
       if (!can.jobOrderFinish) return toast("Tidak diizinkan", "Anda tidak boleh menyelesaikan Job Order.", "err");
@@ -313,7 +313,7 @@ export function UnitBoard({
                   JobOrder: { label: "Mulai Job Order", icon: "clip" as const, href: `/production/job-order/new?unit=${at}`, allowed: can.jobOrder },
                   Assign: { label: "Catat Assign", icon: "check" as const, href: `/production/assign/new?unit=${at}`, allowed: can.assign },
                   Work: null,
-                  Assembly: { label: "Buat Kotak", icon: "box" as const, href: `/production/box/new?unit=${at}`, allowed: can.box },
+                  Packing: { label: "Buat Packing", icon: "box" as const, href: `/production/packing/new?unit=${at}`, allowed: can.packing },
                 }[stepProcess] ?? null)
               : null;
   // Out of the line to a warehouse, from Persiapan or Stand By (P304).

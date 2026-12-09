@@ -8,7 +8,7 @@ import { incomingTransfers } from "@/lib/erp/production-transfer";
 import { waitingShipments } from "@/lib/erp/production-receipt";
 import { runningByBuckets } from "@/lib/erp/production-work";
 import { jobOrderRunningByBuckets } from "@/lib/erp/production-job-order";
-import { MIXING_WORKFLOW } from "@/lib/erp/production-execution-workflow";
+import { MIXING_WORKFLOW, PACKING_WORKFLOW } from "@/lib/erp/production-execution-workflow";
 
 export const dynamic = "force-dynamic";
 
@@ -66,7 +66,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
         jobOrder: actor.permissions.has("PRODUCTION_JOB_ORDER_POST"),
         jobOrderFinish: actor.permissions.has("PRODUCTION_JOB_ORDER_FINISH"),
         mixing: MIXING_WORKFLOW.abilities(actor.permissions).create,
-        box: actor.permissions.has("PRODUCTION_BOX_POST"),
+        packing: PACKING_WORKFLOW.abilities(actor.permissions).create,
         finishGoods: actor.permissions.has("PRODUCTION_ISSUE_SEND"),
       }}
       canTakeIn={actor.permissions.has("PRODUCTION_RECEIPT_RECEIVE")}

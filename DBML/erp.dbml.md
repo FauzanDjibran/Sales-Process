@@ -831,13 +831,13 @@ table ref_unit {
 
 // The steps of a Unit (P274, T1): goods received enter step 1; a posted step document moves them to the next
 // Persiapan without a Push; after the last they wait in QC Check (a Unit with QC) or Stand By. Rules in code:
-// each process once per Unit, Assembly alone. QC is the Unit's has_qc, not a step (P281).
+// each process once per Unit, Packing alone. QC is the Unit's has_qc, not a step (P281).
 table ref_unit_step {
   id                          int [pk, increment, not null]
 
   unit_id                     int [not null, ref : > ref_unit.id]
   seq                         int [not null]
-  process                     enum('Grading', 'Mixing', 'JobOrder', 'Assign', 'Work', 'Assembly') [not null]
+  process                     enum('Grading', 'Mixing', 'JobOrder', 'Assign', 'Work', 'Packing') [not null]
 
   indexes {
     (unit_id, seq) [unique]
@@ -3594,45 +3594,6 @@ table prd_rate_version_line {
   }
 }
 
-// BoM Packing (P284, T12): one kotak of a Nama Jual (the kotak item): target gram ± tolerance, piece
-// count, bahan penolong per kotak. One active version per item (partial unique index prd_bom_one_active).
-table prd_bom {
-  id                          int [pk, increment, not null]
-
-  bom_code                    varchar [not null, unique]
-  bom_label                   varchar [not null]
-  bom_name                    varchar [not null]
-  item_id                     int [not null, ref : > m_item.id] // the Nama Jual
-  target_grams                decimal(18,6) [not null] // CHECK > 0
-  tolerance_grams             decimal(18,6) [not null, default: 0]
-  min_pieces                  int [not null] // CHECK >= 1, max >= min
-  max_pieces                  int [not null]
-  note                        varchar
-  status                      enum('Active', 'Inactive') [not null, default: 'Active']
-
-  created_by                  int [not null]
-  updated_by                  int
-  created_at                  timestamptz [not null, default: `now()`]
-  updated_at                  timestamptz [not null, default: `now()`]
-
-  indexes {
-    item_id
-  }
-}
-
-table prd_bom_component {
-  id                          int [pk, increment, not null]
-
-  bom_id                      int [not null, ref : > prd_bom.id]
-  item_id                     int [not null, ref : > m_item.id] // bahan penolong
-  base_qty                    decimal(18,6) [not null] // per kotak, base unit; CHECK > 0
-  seq                         int [not null, default: 0]
-
-  indexes {
-    (bom_id, item_id) [unique]
-  }
-}
-
 // What Produksi has used of the ERP's masters and periods (P341 step 6): written by its book the first
 // time an item, a Unit's process, a routing or a fiscal period appears in it; the ERP locks and closes from it.
 table connect_prd_usage {
@@ -3847,7 +3808,7 @@ table connect_ref_unit_step {
   id                          int [pk, not null] // = ref_unit_step.id
   unit_id                     int [not null, ref : > connect_ref_unit.id] // cascade
   seq                         int [not null]
-  process                     enum('Grading', 'Mixing', 'JobOrder', 'Assign', 'Work', 'Assembly') [not null]
+  process                     enum('Grading', 'Mixing', 'JobOrder', 'Assign', 'Work', 'Packing') [not null]
 
   indexes {
     (unit_id, seq) [unique]
@@ -3919,38 +3880,6 @@ table connect_prd_rate_version_line {
   }
 }
 
-// BoM Packing: copy of prd_bom
-table connect_prd_bom {
-  id                          int [pk, not null] // = prd_bom.id
-  bom_code                    varchar [not null, unique]
-  bom_label                   varchar [not null]
-  bom_name                    varchar [not null]
-  item_id                     int [not null, ref : > connect_m_item.id] // the Nama Jual
-  target_grams                decimal(18,6) [not null]
-  tolerance_grams             decimal(18,6) [not null]
-  min_pieces                  int [not null]
-  max_pieces                  int [not null]
-  status                      enum('Active', 'Inactive') [not null]
-
-  indexes {
-    item_id
-  }
-}
-
-// bahan penolong BoM: copy of prd_bom_component
-table connect_prd_bom_component {
-  id                          int [pk, not null] // = prd_bom_component.id
-  bom_id                      int [not null, ref : > connect_prd_bom.id] // cascade
-  item_id                     int [not null, ref : > connect_m_item.id]
-  base_qty                    decimal(18,6) [not null] // per kotak
-  seq                         int [not null]
-
-  indexes {
-    (bom_id, item_id) [unique]
-    bom_id
-    item_id
-  }
-}
 // Fiscal period: copy of acc_fiscal_period, what a production posting may be dated in (P341 step 6)
 table connect_acc_fiscal_period {
   id                          int [pk, not null] // = acc_fiscal_period.id
@@ -4334,9 +4263,10 @@ table prd_assign_line {
 
 table prd_aux_use {
   id                          int [pk, increment]
-  grading_id                  int [ref: > prd_grading.id] // exactly one of the three
+  grading_id                  int [ref: > prd_grading.id] // exactly one of the document ids (CHECK)
   assign_id                     int [ref: > prd_assign.id]
   mixing_id                   int [ref: > prd_mixing.id]
+  packing_id                  int [ref: > prd_packing.id]
   line_no                     int [not null]
   bucket_id                   int [not null]
   job_id                      int
@@ -4684,66 +4614,69 @@ table prd_job_order_input {
   }
 }
 
-// Kotak (P284, T12): pieces from Persiapan of a Unit's Assembly step, each with a unique CAIQ, become one
-// new No. Stok KTK-<ddmmyy>-<nnn> of the Nama Jual item in Stand By, with no Job. ASM_<unit>_<ddmmyy>_<NNNNN>.
-// base_cost_amount = base_piece_amount + base_process_amount (Unit rate × gram of pieces) + base_aux_amount (CHECK).
-table prd_box {
+// Packing (P375, PK1–PK8): at a Unit's Packing process, each line is one finished good typed in its
+// item's base unit and the inputs it was made from (a Job whole, a No. Stok without one in part). No
+// Partai in the header: partai may mix (PK4). Each line one pool (inputs + Unit rate × their gram +
+// its share of bahan penolong by gram, P370), a new No. Stok PCK-<ddmmyy>-<nnn> in Stand By without a
+// Job, linked only to its own inputs. PCK_<unit>_<ddmmyy>_<NNNNN>, Draft → Posting.
+table prd_packing {
   id                          int [pk, increment, not null]
-
-  box_doc_no                  varchar [not null, unique]
-  box_date                    date [not null]
-  unit_id                     int [not null, ref : > connect_ref_unit.id]
-  unit_step_id                int [not null, ref : > connect_ref_unit_step.id] // its Assembly step
-  bom_id                      int [not null, ref : > connect_prd_bom.id]
-  item_id                     int [not null, ref : > connect_m_item.id] // the Nama Jual
-  partai_id                   int [ref : > prd_partai.id] // when every piece is of one partai
-  tracking_id                 int [not null] // the kotak's No. Stok
-  tracking_no                 varchar [not null, unique]
-  grams                       decimal(18,6) [not null]
-  pieces                      int [not null]
-  base_piece_amount           decimal(18,2) [not null, default: 0]
+  packing_no                  text [unique, not null]
+  packing_date                date [not null]
+  unit_id                     int [not null, ref: > connect_ref_unit.id]
+  status                      enum('Draft', 'Posted', 'Cancelled') [not null, default: 'Draft']
+  grams                       decimal(18,6) [not null, default: 0]
+  base_input_amount           decimal(18,2) [not null, default: 0]
   base_process_amount         decimal(18,2) [not null, default: 0]
   base_aux_amount             decimal(18,2) [not null, default: 0]
-  base_cost_amount            decimal(18,2) [not null, default: 0]
-  to_bucket_id                int [not null]
-
+  base_scrap_amount           decimal(18,2) [not null, default: 0] // a BJL finished good's value
+  note                        text
+  status_reason               text
   created_by                  int [not null]
-  created_at                  timestamptz [not null, default: `now()`]
+  updated_by                  int
+  created_at                  timestamptz [not null]
+  updated_at                  timestamptz [not null]
 
   indexes {
     unit_id
   }
 }
 
-table prd_box_piece {
+table prd_packing_line {
   id                          int [pk, increment, not null]
-
-  box_id                      int [not null, ref : > prd_box.id]
+  packing_id                  int [not null, ref: > prd_packing.id]
   line_no                     int [not null]
-  bucket_id                   int [not null]
-  tracking_id                 int [not null]
-  partai_id                   int
-  grams                       decimal(18,6) [not null]
+  item_id                     int [not null, ref: > connect_m_item.id] // the finished good
+  base_qty                    decimal(18,6) [not null] // typed; an item in GR: its inputs' gram. CHECK > 0
+  grams                       decimal(18,6) [not null, default: 0] // Σ its inputs', at Posting
+  is_bjl                      boolean [not null, default: false]
+  partai_id                   int [ref: > prd_partai.id] // the inputs' when one, else empty
+  tracking_id                 int
+  tracking_no                 text
   base_cost_amount            decimal(18,2) [not null, default: 0]
-  caiq                        varchar [not null, unique]
-  is_manual                   boolean [not null, default: false] // put in by a click, not a scan (P249)
+  to_bucket_id                int
 
   indexes {
-    (box_id, line_no) [unique]
+    (packing_id, line_no) [unique]
+    item_id
   }
 }
 
-table prd_box_component {
+table prd_packing_input {
   id                          int [pk, increment, not null]
-
-  box_id                      int [not null, ref : > prd_box.id]
-  item_id                     int [not null]
-  bucket_id                   int [not null] // the Unit's bahan penolong balance
-  base_qty                    decimal(18,6) [not null] // CHECK > 0
+  packing_id                  int [not null, ref: > prd_packing.id]
+  line_no                     int [not null] // its prd_packing_line
+  seq                         int [not null]
+  job_id                      int // a Job is taken whole; a No. Stok without one in part
+  bucket_id                   int [not null]
+  base_qty                    decimal(18,6) [not null]
+  grams                       decimal(18,6) [not null, default: 0]
   base_cost_amount            decimal(18,2) [not null, default: 0]
+  base_process_amount         decimal(18,2) [not null, default: 0]
 
   indexes {
-    box_id
+    (packing_id, line_no, seq) [unique]
+    bucket_id
   }
 }
 

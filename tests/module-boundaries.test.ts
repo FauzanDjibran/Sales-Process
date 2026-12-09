@@ -167,7 +167,10 @@ const TABLE_OWNERS: Record<string, string[]> = {
   prdMixingInput: ["src/lib/erp/production-mixing.ts"],
   prdMixingOutput: ["src/lib/erp/production-mixing.ts"],
   prdMixingEmployee: ["src/lib/erp/production-mixing.ts"],
-  prdAuxUse: ["src/lib/erp/production-grading.ts", "src/lib/erp/production-assign.ts", "src/lib/erp/production-mixing.ts"],
+  prdPacking: ["src/lib/erp/production-packing.ts"],
+  prdPackingLine: ["src/lib/erp/production-packing.ts"],
+  prdPackingInput: ["src/lib/erp/production-packing.ts"],
+  prdAuxUse: ["src/lib/erp/production-grading.ts", "src/lib/erp/production-assign.ts", "src/lib/erp/production-mixing.ts", "src/lib/erp/production-packing.ts"],
   prdQcCheck: ["src/lib/erp/production-qc.ts"],
   prdQcCheckLine: ["src/lib/erp/production-qc.ts"],
   prdCleaning: ["src/lib/erp/production-work.ts"],
@@ -175,9 +178,6 @@ const TABLE_OWNERS: Record<string, string[]> = {
   prdJobOrder: ["src/lib/erp/production-job-order.ts"],
   prdJobOrderLine: ["src/lib/erp/production-job-order.ts"],
   prdJobOrderInput: ["src/lib/erp/production-job-order.ts"],
-  prdBox: ["src/lib/erp/production-box.ts"],
-  prdBoxPiece: ["src/lib/erp/production-box.ts"],
-  prdBoxComponent: ["src/lib/erp/production-box.ts"],
   // The production ledger (R3): a book, written only by its module and read by its reports (R18).
   prdBalance: ["src/lib/erp/production-ledger.ts", "src/lib/erp/production-report.ts"],
   prdLedger: ["src/lib/erp/production-ledger.ts", "src/lib/erp/production-report.ts"],
@@ -337,13 +337,12 @@ const PRODUCTION_TABLES = [
   // Copies of the ERP masters Produksi works with (P341).
   "connect_ref_uom", "connect_m_item", "connect_ref_warehouse", "connect_ref_workstation", "connect_ref_unit", "connect_ref_unit_step",
   "connect_prd_line", "connect_prd_routing", "connect_prd_routing_step", "connect_prd_rate_version", "connect_prd_rate_version_line",
-  "connect_prd_bom", "connect_prd_bom_component",
   "connect_log_stock_issue", "connect_log_stock_issue_line", "connect_log_stock_receipt", "connect_acc_fiscal_period",
   "prd_tracking", "m_employee", "prd_user_unit",
   "prd_partai", "prd_job", "prd_tracking_info",
   "prd_balance", "prd_ledger", "prd_tracking_link",
   "prd_grading", "prd_grading_input", "prd_grading_output", "prd_grading_employee", "prd_mixing", "prd_mixing_input", "prd_mixing_output", "prd_mixing_employee", "prd_assign", "prd_assign_line", "prd_aux_use",
-  "prd_qc_check", "prd_qc_check_line", "prd_transfer", "prd_transfer_line", "prd_receipt", "prd_receipt_line", "prd_issue", "prd_issue_line", "prd_cleaning", "prd_cleaning_line", "prd_cleaning_employee", "prd_job_order", "prd_job_order_line", "prd_job_order_input", "prd_box", "prd_box_piece", "prd_box_component",
+  "prd_qc_check", "prd_qc_check_line", "prd_transfer", "prd_transfer_line", "prd_receipt", "prd_receipt_line", "prd_issue", "prd_issue_line", "prd_cleaning", "prd_cleaning_line", "prd_cleaning_employee", "prd_job_order", "prd_job_order_line", "prd_job_order_input", "prd_packing", "prd_packing_line", "prd_packing_input",
 ];
 
 describe("every table belongs to one application", () => {
@@ -364,7 +363,7 @@ describe("every table belongs to one application", () => {
   });
 
   test("production writes no journal and chooses no account: production-posting is its one door (P318)", () => {
-    const floor = ["production-doc", "production-ledger", "production-grading", "production-assign", "production-work", "production-job-order", "production-box", "production-qc", "production-transfer", "production-receipt", "production-issue"];
+    const floor = ["production-doc", "production-ledger", "production-grading", "production-assign", "production-work", "production-job-order", "production-mixing", "production-packing", "production-qc", "production-transfer", "production-receipt", "production-issue"];
     const bad = floor.filter((m) => /\bpostJournal\b|\baccountsForItems\b|\bfallbackAccounts\b/.test(code(sibaModule(m).text)));
     assert.deepEqual(bad, [], "Say what happened with postToErp; production-posting.ts writes the journal.");
   });

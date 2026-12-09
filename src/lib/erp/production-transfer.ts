@@ -158,7 +158,7 @@ async function check(db: Db, input: TransferInput) {
     partaiId,
     // Goods without a Job get one per pickup on the way out, a BSTB Penyebaran too (W92; P347 corrects P277),
     // except into a Unit that assembles.
-    needJob: !toSteps.some((s) => s.process === "Assembly"),
+    needJob: !toSteps.some((s) => s.process === "Packing"),
     date: asDate(input.transfer_date),
     note: text(input.note),
   };

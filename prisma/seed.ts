@@ -158,8 +158,8 @@ const DOC_TYPES: [label: string, table: string][] = [
   ["Cabut", "prd_cleaning"],
   // Job Order at Moulding (P283).
   ["Job Order", "prd_job_order"],
-  // Kotak at Packing 95 (P284).
-  ["Kotak", "prd_box"],
+  // Packing at Packing 95 (P375); the Kotak of P284 until then, renamed in place.
+  ["Packing", "prd_packing"],
   // Appended, never inserted: a type's code follows its position (P287).
   // Goods coming back from posted Delivery Notes (P287); the Receipt Note
   // sales_return will name it as its source.

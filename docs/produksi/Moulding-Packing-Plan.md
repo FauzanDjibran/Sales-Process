@@ -1,6 +1,6 @@
-| dibangun 09/12/2026 || dibangun 09/12/2026 || dibangun 09/12/2026 || dibangun 09/12/2026 || dibangun 09/12/2026 || dibangun 09/12/2026 || dibangun 09/12/2026 || dibangun 09/12/2026 |# Rencana Moulding dan Packing
+# Rencana Moulding dan Packing
 
-> **Status:** disepakati user 08/12/2026. **Moulding** (Mixing dan Job Order): P374, W163. **Packing**: P375, W164. **Moulding dibangun 09/12/2026** (langkah 0, A1–A3, B1–B4); Packing belum.
+> **Status:** disepakati user 08/12/2026. **Moulding** (Mixing dan Job Order): P374, W163. **Packing**: P375, W164. **Moulding dibangun 09/12/2026** (langkah 0, A1–A3, B1–B4); **Packing dibangun 09/12/2026** (C1–C4).
 > Rencana utama ini menggantikan `Moulding-Mixing-Plan.md` dan rencana Packing yang belum ditulis sebagai file.
 > **Urutan pembangunan: Mixing → Job Order → Packing** (§7). Tandai setiap langkah saat selesai.
 > Ketiga dokumen mengikuti `Production-Process-Convention.md` (P376): Mixing dan Packing **Pola Hasil**, Job Order **Pola Kerja**.
@@ -135,21 +135,21 @@ Barang Running dibedakan dari yang menunggu lewat baris Job Order `Running` yang
 
 | # | Langkah | Selesai |
 |---|---|---|
-| 0 | **Reset data produksi sekali** (`db:reset-production`, lokal; Neon dicek dulu). Kotak dan Job Order yang ada tidak dikonversi | — |
+| 0 | **Reset data produksi sekali** (`db:reset-production`, lokal; Neon dicek dulu). Kotak dan Job Order yang ada tidak dikonversi | dibangun 09/12/2026 |
 | **A** | **Mixing** | |
-| A1 | Migrasi `moulding_mixing` (juga memuat B1): enum `Mixing`, tabel Mixing, izin, jenis dokumen, DBML Bagian C | — |
-| A2 | `production-mixing.ts` (simpan, posting, batalkan, baca; satu kolam; tautan semua-ke-semua). Test: nilai, BJL semua, gram melebihi input, sebagian, beda partai ditolak | — |
-| A3 | Layar Mixing: form, register, Workspace *Buat Mixing*, master Unit menampilkan Mixing | — |
+| A1 | Migrasi `moulding_mixing` (juga memuat B1): enum `Mixing`, tabel Mixing, izin, jenis dokumen, DBML Bagian C | dibangun 09/12/2026 |
+| A2 | `production-mixing.ts` (simpan, posting, batalkan, baca; satu kolam; tautan semua-ke-semua). Test: nilai, BJL semua, gram melebihi input, sebagian, beda partai ditolak | dibangun 09/12/2026 |
+| A3 | Layar Mixing: form, register, Workspace *Buat Mixing*, master Unit menampilkan Mixing | dibangun 09/12/2026 |
 | **B** | **Job Order** | |
-| B1 | Migrasi `job_order_running`: status header dan baris, `employee_id`, `finished_at` / `finished_by`; menolak database yang masih punya Job Order | — |
-| B2 | Buku produksi: `produceIntoBucket` bisa menaruh di langkahnya sendiri; Selesai tanpa biaya | — |
-| B3 | Job Order: *Mulai* ke Running, Selesai per baris, karyawan wajib, status header diturunkan. Test: sebagian, satu input dua baris, lintas Mixing satu partai, beda partai ditolak, Selesai satu baris tidak menyentuh baris lain, Selesai tanpa journal | — |
-| B4 | Layar Job Order (keranjang per baris: No. Stok, Jenis dan Karyawan lalu *Buat Job*, bukan modal; *Selesai* per baris), Workspace UML; seed UML; `db:reconcile` (Mixing masuk = keluar + scrap; Running = bucket Sedang Dikerjakan); `Produksi Walet (Real).md` | — |
+| B1 | Migrasi `job_order_running`: status header dan baris, `employee_id`, `finished_at` / `finished_by`; menolak database yang masih punya Job Order | dibangun 09/12/2026 |
+| B2 | Buku produksi: `produceIntoBucket` bisa menaruh di langkahnya sendiri; Selesai tanpa biaya | dibangun 09/12/2026 |
+| B3 | Job Order: *Mulai* ke Running, Selesai per baris, karyawan wajib, status header diturunkan. Test: sebagian, satu input dua baris, lintas Mixing satu partai, beda partai ditolak, Selesai satu baris tidak menyentuh baris lain, Selesai tanpa journal | dibangun 09/12/2026 |
+| B4 | Layar Job Order (keranjang per baris: No. Stok, Jenis dan Karyawan lalu *Buat Job*, bukan modal; *Selesai* per baris), Workspace UML; seed UML; `db:reconcile` (Mixing masuk = keluar + scrap; Running = bucket Sedang Dikerjakan); `Produksi Walet (Real).md` | dibangun 09/12/2026 |
 | **C** | **Packing** | |
-| C1 | Migrasi `packing`: rename `Assembly` → `Packing`; drop BoM dan `prd_box*` dengan salinan dan trigger-nya; tabel `prd_packing*`, `prd_aux_use.packing_id`, izin baru, izin lama dihapus | — |
-| C2 | `production-packing.ts` mengikuti pola `production-grading.ts` (kolam per baris, `chargeUnit`, `linkTracking` per baris, `postToErp`); `production-box*` dihapus. Test: dua barang jadi dari partai berbeda satu dokumen, tautan per baris, bahan penolong menurut gram | — |
-| C3 | Layar Packing: form, register, Workspace *Buat Packing*, label proses; menu BoM dihapus | — |
-| C4 | Seed UP5, `seed-walet-ledger` / `simulate-walet`, tes simulasi PO→Finish Goods, `db:reconcile` (barang jadi = input + biaya + bahan penolong; tautan hanya ke input barisnya), DBML, `db:map`, skrip penjelasan | — |
+| C1 | Migrasi `packing`: rename `Assembly` → `Packing`; drop BoM dan `prd_box*` dengan salinan dan trigger-nya; tabel `prd_packing*`, `prd_aux_use.packing_id`, izin baru, izin lama dihapus | dibangun 09/12/2026 |
+| C2 | `production-packing.ts` mengikuti pola `production-grading.ts` (kolam per baris, `chargeUnit`, `linkTracking` per baris, `postToErp`); `production-box*` dihapus. Test: dua barang jadi dari partai berbeda satu dokumen, tautan per baris, bahan penolong menurut gram | dibangun 09/12/2026 |
+| C3 | Layar Packing: form, register, Workspace *Buat Packing*, label proses; menu BoM dihapus | dibangun 09/12/2026 |
+| C4 | Seed UP5, `seed-walet-ledger` / `simulate-walet`, tes simulasi PO→Finish Goods, `db:reconcile` (barang jadi = input + biaya + bahan penolong; tautan hanya ke input barisnya), DBML, `db:map`, skrip penjelasan | dibangun 09/12/2026 |
 | D | Verifikasi: build, lint, test, reconcile; di browser dari Persiapan UML sampai Packing diposting, lalu Telusur dari barang jadi | — |
 
 Mixing lebih dulu karena Job Order membaca hasilnya; Job Order sebelum Packing karena barang yang masuk UP5 melewati UML. Tes simulasi PO→Finish Goods baru hijau lagi setelah C4.
@@ -159,7 +159,9 @@ Mixing lebih dulu karena Job Order membaca hasilnya; Job Order sebelum Packing k
 - **QM1 Nama "Mixing"** sementara; dipakai bila tidak ada nama lain.
 - **QM2 Batal Job Order** ditunda (MX4).
 - **QM3 Karyawan di Mixing** opsional; tab dihapus bila tidak dibutuhkan.
-- **QP1 No. Stok Packing `PCK-<ddmmyy>-<nnn>`** adalah asumsi; belum dicek apakah `PCK` dipakai seri lain.
+- **QP1 No. Stok Packing `PCK-<ddmmyy>-<nnn>`**: dipakai; tidak bentrok, karena nomor dokumennya `PCK_<unit>_…` (garis bawah) dan No. Stok lain tidak memakai `PCK-`.
+- **Barang jadi bersatuan gram**: qty-nya tidak diketik, mengikuti gram inputnya (PK6), supaya gram dan qty No. Stok itu tidak berbeda.
+- **Skrip penjelasan Packing** (bagian C4) belum ditulis.
 
 ## 9. Yang diubah
 

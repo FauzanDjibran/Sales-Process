@@ -7,7 +7,7 @@
  *   PR → PO → Receipt Note (Gudang Bahan Baku) → BSTB Issue ke UGH (+ bahan
  *   penolong ke UP5) → UGH → UPC → UPY → BSTB Partai → UPW → UCL (Pengerjaan) → UC1
  *   → USR → BSTB → UDA → UML (Grading, Job Order, Assign) → UDB → BSTB → UWP →
- *   UBC (keping) → UP5 → Kotak BMK50
+ *   UBC (keping) → UP5 → Packing BMK50
  *
  * Prints the gram and value the goods carry after every Unit, and at the end
  * the kotak's value split into pieces, the UP5 rate and bahan penolong.
@@ -26,7 +26,7 @@ import { receiveTransfer, sendTransfer, startProcessDoc } from "../src/lib/erp/p
 import { closeWork, startWork } from "../src/lib/erp/production-work";
 import { finishJobOrderLines, getJobOrder, postJobOrder } from "../src/lib/erp/production-job-order";
 import { createMixing, transitionMixing } from "../src/lib/erp/production-mixing";
-import { closeBox } from "../src/lib/erp/production-box";
+import { createPacking, transitionPacking } from "../src/lib/erp/production-packing";
 import { availableBuckets, unitStepsOf, type BucketView } from "../src/lib/erp/production-ledger";
 
 const today = new Date().toISOString().slice(0, 10);
@@ -105,7 +105,7 @@ async function main() {
   const supplier = await prisma.mPartner.findFirstOrThrow({ where: { partner_label: "SWN" } });
   const [ani, budi] = await Promise.all(["ANI", "BUDI"].map((l) => prisma.mEmployee.findFirstOrThrow({ where: { employee_label: l } })));
   const line = await prisma.prdLine.findFirstOrThrow({ where: { line_label: "REG" } });
-  const bom = await prisma.prdBom.findFirstOrThrow({ where: { bom_label: "BMK50-V1", status: "Active" } });
+  const bmk50 = await item("BMK50");
   console.log(`Simulasi Walet ${tag} — ${today}\n`);
 
   // 1. Pembelian: PR → PO (tanpa PPN) → Receipt Note ke Gudang Bahan Baku.
@@ -237,16 +237,30 @@ async function main() {
   await send("UBC", "UP5");
   await report("UP5");
 
-  // 5. Kotak BMK50: ten pieces of 5 g.
-  const pieces = (await persiapan(up5.id, "Assembly")).filter((b) => b.itemId === pcs.id).slice(0, 10);
-  const box = ok(await closeBox({ unit_id: up5.id, box_date: today, bom_id: bom.id, pieces: pieces.map((p, i) => ({ bucket_id: p.id, caiq: `CQ-${tag}-${i + 1}`, manual: false })) }, actor), "Tutup Kotak");
-  const row = await prisma.prdBox.findUniqueOrThrow({ where: { id: box.id } });
-  console.log(`\n5. ${box.no}: kotak ${box.trackingNo}, ${row.pieces} keping, ${row.grams.toNumber()} g`);
-  console.log(`   nilai keping       ${rupiah(row.base_piece_amount.toNumber())}`);
+  // 5. Packing BMK50: one finished good from ten pieces of 5 g, with one gramasi and one stiker.
+  const pieces = (await persiapan(up5.id, "Packing")).filter((b) => b.itemId === pcs.id).slice(0, 10);
+  const auxAt = (await availableBuckets({ unitIds: [up5.id], stage: "Preparation" })).filter((b) => b.auxiliary && b.qty > 0);
+  const pack = ok(
+    await createPacking(
+      {
+        unit_id: up5.id,
+        packing_date: today,
+        note: "",
+        lines: [{ item_id: bmk50.id, qty: "1", inputs: pieces.map((p) => (p.jobId ? { job_id: p.jobId, bucket_id: null, qty: "" } : { job_id: null, bucket_id: p.id, qty: String(p.qty) })) }],
+        aux: [grms, stiker].flatMap((it) => auxAt.filter((b) => b.itemId === it.id).slice(0, 1).map((b) => ({ bucket_id: b.id, qty: "1" }))),
+      },
+      actor
+    ),
+    "Packing"
+  );
+  ok(await transitionPacking(pack.id, "post", actor), "Posting Packing");
+  const row = await prisma.prdPacking.findUniqueOrThrow({ where: { id: pack.id }, include: { lines: true } });
+  console.log(`\n5. ${pack.no}: barang jadi ${row.lines[0].tracking_no}, ${row.grams.toNumber()} g`);
+  console.log(`   nilai input        ${rupiah(row.base_input_amount.toNumber())}`);
   console.log(`   biaya UP5          ${rupiah(row.base_process_amount.toNumber())}`);
   console.log(`   bahan penolong     ${rupiah(row.base_aux_amount.toNumber())}`);
-  console.log(`   NILAI KOTAK        ${rupiah(row.base_cost_amount.toNumber())}`);
-  console.log(`\nCek di layar: Telusur Produksi atau Kartu Produksi untuk ${box.trackingNo}; Saldo Produksi; Kartu Stok SM-A.`);
+  console.log(`   NILAI BARANG JADI  ${rupiah(row.lines[0].base_cost_amount.toNumber())}`);
+  console.log(`\nCek di layar: Telusur Produksi atau Kartu Produksi untuk ${row.lines[0].tracking_no}; Saldo Produksi; Kartu Stok SM-A.`);
 }
 
 main()

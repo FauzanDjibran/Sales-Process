@@ -29,7 +29,6 @@ import { locationTree, locationsOfWarehouse } from "@/lib/erp/warehouse";
 import { LocationTree } from "@/components/master/location-tree";
 import {
   rateCollections,
-  bomCollections,
   routingCollections,
   unitCollections,
   routingCopy,
@@ -87,10 +86,6 @@ async function collectionsOf(
   if (entity.key === "prd_rate_version") {
     if (id == null) return { rates: [] };
     return rateCollections(id);
-  }
-  if (entity.key === "prd_bom") {
-    if (id == null) return { components: [] };
-    return bomCollections(id);
   }
   return undefined;
 }
@@ -372,7 +367,6 @@ const CONNECT_PARTS: Record<string, { label: string; icon: "tree" | "calc" | "bo
   connect_ref_unit: { label: "Proses", icon: "tree", desc: "Pekerjaan di unit ini, berurutan.", empty: "Unit ini belum punya proses." },
   connect_prd_routing: { label: "Langkah", icon: "tree", desc: "Urutan unit yang diikuti partai.", empty: "Routing ini belum punya langkah.", href: (id) => `/production/unit/${id}` },
   connect_prd_rate_version: { label: "Rate per Unit", icon: "calc", desc: "Biaya per gram, dibebankan di proses pertama unit.", empty: "Versi ini belum punya rate.", href: (id) => `/production/unit/${id}` },
-  connect_prd_bom: { label: "Bahan Penolong", icon: "box", desc: "Bahan penolong per kotak, dipakai saat Tutup Kotak.", empty: "BoM ini tanpa bahan penolong.", href: (id) => `/production/item/${id}` },
 };
 
 export async function EntityEditPage({

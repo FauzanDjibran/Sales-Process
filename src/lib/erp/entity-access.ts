@@ -131,13 +131,6 @@ const ENTITY_PERMISSIONS: Record<string, EntityPermissions> = {
     view: "RATE_VERSION_VIEW",
     create: "RATE_VERSION_CREATE",
   },
-  prd_bom: {
-    view: "BOM_PACKING_VIEW",
-    create: "BOM_PACKING_CREATE",
-    edit: "BOM_PACKING_EDIT",
-    activate: "BOM_PACKING_ACTIVATE",
-    deactivate: "BOM_PACKING_DEACTIVATE",
-  },
   m_employee: {
     view: "EMPLOYEE_VIEW",
     create: "EMPLOYEE_CREATE",
@@ -185,7 +178,6 @@ const ENTITY_PERMISSIONS: Record<string, EntityPermissions> = {
   connect_prd_line: { view: "PRD_LINE_VIEW" },
   connect_prd_routing: { view: "PRD_ROUTING_VIEW" },
   connect_prd_rate_version: { view: "PRD_RATE_VERSION_VIEW" },
-  connect_prd_bom: { view: "PRD_BOM_VIEW" },
 };
 
 /**

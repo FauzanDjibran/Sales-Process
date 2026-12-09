@@ -11,7 +11,7 @@ export const STEPS_KEY = "_steps";
 export const RATES_KEY = "_rates";
 
 /** The kinds of work an engine in code knows (W33); a Unit does them in order, each once (T1). */
-export const STEP_PROCESSES = ["Grading", "Mixing", "JobOrder", "Assign", "Work", "Assembly"] as const;
+export const STEP_PROCESSES = ["Grading", "Mixing", "JobOrder", "Assign", "Work", "Packing"] as const;
 export type StepProcess = (typeof STEP_PROCESSES)[number];
 export const STEP_PROCESS_LABEL: Record<string, string> = {
   Grading: "Grading",
@@ -19,7 +19,7 @@ export const STEP_PROCESS_LABEL: Record<string, string> = {
   JobOrder: "Job Order",
   Assign: "Assign",
   Work: "Cabut",
-  Assembly: "Assembly",
+  Packing: "Packing",
 };
 
 /** The form value the Unit steps travel under. */
@@ -28,7 +28,7 @@ export const UNIT_STEPS_KEY = "_unit_steps";
 export type UnitStepDraft = { id?: number; key: string; process: StepProcess | null };
 
 /**
- * The rules of one Unit steps (T1): at least one, each process once, Assembly
+ * The rules of one Unit steps (T1): at least one, each process once, Packing
  * alone. QC is a feature of the Unit, not a step (P281). Shared by the dialog and the Server Action.
  */
 export function unitStepRuleErrors(steps: Pick<UnitStepDraft, "process">[]): string[] {
@@ -37,7 +37,7 @@ export function unitStepRuleErrors(steps: Pick<UnitStepDraft, "process">[]): str
   if (!list.length) return ["Unit butuh minimal satu proses."];
   if (list.some((p) => !p)) return ["Pilih proses untuk tiap langkah."];
   if (new Set(list).size !== list.length) out.push("Satu proses hanya boleh sekali per Unit. Butuh urutan lain? Buat Unit lain.");
-  if (list.includes("Assembly") && list.length > 1) out.push("Assembly berdiri sendiri, tanpa proses lain.");
+  if (list.includes("Packing") && list.length > 1) out.push("Packing berdiri sendiri, tanpa proses lain.");
   // Cabut charges the Unit rate at Selesai because it is the first process (P370, P371).
   if (list.includes("Work") && list[0] !== "Work") out.push("Cabut harus menjadi proses pertama Unit.");
   return out;
@@ -131,18 +131,4 @@ export function stepRuleErrors(
   const cps = steps.map((s, i) => (s.is_checkpoint ? i : -1)).filter((i) => i >= 0);
   if (cps[0] === 0) out.push("Langkah pertama tidak bisa menjadi checkpoint.");
   return out;
-}
-
-/** BoM Packing's bahan penolong per kotak (P284); travels under `_components`. */
-export const COMPONENTS_KEY = "_components";
-export type BomComponentDraft = { id?: number; key: string; item_id: number | null; qty: string };
-
-export function bomComponentErrors(r: Partial<BomComponentDraft>, takenItems: number[]): Record<string, string> {
-  const e: Record<string, string> = {};
-  if (!r.item_id) e.item_id = "Pilih bahan penolong.";
-  else if (takenItems.includes(r.item_id)) e.item_id = "Bahan ini sudah ada di BoM.";
-  const n = Number(String(r.qty ?? "").replace(",", "."));
-  if (!(n > 0)) e.qty = "Isi jumlah lebih dari 0.";
-  else if (!/^\d+([.,]\d{1,4})?$/.test(String(r.qty).trim())) e.qty = "Paling banyak 4 angka desimal.";
-  return e;
 }

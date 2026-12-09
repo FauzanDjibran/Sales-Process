@@ -47,7 +47,7 @@ import { recordTitle } from "@/lib/erp/record-title";
 import { FormTabs, type FormTab } from "@/components/ui/form-tabs";
 import { AddressesTab, ContactsTab } from "@/components/master/partner-tabs";
 import { UomConversionsTab, WeightingTab } from "@/components/master/item-tabs";
-import { BomComponentsTab, RateLinesTab, RoutingStepsTab, UnitStepsTab } from "@/components/master/production-master-tabs";
+import { RateLinesTab, RoutingStepsTab, UnitStepsTab } from "@/components/master/production-master-tabs";
 import type { CollectionTabProps } from "@/components/master/collection-tab";
 
 /**
@@ -64,7 +64,6 @@ const CUSTOM_TABS: Record<string, (props: CollectionTabProps<any>) => React.Reac
   "ref_unit.unit_steps": UnitStepsTab,
   "prd_routing.steps": RoutingStepsTab,
   "prd_rate_version.rates": RateLinesTab,
-  "prd_bom.components": BomComponentsTab,
 };
 
 export type FormMode = "new" | "view" | "edit";

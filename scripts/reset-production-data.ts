@@ -30,7 +30,7 @@
 import { prisma } from "../src/lib/prisma";
 
 const apply = process.argv.includes("--apply");
-const DOCS = ["log_stock_issue", "prd_grading", "prd_assign", "prd_qc_check", "prd_transfer", "prd_cleaning", "prd_job_order", "prd_box", "log_stock_receipt", "prd_receipt", "prd_issue"];
+const DOCS = ["log_stock_issue", "prd_grading", "prd_assign", "prd_qc_check", "prd_transfer", "prd_cleaning", "prd_job_order", "prd_mixing", "prd_packing", "log_stock_receipt", "prd_receipt", "prd_issue"];
 
 async function main() {
   const types = await prisma.sysDocType.findMany({ where: { doc_table: { in: DOCS } }, select: { id: true } });
@@ -48,7 +48,8 @@ async function main() {
     "Push dan BSTB": await prisma.prdTransfer.count(),
     "Pengerjaan": await prisma.prdCleaning.count(),
     "Job Order": await prisma.prdJobOrder.count(),
-    "Kotak": await prisma.prdBox.count(),
+    "Mixing": await prisma.prdMixing.count(),
+    "Packing": await prisma.prdPacking.count(),
     "prd_ledger": await prisma.prdLedger.count(),
     "prd_balance": await prisma.prdBalance.count(),
     "Partai": await prisma.prdPartai.count(),
@@ -109,13 +110,14 @@ async function main() {
         transfer: (await tx.prdTransfer.findMany({ select: { id: true } })).map((r) => r.id),
         work: (await tx.prdCleaning.findMany({ select: { id: true } })).map((r) => r.id),
         jobOrder: (await tx.prdJobOrder.findMany({ select: { id: true } })).map((r) => r.id),
-        box: (await tx.prdBox.findMany({ select: { id: true } })).map((r) => r.id),
+        mixing: (await tx.prdMixing.findMany({ select: { id: true } })).map((r) => r.id),
+        packing: (await tx.prdPacking.findMany({ select: { id: true } })).map((r) => r.id),
       };
 
       // Documents first, then the books they wrote, then what names a No. Stok.
-      await tx.prdBoxComponent.deleteMany({});
-      await tx.prdBoxPiece.deleteMany({});
-      await tx.prdBox.deleteMany({});
+      await tx.prdAuxUse.deleteMany({ where: { OR: [{ mixing_id: { not: null } }, { packing_id: { not: null } }] } });
+      await tx.prdPacking.deleteMany({});
+      await tx.prdMixing.deleteMany({});
       await tx.prdJobOrderInput.deleteMany({});
       await tx.prdJobOrderLine.deleteMany({});
       await tx.prdJobOrder.deleteMany({});
@@ -182,7 +184,8 @@ async function main() {
             { entity_key: "prd_transfer", row_id: { in: docIds.transfer } },
             { entity_key: "prd_cleaning", row_id: { in: docIds.work } },
             { entity_key: "prd_job_order", row_id: { in: docIds.jobOrder } },
-            { entity_key: "prd_box", row_id: { in: docIds.box } },
+            { entity_key: "prd_mixing", row_id: { in: docIds.mixing } },
+            { entity_key: "prd_packing", row_id: { in: docIds.packing } },
             { entity_key: { in: ["log_stock_receipt", "prd_receipt", "prd_issue"] } },
           ],
         },

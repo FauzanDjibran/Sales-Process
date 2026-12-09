@@ -9,7 +9,7 @@ import { createAssign, transitionAssign } from "../src/lib/erp/production-assign
 import { closeWork, startWork } from "../src/lib/erp/production-work";
 import { finishJobOrderLines, getJobOrder, postJobOrder } from "../src/lib/erp/production-job-order";
 import { createMixing, transitionMixing } from "../src/lib/erp/production-mixing";
-import { closeBox } from "../src/lib/erp/production-box";
+import { createPacking, transitionPacking } from "../src/lib/erp/production-packing";
 import { receiveTransfer, sendTransfer } from "../src/lib/erp/production-transfer";
 import { sendProductionIssue } from "../src/lib/erp/production-issue";
 import { getStockReceipt, receiveStockReceipt } from "../src/lib/erp/stock-receipt";
@@ -25,7 +25,7 @@ import { purchasingWorld, type PurchasingWorld } from "./purchasing-helpers";
  *   PO → Receipt Note → BSTB Issue ke UGH → UGH › UPC › UPY (sebelum partai)
  *   → BSTB Penyebaran (partai lahir) → UPW › UCL (Cabut) › UC1 › USR › UDA
  *   (checkpoint) › UML (Mixing, Job Order) › UDB › UWP › UBC
- *   (checkpoint; 11 keping) › UP5 (Kotak 10 keping) → BSTB ke Finish Goods,
+ *   (checkpoint; 11 keping) › UP5 (Packing 10 keping) → BSTB ke Finish Goods,
  *   dan keping sisa → BSTB Pengeluaran Tanpa nilai.
  *
  * Tiap Unit dikerjakan menurut prosesnya sendiri (`ref_unit_step`), lalu dikirim
@@ -40,7 +40,7 @@ const PRE = ["UGH", "UPC", "UPY"];
 
 let w: PurchasingWorld;
 const ids = {} as Record<string, number>;
-const docs = { rn: [] as number[], si: [] as number[], ng: [] as number[], qc: [] as number[], asg: [] as number[], tr: [] as number[], work: [] as number[], jo: [] as number[], mix: [] as number[], box: [] as number[] };
+const docs = { rn: [] as number[], si: [] as number[], ng: [] as number[], qc: [] as number[], asg: [] as number[], tr: [] as number[], work: [] as number[], jo: [] as number[], mix: [] as number[], pack: [] as number[] };
 const items: number[] = [];
 const partais = new Set<number>();
 let activeBefore: number[] = [];
@@ -184,16 +184,11 @@ before(async () => {
     })
   ).id;
   ids.employee = (await prisma.mEmployee.create({ data: { employee_code: `test.${w.key("EMP")}`, employee_label: w.key("EMP"), employee_name: "Simulasi", created_by: w.actor } })).id;
-  ids.bom = (
-    await prisma.prdBom.create({
-      data: { bom_code: `test.${w.key("BOM")}`, bom_label: w.key("BOM"), bom_name: "Simulasi 50 g", item_id: ids.box, target_grams: 50, tolerance_grams: 1, min_pieces: 8, max_pieces: 13, created_by: w.actor },
-    })
-  ).id;
   ids.line = (await prisma.prdRouting.findFirstOrThrow({ where: { routing_label: "REG-1" }, select: { line_id: true } })).line_id!;
 });
 
 after(async () => {
-  await prisma.prdBox.deleteMany({ where: { id: { in: docs.box } } });
+  await prisma.prdPacking.deleteMany({ where: { id: { in: docs.pack } } });
   await prisma.prdJobOrder.deleteMany({ where: { id: { in: docs.jo } } });
   await prisma.prdAuxUse.deleteMany({ where: { mixing_id: { in: docs.mix } } });
   await prisma.prdMixing.deleteMany({ where: { id: { in: docs.mix } } });
@@ -204,7 +199,7 @@ after(async () => {
   await prisma.prdAssign.deleteMany({ where: { id: { in: docs.asg } } });
   await prisma.prdQcCheck.deleteMany({ where: { id: { in: docs.qc } } });
   await prisma.auditLog.deleteMany({
-    where: { entity_key: { in: ["prd_grading", "prd_assign", "prd_qc_check", "prd_transfer", "prd_cleaning", "prd_job_order", "prd_mixing", "prd_box", "log_stock_issue", "log_receipt_note"] }, row_id: { in: [...docs.ng, ...docs.asg, ...docs.qc, ...docs.tr, ...docs.work, ...docs.jo, ...docs.mix, ...docs.box, ...docs.si, ...docs.rn] } },
+    where: { entity_key: { in: ["prd_grading", "prd_assign", "prd_qc_check", "prd_transfer", "prd_cleaning", "prd_job_order", "prd_mixing", "prd_packing", "log_stock_issue", "log_receipt_note"] }, row_id: { in: [...docs.ng, ...docs.asg, ...docs.qc, ...docs.tr, ...docs.work, ...docs.jo, ...docs.mix, ...docs.pack, ...docs.si, ...docs.rn] } },
   });
   await cleanupProduction(items);
   await prisma.prdPartai.deleteMany({ where: { id: { in: [...partais] } } });
@@ -212,7 +207,6 @@ after(async () => {
   await prisma.prdRateVersionLine.deleteMany({ where: { rate_version_id: ids.version } });
   await prisma.prdRateVersion.deleteMany({ where: { id: ids.version } });
   await prisma.prdRateVersion.updateMany({ where: { id: { in: activeBefore } }, data: { status: "Active" } });
-  await prisma.prdBom.deleteMany({ where: { id: ids.bom } });
   await prisma.logStockIssueTracking.deleteMany({ where: { line: { stock_issue_id: { in: docs.si } } } });
   await prisma.logStockIssueLine.deleteMany({ where: { stock_issue_id: { in: docs.si } } });
   await prisma.logStockIssue.deleteMany({ where: { id: { in: docs.si } } });
@@ -287,18 +281,21 @@ describe("simulasi 7.8: dari PO sampai Gudang Finish Goods", () => {
     assert.ok(pieces.every((p) => p.grams === 5));
   });
 
-  test("4. UP5: Kotak 10 keping 50 g; BSTB ke Finish Goods; keping sisa keluar Tanpa nilai", async () => {
+  test("4. UP5: Packing 10 keping 50 g menjadi satu barang jadi; BSTB ke Finish Goods; keping sisa keluar Tanpa nilai", async () => {
     const up5 = await unit("UP5");
     const waiting = await at(up5.id, "Preparation");
-    // Only the ten for the kotak start the Assembly process; the eleventh stays in Persiapan.
+    // Only the ten for the finished good start the Packing process; the eleventh stays in Persiapan.
     const s = await sourceOf("prd_transfer", "MPS/TEST/UP5");
     await prisma.$transaction(async (t) => {
       for (const p of waiting.slice(0, 10)) await startProcess(t, { bucketId: p.id, baseQty: p.qty, date: new Date(`${today}T00:00:00Z`), source: s, actorId: w.actor });
     });
     const pieces = await at(up5.id, "Working");
-    const box = await closeBox({ unit_id: up5.id, box_date: today, bom_id: ids.bom, pieces: pieces.slice(0, 10).map((p, i) => ({ bucket_id: p.id, caiq: w.key(`CAIQ${i}`), manual: true })) }, w.actor);
-    assert.ok(box.ok, JSON.stringify(box));
-    docs.box.push(box.id);
+    const pack = await createPacking({ unit_id: up5.id, packing_date: today, note: "", lines: [{ item_id: ids.box, qty: "1", inputs: pieces.slice(0, 10).map((p) => (p.jobId ? { job_id: p.jobId, bucket_id: null, qty: "" } : { job_id: null, bucket_id: p.id, qty: String(p.qty) })) }], aux: [] }, w.actor);
+    assert.ok(pack.ok, JSON.stringify(pack));
+    docs.pack.push(pack.id);
+    const posted = await transitionPacking(pack.id, "post", w.actor);
+    assert.ok(posted.ok, JSON.stringify(posted));
+    const box = { trackingNo: (await prisma.prdPackingLine.findFirstOrThrow({ where: { packing_id: pack.id } })).tracking_no };
     const [kotak] = await at(up5.id, "StandBy");
     assert.equal(kotak.itemId, ids.box);
 

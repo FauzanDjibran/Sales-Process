@@ -239,8 +239,6 @@
   "log_stock_transfer_receipt_tracking": "erp-transfer-stok",
   "prd_rate_version": "erp-costing-produksi",
   "prd_rate_version_line": "erp-costing-produksi",
-  "prd_bom": "erp-costing-produksi",
-  "prd_bom_component": "erp-costing-produksi",
   "connect_prd_usage": "erp-costing-produksi",
   "connect_prd_posting": "erp-costing-produksi",
   "connect_prd_posting_move": "erp-costing-produksi",
@@ -259,8 +257,6 @@
   "connect_prd_routing_step": "production-konektor-dari-erp",
   "connect_prd_rate_version": "production-konektor-dari-erp",
   "connect_prd_rate_version_line": "production-konektor-dari-erp",
-  "connect_prd_bom": "production-konektor-dari-erp",
-  "connect_prd_bom_component": "production-konektor-dari-erp",
   "connect_acc_fiscal_period": "production-konektor-dari-erp",
   "connect_log_stock_issue": "production-konektor-dari-erp",
   "connect_log_stock_issue_line": "production-konektor-dari-erp",
@@ -299,9 +295,9 @@
   "prd_job_order": "production-dokumen-lantai-produksi",
   "prd_job_order_line": "production-dokumen-lantai-produksi",
   "prd_job_order_input": "production-dokumen-lantai-produksi",
-  "prd_box": "production-dokumen-lantai-produksi",
-  "prd_box_piece": "production-dokumen-lantai-produksi",
-  "prd_box_component": "production-dokumen-lantai-produksi"
+  "prd_packing": "production-dokumen-lantai-produksi",
+  "prd_packing_line": "production-dokumen-lantai-produksi",
+  "prd_packing_input": "production-dokumen-lantai-produksi"
  },
  "menus": {
   "sal_customer_order": {
@@ -565,17 +561,6 @@
     "prd_rate_version_line"
    ],
    "r": []
-  },
-  "prd_bom": {
-   "main": "prd_bom",
-   "w": [
-    "audit_log",
-    "prd_bom",
-    "prd_bom_component"
-   ],
-   "r": [
-    "m_item"
-   ]
   },
   "acc_cost_type": {
    "main": "acc_cost_type",
@@ -856,8 +841,8 @@
     "sys_setting"
    ]
   },
-  "prd_box": {
-   "main": "prd_box",
+  "prd_packing": {
+   "main": "prd_packing",
    "w": [
     "acc_journal",
     "acc_journal_line",
@@ -866,11 +851,12 @@
     "connect_prd_posting_cost",
     "connect_prd_posting_move",
     "connect_prd_usage",
+    "prd_aux_use",
     "prd_balance",
-    "prd_box",
-    "prd_box_component",
-    "prd_box_piece",
     "prd_ledger",
+    "prd_packing",
+    "prd_packing_input",
+    "prd_packing_line",
     "prd_tracking",
     "prd_tracking_info",
     "prd_tracking_link",
@@ -883,8 +869,6 @@
     "acc_item_category_account",
     "connect_acc_fiscal_period",
     "connect_m_item",
-    "connect_prd_bom",
-    "connect_prd_bom_component",
     "connect_prd_line",
     "connect_prd_rate_version",
     "connect_prd_rate_version_line",
@@ -893,6 +877,7 @@
     "connect_ref_unit_step",
     "connect_ref_uom",
     "m_item",
+    "prd_job",
     "prd_line",
     "prd_partai",
     "prd_rate_version",
@@ -1189,17 +1174,6 @@
     "connect_prd_rate_version_line"
    ],
    "r": []
-  },
-  "connect_prd_bom": {
-   "main": "connect_prd_bom",
-   "w": [
-    "audit_log",
-    "connect_prd_bom",
-    "connect_prd_bom_component"
-   ],
-   "r": [
-    "connect_m_item"
-   ]
   },
   "log_receipt_note": {
    "main": "log_receipt_note",

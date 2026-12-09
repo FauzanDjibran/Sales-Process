@@ -28,7 +28,7 @@ let activeBefore: number[] = [];
 before(async () => {
   actor = await systemUserId();
   f.ws = (await prisma.refWorkstation.create({ data: { workstation_code: `test.${key("W")}`, workstation_label: key("W"), workstation_name: "Uji", created_by: actor } })).id;
-  const unit = async (tag: string, processes: ("Grading" | "Assign" | "Assembly")[]) =>
+  const unit = async (tag: string, processes: ("Grading" | "Assign" | "Packing")[]) =>
     (
       await prisma.refUnit.create({
         data: { unit_code: `test.${key(tag)}`, unit_label: key(tag), unit_name: tag, workstation_id: f.ws, created_by: actor, steps: { create: processes.map((process, i) => ({ seq: i + 1, process })) } },
@@ -37,7 +37,7 @@ before(async () => {
   f.grade = await unit("G", ["Grading"]);
   f.former = await unit("F", ["Assign"]);
   f.mould = await unit("M", ["Assign"]);
-  f.pack = await unit("P", ["Assembly"]);
+  f.pack = await unit("P", ["Packing"]);
   const line = async (tag: string) =>
     (await prisma.prdLine.create({ data: { line_code: `test.${key(tag)}`, line_label: key(tag), line_name: "Uji", created_by: actor } })).id;
   f.line = await line("L");
@@ -68,14 +68,14 @@ describe("Unit, Workstation and the masters around them", () => {
     assert.equal(m.workstation?.id, f.ws);
   });
 
-  test("a Unit's steps: each process once, Assembly alone; QC is not a step (T1, P281)", () => {
+  test("a Unit's steps: each process once, Packing alone; QC is not a step (T1, P281)", () => {
     const of = (...p: string[]) => unitStepRuleErrors(p.map((process) => ({ process })) as never);
     assert.deepEqual(of("Grading"), []);
     assert.deepEqual(of("Grading", "JobOrder", "Assign"), []);
     assert.deepEqual(of("Grading", "JobOrder"), [], "Job Order may end a Unit (P370)");
     assert.match(of().join(" "), /minimal satu/);
     assert.match(of("Grading", "Grading").join(" "), /sekali per Unit/);
-    assert.match(of("Assembly", "Assign").join(" "), /Assembly berdiri sendiri/);
+    assert.match(of("Packing", "Assign").join(" "), /Packing berdiri sendiri/);
   });
 
   test("the Unit form saves its steps with it and keeps the id of a step that stays", async () => {

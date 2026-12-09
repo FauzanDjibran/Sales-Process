@@ -40,7 +40,7 @@ const ROUTES: Record<string, string> = {
   prd_cleaning: "/production/work",
   prd_job_order: "/production/job-order",
   prd_mixing: "/production/mixing",
-  prd_box: "/production/box",
+  prd_packing: "/production/packing",
   // One table, two menus: the Barang page reads any request by id (P123).
   pur_request: "/purchasing/request/goods",
   pur_order: "/purchasing/order/goods",

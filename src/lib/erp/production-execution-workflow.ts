@@ -45,3 +45,14 @@ export const MIXING_WORKFLOW = prodDocWorkflow({
   postIcon: "layers",
   postBody: "Input keluar dari proses Mixing, biaya unit masuk, dan tiap output menjadi No. Stok baru tanpa No. Job yang menunggu Job Order.",
 });
+
+export const PACKING_PATH = "/production/packing";
+
+/** Packing (P375): Pola Hasil (P376), each line one finished good from its inputs. */
+export const PACKING_WORKFLOW = prodDocWorkflow({
+  noun: "Packing",
+  prefix: "PRODUCTION_PACKING",
+  path: PACKING_PATH,
+  postIcon: "box",
+  postBody: "Input tiap baris keluar dari proses Packing, biaya unit masuk, dan tiap baris menjadi satu No. Stok barang jadi di Stand By tanpa No. Job.",
+});

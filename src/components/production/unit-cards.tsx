@@ -12,7 +12,7 @@ import type { CardUnit, WorkspaceCards } from "@/lib/erp/production-workspace";
  * (`Workspace-Alur-Proses-Plan.md` §2.4). Line tabs, a search, the segment before the
  * partai first, then each Workstation.
  */
-export const PROCESS_TEXT = { Grading: "Grading", Mixing: "Mixing", JobOrder: "Job Order", Assign: "Assign", Work: "Cabut", Assembly: "Assembly" } as const;
+export const PROCESS_TEXT = { Grading: "Grading", Mixing: "Mixing", JobOrder: "Job Order", Assign: "Assign", Work: "Cabut", Packing: "Packing" } as const;
 
 export function UnitCards({ data, own }: { data: WorkspaceCards; own: boolean }) {
   const [line, setLine] = useState<number | null>(null);

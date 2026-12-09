@@ -701,8 +701,6 @@ model MItem {
   stock_issue_lines            LogStockIssueLine[]
   stock_receipt_lines          LogStockReceiptLine[]
   connect_prd_issue_lines      ConnectPrdIssueLine[]
-  boms                         PrdBom[]                      @relation("PrdBomItem")
-  bom_components               PrdBomComponent[]             @relation("PrdBomComponentItem")
   stock_transfer_lines         LogStockTransferLine[]
   stock_transfer_receipt_lines LogStockTransferReceiptLine[]
   stock_adjustment_lines       LogStockAdjustmentLine[]
@@ -934,7 +932,7 @@ model RefWorkstation {
 /// The kinds of work an engine in code knows (W33). A Unit is allowed some of
 /// them; a new kind is new code, a new Unit is not.
 /// What a step of a Unit does (P274, T1; P281 QC is a Unit feature, not a step). The
-/// Unit rate is charged once, at its last step; Pengerjaan is Mulai then Selesai; Assembly stands alone.
+/// Unit rate is charged once, at its last step; Pengerjaan is Mulai then Selesai; Packing stands alone.
 enum PrdStepProcess {
   Grading
   /// Moulding's first process: a partai's goods mixed into new jenis, the document one pool (P374).
@@ -942,7 +940,7 @@ enum PrdStepProcess {
   JobOrder
   Assign
   Work
-  Assembly
+  Packing
 }
 
 /// A Unit (P225): where goods are held in production, and the engines its work
@@ -992,7 +990,7 @@ enum PrdTransferKind {
 /// A step of a Unit (P274, T1): the ordered work done there. Goods received enter
 /// step 1; a posted step document moves them to the next step's Persiapan without a
 /// Push; after the last step they wait in Stand By. A process appears once per Unit
-/// and Assembly stands alone (rules in code).
+/// and Packing stands alone (rules in code).
 model RefUnitStep {
   id      Int            @id @default(autoincrement())
   unit_id Int
@@ -1136,7 +1134,7 @@ model PrdPartai {
   cleanings       PrdCleaning[]
   job_orders   PrdJobOrder[]
   mixings      PrdMixing[]
-  boxes        PrdBox[]
+  packing_lines PrdPackingLine[]
   balances     PrdBalance[]
   ledger       PrdLedger[]
 
@@ -4765,118 +4763,6 @@ model PrdBalance {
 
 /// A Dokumen Push or a BSTB between Units (P277, T8): `PSH_<from>_…` for a Push,
 
-/// BoM Packing (P284, T12): the rule of one kotak of a Nama Jual — the kotak item itself
-/// (P280 §5.4): target gram ± tolerance, a piece count, and the bahan penolong per kotak.
-/// One active version per item (partial unique index `prd_bom_one_active`). An ERP master.
-model PrdBom {
-  id              Int          @id @default(autoincrement())
-  bom_code        String       @unique
-  bom_label       String
-  bom_name        String
-  item_id         Int
-  target_grams    Decimal      @db.Decimal(18, 6)
-  tolerance_grams Decimal      @default(0) @db.Decimal(18, 6)
-  min_pieces      Int
-  max_pieces      Int
-  note            String?
-  status          ActiveStatus @default(Active)
-
-  created_by Int
-  updated_by Int?
-  created_at DateTime @default(now()) @db.Timestamptz(6)
-  updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
-
-  item       MItem             @relation("PrdBomItem", fields: [item_id], references: [id])
-  components PrdBomComponent[]
-
-  @@index([item_id])
-  @@map("prd_bom")
-}
-
-model PrdBomComponent {
-  id       Int     @id @default(autoincrement())
-  bom_id   Int
-  item_id  Int
-  base_qty Decimal @db.Decimal(18, 6)
-  seq      Int     @default(0)
-
-  bom  PrdBom @relation(fields: [bom_id], references: [id], onDelete: Cascade)
-  item MItem  @relation("PrdBomComponentItem", fields: [item_id], references: [id])
-
-  @@unique([bom_id, item_id])
-  @@map("prd_bom_component")
-}
-
-/// Kotak (P284, T12): pieces from Persiapan of a Unit's Assembly step (Packing 95), each with
-/// a unique CAIQ, become one new No. Stok `KTK-<ddmmyy>-<nnn>` of the Nama Jual item in Stand
-/// By, with no Job. `ASM_<unit>_<ddmmyy>_<NNNNN>`, posted at Tutup Kotak. Value = pieces + the
-/// Unit rate per gram of pieces + bahan penolong (CHECK).
-model PrdBox {
-  id                  Int      @id @default(autoincrement())
-  box_doc_no          String   @unique
-  box_date            DateTime @db.Date
-  unit_id             Int
-  unit_step_id        Int
-  bom_id              Int
-  item_id             Int
-  partai_id           Int?
-  tracking_id         Int
-  tracking_no         String   @unique
-  grams               Decimal  @db.Decimal(18, 6)
-  pieces              Int
-  base_piece_amount   Decimal  @default(0) @db.Decimal(18, 2)
-  base_process_amount Decimal  @default(0) @db.Decimal(18, 2)
-  base_aux_amount     Decimal  @default(0) @db.Decimal(18, 2)
-  base_cost_amount    Decimal  @default(0) @db.Decimal(18, 2)
-  to_bucket_id        Int
-  created_by          Int
-  created_at          DateTime @default(now()) @db.Timestamptz(6)
-
-  unit       ConnectRefUnit     @relation(fields: [unit_id], references: [id])
-  step       ConnectRefUnitStep @relation(fields: [unit_step_id], references: [id])
-  bom        ConnectPrdBom      @relation(fields: [bom_id], references: [id])
-  item       ConnectMItem       @relation("PrdBoxItem", fields: [item_id], references: [id])
-  partai     PrdPartai?         @relation(fields: [partai_id], references: [id])
-  pieceRows  PrdBoxPiece[]
-  components PrdBoxComponent[]
-
-  @@index([unit_id])
-  @@map("prd_box")
-}
-
-model PrdBoxPiece {
-  id               Int     @id @default(autoincrement())
-  box_id           Int
-  line_no          Int
-  bucket_id        Int
-  tracking_id      Int
-  partai_id        Int?
-  grams            Decimal @db.Decimal(18, 6)
-  base_cost_amount Decimal @default(0) @db.Decimal(18, 2)
-  caiq             String  @unique
-  /// Put in by a click rather than a scan (P249).
-  is_manual        Boolean @default(false)
-
-  box PrdBox @relation(fields: [box_id], references: [id], onDelete: Cascade)
-
-  @@unique([box_id, line_no])
-  @@map("prd_box_piece")
-}
-
-model PrdBoxComponent {
-  id               Int     @id @default(autoincrement())
-  box_id           Int
-  item_id          Int
-  bucket_id        Int
-  base_qty         Decimal @db.Decimal(18, 6)
-  base_cost_amount Decimal @default(0) @db.Decimal(18, 2)
-
-  box PrdBox @relation(fields: [box_id], references: [id], onDelete: Cascade)
-
-  @@index([box_id])
-  @@map("prd_box_component")
-}
-
 /// Who graded (P286): optional, several Karyawan per No. Grading.
 model PrdGradingEmployee {
   id          Int @id @default(autoincrement())
@@ -5553,6 +5439,7 @@ model PrdAuxUse {
   grading_id       Int?
   assign_id          Int?
   mixing_id        Int?
+  packing_id       Int?
   line_no          Int
   bucket_id        Int
   /// On a Assign, the No. Job it went into.
@@ -5563,16 +5450,100 @@ model PrdAuxUse {
   grading PrdGrading? @relation(fields: [grading_id], references: [id], onDelete: Cascade)
   assign  PrdAssign?    @relation(fields: [assign_id], references: [id], onDelete: Cascade)
   mixing  PrdMixing?    @relation(fields: [mixing_id], references: [id], onDelete: Cascade)
+  packing PrdPacking?   @relation(fields: [packing_id], references: [id], onDelete: Cascade)
 
   @@index([grading_id])
   @@index([assign_id])
   @@index([mixing_id])
+  @@index([packing_id])
   @@map("prd_aux_use")
 }
 
 enum PrdQcDecision {
   Pass
   Return
+}
+
+/// Packing (P375, PK1–PK8): at a Unit's Packing process, each line is one finished good
+/// typed in its item's base unit and the inputs it was made from (a Job whole, a No. Stok
+/// without one in part). Pola Hasil (P376): Draft → Posting. No Partai in the header, since
+/// partai may mix here (PK4). Each line is one pool (inputs + the Unit rate on their gram +
+/// its share of bahan penolong by gram) and a new No. Stok `PCK-<ddmmyy>-<nnn>` in Stand By
+/// without a Job, linked only to its own inputs. `PCK_<unit>_<ddmmyy>_<NNNNN>`.
+model PrdPacking {
+  id                  Int          @id @default(autoincrement())
+  packing_no          String       @unique
+  packing_date        DateTime     @db.Date
+  unit_id             Int
+  status              PrdDocStatus @default(Draft)
+  /// Gram of the inputs, at Posting.
+  grams               Decimal      @default(0) @db.Decimal(18, 6)
+  base_input_amount   Decimal      @default(0) @db.Decimal(18, 2)
+  base_process_amount Decimal      @default(0) @db.Decimal(18, 2)
+  base_aux_amount     Decimal      @default(0) @db.Decimal(18, 2)
+  /// Value with no receiver, a finished good being BJL (W32).
+  base_scrap_amount   Decimal      @default(0) @db.Decimal(18, 2)
+  note                String?
+  status_reason       String?
+
+  created_by Int
+  updated_by Int?
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  unit   ConnectRefUnit    @relation(fields: [unit_id], references: [id])
+  lines  PrdPackingLine[]
+  inputs PrdPackingInput[]
+  aux    PrdAuxUse[]
+
+  @@index([unit_id])
+  @@map("prd_packing")
+}
+
+/// One finished good: its item, the quantity typed, and at Posting its gram (Σ its inputs'),
+/// its new No. Stok, its partai (the inputs' when one, else empty) and its value.
+model PrdPackingLine {
+  id               Int     @id @default(autoincrement())
+  packing_id       Int
+  line_no          Int
+  item_id          Int
+  base_qty         Decimal @db.Decimal(18, 6)
+  grams            Decimal @default(0) @db.Decimal(18, 6)
+  is_bjl           Boolean @default(false)
+  partai_id        Int?
+  tracking_id      Int?
+  tracking_no      String?
+  base_cost_amount Decimal @default(0) @db.Decimal(18, 2)
+  to_bucket_id     Int?
+
+  packing PrdPacking   @relation(fields: [packing_id], references: [id], onDelete: Cascade)
+  item    ConnectMItem @relation(fields: [item_id], references: [id])
+  partai  PrdPartai?   @relation(fields: [partai_id], references: [id])
+
+  @@unique([packing_id, line_no])
+  @@index([item_id])
+  @@map("prd_packing_line")
+}
+
+/// What a line takes: `line_no` names its line, `seq` orders its inputs.
+model PrdPackingInput {
+  id                  Int     @id @default(autoincrement())
+  packing_id          Int
+  line_no             Int
+  seq                 Int
+  /// The Job taken whole; empty for a No. Stok without one, taken in part.
+  job_id              Int?
+  bucket_id           Int
+  base_qty            Decimal @db.Decimal(18, 6)
+  grams               Decimal @default(0) @db.Decimal(18, 6)
+  base_cost_amount    Decimal @default(0) @db.Decimal(18, 2)
+  base_process_amount Decimal @default(0) @db.Decimal(18, 2)
+
+  packing PrdPacking @relation(fields: [packing_id], references: [id], onDelete: Cascade)
+
+  @@unique([packing_id, line_no, seq])
+  @@index([bucket_id])
+  @@map("prd_packing_input")
 }
 
 /// QC Check (W65): one document, one partai (W76); each row decided whole.
@@ -6326,9 +6297,7 @@ model ConnectMItem {
   grading_outputs   PrdGradingOutput[]
   job_order_targets PrdJobOrderLine[]
   mixing_outputs    PrdMixingOutput[]
-  boxes             PrdBox[]                   @relation("PrdBoxItem")
-  boms              ConnectPrdBom[]            @relation("ConnectPrdBom_item_id")
-  bom_components    ConnectPrdBomComponent[]   @relation("ConnectPrdBomComponent_item_id")
+  packing_lines     PrdPackingLine[]
   prd_trackings     PrdTracking[]
   stock_issue_lines ConnectLogStockIssueLine[]
 
@@ -6390,7 +6359,7 @@ model ConnectRefUnit {
   cleanings        PrdCleaning[]
   job_orders    PrdJobOrder[]
   mixings       PrdMixing[]
-  boxes         PrdBox[]
+  packings      PrdPacking[]
   steps         ConnectRefUnitStep[]        @relation("ConnectRefUnitStep_unit_id")
   routing_steps ConnectPrdRoutingStep[]     @relation("ConnectPrdRoutingStep_unit_id")
   rate_lines    ConnectPrdRateVersionLine[] @relation("ConnectPrdRateVersionLine_unit_id")
@@ -6411,7 +6380,6 @@ model ConnectRefUnitStep {
   balances   PrdBalance[]   @relation("PrdBalanceStep")
   cleanings     PrdCleaning[]
   job_orders PrdJobOrder[]
-  boxes      PrdBox[]
 
   @@unique([unit_id, seq])
   @@unique([unit_id, process])
@@ -6500,44 +6468,6 @@ model ConnectPrdRateVersionLine {
   @@index([unit_id])
   @@index([rate_version_id])
   @@map("connect_prd_rate_version_line")
-}
-
-/// Copy of `prd_bom` for Produksi (P341): same id, written by a trigger on the source, never changed here.
-model ConnectPrdBom {
-  id              Int          @id
-  bom_code        String       @unique
-  bom_label       String
-  bom_name        String
-  item_id         Int
-  target_grams    Decimal      @db.Decimal(18, 6)
-  tolerance_grams Decimal      @db.Decimal(18, 6)
-  min_pieces      Int
-  max_pieces      Int
-  status          ActiveStatus
-
-  item       ConnectMItem             @relation("ConnectPrdBom_item_id", fields: [item_id], references: [id])
-  boxes      PrdBox[]
-  components ConnectPrdBomComponent[] @relation("ConnectPrdBomComponent_bom_id")
-
-  @@index([item_id])
-  @@map("connect_prd_bom")
-}
-
-/// Copy of `prd_bom_component` for Produksi (P341): same id, written by a trigger on the source, never changed here.
-model ConnectPrdBomComponent {
-  id       Int     @id
-  bom_id   Int
-  item_id  Int
-  base_qty Decimal @db.Decimal(18, 6)
-  seq      Int
-
-  bom  ConnectPrdBom @relation("ConnectPrdBomComponent_bom_id", fields: [bom_id], references: [id], onDelete: Cascade)
-  item ConnectMItem  @relation("ConnectPrdBomComponent_item_id", fields: [item_id], references: [id])
-
-  @@unique([bom_id, item_id])
-  @@index([bom_id])
-  @@index([item_id])
-  @@map("connect_prd_bom_component")
 }
 
 /// A Stock Issue waiting in Produksi (P341): written by its Kirim, never changed here.

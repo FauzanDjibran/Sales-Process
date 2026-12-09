@@ -6,8 +6,9 @@ import { authorizeAction } from "@/lib/erp/auth";
 import { assertUnit } from "@/lib/erp/production-access";
 import { isAccessDenied } from "@/lib/erp/auth-errors";
 import type { ProdDocAction, ProdDocWorkflow } from "@/lib/erp/production-doc-workflow";
-import { GRADING_PATH, GRADING_WORKFLOW, MIXING_PATH, MIXING_WORKFLOW, QC_CHECK_PATH, QC_CHECK_WORKFLOW, ASSIGN_PATH, ASSIGN_WORKFLOW } from "@/lib/erp/production-execution-workflow";
+import { GRADING_PATH, GRADING_WORKFLOW, MIXING_PATH, MIXING_WORKFLOW, PACKING_PATH, PACKING_WORKFLOW, QC_CHECK_PATH, QC_CHECK_WORKFLOW, ASSIGN_PATH, ASSIGN_WORKFLOW } from "@/lib/erp/production-execution-workflow";
 import { createMixing, mixingUnitId, transitionMixing, updateMixing, type MixingInput, type MixingResult } from "@/lib/erp/production-mixing";
+import { createPacking, packingUnitId, transitionPacking, updatePacking, type PackingInput, type PackingResult } from "@/lib/erp/production-packing";
 import { createGrading, gradingUnitId, transitionGrading, updateGrading, type GradingInput, type GradingResult } from "@/lib/erp/production-grading";
 import { createQcCheck, qcCheckUnitId, transitionQcCheck, updateQcCheck, type QcInput, type QcResult } from "@/lib/erp/production-qc";
 import { createAssign, transitionAssign, assignUnitId, updateAssign, type AssignInput, type AssignResult } from "@/lib/erp/production-assign";
@@ -123,4 +124,20 @@ export async function transitionMixingAction(id: number, action: ProdDocAction, 
   const g = await authorize(MIXING_WORKFLOW.transitions[action].permission, async () => [await mixingUnitId(id)]);
   if (!g.ok) return g.denial;
   return finish(MIXING_WORKFLOW, id, action, () => transitionMixing(id, action, g.actor.user.id, reason));
+}
+
+// ----------------------------------------------------------------- packing
+
+export async function savePackingAction(id: number | null, input: PackingInput): Promise<PackingResult> {
+  const g = await authorize(id ? "PRODUCTION_PACKING_EDIT" : "PRODUCTION_PACKING_CREATE", async () => [...(id ? [await packingUnitId(id)] : []), Number(input.unit_id) || null]);
+  if (!g.ok) return g.denial;
+  const result = id ? await updatePacking(id, input, g.actor.user.id) : await createPacking(input, g.actor.user.id);
+  if (result.ok) revalidate(PACKING_PATH, result.id);
+  return result;
+}
+
+export async function transitionPackingAction(id: number, action: ProdDocAction, reason: string): Promise<ExecutionRunResult> {
+  const g = await authorize(PACKING_WORKFLOW.transitions[action].permission, async () => [await packingUnitId(id)]);
+  if (!g.ok) return g.denial;
+  return finish(PACKING_WORKFLOW, id, action, () => transitionPacking(id, action, g.actor.user.id, reason));
 }

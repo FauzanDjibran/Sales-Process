@@ -37,7 +37,7 @@ const UNITS: [label: string, name: string, workstation: string, steps: string][]
   ["UDB", "Dry B", "ML", "Grading+QC"],
   ["UWP", "Wrapping", "WP", "Assign+QC"],
   ["UBC", "Barcoding", "WP", "Grading+QC"],
-  ["UP5", "Packing 95", "WP", "Assembly"],
+  ["UP5", "Packing 95", "WP", "Packing"],
 ];
 // Moulding was two units, UMG and UMP, until the simulation merged them into UML (T1).
 const RETIRED = ["UMP"];

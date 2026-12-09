@@ -27,6 +27,8 @@ const nextConfig: NextConfig = {
       // Kerja became Pengerjaan at /production/work, same ids (P355); the old Pengerjaan Unit is /production/assign.
       { source: "/production/kerja/:path*", destination: "/production/work/:path*", permanent: false },
       { source: "/production/kerja", destination: "/production/work", permanent: false },
+      // The Kotak register became Packing (P375); a Kotak id names no Packing, so only the register moves.
+      { source: "/production/box", destination: "/production/packing", permanent: false },
       { source: "/production/transfer/finish-goods", destination: "/production/issue/finish-goods", permanent: false },
       { source: "/production/transfer/return", destination: "/production/issue/return", permanent: false },
       // Penukaran Valas became Transfer (P299).

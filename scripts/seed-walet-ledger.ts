@@ -30,7 +30,7 @@ import { prisma } from "../src/lib/prisma";
 import { createCustomerOrder, transitionCustomerOrder } from "../src/lib/erp/customer-order";
 import { createDeliveryNote, transitionDeliveryNote } from "../src/lib/erp/delivery-note";
 import { createDeliveryOrder, transitionDeliveryOrder } from "../src/lib/erp/delivery-order";
-import { closeBox } from "../src/lib/erp/production-box";
+import { createPacking, transitionPacking } from "../src/lib/erp/production-packing";
 import { createGrading, transitionGrading, type GradingItemInput } from "../src/lib/erp/production-grading";
 import { sendProductionIssue } from "../src/lib/erp/production-issue";
 import { finishJobOrderLines, getJobOrder, postJobOrder } from "../src/lib/erp/production-job-order";
@@ -387,24 +387,31 @@ function plan() {
     ok(await transitionStockAdjustment(a.id, "post", actor), "Posting adjustment");
   });
 
-  // ---- produksi A: sampai kotak
+  // ---- produksi A: sampai Packing
   on(3, "A masuk produksi", () => issue("production_issue", "GBB", "UGH", [{ item: "SM-A", lotNo: A, qty: 400 }]));
   on(5, "Bahan penolong ke Packing 95", () => issue("auxiliary_issue", "GBP", "UP5", [{ item: "GRMS", lotNo: "WL-GRMS", qty: 20 }, { item: "STK-DAUN", lotNo: "WL-DAUN", qty: 20 }]));
   let d = walk(A, 4, ["UGH", "UPC", "UPY", "UPW"]);
   work(A, d, true);
   d = walkFrom(A, d + 1, "UCL", ["UC1", "USR", "UDA", "UML", "UDB", "UWP", "UBC", "UP5"]);
-  on(d, "Kotak di Packing 95", async () => {
+  on(d, "Packing di Packing 95", async () => {
     const up5 = await unit("UP5");
-    const bom = await prisma.prdBom.findFirstOrThrow({ where: { bom_label: "BMK50-V1" } });
+    const bmk50 = await prisma.mItem.findFirstOrThrow({ where: { item_label: "BMK50" } });
+    const lines: { item_id: number; qty: string; inputs: { job_id: number | null; bucket_id: number | null; qty: string }[] }[] = [];
+    const used = new Set<number>();
     for (let k = 0; k < 4; k++) {
       const ten = (await at("UP5", "Preparation", A)).filter((b) => b.itemLabel === "PCS-A");
-      // Five of each weight, so the box weighs 50 g; only those start the Assembly process.
+      // Five of each weight, so each finished good weighs 50 g; only those start the Packing process.
       await start("UP5", A, [...ten.filter((b) => b.grams === 4.9).slice(0, 5), ...ten.filter((b) => b.grams === 5.1).slice(0, 5)]);
-      const working = (await at("UP5", "Working", A)).filter((b) => b.itemLabel === "PCS-A");
+      const working = (await at("UP5", "Working", A)).filter((b) => b.itemLabel === "PCS-A" && !used.has(b.id));
       const pick = [...working.filter((b) => b.grams === 4.9).slice(0, 5), ...working.filter((b) => b.grams === 5.1).slice(0, 5)];
-      ok(await closeBox({ unit_id: up5.id, box_date: day(), bom_id: bom.id, pieces: pick.map((p, i) => ({ bucket_id: p.id, caiq: `CQ-WL-${k + 1}-${i + 1}`, manual: false })) }, actor), "Kotak");
+      pick.forEach((p) => used.add(p.id));
+      lines.push({ item_id: bmk50.id, qty: "1", inputs: pick.map((p) => (p.jobId ? { job_id: p.jobId, bucket_id: null, qty: "" } : { job_id: null, bucket_id: p.id, qty: String(p.qty) })) });
     }
+    const held = (await availableBuckets({ unitIds: [up5.id], stage: "Preparation" })).filter((b) => b.auxiliary && b.qty >= 4);
+    const p = ok(await createPacking({ unit_id: up5.id, packing_date: day(), note: "", lines, aux: [...held.map((b) => ({ bucket_id: b.id, qty: "4" }))] }, actor), "Packing");
+    ok(await transitionPacking(p.id, "post", actor), "Posting Packing");
   });
+
   on(d + 1, "BSTB ke Finish Goods", async () => {
     const kotak = goods(await availableBuckets({ unitIds: [(await unit("UP5")).id], stage: "StandBy" })).slice(0, 3);
     await (await bstbOut("UP5", "finish_goods", "GFG", kotak))();

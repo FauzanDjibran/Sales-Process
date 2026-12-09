@@ -17,7 +17,7 @@ const CONNECT = ENTITIES.filter((e) => e.key.startsWith("connect_"));
 
 describe("Master ERP in Produksi is view only", () => {
   test("every copy menu asks only to view", () => {
-    assert.equal(CONNECT.length, 9);
+    assert.equal(CONNECT.length, 8); // BoM Packing dropped (P375)
     for (const e of CONNECT) {
       const p = entityPermissions(e.key);
       assert.equal(e.module, "production", e.key);

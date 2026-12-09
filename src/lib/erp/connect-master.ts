@@ -1,7 +1,7 @@
 import "server-only";
 
 import { prisma } from "@/lib/prisma";
-import { formatQty, formatRate } from "@/lib/format";
+import { formatRate } from "@/lib/format";
 
 /**
  * The parts of a master copy Produksi shows under it (P341 C-7): a Unit's processes,
@@ -10,7 +10,7 @@ import { formatQty, formatRate } from "@/lib/format";
  */
 export type ConnectPart = { id: number; label: string; name: string };
 
-const PROCESS_TEXT: Record<string, string> = { Grading: "Grading", Mixing: "Mixing", JobOrder: "Job Order", Assign: "Assign", Work: "Cabut", Assembly: "Assembly" };
+const PROCESS_TEXT: Record<string, string> = { Grading: "Grading", Mixing: "Mixing", JobOrder: "Job Order", Assign: "Assign", Work: "Cabut", Packing: "Packing" };
 
 export async function connectParts(key: string, id: number): Promise<ConnectPart[] | null> {
   switch (key) {
@@ -31,12 +31,6 @@ export async function connectParts(key: string, id: number): Promise<ConnectPart
         id: l.unit_id,
         label: l.unit.unit_label,
         name: `${formatRate(l.rate.toNumber())} per gram`,
-      }));
-    case "connect_prd_bom":
-      return (await prisma.connectPrdBomComponent.findMany({ where: { bom_id: id }, include: { item: { include: { base_uom: true } } }, orderBy: { seq: "asc" } })).map((c) => ({
-        id: c.item_id,
-        label: c.item.item_label,
-        name: `${c.item.item_name} · ${formatQty(c.base_qty.toNumber())} ${c.item.base_uom.uom_label} per kotak`,
       }));
     default:
       return null;
