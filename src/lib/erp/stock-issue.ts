@@ -60,6 +60,8 @@ export type StockIssueHeaderInput = {
   purpose?: string;
   warehouse_id: number | null;
   unit_id: number | null;
+  /** Bahan ke Produksi: the Line the goods are for (Line-Rate-Plan §3.2). */
+  line_id?: number | null;
   issue_date: string;
   note: string;
 };
@@ -102,6 +104,8 @@ export type StockIssueItem = { id: number; label: string; name: string; uomId: n
 export type StockIssueOptions = {
   warehouses: StockIssuePlace[];
   units: StockIssuePlace[];
+  /** Production Lines with an active routing: what Bahan ke Produksi is issued for. */
+  lines: StockIssuePlace[];
   /** The first Unit of the routing, the only one `production_issue` may name. */
   firstUnitId: number | null;
   /** Barang with Kelola Stok — the only items that leave by lot (P120). */
@@ -117,12 +121,12 @@ export type StockIssueOptions = {
  * whatever their status now.
  */
 export async function stockIssueOptions(
-  current: { warehouseId: number; unitId: number | null; itemIds: number[]; lotIds: number[] } | null = null,
+  current: { warehouseId: number; unitId: number | null; lineId?: number | null; itemIds: number[]; lotIds: number[] } | null = null,
   db: Db = prisma,
   /** The warehouses the user works in (OD-9), or null for all. */
   mine: number[] | null = null
 ): Promise<StockIssueOptions> {
-  const [warehouses, units, items] = await Promise.all([
+  const [warehouses, units, items, prodLines] = await Promise.all([
     db.refWarehouse.findMany({
       where: { AND: [await notTransitWarehouse(), mine ? { id: { in: mine } } : {}, { OR: [{ status: "Active" }, ...(current ? [{ id: current.warehouseId }] : [])] }] },
       orderBy: { warehouse_label: "asc" },
@@ -138,6 +142,11 @@ export async function stockIssueOptions(
       orderBy: { item_label: "asc" },
       select: { id: true, item_label: true, item_name: true, status: true, base_uom_id: true, base_uom: { select: { uom_label: true } } },
     }),
+    db.prdLine.findMany({
+      where: { OR: [{ status: "Active", routings: { some: { status: "Active" } } }, ...(current?.lineId ? [{ id: current.lineId }] : [])] },
+      orderBy: { line_label: "asc" },
+      select: { id: true, line_label: true, line_name: true, status: true, routings: { where: { status: "Active" }, select: { id: true } } },
+    }),
   ]);
   const byWarehouse = await lotOptions(
     items.map((i) => i.id),
@@ -151,6 +160,7 @@ export async function stockIssueOptions(
   return {
     warehouses: warehouses.map((w) => ({ id: w.id, label: w.warehouse_label, name: w.warehouse_name, active: w.status === "Active" })),
     units: units.map((w) => ({ id: w.id, label: w.unit_label, name: w.unit_name, active: w.status === "Active" })),
+    lines: prodLines.map((l) => ({ id: l.id, label: l.line_label, name: l.line_name, active: l.status === "Active" && l.routings.length > 0 })),
     firstUnitId,
     items: items.map((i) => ({ id: i.id, label: i.item_label, name: i.item_name, uomId: i.base_uom_id, uomLabel: i.base_uom.uom_label, active: i.status === "Active" })),
     lots,
@@ -174,6 +184,7 @@ type Checked = {
     purpose: string;
     warehouse_id: number;
     unit_id: number | null;
+    line_id: number | null;
     issue_date: Date;
     note: string | null;
   };
@@ -200,13 +211,14 @@ export async function checkStockIssue(
   if (!purpose) return { ok: false, errors: { purpose: "Tujuan Stock Issue tidak dikenal." } };
 
   const stored = selfId
-    ? await db.logStockIssue.findUnique({ where: { id: selfId }, select: { warehouse_id: true, unit_id: true, lines: { select: { item_id: true, trackings: { select: { tracking_id: true } } } } } })
+    ? await db.logStockIssue.findUnique({ where: { id: selfId }, select: { warehouse_id: true, unit_id: true, line_id: true, lines: { select: { item_id: true, trackings: { select: { tracking_id: true } } } } } })
     : null;
   const options = await stockIssueOptions(
     stored
       ? {
           warehouseId: stored.warehouse_id,
           unitId: stored.unit_id,
+          lineId: stored.line_id,
           itemIds: stored.lines.map((l) => l.item_id),
           lotIds: stored.lines.flatMap((l) => l.trackings.map((p) => p.tracking_id)),
         }
@@ -231,6 +243,14 @@ export async function checkStockIssue(
     } else if (purpose.firstUnitOnly && unitId !== options.firstUnitId) {
       errors.unit_id = "Bahan masuk produksi lewat Unit pertama routing.";
     }
+  }
+
+  // One Stock Issue, one Line: its goods are stamped with it at Terima (Line-Rate-Plan §3.2).
+  const lineId = Number(header.line_id) || null;
+  const prodLine = lineId ? options.lines.find((l) => l.id === lineId) : undefined;
+  if (purpose.needsLine) {
+    if (!lineId) errors.line_id = "Pilih Line Produksi.";
+    else if (!prodLine || (!prodLine.active && (forPosting || stored?.line_id !== lineId))) errors.line_id = "Line tidak ditemukan, nonaktif, atau belum punya routing aktif.";
   }
 
   if (purpose.noteLabel && !text(header.note)) errors.note = `${purpose.noteLabel} wajib diisi.`;
@@ -297,6 +317,7 @@ export async function checkStockIssue(
         purpose: purpose.key,
         warehouse_id: warehouse.id,
         unit_id: purpose.needsUnit ? unitId : null,
+        line_id: purpose.needsLine ? lineId : null,
         issue_date: asDate(issueDate),
         note: text(header.note),
       },
@@ -450,6 +471,7 @@ function asInput(n: StoredIssue): { header: StockIssueHeaderInput; lines: StockI
       purpose: n.purpose,
       warehouse_id: n.warehouse_id,
       unit_id: n.unit_id,
+      line_id: n.line_id,
       issue_date: isoDay(n.issue_date),
       note: n.note ?? "",
     },
@@ -618,6 +640,7 @@ export async function transitionStockIssue(
       if (purpose.needsUnit) {
         const warehouse = await tx.refWarehouse.findUniqueOrThrow({ where: { id: r.c.data.warehouse_id }, select: { warehouse_code: true, warehouse_name: true } });
         const unit = await tx.refUnit.findUniqueOrThrow({ where: { id: r.c.data.unit_id! }, select: { unit_code: true } });
+        const line = r.c.data.line_id ? await tx.prdLine.findUniqueOrThrow({ where: { id: r.c.data.line_id }, select: { line_code: true } }) : null;
         await deliver(
           tx,
           {
@@ -627,6 +650,7 @@ export async function transitionStockIssue(
             date: isoDay(date),
             unitCode: unit.unit_code,
             unitLabel: r.c.unitLabel,
+            lineCode: line?.line_code ?? null,
             warehouseCode: warehouse.warehouse_code,
             warehouseName: warehouse.warehouse_name,
             note: r.c.data.note,
@@ -756,6 +780,7 @@ export function stockIssueCurrent(v: StockIssueView) {
   return {
     warehouseId: Number(v.header.warehouse_id),
     unitId: v.header.unit_id ? Number(v.header.unit_id) : null,
+    lineId: v.header.line_id ? Number(v.header.line_id) : null,
     itemIds: v.lines.map((l) => Number(l.item_id)),
     lotIds: v.lines.flatMap((l) => l.pickedLots.map((p) => p.lotId)),
   };

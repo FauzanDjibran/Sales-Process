@@ -28,7 +28,7 @@ const today = new Date().toISOString().slice(0, 10);
 let f: ProductionFixture;
 const ids: number[] = [];
 
-const header = (over: Partial<StockIssueHeaderInput> = {}): StockIssueHeaderInput => ({ purpose: "auxiliary_issue", warehouse_id: f.warehouse, unit_id: f.wsA, issue_date: today, note: "", ...over });
+const header = (over: Partial<StockIssueHeaderInput> = {}): StockIssueHeaderInput => ({ purpose: "auxiliary_issue", warehouse_id: f.warehouse, unit_id: f.wsA, line_id: f.line, issue_date: today, note: "", ...over });
 const line = (qty: number, picks: { lot: number; qty: number }[], itemId = f.material): StockIssueLineInput => ({
   item_id: itemId,
   qty,
@@ -135,7 +135,7 @@ describe("Kirim moves the goods and freezes their value (P317)", () => {
     const receipt = await prisma.prdReceipt.findFirstOrThrow({ where: { shipment: { issue_no: issue.issueNo } } });
     await prisma.$transaction(async (tx) => {
       await deliver(tx, { type: "IssueReceived", no: issue.issueNo, receiptNo: receipt.receipt_no, date: today }, f.actor);
-      await deliver(tx, { type: "IssueSent", no: issue.issueNo, purpose: "auxiliary_issue", date: today, unitCode: "?", unitLabel: "?", warehouseCode: "?", warehouseName: "?", note: null, lines: [] }, f.actor);
+      await deliver(tx, { type: "IssueSent", no: issue.issueNo, purpose: "auxiliary_issue", date: today, unitCode: "?", unitLabel: "?", lineCode: null, warehouseCode: "?", warehouseName: "?", note: null, lines: [] }, f.actor);
     });
     assert.equal(await prisma.connectLogStockIssue.count({ where: { issue_no: issue.issueNo } }), 1);
     assert.equal(await prisma.prdReceipt.count({ where: { shipment: { issue_no: issue.issueNo } } }), 1);
@@ -204,6 +204,9 @@ describe("which Unit takes what", () => {
     try {
       const wrong = await create(header({ purpose: "production_issue", unit_id: f.wsA }), [line(1, [{ lot: f.lot, qty: 1 }])]);
       assert.ok(!wrong.ok && /Unit pertama routing/.test(wrong.errors.unit_id));
+      // Bahan ke Produksi names the Line its goods are for (Line-Rate-Plan §3.2).
+      const noLine = await create(header({ purpose: "production_issue", line_id: null }), [line(1, [{ lot: f.lot, qty: 1 }])]);
+      assert.ok(!noLine.ok && /Pilih Line Produksi/.test(noLine.errors.line_id));
       const aux = await create(header({ unit_id: f.wsA }), [line(1, [{ lot: f.lot, qty: 1 }])]);
       assert.ok(aux.ok, "bahan penolong goes to any Unit");
       await transitionStockIssue(aux.id, "cancel", f.actor, "uji");

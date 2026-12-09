@@ -3134,6 +3134,7 @@ table log_stock_issue {
   purpose                     varchar [not null] // production_issue | auxiliary_issue | disposal | sample
   warehouse_id                int [not null, ref : > ref_warehouse.id]
   unit_id                     int [ref : > ref_unit.id] // the production purposes only
+  line_id                     int [ref : > prd_line.id] // Bahan ke Produksi only, CHECK (P378)
   note                        varchar
 
   base_cost_amount            decimal(18,2) [not null, default: 0]
@@ -3567,6 +3568,7 @@ table prd_rate_version {
 
   rate_label                  varchar [not null]
   rate_name                   varchar [not null]
+  effective_from              date [not null, unique] // Berlaku Mulai: a Unit cost posted from this day takes this version (P378)
 
   note                        varchar
 
@@ -3861,6 +3863,7 @@ table connect_prd_rate_version {
   rate_code                   varchar [not null, unique]
   rate_label                  varchar [not null]
   rate_name                   varchar [not null]
+  effective_from              date [not null, unique]
   status                      enum('Active', 'Inactive') [not null]
 }
 
@@ -3903,10 +3906,12 @@ table connect_log_stock_issue {
   issue_date                  date [not null]
   unit_id                     int [not null, ref : > connect_ref_unit.id]
   warehouse_id                int [not null, ref : > connect_ref_warehouse.id]
+  line_id                     int [ref : > connect_prd_line.id] // Bahan ke Produksi: the Line its No. Stok are stamped with (P378)
   note                        varchar
 
   indexes {
     unit_id
+    line_id
   }
 }
 
@@ -4003,7 +4008,7 @@ table prd_tracking {
   }
 }
 
-// A partai (P227): names its line, the routing it follows and the Standard Cost it started on
+// A partai (P227): names its line and the routing it follows, both copied from its goods' stamp (P378)
 table prd_partai {
   id                          int [pk, increment, not null]
 
@@ -4011,7 +4016,6 @@ table prd_partai {
   partai_date                 date [not null]
   line_id                     int [not null, ref : > connect_prd_line.id]
   routing_id                  int [not null, ref : > connect_prd_routing.id]
-  rate_version_id             int [not null, ref : > connect_prd_rate_version.id]
 
   source_doc_type_id          int [not null] // the document that formed it, weak
   source_doc_id               int [not null]
@@ -4039,13 +4043,14 @@ table prd_job {
   created_at                  timestamptz [not null, default: `now()`]
 }
 
-// What a No. Stok locked when it started production (P227)
+// A No. Stok's stamp (P378): the Line it is for and the routings it follows, set at Terima and inherited by what is made of it
 table prd_tracking_info {
   id                          int [pk, increment, not null]
 
   tracking_id                 int [not null, unique, ref : > prd_tracking.id]
-  rate_version_id             int [not null, ref : > connect_prd_rate_version.id]
-  routing_id                  int [ref : > connect_prd_routing.id]
+  line_id                     int [not null, ref : > connect_prd_line.id]
+  routing_id                  int [not null, ref : > connect_prd_routing.id] // the segment before the partai
+  line_routing_id             int [not null, ref : > connect_prd_routing.id] // the Line's routing, which its partai takes
 
   created_by                  int [not null]
   created_at                  timestamptz [not null, default: `now()`]

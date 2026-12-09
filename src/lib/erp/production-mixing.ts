@@ -27,7 +27,7 @@ import {
   type BucketOption,
   type ValueMove,
 } from "./production-doc";
-import { type CostCharge, availableBuckets, consumeBucket, jobsByIds, unitStepsOf, type BucketView, linkTracking, lockRateVersion, produceIntoBucket, chargeUnit, recordTrackingInfo, registerDerivedStock } from "./production-ledger";
+import { type CostCharge, availableBuckets, consumeBucket, jobsByIds, unitStepsOf, type BucketView, linkTracking, inheritStamp, oneLine, produceIntoBucket, chargeUnit, registerDerivedStock } from "./production-ledger";
 import { MIXING_WORKFLOW } from "./production-execution-workflow";
 import { prodDocTransitionAllowed, type ProdDocAction, type ProdDocStatus } from "./production-doc-workflow";
 
@@ -252,15 +252,14 @@ export async function transitionMixing(id: number, action: ProdDocAction, actorI
       const moves: ValueMove[] = [];
       const costs: (CostCharge | null)[] = [];
 
-      // Each input leaves at its value and, Mixing being the Unit's first process, pays qty × its locked rate (P370).
-      const taken: { bucketId: number; lotId: number; qty: number; value: number; cost: number; rateVersionId: number; routingId: number | null }[] = [];
+      // Each input leaves at its value and, Mixing being the Unit's first process, pays qty × the rate in force that day (P370).
+      const taken: { bucketId: number; lotId: number; qty: number; value: number; cost: number }[] = [];
       for (const t of c.taken) {
         const out = await consumeBucket(tx, { bucketId: t.bucket_id, baseQty: t.qty, ...common });
-        const locked = await lockRateVersion(tx, { lotId: out.lotId, partaiId: out.partaiId, actorId });
-        const cost = await chargeUnit(tx, { unitId: c.data.unit_id, stepId: c.step.id, rateVersionId: locked.rateVersionId, lotId: out.lotId, partaiId: out.partaiId, qty: t.qty, isRework: out.qcCheckId != null, date });
+        const cost = await chargeUnit(tx, { unitId: c.data.unit_id, stepId: c.step.id, lotId: out.lotId, partaiId: out.partaiId, qty: t.qty, isRework: out.qcCheckId != null, date });
         costs.push(cost.charge);
         moves.push({ itemId: out.itemId, amount: -out.value });
-        taken.push({ bucketId: t.bucket_id, lotId: out.lotId, qty: t.qty, value: out.value, cost: cost.amount, ...locked });
+        taken.push({ bucketId: t.bucket_id, lotId: out.lotId, qty: t.qty, value: out.value, cost: cost.amount });
       }
       let auxValue = 0;
       for (const a of c.aux) {
@@ -277,9 +276,11 @@ export async function transitionMixing(id: number, action: ProdDocAction, actorI
       // Every output is numbered from the input that gave the most quantity (T7), the first of them on a tie.
       const parent = taken.reduce((a, b) => (b.qty > a.qty ? b : a));
       const weights = taken.map((t) => t.qty);
+      // The pool is of one Line; its outputs carry the parent's stamp (Line-Rate-Plan §3.1).
+      const stamp = await oneLine(tx, [parent.lotId, ...taken.map((t) => t.lotId)]);
       for (const [i, o] of flagged.entries()) {
         const made = await registerDerivedStock(tx, { parentLotId: parent.lotId, itemId: o.item_id, ...common });
-        await recordTrackingInfo(tx, { lotId: made.id, rateVersionId: parent.rateVersionId, routingId: parent.routingId, actorId });
+        await inheritStamp(tx, made.id, stamp, actorId);
         // Outputs carry no No. Job (P240); they wait in the next process, Job Order.
         const placed = await produceIntoBucket(tx, { lotId: made.id, itemId: o.item_id, unitId: c.data.unit_id, afterStepId: c.step.id, partaiId: c.data.partai_id, jobId: null, baseQty: o.qty, value: share.values[i], ...common });
         // Every output comes from every input, shared by the inputs' quantity.

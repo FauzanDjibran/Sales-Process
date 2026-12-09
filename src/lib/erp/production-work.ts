@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
 import { holdProductionPeriod } from "./production-period";
 import { DAY, Refused, asDate, docTypeId, isoDay, postToErp, nextDailyNumber, refusable, text, unitSeries, type ValueMove } from "./production-doc";
-import { type CostCharge, availableBuckets, bucketsByIds, lockRateVersion, moveWork, chargeUnit, trackingsByIds, unitStepsOf, type BucketView } from "./production-ledger";
+import { type CostCharge, availableBuckets, bucketsByIds, moveWork, chargeUnit, trackingsByIds, unitStepsOf, type BucketView } from "./production-ledger";
 import { sharePassThrough } from "./production-execution";
 
 /**
@@ -223,8 +223,7 @@ export async function closeWork(bucketIds: number[], how: "finish", date: string
           const bucket = views.get(bucketId)!;
           const costs: number[] = [];
           for (const l of mine.filter((x) => x.cleaning_bucket_id === bucketId)) {
-            const locked = await lockRateVersion(tx, { lotId: l.tracking_id, partaiId: bucket.partaiId, actorId });
-            const c = await chargeUnit(tx, { unitId: k.unit_id, stepId: k.unit_step_id, rateVersionId: locked.rateVersionId, lotId: l.tracking_id, partaiId: bucket.partaiId, qty: l.base_qty, isRework: l.is_rework, date: on });
+            const c = await chargeUnit(tx, { unitId: k.unit_id, stepId: k.unit_step_id, lotId: l.tracking_id, partaiId: bucket.partaiId, qty: l.base_qty, isRework: l.is_rework, date: on });
             costs.push(c.amount);
             charges.push(c.charge);
           }

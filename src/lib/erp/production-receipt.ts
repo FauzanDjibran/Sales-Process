@@ -5,7 +5,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { holdProductionPeriod } from "./production-period";
 import { HandoverRefusal, deliver, type HandoverMessage } from "./handover";
 import { Refused, asDate, docTypeId, isoDay, nextDailyNumber, refusable, unitSeries } from "./production-doc";
-import { enterProduction, issueJob, jobsByIds, recordTrackingInfo, registerReceivedStock } from "./production-ledger";
+import { enterProduction, issueJob, jobsByIds, registerReceivedStock, stampReceived } from "./production-ledger";
 import type { ProductionReceiptPurpose, ProductionReceiptStatus } from "./production-handover-shape";
 
 /**
@@ -33,12 +33,14 @@ const purposeOf = (p: string): ProductionReceiptPurpose => (p === "auxiliary_iss
 /** The ERP sent goods to a Unit: they wait in Produksi's connector. Said twice, it makes nothing new. */
 export async function takeIssueSent(tx: Tx, m: Extract<HandoverMessage, { type: "IssueSent" }>): Promise<void> {
   if (await tx.connectLogStockIssue.findUnique({ where: { issue_no: m.no }, select: { id: true } })) return;
-  const [unit, warehouse] = await Promise.all([
+  const [unit, warehouse, line] = await Promise.all([
     tx.connectRefUnit.findUnique({ where: { unit_code: m.unitCode }, select: { id: true } }),
     tx.connectRefWarehouse.findUnique({ where: { warehouse_code: m.warehouseCode }, select: { id: true } }),
+    m.lineCode ? tx.connectPrdLine.findUnique({ where: { line_code: m.lineCode }, select: { id: true } }) : null,
   ]);
   if (!unit) throw new HandoverRefusal(`Unit ${m.unitLabel} tidak dikenal di Produksi.`);
   if (!warehouse) throw new HandoverRefusal(`Gudang ${m.warehouseCode} tidak dikenal di Produksi.`);
+  if (m.lineCode && !line) throw new HandoverRefusal(`Line ${m.lineCode} tidak dikenal di Produksi.`);
   const items = new Map((await tx.connectMItem.findMany({ where: { item_code: { in: m.lines.map((l) => l.itemCode) } }, select: { id: true, item_code: true } })).map((i) => [i.item_code, i.id]));
   for (const l of m.lines) if (!items.has(l.itemCode)) throw new HandoverRefusal(`Barang No. Stok ${l.trackingNo} tidak dikenal di Produksi.`);
   await tx.connectLogStockIssue.create({
@@ -48,6 +50,7 @@ export async function takeIssueSent(tx: Tx, m: Extract<HandoverMessage, { type: 
       issue_date: asDate(m.date),
       unit_id: unit.id,
       warehouse_id: warehouse.id,
+      line_id: line?.id ?? null,
       note: m.note,
       lines: {
         create: m.lines.map((l, n) => ({
@@ -117,8 +120,11 @@ export async function receiveProductionReceipt(id: number, actorId: number): Pro
       const auxiliary = r.shipment.purpose === "auxiliary_issue";
       for (const l of r.shipment.lines) {
         const tracking = await registerReceivedStock(tx, { trackingNo: l.tracking_no, itemId: l.item_id, expiry: l.expiry_date, date, sourceNo: r.receipt_no, actorId });
-        // Produksi 1: the No. Stok locks the Standard Cost and the segment active the day it comes in (P347, not first worked as P241).
-        if (!auxiliary) await recordTrackingInfo(tx, { lotId: tracking.id, actorId });
+        // The No. Stok takes the Line its Stock Issue named and the routings active the day it comes in (Line-Rate-Plan §3.1).
+        if (!auxiliary) {
+          if (!r.shipment.line_id) throw new Refused({ _form: `Stock Issue ${r.shipment.issue_no} tidak menyebut Line.` });
+          await stampReceived(tx, { lotId: tracking.id, lineId: r.shipment.line_id, date, actorId });
+        }
         const job = auxiliary ? null : await issueJob(tx, { unitId: r.unit_id, lotId: tracking.id, date, source, actorId });
         const entered = await enterProduction(tx, { jobId: job?.id ?? null, lotId: tracking.id, itemId: l.item_id, unitId: r.unit_id, baseQty: l.base_qty, value: l.base_cost_amount, auxiliary, date, source, actorId });
         await tx.prdReceiptLine.create({ data: { receipt_id: id, connect_log_stock_issue_line_id: l.id, tracking_id: tracking.id, job_id: job?.id ?? null, bucket_id: entered.bucketId } });

@@ -1,10 +1,10 @@
 import test, { after, before, describe } from "node:test";
 import assert from "node:assert/strict";
 
-import { availableBuckets, enterProduction } from "../src/lib/erp/production-ledger";
+import { availableBuckets } from "../src/lib/erp/production-ledger";
 import { finishJobOrderLines, getJobOrder, postJobOrder, type JobOrderInput } from "../src/lib/erp/production-job-order";
 import { cleanupFiscalYear, cleanupFixtures, disconnect, openFiscalYear, prisma } from "./helpers";
-import { cleanupProduction, makeProductionFixture, sourceOf, startAll, type ProductionFixture } from "./production-helpers";
+import { cleanupProduction, makeProductionFixture, sourceOf, startAll, type ProductionFixture, enterProduction } from "./production-helpers";
 
 /**
  * Job Order (P283, T7; Pola Kerja, P374). Unit M does Job Order › Assign: Mulai mixes

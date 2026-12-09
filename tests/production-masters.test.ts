@@ -7,9 +7,9 @@ import { abilitiesFor } from "../src/lib/erp/entity-access";
 import { checkRateCollections, checkRoutingCollections, checkUnitCollections, routingCollections, writeRateCollections, writeRoutingCollections, writeUnitCollections } from "../src/lib/erp/production-master";
 import { STEPS_KEY, exitRoutes, stepRuleErrors, unitStepRuleErrors } from "../src/lib/erp/production-master-shape";
 import { InventoryRefusal, injectStock, receiveStock } from "../src/lib/erp/inventory";
-import { enterProduction } from "../src/lib/erp/production-ledger";
+
 import { FIXTURE_PREFIX, cleanupFixtures, disconnect, prisma, systemUserId } from "./helpers";
-import { makeProductionFixture, sourceOf } from "./production-helpers";
+import { makeProductionFixture, sourceOf, enterProduction } from "./production-helpers";
 
 /**
  * The production masters (P225, W33): Unit and Workstation are data, a Unit does
@@ -171,6 +171,16 @@ describe("Standard Cost versions", () => {
     assert.match(dup.errors._rates, /sudah punya rate/);
   });
 
+  test("a new version begins after the latest one (Line-Rate-Plan §3.3)", async () => {
+    const latest = await prisma.prdRateVersion.findFirst({ orderBy: { effective_from: "desc" } });
+    const day = latest ? latest.effective_from.toISOString().slice(0, 10) : null;
+    if (!day) return; // nothing to begin after
+    const same = await checkRateCollections({ _rates: "[]", effective_from: day });
+    assert.match(same.errors.effective_from ?? "", /Harus sesudah/);
+    const later = await checkRateCollections({ _rates: "[]", effective_from: "2999-12-31" });
+    assert.equal(later.errors.effective_from, undefined);
+  });
+
   test("a saved version has no edit and no toggle, for anyone", () => {
     const can = abilitiesFor("prd_rate_version", ["RATE_VERSION_VIEW", "RATE_VERSION_CREATE", "RATE_VERSION_EDIT", "RATE_VERSION_ACTIVATE", "RATE_VERSION_DEACTIVATE"]);
     assert.deepEqual(can, { create: true, edit: false, activate: false, deactivate: false });
@@ -178,7 +188,8 @@ describe("Standard Cost versions", () => {
 
   test("saving a version makes it the one active; the closed one keeps its rates and its id (P226)", async () => {
     const save = async (tag: string, rate: string) => {
-      const v = await prisma.prdRateVersion.create({ data: { rate_code: `test.${key(tag)}`, rate_label: key(tag), rate_name: tag, created_by: actor } });
+      // Far ahead, a day each: versions are one per day and must not take a real one's place.
+      const v = await prisma.prdRateVersion.create({ data: { rate_code: `test.${key(tag)}`, rate_label: key(tag), rate_name: tag, effective_from: new Date(Date.UTC(2999, 0, Number(tag.slice(1)))), created_by: actor } });
       assert.equal(v.status, "Inactive", "born closed, made active by saving");
       await prisma.$transaction((tx) => writeRateCollections(tx, v.id, { rates: [{ unit_id: f.grade, rate }] }, actor));
       return v.id;

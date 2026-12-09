@@ -600,15 +600,49 @@ export async function linkTracking(
 }
 
 /**
- * The Standard Cost version goods are costed at: their partai's, or before a
- * partai the one their No. Stok locked (§7), locked here the first time a No.
- * Stok is worked (W36). Also says the segment it follows, for its outputs.
+ * The stamp of a No. Stok (Line-Rate-Plan §3.1): the Line its Stock Issue named, the segment before
+ * the partai and the Line's routing it locked when it came in. Every No. Stok made from it carries
+ * the same one, and goods of two Lines never mix.
  */
-export async function lockRateVersion(tx: Tx, b: { lotId: number; partaiId: number | null; actorId: number }): Promise<{ rateVersionId: number; routingId: number | null }> {
-  const info = await recordTrackingInfo(tx, { lotId: b.lotId, actorId: b.actorId });
-  if (!b.partaiId) return info;
-  const partai = await tx.prdPartai.findUniqueOrThrow({ where: { id: b.partaiId }, select: { rate_version_id: true } });
-  return { rateVersionId: partai.rate_version_id, routingId: info.routingId };
+export type Stamp = { lineId: number; routingId: number; lineRoutingId: number };
+
+/** A process document works the goods of one Line: what it shares (bahan penolong, a pool) never crosses Lines. */
+export const ONE_LINE = "Satu dokumen hanya untuk satu Line: barang antar Line tidak boleh dicampur.";
+
+/** The stamp of each No. Stok; one without a stamp (bahan penolong) is refused. */
+export async function stampsOf(db: Db, lotIds: number[]): Promise<Map<number, Stamp>> {
+  const ids = [...new Set(lotIds)];
+  const rows = ids.length ? await db.prdTrackingInfo.findMany({ where: { tracking_id: { in: ids } }, select: { tracking_id: true, line_id: true, routing_id: true, line_routing_id: true } }) : [];
+  const found = new Map(rows.map((r) => [r.tracking_id, { lineId: r.line_id, routingId: r.routing_id, lineRoutingId: r.line_routing_id }]));
+  const missing = ids.find((id) => !found.has(id));
+  if (missing !== undefined) {
+    const t = await db.prdTracking.findUnique({ where: { id: missing }, select: { tracking_no: true } });
+    throw new ProductionRefusal(`No. Stok ${t?.tracking_no ?? missing} tidak punya Line: barang produksi masuk lewat Stock Issue Bahan ke Produksi.`);
+  }
+  return found;
+}
+
+/**
+ * Goods of two Lines never mix (Line-Rate-Plan §3.1): the stamp the No. Stok share, that of the first
+ * one, which a No. Stok made from them inherits. Refuses inputs of two Lines, naming one of each.
+ */
+export async function oneLine(db: Db, lotIds: number[]): Promise<Stamp> {
+  if (!lotIds.length) throw new ProductionRefusal("Tidak ada barang.");
+  const stamps = await stampsOf(db, lotIds);
+  const first = stamps.get(lotIds[0])!;
+  const other = lotIds.find((id) => stamps.get(id)!.lineId !== first.lineId);
+  if (other !== undefined) {
+    const [lots, lines] = await Promise.all([
+      db.prdTracking.findMany({ where: { id: { in: [lotIds[0], other] } }, select: { id: true, tracking_no: true } }),
+      db.connectPrdLine.findMany({ where: { id: { in: [first.lineId, stamps.get(other)!.lineId] } }, select: { id: true, line_name: true } }),
+    ]);
+    const no = new Map(lots.map((l) => [l.id, l.tracking_no]));
+    const name = new Map(lines.map((l) => [l.id, l.line_name]));
+    throw new ProductionRefusal(
+      `No. Stok ${no.get(lotIds[0])} (${name.get(first.lineId)}) dan ${no.get(other)} (${name.get(stamps.get(other)!.lineId)}) beda Line: barang antar Line tidak boleh dicampur.`
+    );
+  }
+  return first;
 }
 
 /**
@@ -679,11 +713,13 @@ export async function sendInTransit(
 
 // ------------------------------------------------------------- identities
 
-/** The one active Standard Cost version, or a refusal: production needs a version to lock (W36). */
-async function activeRateVersion(tx: Tx): Promise<number> {
-  const v = await tx.connectPrdRateVersion.findFirst({ where: { status: "Active" }, select: { id: true } });
-  if (!v) throw new ProductionRefusal("Belum ada Standard Cost aktif. Buat dulu di Master.");
-  return v.id;
+/**
+ * The Standard Cost version in force on a day (Line-Rate-Plan §3.3): the latest begun on or before it.
+ * A rate belongs to the day work is posted, not to the goods (SAP's period rate, D365's dated version).
+ */
+async function rateVersionOn(db: Db, date: Date): Promise<number | null> {
+  const v = await db.connectPrdRateVersion.findFirst({ where: { effective_from: { lte: date } }, orderBy: { effective_from: "desc" }, select: { id: true } });
+  return v?.id ?? null;
 }
 
 /** Numbers within a day never collide: the series is locked until the transaction ends. */
@@ -692,21 +728,19 @@ async function lockSeries(tx: Tx, series: string) {
 }
 
 /**
- * Forms a partai on one line: it names the routing it follows, which must be
- * that line's, and keeps the id of the Standard Cost active today.
+ * Forms a partai on one line: it names the routing it follows, which must be that line's. Both come
+ * from the stamp of its goods (Line-Rate-Plan §3.1), so a routing or Line closed since they came in
+ * still forms it.
  */
 export async function formPartai(
   tx: Tx,
   p: { lineId: number; routingId: number; date: Date; source: ProductionSource; actorId: number }
-): Promise<{ id: number; no: string; rateVersionId: number }> {
-  const line = await tx.connectPrdLine.findUnique({ where: { id: p.lineId }, select: { line_label: true, status: true } });
+): Promise<{ id: number; no: string }> {
+  const line = await tx.connectPrdLine.findUnique({ where: { id: p.lineId }, select: { line_label: true } });
   if (!line) throw new ProductionRefusal("Line tidak ditemukan.");
-  if (line.status !== "Active") throw new ProductionRefusal(`Line ${line.line_label} nonaktif.`);
-  const routing = await tx.connectPrdRouting.findUnique({ where: { id: p.routingId }, select: { routing_label: true, line_id: true, status: true } });
+  const routing = await tx.connectPrdRouting.findUnique({ where: { id: p.routingId }, select: { routing_label: true, line_id: true } });
   if (!routing) throw new ProductionRefusal("Routing tidak ditemukan.");
   if (routing.line_id !== p.lineId) throw new ProductionRefusal(`Routing ${routing.routing_label} bukan milik line ${line.line_label}.`);
-  if (routing.status !== "Active") throw new ProductionRefusal(`Routing ${routing.routing_label} nonaktif.`);
-  const rateVersionId = await activeRateVersion(tx);
   const series = dailySeries("P", p.date);
   await lockSeries(tx, series);
   const last = await tx.prdPartai.findFirst({ where: { partai_no: { startsWith: series } }, orderBy: { partai_no: "desc" }, select: { partai_no: true } });
@@ -717,7 +751,6 @@ export async function formPartai(
       partai_date: p.date,
       line_id: p.lineId,
       routing_id: p.routingId,
-      rate_version_id: rateVersionId,
       source_doc_type_id: p.source.docTypeId,
       source_doc_id: p.source.docId,
       source_no: p.source.no,
@@ -725,7 +758,7 @@ export async function formPartai(
     },
   });
   await markUsed(tx, [{ table: "prd_routing", id: p.routingId }], p.date);
-  return { id: row.id, no, rateVersionId };
+  return { id: row.id, no };
 }
 
 /** The Jobs a BSTB Penyebaran carried join the partai its Terima forms (P347, W92): a Job born before the partai. */
@@ -761,33 +794,47 @@ export async function issueJob(
 }
 
 /**
- * Records what a No. Stok locked when it came into production (§7; at Terima of its Production Receipt, P347): the Standard
- * Cost active today and the segment before the partai, unless given (an output
- * inherits its input's). Once only: a later call returns what was locked.
+ * Stamps a No. Stok coming in by its Production Receipt (Line-Rate-Plan §3.1): the Line its Stock
+ * Issue named, the active segment before the partai and that Line's active routing. A No. Stok
+ * production still holds keeps the stamp it has, and may not come in for another Line; one that left
+ * production is stamped anew.
  */
-export async function recordTrackingInfo(
-  tx: Tx,
-  i: { lotId: number; rateVersionId?: number; routingId?: number | null; actorId: number }
-): Promise<{ rateVersionId: number; routingId: number | null }> {
-  const known = await tx.prdTrackingInfo.findUnique({ where: { tracking_id: i.lotId } });
-  if (known) return { rateVersionId: known.rate_version_id, routingId: known.routing_id };
-  const rateVersionId = i.rateVersionId ?? (await activeRateVersion(tx));
-  let routingId = i.routingId;
-  if (routingId === undefined) {
-    const segment = await tx.connectPrdRouting.findFirst({ where: { line_id: null, status: "Active" }, select: { id: true } });
-    if (!segment) throw new ProductionRefusal("Belum ada routing sebelum partai. Buat dulu di Master.");
-    routingId = segment.id;
+export async function stampReceived(tx: Tx, s: { lotId: number; lineId: number; date: Date; actorId: number }): Promise<Stamp> {
+  const known = await tx.prdTrackingInfo.findUnique({ where: { tracking_id: s.lotId } });
+  const held = known ? (await tx.prdBalance.count({ where: { tracking_id: s.lotId, qty_balance: { gt: 0 } } })) > 0 : false;
+  if (known && held) {
+    if (known.line_id !== s.lineId) {
+      const [lot, line] = await Promise.all([
+        tx.prdTracking.findUnique({ where: { id: s.lotId }, select: { tracking_no: true } }),
+        tx.connectPrdLine.findUnique({ where: { id: known.line_id }, select: { line_name: true } }),
+      ]);
+      throw new ProductionRefusal(`No. Stok ${lot?.tracking_no} masih ada di produksi untuk Line ${line?.line_name}: barang antar Line tidak boleh dicampur.`);
+    }
+    return { lineId: known.line_id, routingId: known.routing_id, lineRoutingId: known.line_routing_id };
   }
-  await tx.prdTrackingInfo.create({
-    data: {
-      tracking_id: i.lotId,
-      rate_version_id: rateVersionId,
-      routing_id: routingId,
-      created_by: i.actorId,
-    },
-  });
-  await markUsed(tx, [{ table: "prd_routing", id: routingId }], new Date(new Date().toISOString().slice(0, 10)));
-  return { rateVersionId, routingId };
+  const [line, segment, routing] = await Promise.all([
+    tx.connectPrdLine.findUnique({ where: { id: s.lineId }, select: { line_label: true, status: true } }),
+    tx.connectPrdRouting.findFirst({ where: { line_id: null, status: "Active" }, select: { id: true } }),
+    tx.connectPrdRouting.findFirst({ where: { line_id: s.lineId, status: "Active" }, select: { id: true } }),
+  ]);
+  if (!line) throw new ProductionRefusal("Line tidak ditemukan.");
+  if (line.status !== "Active") throw new ProductionRefusal(`Line ${line.line_label} nonaktif.`);
+  if (!segment) throw new ProductionRefusal("Belum ada routing sebelum partai yang aktif. Buat dulu di Master.");
+  if (!routing) throw new ProductionRefusal(`Line ${line.line_label} belum punya routing aktif. Buat dulu di Master.`);
+  const stamp = { lineId: s.lineId, routingId: segment.id, lineRoutingId: routing.id };
+  await writeStamp(tx, s.lotId, stamp, s.actorId);
+  await markUsed(tx, [{ table: "prd_routing", id: segment.id }, { table: "prd_routing", id: routing.id }], s.date);
+  return stamp;
+}
+
+/** A No. Stok made in production takes the stamp of the goods it came from (`oneLine`). */
+export async function inheritStamp(tx: Tx, lotId: number, stamp: Stamp, actorId: number): Promise<void> {
+  await writeStamp(tx, lotId, stamp, actorId);
+}
+
+async function writeStamp(tx: Tx, lotId: number, s: Stamp, actorId: number) {
+  const data = { line_id: s.lineId, routing_id: s.routingId, line_routing_id: s.lineRoutingId, created_by: actorId };
+  await tx.prdTrackingInfo.upsert({ where: { tracking_id: lotId }, create: { tracking_id: lotId, ...data }, update: data });
 }
 
 /** A Unit's rate charged to one No. Stok, as the ledger worked it out; the ERP records it (P318). */
@@ -801,7 +848,7 @@ export type CostCharge = { unitId: number; rateVersionId: number; lotId: number;
  */
 export async function chargeUnit(
   tx: Tx,
-  c: { unitId: number; stepId: number; rateVersionId: number; lotId: number; partaiId?: number | null; qty: number | string | Dec; isRework?: boolean; date: Date }
+  c: { unitId: number; stepId: number; lotId: number; partaiId?: number | null; qty: number | string | Dec; isRework?: boolean; date: Date }
 ): Promise<{ amount: number; rate: number; charge: CostCharge | null }> {
   const costed = await costedRefusal(tx, c.date);
   if (costed) throw new ProductionRefusal(costed);
@@ -809,10 +856,13 @@ export async function chargeUnit(
   if (qty.lt(0)) throw new ProductionRefusal("Qty tidak boleh negatif.");
   // Charged once, at the first process, on the quantity it takes in (P370, P377).
   if (qty.isZero() || !(await isFirstStep(tx, c.stepId))) return { amount: 0, rate: 0, charge: null };
-  const line = await tx.connectPrdRateVersionLine.findUnique({ where: { rate_version_id_unit_id: { rate_version_id: c.rateVersionId, unit_id: c.unitId } }, select: { rate: true } });
+  // At the version in force on the posting's date (Line-Rate-Plan §3.3).
+  const rateVersionId = await rateVersionOn(tx, c.date);
+  if (!rateVersionId) throw new ProductionRefusal(`Belum ada Standard Cost yang berlaku pada ${c.date.toISOString().slice(0, 10).split("-").reverse().join("/")}. Buat dulu di Master.`);
+  const line = await tx.connectPrdRateVersionLine.findUnique({ where: { rate_version_id_unit_id: { rate_version_id: rateVersionId, unit_id: c.unitId } }, select: { rate: true } });
   const rate = line ? new D(line.rate) : new D(0);
   const amount = qty.mul(rate).toDecimalPlaces(0, D.ROUND_HALF_UP).toNumber();
-  return { amount, rate: rate.toNumber(), charge: { unitId: c.unitId, rateVersionId: c.rateVersionId, lotId: c.lotId, partaiId: c.partaiId ?? null, qty, rate, amount, isRework: c.isRework ?? false } };
+  return { amount, rate: rate.toNumber(), charge: { unitId: c.unitId, rateVersionId, lotId: c.lotId, partaiId: c.partaiId ?? null, qty, rate, amount, isRework: c.isRework ?? false } };
 }
 
 /** Charges by name, as a message carries them. */
@@ -822,19 +872,20 @@ export async function describeCharges(tx: Tx, charges: CostCharge[]): Promise<Ha
   const [units, versions, trackings, partais] = await Promise.all([
     tx.connectRefUnit.findMany({ where: { id: { in: ids("unitId") } }, select: { id: true, unit_label: true } }),
     tx.connectPrdRateVersion.findMany({ where: { id: { in: ids("rateVersionId") } }, select: { id: true, rate_code: true } }),
-    tx.prdTracking.findMany({ where: { id: { in: ids("lotId") } }, select: { id: true, tracking_no: true } }),
-    tx.prdPartai.findMany({ where: { id: { in: ids("partaiId").filter(Boolean) } }, select: { id: true, partai_no: true, line: { select: { line_code: true } } } }),
+    tx.prdTracking.findMany({ where: { id: { in: ids("lotId") } }, select: { id: true, tracking_no: true, prd_info: { select: { line: { select: { line_code: true } } } } } }),
+    tx.prdPartai.findMany({ where: { id: { in: ids("partaiId").filter(Boolean) } }, select: { id: true, partai_no: true } }),
   ]);
   const unit = new Map(units.map((u) => [u.id, u.unit_label]));
   const version = new Map(versions.map((v) => [v.id, v.rate_code]));
-  const no = new Map(trackings.map((t) => [t.id, t.tracking_no]));
+  const lot = new Map(trackings.map((t) => [t.id, t]));
   const partai = new Map(partais.map((p) => [p.id, p]));
   return charges.map((c) => ({
     unitLabel: unit.get(c.unitId)!,
     rateVersionCode: version.get(c.rateVersionId)!,
-    trackingNo: no.get(c.lotId)!,
+    trackingNo: lot.get(c.lotId)!.tracking_no,
     partaiNo: c.partaiId ? (partai.get(c.partaiId)?.partai_no ?? null) : null,
-    lineCode: c.partaiId ? (partai.get(c.partaiId)?.line.line_code ?? null) : null,
+    // The Line of the goods, before the partai too (Line-Rate-Plan §3.5).
+    lineCode: lot.get(c.lotId)!.prd_info?.line.line_code ?? null,
     qty: c.qty.toString(),
     rate: c.rate.toString(),
     amount: c.amount,
@@ -861,10 +912,13 @@ export type BucketView = {
   stepProcess: UnitStep["process"] | null;
   partaiId: number | null;
   partaiNo: string | null;
-  /** The partai's line, and the routing the goods follow: the partai's, or before it the segment the No. Stok locked (P263, P347). */
-  partaiLineId: number | null;
-  partaiLineName: string | null;
-  partaiRoutingId: number | null;
+  /** The Line of the goods, from their stamp (Line-Rate-Plan §3.1); none for bahan penolong. */
+  lineId: number | null;
+  lineName: string | null;
+  /** The routing they follow now: the partai's, or before it the segment the No. Stok locked. */
+  routingId: number | null;
+  /** The Line's routing the partai will follow, from the stamp. */
+  lineRoutingId: number | null;
   jobId: number | null;
   jobNo: string | null;
   /** Bahan penolong (V8). */
@@ -880,12 +934,12 @@ export type BucketView = {
 };
 
 const bucketInclude = {
-  tracking: { select: { tracking_no: true, expiry_date: true, prd_info: { select: { routing_id: true } } } },
+  tracking: { select: { tracking_no: true, expiry_date: true, prd_info: { select: { line_id: true, routing_id: true, line_routing_id: true, line: { select: { line_name: true } } } } } },
   item: { select: { item_label: true, item_name: true, is_bjl: true } },
   uom: { select: { uom_label: true } },
   unit: { select: { unit_label: true, unit_name: true } },
   step: { select: { process: true } },
-  partai: { select: { partai_no: true, line_id: true, routing_id: true, line: { select: { line_name: true } } } },
+  partai: { select: { partai_no: true, routing_id: true } },
   job: { select: { job_no: true } },
 } as const;
 
@@ -907,9 +961,10 @@ const view = (b: BucketRow): BucketView => ({
   stepProcess: b.step?.process ?? null,
   partaiId: b.partai_id,
   partaiNo: b.partai?.partai_no ?? null,
-  partaiLineId: b.partai?.line_id ?? null,
-  partaiLineName: b.partai?.line.line_name ?? null,
-  partaiRoutingId: b.partai?.routing_id ?? b.tracking.prd_info?.routing_id ?? null,
+  lineId: b.tracking.prd_info?.line_id ?? null,
+  lineName: b.tracking.prd_info?.line.line_name ?? null,
+  routingId: b.partai?.routing_id ?? b.tracking.prd_info?.routing_id ?? null,
+  lineRoutingId: b.tracking.prd_info?.line_routing_id ?? null,
   jobId: b.job_id,
   jobNo: b.job?.job_no ?? null,
   auxiliary: b.auxiliary,
@@ -956,27 +1011,19 @@ export async function bucketsByIds(ids: number[], db: Db = prisma): Promise<Map<
   return new Map(rows.map((r) => [r.id, view(r)]));
 }
 
-/** The rate each bucket would be costed at today, by bucket id, without locking anything (a form's preview); 0 before the Unit's last step. */
-export async function ratesOfBuckets(rows: { id: number; lotId: number; unitId: number; partaiId: number | null; stepId: number | null }[], db: Db = prisma): Promise<Map<number, number>> {
+/** The rate each bucket would be costed at on a day (today by default), by bucket id, without writing anything (a form's preview); 0 after the Unit's first step (P370). */
+export async function ratesOfBuckets(rows: { id: number; unitId: number; stepId: number | null }[], db: Db = prisma, date: Date = new Date(new Date().toISOString().slice(0, 10))): Promise<Map<number, number>> {
   if (!rows.length) return new Map();
-  const [partais, infos, active] = await Promise.all([
-    db.prdPartai.findMany({ where: { id: { in: rows.flatMap((r) => (r.partaiId ? [r.partaiId] : [])) } }, select: { id: true, rate_version_id: true } }),
-    db.prdTrackingInfo.findMany({ where: { tracking_id: { in: rows.map((r) => r.lotId) } }, select: { tracking_id: true, rate_version_id: true } }),
-    db.connectPrdRateVersion.findFirst({ where: { status: "Active" }, select: { id: true } }),
-  ]);
-  const byPartai = new Map(partais.map((p) => [p.id, p.rate_version_id]));
-  const byLot = new Map(infos.map((i) => [i.tracking_id, i.rate_version_id]));
-  const versionOf = (r: (typeof rows)[number]) => (r.partaiId ? byPartai.get(r.partaiId) : (byLot.get(r.lotId) ?? active?.id)) ?? null;
-  const versions = [...new Set(rows.flatMap((r) => versionOf(r) ?? []))];
+  const version = await rateVersionOn(db, date);
   const [lines, steps] = await Promise.all([
-    db.connectPrdRateVersionLine.findMany({ where: { rate_version_id: { in: versions } }, select: { rate_version_id: true, unit_id: true, rate: true } }),
+    version ? db.connectPrdRateVersionLine.findMany({ where: { rate_version_id: version }, select: { unit_id: true, rate: true } }) : [],
     db.connectRefUnitStep.findMany({ where: { unit_id: { in: [...new Set(rows.map((r) => r.unitId))] } }, select: { id: true, unit_id: true, seq: true } }),
   ]);
-  const lastSeq = new Map<number, number>();
-  for (const s of steps) lastSeq.set(s.unit_id, Math.max(lastSeq.get(s.unit_id) ?? 0, s.seq));
-  const lastStep = new Set(steps.filter((s) => lastSeq.get(s.unit_id) === s.seq).map((s) => s.id));
-  const rate = new Map(lines.map((l) => [`${l.rate_version_id}:${l.unit_id}`, l.rate.toNumber()]));
-  return new Map(rows.map((r) => [r.id, r.stepId != null && lastStep.has(r.stepId) ? (rate.get(`${versionOf(r)}:${r.unitId}`) ?? 0) : 0]));
+  const firstSeq = new Map<number, number>();
+  for (const s of steps) firstSeq.set(s.unit_id, Math.min(firstSeq.get(s.unit_id) ?? Infinity, s.seq));
+  const firstStep = new Set(steps.filter((s) => firstSeq.get(s.unit_id) === s.seq).map((s) => s.id));
+  const rate = new Map(lines.map((l) => [l.unit_id, l.rate.toNumber()]));
+  return new Map(rows.map((r) => [r.id, r.stepId != null && firstStep.has(r.stepId) ? (rate.get(r.unitId) ?? 0) : 0]));
 }
 
 /** Σ value held in production now, per item — what the WIP accounts should hold. */

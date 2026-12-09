@@ -90,10 +90,10 @@ async function qc(label: string) {
   ok(await transitionQcCheck(d.id, "post", actor), `Posting QC ${label}`);
 }
 /** Everything in Stand By to the next Unit; a BSTB is received at once. */
-async function send(from: string, to: string, lineId: number | null = null) {
+async function send(from: string, to: string) {
   const [a, b] = [await unit(from), await unit(to)];
   const rows = goods(await availableBuckets({ unitIds: [a.id], stage: "StandBy" }));
-  const r = ok(await sendTransfer({ from_unit_id: a.id, to_unit_id: b.id, transfer_date: today, line_id: lineId, note: "", lines: rows.map((x) => ({ bucket_id: x.id, qty: x.qty })) }, actor), `Kirim ${from} → ${to}`);
+  const r = ok(await sendTransfer({ from_unit_id: a.id, to_unit_id: b.id, transfer_date: today, note: "", lines: rows.map((x) => ({ bucket_id: x.id, qty: x.qty })) }, actor), `Kirim ${from} → ${to}`);
   if (r.status === "InTransit") ok(await receiveTransfer(r.id, actor), `Terima ${to}`);
 }
 
@@ -145,7 +145,7 @@ async function main() {
   const up5 = await unit("UP5");
   const lot = async (l: string) => (await prisma.logStockTracking.findFirstOrThrow({ where: { tracking_no: lotNo(l) } })).id;
   const issue = async (purpose: string, unitId: number, rows: { item: { id: number; item_label: string }; qty: number }[]) => {
-    const si = ok(await createStockIssue({ purpose, warehouse_id: gbb.id, unit_id: unitId, issue_date: today, note: "" }, await Promise.all(rows.map(async (r) => ({ item_id: r.item.id, qty: r.qty, note: "", picks: [{ tracking_id: await lot(r.item.item_label), location_id: null, qty: r.qty }] }))), actor), "BSTB Issue");
+    const si = ok(await createStockIssue({ purpose, warehouse_id: gbb.id, unit_id: unitId, line_id: purpose === "production_issue" ? line.id : null, issue_date: today, note: "" }, await Promise.all(rows.map(async (r) => ({ item_id: r.item.id, qty: r.qty, note: "", picks: [{ tracking_id: await lot(r.item.item_label), location_id: null, qty: r.qty }] }))), actor), "BSTB Issue");
     ok(await transitionStockIssue(si.id, "submit", actor), "Kirim BSTB Issue");
     ok(await takeInShipment(si.issueNo, actor), "Terima Production Receipt");
     return si.issueNo;
@@ -167,7 +167,7 @@ async function main() {
   await send("UPC", "UPY");
   await grade("UPY", (b, g) => [{ item_id: b[0].itemId, qty: String(g) }]);
   await report("UPY");
-  await send("UPY", "UPW", line.id); // BSTB Partai: partai lahir saat Terima
+  await send("UPY", "UPW"); // BSTB Partai: partai lahir saat Terima, Line dari Stock Issue
 
   // 4. Line Reguler.
   await assign("UPW", ani.id);

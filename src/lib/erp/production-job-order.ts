@@ -12,9 +12,9 @@ import {
   issueJob,
   linkTracking,
   moveWork,
-  lockRateVersion,
+  inheritStamp,
+  oneLine,
   produceIntoBucket,
-  recordTrackingInfo,
   registerDerivedStock,
   trackingsByIds,
   unitStepsOf,
@@ -146,12 +146,11 @@ export async function postJobOrder(input: JobOrderInput, actorId: number): Promi
         const taken = [];
         for (const p of l.parts) {
           const t = await consumeBucket(tx, { bucketId: p.bucket.id, baseQty: p.qty, ...common });
-          const locked = await lockRateVersion(tx, { lotId: t.lotId, partaiId: t.partaiId, actorId });
           // Charges only when Job Order is the Unit's first process (P370).
-          const cost = await chargeUnit(tx, { unitId: c.unit.id, stepId: c.step.id, rateVersionId: locked.rateVersionId, lotId: t.lotId, partaiId: t.partaiId, qty: p.qty, isRework: t.qcCheckId != null, date: c.date });
+          const cost = await chargeUnit(tx, { unitId: c.unit.id, stepId: c.step.id, lotId: t.lotId, partaiId: t.partaiId, qty: p.qty, isRework: t.qcCheckId != null, date: c.date });
           costs.push(cost.charge);
           moves.push({ itemId: t.itemId, amount: -t.value });
-          taken.push({ bucketId: p.bucket.id, lotId: t.lotId, qty: p.qty, value: t.value, cost: cost.amount, ...locked });
+          taken.push({ bucketId: p.bucket.id, lotId: t.lotId, qty: p.qty, value: t.value, cost: cost.amount });
         }
         // The new No. Stok is numbered from the input that gave the most quantity (T7).
         const parent = taken.reduce((a, b) => (b.qty > a.qty ? b : a));
@@ -162,7 +161,8 @@ export async function postJobOrder(input: JobOrderInput, actorId: number): Promi
         const value = share.values[0];
         scrap += share.scrap;
         const made = await registerDerivedStock(tx, { parentLotId: parent.lotId, itemId: l.targetId, ...common });
-        await recordTrackingInfo(tx, { lotId: made.id, rateVersionId: parent.rateVersionId, routingId: parent.routingId, actorId });
+        // The mix is of one Line and carries its parent's stamp (Line-Rate-Plan §3.1).
+        await inheritStamp(tx, made.id, await oneLine(tx, [parent.lotId, ...taken.map((t) => t.lotId)]), actorId);
         const job = await issueJob(tx, { unitId: c.unit.id, lotId: made.id, partaiId: c.partaiId, ...common });
         const placed = await produceIntoBucket(tx, { lotId: made.id, itemId: l.targetId, unitId: c.unit.id, afterStepId: c.step.id, stay: true, partaiId: c.partaiId, jobId: job.id, baseQty: qty, value, ...common });
         for (const t of taken) await linkTracking(tx, { fromBucketId: t.bucketId, fromLotId: t.lotId, toLotId: made.id, qty: t.qty, value: t.value, source });

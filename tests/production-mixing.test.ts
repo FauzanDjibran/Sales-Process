@@ -1,10 +1,10 @@
 import test, { after, before, describe } from "node:test";
 import assert from "node:assert/strict";
 
-import { availableBuckets, enterProduction } from "../src/lib/erp/production-ledger";
+import { availableBuckets } from "../src/lib/erp/production-ledger";
 import { createMixing, getMixing, transitionMixing, type MixingInput } from "../src/lib/erp/production-mixing";
 import { cleanupFiscalYear, cleanupFixtures, disconnect, openFiscalYear, prisma } from "./helpers";
-import { cleanupProduction, makeProductionFixture, sourceOf, startAll, type ProductionFixture } from "./production-helpers";
+import { cleanupProduction, makeProductionFixture, sourceOf, startAll, type ProductionFixture, enterProduction } from "./production-helpers";
 
 /**
  * Mixing (P374, Pola Hasil). Unit M does Mixing › Job Order: goods in the Mixing process

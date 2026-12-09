@@ -36,10 +36,11 @@ import {
   unitStepsOf,
   type BucketView,
   linkTracking,
-  lockRateVersion,
+  inheritStamp,
+  oneLine,
+  ONE_LINE,
   produceIntoBucket,
   chargeUnit,
-  recordTrackingInfo,
   registerAssembledStock,
 } from "./production-ledger";
 import { PACKING_WORKFLOW } from "./production-execution-workflow";
@@ -138,6 +139,8 @@ async function check(db: Db, input: PackingInput, strict: boolean, selfId: numbe
     if (item && qty > 0) lines.push({ line_no: lines.length + 1, item_id: item.id, qty: fromUnits(units(qty)), takes });
   }
 
+  // Packing may mix partai (P375), never Lines: bahan penolong is shared over the whole document (Line-Rate-Plan §3.1).
+  if (!errors._lines && new Set(lines.flatMap((l) => l.takes.map((t) => t.bucket.lineId))).size > 1) errors._lines = ONE_LINE;
   const aux = await checkAuxLines(input.aux, unitId, errors, db);
   if (Object.keys(errors).length) return { ok: false as const, errors };
   return {
@@ -255,17 +258,16 @@ export async function transitionPacking(id: number, action: ProdDocAction, actor
       const moves: ValueMove[] = [];
       const costs: (CostCharge | null)[] = [];
 
-      // Every input leaves at its value and, Packing being its Unit's one process, pays qty × its locked rate (P370).
-      type Taken = { lineNo: number; seq: number; bucketId: number; lotId: number; partaiId: number | null; qty: number; value: number; cost: number; rateVersionId: number; routingId: number | null };
+      // Every input leaves at its value and, Packing being its Unit's one process, pays qty × the rate in force that day (P370).
+      type Taken = { lineNo: number; seq: number; bucketId: number; lotId: number; partaiId: number | null; qty: number; value: number; cost: number };
       const taken: Taken[] = [];
       for (const l of c.lines) {
         for (const t of l.takes) {
           const out = await consumeBucket(tx, { bucketId: t.bucket_id, baseQty: t.qty, ...common });
-          const locked = await lockRateVersion(tx, { lotId: out.lotId, partaiId: out.partaiId, actorId });
-          const cost = await chargeUnit(tx, { unitId: c.data.unit_id, stepId: c.step.id, rateVersionId: locked.rateVersionId, lotId: out.lotId, partaiId: out.partaiId, qty: t.qty, isRework: out.qcCheckId != null, date });
+          const cost = await chargeUnit(tx, { unitId: c.data.unit_id, stepId: c.step.id, lotId: out.lotId, partaiId: out.partaiId, qty: t.qty, isRework: out.qcCheckId != null, date });
           costs.push(cost.charge);
           moves.push({ itemId: out.itemId, amount: -out.value });
-          taken.push({ lineNo: l.line_no, seq: t.seq, bucketId: t.bucket_id, lotId: out.lotId, partaiId: out.partaiId, qty: t.qty, value: out.value, cost: cost.amount, ...locked });
+          taken.push({ lineNo: l.line_no, seq: t.seq, bucketId: t.bucket_id, lotId: out.lotId, partaiId: out.partaiId, qty: t.qty, value: out.value, cost: cost.amount });
         }
       }
       let auxValue = 0;
@@ -291,7 +293,8 @@ export async function transitionPacking(id: number, action: ProdDocAction, actor
         const partais = new Set(ins.map((t) => t.partaiId));
         const partaiId = partais.size === 1 ? ins[0].partaiId : null;
         const made = await registerAssembledStock(tx, { prefix: "PCK", itemId: l.item_id, ...common });
-        await recordTrackingInfo(tx, { lotId: made.id, rateVersionId: ins[0].rateVersionId, routingId: ins[0].routingId, actorId });
+        // A finished good of one Line, carrying its first input's stamp (Line-Rate-Plan §3.1).
+        await inheritStamp(tx, made.id, await oneLine(tx, ins.map((t) => t.lotId)), actorId);
         // Stand By (or QC Check) without a Job; the next Push gives it one (W92).
         const placed = await produceIntoBucket(tx, { lotId: made.id, itemId: l.item_id, unitId: c.data.unit_id, afterStepId: c.step.id, partaiId, jobId: null, baseQty: l.qty, value, ...common });
         // Linked only to its own line's inputs (PK3), shared by their quantity.

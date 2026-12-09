@@ -16,11 +16,11 @@ export type RouteMap = {
 
 /**
  * Where goods at a Unit go next, by the routing they follow: their partai's, or
- * the segment before the partai. The last Unit of the segment hands over to a
- * line's first Unit by the BSTB that forms the partai; with several lines that
- * line is chosen on the BSTB, so no single next Unit is named (W83).
+ * the segment before the partai. The last Unit of the segment hands over, by the
+ * BSTB that forms the partai, to the first Unit of the Line's routing the goods
+ * were stamped with (Line-Rate-Plan §3.4).
  */
-export function nextStep(map: RouteMap, unitId: number, routingId: number | null): { unitId: number; exit: "Push" | "BSTB" } | null {
+export function nextStep(map: RouteMap, unitId: number, routingId: number | null, lineRoutingId: number | null = null): { unitId: number; exit: "Push" | "BSTB" } | null {
   const routing = routingId ? map.routings.find((r) => r.id === routingId) : map.routings.find((r) => r.lineId === null && r.active);
   if (!routing) return null;
   const i = routing.steps.findIndex((s) => s.unitId === unitId);
@@ -29,8 +29,8 @@ export function nextStep(map: RouteMap, unitId: number, routingId: number | null
   const next = routing.steps[i + 1];
   if (next) return { unitId: next.unitId, exit: here.workstationId != null && here.workstationId === next.workstationId ? "Push" : "BSTB" };
   if (routing.lineId !== null) return null;
-  const lines = map.routings.filter((r) => r.lineId !== null && r.active && r.steps.length);
-  return lines.length === 1 ? { unitId: lines[0].steps[0].unitId, exit: "BSTB" } : null;
+  const first = map.routings.find((r) => r.id === lineRoutingId)?.steps[0];
+  return first ? { unitId: first.unitId, exit: "BSTB" } : null;
 }
 
 /** The Unit ends a line's routing: what leaves its Stand By goes to Finish Goods (P303). */

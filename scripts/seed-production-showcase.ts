@@ -188,7 +188,7 @@ async function main() {
     const units = await prisma.refUnit.findMany({ where: { unit_label: { in: Object.keys(RATES) }, status: "Active" }, select: { id: true, unit_label: true } });
     if (units.length !== Object.keys(RATES).length) throw new Error("Unit produksi belum lengkap. Jalankan npm run db:seed-production.");
     await prisma.$transaction(async (tx) => {
-      const v = await tx.prdRateVersion.create({ data: { rate_code: await nextCode(entity("prd_rate_version")), rate_label: "SC-SIM", rate_name: "Standard Cost Simulasi", created_by: actor } });
+      const v = await tx.prdRateVersion.create({ data: { rate_code: await nextCode(entity("prd_rate_version")), rate_label: "SC-SIM", rate_name: "Standard Cost Simulasi", effective_from: new Date(Date.UTC(new Date().getUTCFullYear(), 0, 1)), created_by: actor } });
       await writeRateCollections(tx, v.id, { rates: units.map((u) => ({ unit_id: u.id, rate: RATES[u.unit_label] })) }, actor);
       await tx.auditLog.create({ data: { entity_key: "prd_rate_version", row_id: v.id, action: "TAMBAH", event: "create", by: actor } });
     });

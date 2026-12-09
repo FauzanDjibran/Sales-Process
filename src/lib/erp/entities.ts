@@ -1396,7 +1396,7 @@ export const ENTITIES: Entity[] = [
     module: "costing",
     name: "Standard Cost",
     icon: "calc",
-    desc: "Rate biaya per qty (satuan dasar) tiap unit. Setelah disimpan versi tidak dapat diubah, dan menjadi satu-satunya yang aktif: versi sebelumnya otomatis ditutup. Partai tetap memakai versi yang dipakainya sejak mulai.",
+    desc: "Rate biaya per qty (satuan dasar) tiap unit. Setelah disimpan versi tidak dapat diubah, dan menjadi satu-satunya yang aktif: versi sebelumnya otomatis ditutup. Biaya unit memakai versi yang berlaku pada tanggal dokumen diposting.",
     codeField: "rate_code",
     codePrefix: "rate",
     labelField: "rate_label",
@@ -1422,6 +1422,14 @@ export const ENTITIES: Entity[] = [
         placeholder: "Standard cost November 2026",
         help: "nama lengkap",
       },
+      {
+        // The rate of a posting is the version in force on its date (Line-Rate-Plan §3.3).
+        name: "effective_from",
+        label: "Berlaku Mulai",
+        type: "date",
+        required: true,
+        help: "biaya unit yang diposting sejak tanggal ini memakai versi ini",
+      },
       // Written by saving, never typed: `virtual` keeps it out of the insert.
       { name: "status", label: "Status", type: "select", options: ["Active", "Inactive"], derived: true, virtual: true },
       NOTE_FIELD,
@@ -1438,6 +1446,7 @@ export const ENTITIES: Entity[] = [
     columns: [
       { field: "rate_label", label: "Label", isLabel: true, width: "170px", filter: "text" },
       { field: "rate_name", label: "Nama Versi", primary: true, filter: "text" },
+      { field: "effective_from", label: "Berlaku Mulai", isDate: true, width: "126px" },
       { field: "status", label: "Status", isStatus: true, width: "120px", filter: "enum" },
     ],
   },

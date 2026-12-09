@@ -10,7 +10,7 @@ import { sendTransfer } from "../src/lib/erp/production-transfer";
 import { availableBuckets, wipByItem } from "../src/lib/erp/production-ledger";
 import { getPurchaseOrder } from "../src/lib/erp/purchase-order";
 import { cleanupFiscalYear, cleanupFixtures, cleanupStock, disconnect, makeAccount, openFiscalYear, prisma } from "./helpers";
-import { cleanupProduction, startAll, takeIn } from "./production-helpers";
+import { cleanupProduction, startAll, takeIn, freeRateDay } from "./production-helpers";
 import { purchasingWorld, type PurchasingWorld } from "./purchasing-helpers";
 
 /**
@@ -32,6 +32,7 @@ let w: PurchasingWorld;
 const ids = {} as Record<string, number>;
 const docs = { rn: [] as number[], si: [] as number[], ng: [] as number[], qc: [] as number[], kj: [] as number[], tr: [] as number[] };
 let activeBefore: number[] = [];
+let restoreRateDay = async () => {};
 let savedWip: number | null | undefined;
 let employee = 0;
 const items: number[] = [];
@@ -69,11 +70,12 @@ before(async () => {
   const ugh = await unit("UGH");
   const upc = await unit("UPC");
   activeBefore = (await prisma.prdRateVersion.findMany({ where: { status: "Active" }, select: { id: true } })).map((v) => v.id);
+  restoreRateDay = await freeRateDay(new Date(`${today}T00:00:00Z`));
   await prisma.prdRateVersion.updateMany({ where: { status: "Active" }, data: { status: "Inactive" } });
   ids.version = (
     await prisma.prdRateVersion.create({
       data: {
-        rate_code: `test.${w.key("V")}`,
+        effective_from: new Date(`${today}T00:00:00Z`), rate_code: `test.${w.key("V")}`,
         rate_label: w.key("V"),
         rate_name: "Simulasi",
         status: "Active",
@@ -97,6 +99,7 @@ after(async () => {
   await prisma.prdRateVersionLine.deleteMany({ where: { rate_version_id: ids.version } });
   await prisma.prdRateVersion.deleteMany({ where: { id: ids.version } });
   await prisma.prdRateVersion.updateMany({ where: { id: { in: activeBefore } }, data: { status: "Active" } });
+  await restoreRateDay();
   await prisma.logStockIssueTracking.deleteMany({ where: { line: { stock_issue_id: { in: docs.si } } } });
   await prisma.logStockIssueLine.deleteMany({ where: { stock_issue_id: { in: docs.si } } });
   await prisma.logStockIssue.deleteMany({ where: { id: { in: docs.si } } });
@@ -148,7 +151,7 @@ describe("dari beli sampai dikerjakan di produksi", () => {
   test("3. BSTB Issue ke UGH: Kirim mengeluarkan stok, Terima memasukkan ke Persiapan Grading dengan No. Job baru", async () => {
     const ugh = await unit("UGH");
     const si = await createStockIssue(
-      { purpose: "production_issue", warehouse_id: w.f.warehouse, unit_id: ugh.id, issue_date: today, note: "" },
+      { purpose: "production_issue", warehouse_id: w.f.warehouse, unit_id: ugh.id, line_id: (await prisma.prdLine.findFirstOrThrow({ where: { status: "Active", routings: { some: { status: "Active" } } } })).id, issue_date: today, note: "" },
       [{ item_id: ids.raw, qty: 3_000, note: "", picks: [{ tracking_id: ids.lot, location_id: null, qty: 3_000 }] }],
       w.actor
     );
@@ -219,7 +222,7 @@ describe("dari beli sampai dikerjakan di produksi", () => {
     const ugh = await unit("UGH");
     const upc = await unit("UPC");
     const rows = await at(ugh.id, "StandBy");
-    const r = await sendTransfer({ from_unit_id: ugh.id, to_unit_id: upc.id, transfer_date: today, line_id: null, note: "", lines: rows.map((b) => ({ bucket_id: b.id, qty: b.qty })) }, w.actor);
+    const r = await sendTransfer({ from_unit_id: ugh.id, to_unit_id: upc.id, transfer_date: today, note: "", lines: rows.map((b) => ({ bucket_id: b.id, qty: b.qty })) }, w.actor);
     assert.ok(r.ok, JSON.stringify(r));
     docs.tr.push(r.id);
     assert.equal(r.kind, "Push");

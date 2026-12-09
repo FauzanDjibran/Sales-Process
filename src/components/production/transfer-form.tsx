@@ -86,10 +86,12 @@ export function TransferForm({
   const partaiChoices = [
     ...new Map(all.filter((w) => w.partaiId).map((w) => [w.partaiId!, { id: w.partaiId!, label: w.partaiNo ?? "", name: `${all.filter((x) => x.partaiId === w.partaiId).length} baris`, active: true }])).values(),
   ];
-  // The routes of the goods picked: the one routing they follow.
-  const routing = rows[0]?.buckets[0].partaiRoutingId ?? null;
+  // The routes of the goods picked: the one routing they follow, and before the partai their Line's (Line-Rate-Plan §3.4).
+  const first = rows[0]?.buckets[0];
   // Mulai Proses has one route, into the Unit's own first process, whatever routing the goods follow.
-  const routes = start ? routeOptions : routeOptions.filter((r) => !rows.length || r.routingId === routing);
+  const routes = start
+    ? routeOptions
+    : routeOptions.filter((r) => !first || (r.routingId === first.routingId && (r.lineRoutingId === null || r.lineRoutingId === first.lineRoutingId)));
   const routeId = (r: TransferRoute) => `${r.toUnitId}:${r.line?.id ?? ""}`;
   const route = routes.find((r) => routeId(r) === routeKey) ?? (routes.length === 1 ? routes[0] : null);
   const back = fromMenu || !unit ? TRANSFER_PATH : workspaceHref(unit.label, start ? "persiapan" : "standby");
@@ -102,12 +104,12 @@ export function TransferForm({
     setBusy(true);
     const result = start
       ? await startProcessAction({ unit_id: unit!.id, transfer_date: date, note, lines })
-      : await sendTransferAction({ from_unit_id: unit!.id, to_unit_id: route?.toUnitId ?? null, transfer_date: date, line_id: route?.line?.id ?? null, note, lines });
+      : await sendTransferAction({ from_unit_id: unit!.id, to_unit_id: route?.toUnitId ?? null, transfer_date: date, note, lines });
     setBusy(false);
     setAsking(false);
     if (!result.ok) {
       setErrors(result.errors);
-      toast(result.errors._form ? "Tidak diizinkan" : "Belum bisa dikirim", result.errors._form ?? result.errors._lines ?? result.errors.to_unit_id ?? result.errors.line_id ?? "Periksa kembali isian.", "err");
+      toast(result.errors._form ? "Tidak diizinkan" : "Belum bisa dikirim", result.errors._form ?? result.errors._lines ?? result.errors.to_unit_id ?? "Periksa kembali isian.", "err");
       return;
     }
     setPosted({ no: result.no, push: result.kind === "Push" || result.kind === "Start" });
@@ -188,7 +190,7 @@ export function TransferForm({
                 label="Tujuan"
                 span={3}
                 required
-                error={errors.to_unit_id || errors.line_id || errors.unit_id}
+                error={errors.to_unit_id || errors.unit_id}
                 help={start ? "proses pertama Unit ini" : kind === "Push" ? "satu Workstation: langsung masuk Persiapan" : kind ? "lintas Workstation: menunggu Terima" : undefined}
               >
                 {start ? (

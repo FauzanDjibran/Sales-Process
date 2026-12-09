@@ -2,12 +2,12 @@ import test, { after, before, describe } from "node:test";
 import assert from "node:assert/strict";
 
 import { shareModal, shareAssign, sharePassThrough } from "../src/lib/erp/production-execution";
-import { availableBuckets, enterProduction, formPartai, issueJob, startProcess, transferBucket } from "../src/lib/erp/production-ledger";
+import { availableBuckets, formPartai, issueJob, startProcess, transferBucket } from "../src/lib/erp/production-ledger";
 import { createGrading, getGrading, transitionGrading, updateGrading, type GradingInput, type GradingItemInput } from "../src/lib/erp/production-grading";
 import { createAssign, getAssign, resultNotesOfJobs, transitionAssign, type AssignInput } from "../src/lib/erp/production-assign";
 import { createQcCheck, getQcCheck, qcOptions, transitionQcCheck } from "../src/lib/erp/production-qc";
 import { cleanupFiscalYear, cleanupFixtures, disconnect, makeAccount, openFiscalYear, prisma } from "./helpers";
-import { cleanupProduction, makeProductionFixture, sourceOf, type ProductionFixture, startAll } from "./production-helpers";
+import { cleanupProduction, makeProductionFixture, sourceOf, type ProductionFixture, startAll, freeRateDay, enterProduction } from "./production-helpers";
 
 /**
  * The documents of assign at a Unit (menus 9–11): Dokumen Grading gives new No.
@@ -25,6 +25,7 @@ const ids = {} as Record<string, number>;
 const docs = { grading: [] as number[], assign: [] as number[], qc: [] as number[] };
 const saved = new Map<string, string | null | undefined>();
 let activeBefore: number[] = [];
+let restoreRateDay = async () => {};
 let ownSegment = false;
 
 const tx = <T,>(fn: (t: Parameters<Parameters<typeof prisma.$transaction>[0]>[0]) => Promise<T>) => prisma.$transaction(fn as never) as Promise<T>;
@@ -87,11 +88,12 @@ before(async () => {
   }
 
   activeBefore = (await prisma.prdRateVersion.findMany({ where: { status: "Active" }, select: { id: true } })).map((v) => v.id);
+  restoreRateDay = await freeRateDay(new Date(`${today}T00:00:00Z`));
   await prisma.prdRateVersion.updateMany({ where: { status: "Active" }, data: { status: "Inactive" } });
   ids.version = (
     await prisma.prdRateVersion.create({
       data: {
-        rate_code: `test.${f.key("V")}`,
+        effective_from: new Date(`${today}T00:00:00Z`), rate_code: `test.${f.key("V")}`,
         rate_label: f.key("V"),
         rate_name: "Uji",
         status: "Active",
@@ -126,6 +128,7 @@ after(async () => {
   await prisma.prdRateVersionLine.deleteMany({ where: { rate_version_id: ids.version } });
   await prisma.prdRateVersion.deleteMany({ where: { id: ids.version } });
   await prisma.prdRateVersion.updateMany({ where: { id: { in: activeBefore } }, data: { status: "Active" } });
+  await restoreRateDay();
   await prisma.mEmployee.deleteMany({ where: { id: { in: [ids.ani, ids.budi] } } });
   await prisma.refUnit.deleteMany({ where: { id: ids.releaser } });
   for (const [key, value] of saved) {

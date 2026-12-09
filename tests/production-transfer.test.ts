@@ -1,10 +1,10 @@
 import test, { after, before, describe } from "node:test";
 import assert from "node:assert/strict";
 
-import { advanceToStandBy, availableBuckets, enterProduction, issueJob } from "../src/lib/erp/production-ledger";
+import { advanceToStandBy, availableBuckets, issueJob } from "../src/lib/erp/production-ledger";
 import { getTransfer, incomingTransfers, receiveTransfer, sendTransfer, startProcessDoc, transferOptions, type TransferInput } from "../src/lib/erp/production-transfer";
 import { cleanupFiscalYear, cleanupFixtures, disconnect, openFiscalYear, prisma } from "./helpers";
-import { cleanupProduction, makeProductionFixture, sourceOf, type ProductionFixture } from "./production-helpers";
+import { cleanupProduction, makeProductionFixture, sourceOf, type ProductionFixture, enterProduction } from "./production-helpers";
 
 /**
  * Dokumen Push and BSTB (P277): A and B share a Workstation (Push), C is in
@@ -24,7 +24,7 @@ const persiapan = (unit: number) => availableBuckets({ unitIds: [unit], stage: "
 const inTransit = (unit: number) => availableBuckets({ unitIds: [unit], stage: "InTransit" });
 
 async function send(over: Partial<TransferInput>) {
-  const r = await sendTransfer({ from_unit_id: ids.a, to_unit_id: ids.b, transfer_date: today, line_id: null, note: "", lines: [], ...over }, f.actor);
+  const r = await sendTransfer({ from_unit_id: ids.a, to_unit_id: ids.b, transfer_date: today, note: "", lines: [], ...over }, f.actor);
   if (r.ok) transfers.push(r.id);
   return r;
 }
@@ -69,12 +69,11 @@ before(async () => {
       },
     })
   ).id;
-  ids.version = (await prisma.prdRateVersion.create({ data: { rate_code: `test.${f.key("V")}`, rate_label: f.key("V"), rate_name: "Uji", status: "Inactive", created_by: a } })).id;
   ids.partai = (
-    await prisma.prdPartai.create({ data: { partai_no: f.key("P1"), partai_date: date, line_id: ids.line, routing_id: ids.routing, rate_version_id: ids.version, source_doc_type_id: s.docTypeId, source_doc_id: s.docId, source_no: s.no, created_by: a } })
+    await prisma.prdPartai.create({ data: { partai_no: f.key("P1"), partai_date: date, line_id: ids.line, routing_id: ids.routing, source_doc_type_id: s.docTypeId, source_doc_id: s.docId, source_no: s.no, created_by: a } })
   ).id;
   ids.other = (
-    await prisma.prdPartai.create({ data: { partai_no: f.key("P2"), partai_date: date, line_id: ids.line, routing_id: ids.routing, rate_version_id: ids.version, source_doc_type_id: s.docTypeId, source_doc_id: s.docId, source_no: s.no, created_by: a } })
+    await prisma.prdPartai.create({ data: { partai_no: f.key("P2"), partai_date: date, line_id: ids.line, routing_id: ids.routing, source_doc_type_id: s.docTypeId, source_doc_id: s.docId, source_no: s.no, created_by: a } })
   ).id;
 });
 
@@ -83,7 +82,6 @@ after(async () => {
   await prisma.prdTransfer.deleteMany({ where: { id: { in: transfers } } });
   await cleanupProduction([f.material, f.product, f.byproduct]);
   await prisma.prdPartai.deleteMany({ where: { id: { in: [ids.partai, ids.other, ids.cp, ids.born].filter(Boolean) } } });
-  await prisma.prdRateVersion.deleteMany({ where: { id: ids.version } });
   await prisma.prdRouting.deleteMany({ where: { id: { in: [ids.routing, ids.segment].filter(Boolean) } } });
   await prisma.prdLine.deleteMany({ where: { id: ids.line } });
   await prisma.refUnit.deleteMany({ where: { id: { in: [ids.c, ids.z].filter(Boolean) } } });
@@ -242,11 +240,11 @@ describe("BSTB Penyebaran forms the partai of its Jobs (P347, W92)", () => {
     const lots: number[] = [];
     for (const qty of [40, 60]) {
       const b = await stand(ids.z, qty, null);
-      await prisma.prdTrackingInfo.create({ data: { tracking_id: b.lotId, rate_version_id: ids.version, routing_id: ids.segment, created_by: a } });
+      await f.stamp([b.lotId], { lineId: ids.line, routingId: ids.segment, lineRoutingId: ids.routing });
       lots.push(b.lotId);
     }
     const held = (await standBy(ids.z)).filter((b) => lots.includes(b.lotId));
-    const r = await send({ from_unit_id: ids.z, to_unit_id: ids.a, line_id: ids.line, lines: held.map((b) => ({ bucket_id: b.id, qty: b.qty })) });
+    const r = await send({ from_unit_id: ids.z, to_unit_id: ids.a, lines: held.map((b) => ({ bucket_id: b.id, qty: b.qty })) });
     assert.ok(r.ok, JSON.stringify(r));
     assert.equal(r.kind, "BstbPartai");
     const lines = await prisma.prdTransferLine.findMany({ where: { transfer_id: r.id } });
@@ -266,7 +264,7 @@ describe("a checkpoint sends the whole partai at once (T5)", () => {
   test("goods of the partai elsewhere keep the checkpoint closed", async () => {
     await prisma.prdRoutingStep.updateMany({ where: { routing_id: ids.routing, unit_id: ids.b }, data: { is_checkpoint: true } });
     try {
-      const partai = await prisma.prdPartai.create({ data: { partai_no: f.key("P3"), partai_date: date, line_id: ids.line, routing_id: ids.routing, rate_version_id: ids.version, source_doc_type_id: s.docTypeId, source_doc_id: s.docId, source_no: s.no, created_by: f.actor } });
+      const partai = await prisma.prdPartai.create({ data: { partai_no: f.key("P3"), partai_date: date, line_id: ids.line, routing_id: ids.routing, source_doc_type_id: s.docTypeId, source_doc_id: s.docId, source_no: s.no, created_by: f.actor } });
       ids.cp = partai.id;
       const here = await stand(ids.b, 20, partai.id);
       const behind = await tx(async (t) => {

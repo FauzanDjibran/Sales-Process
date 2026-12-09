@@ -27,7 +27,7 @@ import {
   type BucketOption,
   type ValueMove,
 } from "./production-doc";
-import { type CostCharge, availableBuckets, bucketsByIds, consumeBucket, unitStepsOf, lockRateVersion, preparationNoteUnits, produceIntoBucket, chargeUnit, type BucketView } from "./production-ledger";
+import { type CostCharge, availableBuckets, bucketsByIds, consumeBucket, unitStepsOf, ONE_LINE, preparationNoteUnits, produceIntoBucket, chargeUnit, type BucketView } from "./production-ledger";
 import { ASSIGN_WORKFLOW } from "./production-execution-workflow";
 import { prodDocTransitionAllowed, type ProdDocAction, type ProdDocStatus } from "./production-doc-workflow";
 
@@ -67,6 +67,7 @@ async function check(db: Db, input: AssignInput, strict: boolean) {
   const workerOfJob = new Map<number, number>();
   const seen = new Set<number>();
   let partai: number | null | undefined;
+  let line: number | null | undefined;
   raw.forEach((l, i) => {
     const key = (f: string) => `lines.${i}.${f}`;
     const b = buckets.get(Number(l.bucket_id));
@@ -82,6 +83,9 @@ async function check(db: Db, input: AssignInput, strict: boolean) {
     // One document, one partai (W76); before a partai the rule does not apply.
     if (partai === undefined) partai = b.partaiId;
     else if ((partai ?? b.partaiId) !== (b.partaiId ?? partai)) errors[key("bucket_id")] = "Satu dokumen hanya untuk satu partai.";
+    // One document, one Line: bahan penolong and a BJL line's modal are shared within it (Line-Rate-Plan §3.1).
+    if (line === undefined) line = b.lineId;
+    else if (b.lineId !== line) errors[key("bucket_id")] = ONE_LINE;
     const qty = parseQty(l.qty);
     if (!(qty > 0)) errors[key("qty")] = "Isi jumlah lebih dari 0.";
     else if (!fourDecimals(qty)) errors[key("qty")] = "Paling banyak 4 angka desimal.";
@@ -211,11 +215,9 @@ export async function transitionAssign(id: number, action: ProdDocAction, actorI
       let rate = 0;
       for (const l of c.lines) {
         const input = await consumeBucket(tx, { bucketId: l.bucket_id, baseQty: l.qty, ...common });
-        const locked = await lockRateVersion(tx, { lotId: input.lotId, partaiId: input.partaiId, actorId });
         const cost = await chargeUnit(tx, {
           unitId: c.data.unit_id,
           stepId: c.step.id,
-          rateVersionId: locked.rateVersionId,
           lotId: input.lotId,
           partaiId: input.partaiId,
           // The quantity taken in, at the Unit's first process (P370, P377).

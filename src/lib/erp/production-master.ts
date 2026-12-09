@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
 import { parseList } from "./partner-shape";
 import { routingInUse, routingsInUse, unitStepHasHistory } from "./production-usage";
+import { lastUnitCostDate } from "./production-posting";
 import {
   RATES_KEY,
   STEPS_KEY,
@@ -161,6 +162,26 @@ export async function checkRoutingCollections(
 
 export type RateCollections = { rates: { unit_id: number; rate: string }[] };
 
+const dmy = (d: Date) => d.toISOString().slice(0, 10).split("-").reverse().join("/");
+
+/**
+ * A new version begins after the latest one and after the last day a Unit's rate was charged, so a
+ * posting already made never falls under a version it did not use (Line-Rate-Plan §3.3).
+ */
+async function effectiveFromError(raw: unknown): Promise<string | null> {
+  // An empty or unreadable date is the registry's own required-field error.
+  const day = String(raw ?? "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const date = new Date(`${day}T00:00:00Z`);
+  const [latest, charged] = await Promise.all([
+    prisma.prdRateVersion.findFirst({ orderBy: { effective_from: "desc" }, select: { rate_label: true, effective_from: true } }),
+    lastUnitCostDate(prisma),
+  ]);
+  if (latest && date <= latest.effective_from) return `Harus sesudah ${dmy(latest.effective_from)}, tanggal berlaku ${latest.rate_label}.`;
+  if (charged && date <= charged) return `Harus sesudah ${dmy(charged)}: biaya unit sudah diposting sampai tanggal itu.`;
+  return null;
+}
+
 export async function checkRateCollections(
   values: Record<string, unknown>
 ): Promise<{ errors: Record<string, string>; clean: RateCollections }> {
@@ -193,7 +214,10 @@ export async function checkRateCollections(
     taken.push(unit.id);
     clean.rates.push({ unit_id: unit.id, rate: String(r.rate).trim() });
   }
-  return { errors: problems.length ? { [RATES_KEY]: problems.join(" ") } : {}, clean };
+  const errors: Record<string, string> = problems.length ? { [RATES_KEY]: problems.join(" ") } : {};
+  const dateError = await effectiveFromError(values.effective_from);
+  if (dateError) errors.effective_from = dateError;
+  return { errors, clean };
 }
 
 // ------------------------------------------------------------ unit steps

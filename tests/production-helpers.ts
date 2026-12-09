@@ -1,4 +1,4 @@
-import { startProcess } from "../src/lib/erp/production-ledger";
+import { enterProduction as realEnter, stampReceived, startProcess } from "../src/lib/erp/production-ledger";
 import { takeInShipment } from "../src/lib/erp/production-receipt";
 import { createStockReceipt } from "../src/lib/erp/stock-receipt";
 import { cleanupStock, makeAccount, prisma, stockIn, systemUserId } from "./helpers";
@@ -24,6 +24,12 @@ export type ProductionFixture = {
   wsB: number;
   /** 1.000 base units of the material at Rp 1.000.000. */
   lot: number;
+  /** The fixture's own Line, its routing and a segment routing (inactive, beside the real one). */
+  line: number;
+  lineRouting: number;
+  segment: number;
+  /** Stamps No. Stok with a Line, as a Production Receipt would (Line-Rate-Plan §3.1); the fixture's by default. */
+  stamp: (lotIds: number[], s?: { lineId: number; routingId: number; lineRoutingId: number }) => Promise<void>;
   key: (s: string) => string;
   teardown: () => Promise<void>;
 };
@@ -58,6 +64,15 @@ export async function makeProductionFixture(tag: string): Promise<ProductionFixt
   const wsB = await ws("WSB");
   const lot = await stockIn(material, warehouse, key("L1"), 1_000, 1_000_000);
   const items = [material, product, byproduct];
+  const line = (await prisma.prdLine.create({ data: { line_code: `test.${key("FLN")}`, line_label: key("FLN"), line_name: "Line Uji", created_by: actor } })).id;
+  const lineRouting = (await prisma.prdRouting.create({ data: { routing_code: `test.${key("FRT")}`, routing_label: key("FRT"), routing_name: "Routing Uji", line_id: line, created_by: actor } })).id;
+  const segment = (await prisma.prdRouting.create({ data: { routing_code: `test.${key("FSG")}`, routing_label: key("FSG"), routing_name: "Segmen Uji", status: "Inactive", created_by: actor } })).id;
+  const stampLots = async (lotIds: number[], st = { lineId: line, routingId: segment, lineRoutingId: lineRouting }) => {
+    for (const id of lotIds) {
+      const data = { line_id: st.lineId, routing_id: st.routingId, line_routing_id: st.lineRoutingId, created_by: actor };
+      await prisma.prdTrackingInfo.upsert({ where: { tracking_id: id }, create: { tracking_id: id, ...data }, update: data });
+    }
+  };
 
   return {
     actor,
@@ -73,9 +88,16 @@ export async function makeProductionFixture(tag: string): Promise<ProductionFixt
     wsA,
     wsB,
     lot,
+    line,
+    lineRouting,
+    segment,
+    stamp: stampLots,
     key,
     teardown: async () => {
       await cleanupProduction(items);
+      await prisma.prdPartai.deleteMany({ where: { line_id: line } });
+      await prisma.prdRouting.deleteMany({ where: { id: { in: [lineRouting, segment] } } });
+      await prisma.prdLine.deleteMany({ where: { id: line } });
       await cleanupStock(items);
       await prisma.mItem.deleteMany({ where: { id: { in: items } } });
       await prisma.accItemCategoryAccount.deleteMany({ where: { category_id: category } });
@@ -102,6 +124,7 @@ export async function cleanupProduction(itemIds: number[]): Promise<void> {
   await prisma.prdTrackingInfo.deleteMany({ where: { tracking_id: { in: lots } } });
   await prisma.prdJob.deleteMany({ where: { tracking_id: { in: lots } } });
   await prisma.prdTracking.deleteMany({ where: { id: { in: lots } } });
+  await cleanupTestLine();
 }
 
 /** The Unit makes a Production Receipt from what a Stock Issue sent, and receives it (P341). */
@@ -180,4 +203,51 @@ export async function startAll(unitId: number, actor: number, date = new Date(`$
   await prisma.$transaction(async (t) => {
     for (const b of prep) await startProcess(t, { bucketId: b.id, baseQty: b.qty_balance, date, source, actorId: actor });
   });
+}
+
+/**
+ * Makes `date` free for a test's own Standard Cost version (Line-Rate-Plan §3.3): a version begun that day
+ * steps aside to a day of its own until the returned restore runs. Versions are one per day.
+ */
+export async function freeRateDay(date: Date): Promise<() => Promise<void>> {
+  const there = await prisma.prdRateVersion.findMany({ where: { effective_from: date }, select: { id: true } });
+  for (const v of there) await prisma.prdRateVersion.update({ where: { id: v.id }, data: { effective_from: new Date(Date.UTC(1900, 0, 1) + v.id * 86_400_000) } });
+  return async () => {
+    for (const v of there) await prisma.prdRateVersion.update({ where: { id: v.id }, data: { effective_from: date } });
+  };
+}
+
+/**
+ * Production's own entry for tests that put goods in a Unit without a Production Receipt: the goods take
+ * a Line as they would at Terima (`stampReceived`), the file's own test Line unless already stamped.
+ */
+export async function enterProduction(tx: Parameters<typeof realEnter>[0], e: Parameters<typeof realEnter>[1]) {
+  const r = await realEnter(tx, e);
+  if (!(await tx.prdTrackingInfo.findUnique({ where: { tracking_id: e.lotId } })))
+    await stampReceived(tx, { lotId: e.lotId, lineId: await testLine(), date: e.date, actorId: e.actorId });
+  return r;
+}
+
+let lineOfFile: Promise<number> | null = null;
+/** One active Line with one active routing, made the first time a file needs it; `cleanupTestLine` removes it. */
+function testLine(): Promise<number> {
+  lineOfFile ??= (async () => {
+    const actor = await systemUserId();
+    const tag = `TL${process.pid}${Date.now() % 100_000}`;
+    const line = await prisma.prdLine.create({ data: { line_code: `test.${tag}`, line_label: tag, line_name: "Line Uji Berkas", created_by: actor } });
+    await prisma.prdRouting.create({ data: { routing_code: `test.${tag}R`, routing_label: `${tag}R`, routing_name: "Routing Uji Berkas", line_id: line.id, created_by: actor } });
+    return line.id;
+  })();
+  return lineOfFile;
+}
+
+/** Removes the file's test Line once nothing is stamped with it. */
+export async function cleanupTestLine(): Promise<void> {
+  if (!lineOfFile) return;
+  const line = await lineOfFile;
+  if (await prisma.prdTrackingInfo.count({ where: { line_id: line } })) return;
+  await prisma.prdPartai.deleteMany({ where: { line_id: line } });
+  await prisma.prdRouting.deleteMany({ where: { line_id: line } });
+  await prisma.prdLine.deleteMany({ where: { id: line } });
+  lineOfFile = null;
 }

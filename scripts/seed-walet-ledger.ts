@@ -170,7 +170,7 @@ async function issue(purpose: "production_issue" | "auxiliary_issue", from: stri
   const lines = await Promise.all(
     picks.map(async (p) => ({ item_id: (await item(p.item)).id, qty: p.qty, note: "", picks: [{ tracking_id: (await lot(p.lotNo)).id, location_id: null, qty: p.qty }] }))
   );
-  const si = ok(await createStockIssue({ purpose, warehouse_id: await warehouse(from), unit_id: u.id, issue_date: day(), note: "" }, lines, actor), "Stock Issue");
+  const si = ok(await createStockIssue({ purpose, warehouse_id: await warehouse(from), unit_id: u.id, line_id: purpose === "production_issue" ? (await prisma.prdLine.findFirstOrThrow({ where: { line_label: "REG" } })).id : null, issue_date: day(), note: "" }, lines, actor), "Stock Issue");
   ok(await transitionStockIssue(si.id, "submit", actor), `Kirim ${si.issueNo}`);
   if (take) ok(await takeInShipment(si.issueNo, actor), `Terima ${si.issueNo}`);
 }
@@ -266,8 +266,7 @@ async function qc(label: string, batch: string, returnOne = false) {
 async function send(from: string, to: string, batch: string): Promise<number | null> {
   const [a, b] = [await unit(from), await unit(to)];
   const rows = (await at(from, "StandBy", batch)).filter((x) => !x.isBjl);
-  const lineId = from === "UPY" ? (await prisma.prdLine.findFirstOrThrow({ where: { line_label: "REG" } })).id : null;
-  const r = ok(await sendTransfer({ from_unit_id: a.id, to_unit_id: b.id, transfer_date: day(), line_id: lineId, note: "", lines: rows.map((x) => ({ bucket_id: x.id, qty: x.qty })) }, actor), `Kirim ${from} → ${to}`);
+  const r = ok(await sendTransfer({ from_unit_id: a.id, to_unit_id: b.id, transfer_date: day(), note: "", lines: rows.map((x) => ({ bucket_id: x.id, qty: x.qty })) }, actor), `Kirim ${from} → ${to}`);
   return r.status === "InTransit" ? r.id : null;
 }
 const take = async (id: number | null) => {

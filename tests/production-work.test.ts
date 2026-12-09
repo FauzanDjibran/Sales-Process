@@ -1,10 +1,10 @@
 import test, { after, before, describe } from "node:test";
 import assert from "node:assert/strict";
 
-import { availableBuckets, enterProduction, issueJob } from "../src/lib/erp/production-ledger";
+import { availableBuckets, issueJob } from "../src/lib/erp/production-ledger";
 import { closeWork, getWork, startWork, type WorkInput } from "../src/lib/erp/production-work";
 import { cleanupFiscalYear, cleanupFixtures, disconnect, makeAccount, openFiscalYear, prisma } from "./helpers";
-import { cleanupProduction, journalsOfDocs, makeProductionFixture, sourceOf, startAll, type ProductionFixture } from "./production-helpers";
+import { cleanupProduction, journalsOfDocs, makeProductionFixture, sourceOf, startAll, type ProductionFixture, freeRateDay, enterProduction } from "./production-helpers";
 
 /**
  * Cabut (P282, T13, P371). Unit K does Cabut only, with QC: Selesai is its last step, so it
@@ -21,6 +21,7 @@ let s: Awaited<ReturnType<typeof sourceOf>>;
 const ids = {} as Record<string, number>;
 const works: number[] = [];
 let activeBefore: number[] = [];
+let restoreRateDay = async () => {};
 let savedAbsorbed: string | undefined;
 
 const at = (unit: number, stage: "Preparation" | "Working" | "QcCheck" | "StandBy") => availableBuckets({ unitIds: [unit], stage });
@@ -56,10 +57,11 @@ before(async () => {
   savedAbsorbed = (await prisma.sysSetting.findUnique({ where: { setting_key: ABSORBED } }))?.setting_value ?? undefined;
   await prisma.sysSetting.upsert({ where: { setting_key: ABSORBED }, update: { setting_value: String(ids.absorbed) }, create: { setting_key: ABSORBED, setting_value: String(ids.absorbed), updated_by: a } });
   activeBefore = (await prisma.prdRateVersion.findMany({ where: { status: "Active" }, select: { id: true } })).map((v) => v.id);
+  restoreRateDay = await freeRateDay(new Date(`${today}T00:00:00Z`));
   await prisma.prdRateVersion.updateMany({ where: { status: "Active" }, data: { status: "Inactive" } });
   ids.version = (
     await prisma.prdRateVersion.create({
-      data: { rate_code: `test.${f.key("V")}`, rate_label: f.key("V"), rate_name: "Uji", status: "Active", created_by: a, lines: { create: [{ unit_id: ids.k, rate: 20 }, { unit_id: ids.ka, rate: 7 }] } },
+      data: { effective_from: new Date(`${today}T00:00:00Z`), rate_code: `test.${f.key("V")}`, rate_label: f.key("V"), rate_name: "Uji", status: "Active", created_by: a, lines: { create: [{ unit_id: ids.k, rate: 20 }, { unit_id: ids.ka, rate: 7 }] } },
     })
   ).id;
 });
@@ -73,6 +75,7 @@ after(async () => {
   await cleanupProduction([f.material, f.product, f.byproduct]);
   await prisma.prdRateVersion.deleteMany({ where: { id: ids.version } });
   await prisma.prdRateVersion.updateMany({ where: { id: { in: activeBefore } }, data: { status: "Active" } });
+  await restoreRateDay();
   if (savedAbsorbed === undefined) await prisma.sysSetting.deleteMany({ where: { setting_key: ABSORBED } });
   else await prisma.sysSetting.update({ where: { setting_key: ABSORBED }, data: { setting_value: savedAbsorbed } });
   await prisma.mEmployee.deleteMany({ where: { id: { in: [ids.emp, ids.emp2] } } });

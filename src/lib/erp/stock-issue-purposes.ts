@@ -22,6 +22,8 @@ export type StockIssuePurpose = {
   needsUnit: boolean;
   /** Only the first Unit of the routing takes them: the rest arrive by BSTB. */
   firstUnitOnly: boolean;
+  /** The goods are for one Line, named on the header and stamped on them at Terima (Line-Rate-Plan §3.2). */
+  needsLine: boolean;
   /** Without a Unit: the Account Mapping key the goods' value is charged to. */
   expenseAccount?: "stock_disposal_account" | "stock_sample_account";
   /** The note is required, and is called this. */
@@ -37,6 +39,7 @@ export const STOCK_ISSUE_PURPOSES: readonly StockIssuePurpose[] = [
       "Kirim memindahkan nilainya dari Persediaan ke WIP.",
     needsUnit: true,
     firstUnitOnly: true,
+    needsLine: true,
   },
   {
     key: "auxiliary_issue",
@@ -44,6 +47,7 @@ export const STOCK_ISSUE_PURPOSES: readonly StockIssuePurpose[] = [
     desc: "Kotak, gabus, stiker dan sejenisnya masuk ke Unit mana pun yang memakainya, menjadi saldo Unit itu, bukan isi partai.",
     needsUnit: true,
     firstUnitOnly: false,
+    needsLine: false,
   },
   {
     key: "disposal",
@@ -51,6 +55,7 @@ export const STOCK_ISSUE_PURPOSES: readonly StockIssuePurpose[] = [
     desc: "Barang rusak, kadaluarsa atau tidak layak dikeluarkan untuk dimusnahkan; nilainya menjadi beban.",
     needsUnit: false,
     firstUnitOnly: false,
+    needsLine: false,
     expenseAccount: "stock_disposal_account",
     noteLabel: "Alasan Pemusnahan",
   },
@@ -60,6 +65,7 @@ export const STOCK_ISSUE_PURPOSES: readonly StockIssuePurpose[] = [
     desc: "Barang diambil untuk uji atau contoh dan tidak kembali ke stok; nilainya menjadi beban.",
     needsUnit: false,
     firstUnitOnly: false,
+    needsLine: false,
     expenseAccount: "stock_sample_account",
     noteLabel: "Keperluan Sampel",
   },

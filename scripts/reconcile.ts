@@ -1257,6 +1257,34 @@ export const CHECKS: Check[] = [
   },
   {
     area: "production",
+    name: "a Unit's rate is the version in force on the posting's date (Line-Rate-Plan §3.3)",
+    sql: `SELECT e.id, p.source_no, p.posting_date FROM connect_prd_posting_cost e JOIN connect_prd_posting p ON p.id = e.prd_posting_id
+          WHERE e.rate_version_id IS DISTINCT FROM (SELECT v.id FROM prd_rate_version v WHERE v.effective_from <= p.posting_date ORDER BY v.effective_from DESC LIMIT 1)`,
+  },
+  {
+    area: "production",
+    name: "every No. Stok production holds, bahan penolong aside, carries a Line (Line-Rate-Plan §3.1)",
+    sql: `SELECT DISTINCT t.tracking_no FROM prd_balance b JOIN prd_tracking t ON t.id = b.tracking_id
+          LEFT JOIN prd_tracking_info i ON i.tracking_id = b.tracking_id
+          WHERE b.qty_balance > 0 AND NOT b.auxiliary AND i.id IS NULL`,
+  },
+  {
+    area: "production",
+    name: "a partai is of one Line: its goods carry the partai's Line and routing (Line-Rate-Plan §3.1)",
+    sql: `SELECT p.partai_no, t.tracking_no FROM prd_balance b JOIN prd_partai p ON p.id = b.partai_id
+          JOIN prd_tracking t ON t.id = b.tracking_id JOIN prd_tracking_info i ON i.tracking_id = b.tracking_id
+          WHERE NOT b.auxiliary AND (i.line_id <> p.line_id OR i.line_routing_id <> p.routing_id)`,
+  },
+  {
+    area: "production",
+    name: "goods of two Lines never mix: every No. Stok made in production has its inputs' Line (Line-Rate-Plan §3.1)",
+    sql: `SELECT DISTINCT tf.tracking_no AS from_no, tt.tracking_no AS to_no FROM prd_tracking_link k
+          JOIN prd_tracking_info f ON f.tracking_id = k.from_tracking_id JOIN prd_tracking_info o ON o.tracking_id = k.to_tracking_id
+          JOIN prd_tracking tf ON tf.id = k.from_tracking_id JOIN prd_tracking tt ON tt.id = k.to_tracking_id
+          WHERE f.line_id <> o.line_id`,
+  },
+  {
+    area: "production",
     name: "a costed period takes nothing after its close: no stock, production or locked-account journal row dated in it (R15)",
     sql: `SELECT 'production' AS book, l.id, l.source_no, l.posting_date FROM prd_ledger l
             JOIN acc_fiscal_period fp ON l.posting_date BETWEEN fp.start_date AND fp.end_date
@@ -1425,8 +1453,8 @@ export const CHECKS: Check[] = [
                  UNION ALL (SELECT "id", "routing_code", "routing_label", "routing_name", "line_id", "status" FROM connect_prd_routing EXCEPT SELECT "id", "routing_code", "routing_label", "routing_name", "line_id", "status" FROM prd_routing)) d)
           UNION ALL (SELECT 'prd_routing_step' AS master, id FROM ((SELECT "id", "routing_id", "seq", "unit_id", "is_checkpoint", "is_skippable" FROM prd_routing_step EXCEPT SELECT "id", "routing_id", "seq", "unit_id", "is_checkpoint", "is_skippable" FROM connect_prd_routing_step)
                  UNION ALL (SELECT "id", "routing_id", "seq", "unit_id", "is_checkpoint", "is_skippable" FROM connect_prd_routing_step EXCEPT SELECT "id", "routing_id", "seq", "unit_id", "is_checkpoint", "is_skippable" FROM prd_routing_step)) d)
-          UNION ALL (SELECT 'prd_rate_version' AS master, id FROM ((SELECT "id", "rate_code", "rate_label", "rate_name", "status" FROM prd_rate_version EXCEPT SELECT "id", "rate_code", "rate_label", "rate_name", "status" FROM connect_prd_rate_version)
-                 UNION ALL (SELECT "id", "rate_code", "rate_label", "rate_name", "status" FROM connect_prd_rate_version EXCEPT SELECT "id", "rate_code", "rate_label", "rate_name", "status" FROM prd_rate_version)) d)
+          UNION ALL (SELECT 'prd_rate_version' AS master, id FROM ((SELECT "id", "rate_code", "rate_label", "rate_name", "status", "effective_from" FROM prd_rate_version EXCEPT SELECT "id", "rate_code", "rate_label", "rate_name", "status", "effective_from" FROM connect_prd_rate_version)
+                 UNION ALL (SELECT "id", "rate_code", "rate_label", "rate_name", "status", "effective_from" FROM connect_prd_rate_version EXCEPT SELECT "id", "rate_code", "rate_label", "rate_name", "status", "effective_from" FROM prd_rate_version)) d)
           UNION ALL (SELECT 'prd_rate_version_line' AS master, id FROM ((SELECT "id", "rate_version_id", "unit_id", "rate" FROM prd_rate_version_line EXCEPT SELECT "id", "rate_version_id", "unit_id", "rate" FROM connect_prd_rate_version_line)
                  UNION ALL (SELECT "id", "rate_version_id", "unit_id", "rate" FROM connect_prd_rate_version_line EXCEPT SELECT "id", "rate_version_id", "unit_id", "rate" FROM prd_rate_version_line)) d)`,
   },

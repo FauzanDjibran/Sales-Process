@@ -37,7 +37,7 @@ export type HandoverLine = {
 export type HandoverCost = { unitLabel: string; rateVersionCode: string; trackingNo: string; partaiNo: string | null; lineCode: string | null; qty: string; rate: string; amount: number; isRework: boolean };
 
 export type HandoverMessage =
-  | { type: "IssueSent"; no: string; purpose: "production_issue" | "auxiliary_issue"; date: string; unitCode: string; unitLabel: string; warehouseCode: string; warehouseName: string; note: string | null; lines: HandoverLine[] }
+  | { type: "IssueSent"; no: string; purpose: "production_issue" | "auxiliary_issue"; date: string; unitCode: string; unitLabel: string; lineCode: string | null; warehouseCode: string; warehouseName: string; note: string | null; lines: HandoverLine[] }
   | { type: "IssueReceived"; no: string; receiptNo: string; date: string }
   | { type: "ReceiptSent"; no: string; purpose: "finish_goods" | "return"; date: string; unitLabel: string; warehouseCode: string; note: string | null; valueMode: "carried" | "none"; lines: HandoverLine[] }
   | { type: "ReceiptReceived"; no: string; receiptNo: string; date: string }

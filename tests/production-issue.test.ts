@@ -1,12 +1,12 @@
 import test, { after, before, describe } from "node:test";
 import assert from "node:assert/strict";
 
-import { advanceToStandBy, availableBuckets, enterProduction } from "../src/lib/erp/production-ledger";
+import { advanceToStandBy, availableBuckets } from "../src/lib/erp/production-ledger";
 import { getProductionIssue, productionIssueOptions, sendProductionIssue, type ProductionIssueInput } from "../src/lib/erp/production-issue";
 import { getStockReceipt, receiveStockReceipt, stockReceiptPreview } from "../src/lib/erp/stock-receipt";
 import { deliver } from "../src/lib/erp/handover";
 import { cleanupFiscalYear, cleanupFixtures, disconnect, openFiscalYear, prisma } from "./helpers";
-import { makeProductionFixture, sourceOf, stockReceiptOf, type ProductionFixture } from "./production-helpers";
+import { makeProductionFixture, sourceOf, stockReceiptOf, type ProductionFixture, enterProduction } from "./production-helpers";
 
 /**
  * BSTB ke Finish Goods (P303): a line routing A › B, B its last Unit. Goods in

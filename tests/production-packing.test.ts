@@ -1,10 +1,10 @@
 import test, { after, before, describe } from "node:test";
 import assert from "node:assert/strict";
 
-import { availableBuckets, enterProduction } from "../src/lib/erp/production-ledger";
+import { availableBuckets } from "../src/lib/erp/production-ledger";
 import { createPacking, getPacking, transitionPacking, type PackingInput } from "../src/lib/erp/production-packing";
 import { cleanupFiscalYear, cleanupFixtures, disconnect, openFiscalYear, prisma } from "./helpers";
-import { cleanupProduction, makeProductionFixture, sourceOf, startAll, type ProductionFixture } from "./production-helpers";
+import { cleanupProduction, makeProductionFixture, sourceOf, startAll, type ProductionFixture, enterProduction } from "./production-helpers";
 
 /**
  * Packing (P375, Pola Hasil). Unit P does Packing alone: each line is one finished good
@@ -47,9 +47,8 @@ before(async () => {
   ids.p = (await prisma.refUnit.create({ data: { unit_code: `test.${f.key("P")}`, unit_label: f.key("P"), unit_name: "Packing", created_by: f.actor, steps: { create: [{ seq: 1, process: "Packing" }] } } })).id;
   ids.line = (await prisma.prdLine.create({ data: { line_code: `test.${f.key("LN")}`, line_label: f.key("LN"), line_name: "Uji", created_by: f.actor } })).id;
   ids.routing = (await prisma.prdRouting.create({ data: { routing_code: `test.${f.key("RT")}`, routing_label: f.key("RT"), routing_name: "P", line_id: ids.line, created_by: f.actor, steps: { create: [{ seq: 1, unit_id: ids.p }] } } })).id;
-  ids.version = (await prisma.prdRateVersion.create({ data: { rate_code: `test.${f.key("V")}`, rate_label: f.key("V"), rate_name: "Uji", status: "Inactive", created_by: f.actor } })).id;
   const partai = (tag: string) =>
-    prisma.prdPartai.create({ data: { partai_no: f.key(tag), partai_date: date, line_id: ids.line, routing_id: ids.routing, rate_version_id: ids.version, source_doc_type_id: s.docTypeId, source_doc_id: s.docId, source_no: s.no, created_by: f.actor } });
+    prisma.prdPartai.create({ data: { partai_no: f.key(tag), partai_date: date, line_id: ids.line, routing_id: ids.routing, source_doc_type_id: s.docTypeId, source_doc_id: s.docId, source_no: s.no, created_by: f.actor } });
   ids.p1 = (await partai("P1")).id;
   ids.p2 = (await partai("P2")).id;
 });
@@ -59,7 +58,6 @@ after(async () => {
   await prisma.prdPacking.deleteMany({ where: { id: { in: docs } } });
   await cleanupProduction([f.material, f.product, f.byproduct]);
   await prisma.prdPartai.deleteMany({ where: { id: { in: [ids.p1, ids.p2] } } });
-  await prisma.prdRateVersion.deleteMany({ where: { id: ids.version } });
   await prisma.prdRouting.deleteMany({ where: { id: ids.routing } });
   await prisma.prdLine.deleteMany({ where: { id: ids.line } });
   await prisma.refUnit.deleteMany({ where: { id: ids.p } });

@@ -36,7 +36,7 @@ export async function transferDestinations(ids: number[]): Promise<Map<number, n
 }
 
 export type TransferLineInput = { bucket_id: number | null; qty: number | string };
-export type TransferInput = { from_unit_id: number | null; to_unit_id: number | null; transfer_date: string; line_id: number | null; note: string; lines: TransferLineInput[] };
+export type TransferInput = { from_unit_id: number | null; to_unit_id: number | null; transfer_date: string; note: string; lines: TransferLineInput[] };
 export type TransferResult = { ok: true; id: number; no: string; kind: TransferKind; status: TransferStatus } | { ok: false; errors: Record<string, string> };
 
 // ------------------------------------------------------------------- rules
@@ -48,11 +48,6 @@ function placeOn(map: RouteMap, unitId: number, routingId: number | null): Where
   const routing = routingId ? map.routings.find((r) => r.id === routingId) : map.routings.find((r) => r.lineId === null && r.active);
   const step = routing ? routing.steps.findIndex((s) => s.unitId === unitId) : -1;
   return routing && step >= 0 ? { routingId, step, routing } : null;
-}
-
-/** The partai's lines a BSTB Partai may start: each line's one active routing (P347), the Line alone chosen on the BSTB. */
-function birthRoutes(map: RouteMap) {
-  return map.routings.flatMap((r) => (r.lineId !== null && r.active && r.steps.length ? [{ lineId: r.lineId, routingId: r.id, toUnitId: r.steps[0].unitId, workstationId: r.steps[0].workstationId }] : []));
 }
 
 async function check(db: Db, input: TransferInput) {
@@ -107,13 +102,14 @@ async function check(db: Db, input: TransferInput) {
 
   // One document, one partai (W76), except after the last checkpoint (W103).
   const partais = new Set(rows.map((r) => r.bucket.partaiId));
-  const routingId = rows[0].bucket.partaiRoutingId;
+  const routingId = rows[0].bucket.routingId;
   const here = placeOn(map, from.id, routingId);
   const lastCheckpoint = here ? here.routing.steps.map((s) => s.checkpoint).lastIndexOf(true) : -1;
   const afterCheckpoint = here !== null && lastCheckpoint >= 0 && here.step > lastCheckpoint;
   if (!errors._lines && partais.size > 1 && !afterCheckpoint) errors._lines = "Satu dokumen hanya untuk satu partai.";
 
-  // Where they go: the next Unit of the routing, or, from the end of the segment before the partai, the first Unit of a line.
+  // Where they go: the next Unit of the routing, or, from the end of the segment before the partai, the first Unit
+  // of the Line's routing the goods were stamped with (Line-Rate-Plan §3.4).
   let birth: { lineId: number; routingId: number } | null = null;
   if (!errors._lines) {
     if (!here) errors._lines = `${from.unit_label} tidak ada di routing barang ini.`;
@@ -122,12 +118,15 @@ async function check(db: Db, input: TransferInput) {
       if (next) {
         if (to.id !== next.unitId) errors.to_unit_id = "Tujuan harus Unit berikutnya pada routing barang ini.";
       } else if (here.routing.lineId === null) {
-        const lineId = Number(input.line_id) || null;
-        const route = birthRoutes(map).find((r) => r.lineId === lineId && r.toUnitId === to.id);
-        if (!lineId) errors.line_id = "Pilih Line yang diikuti partai baru.";
-        else if (!route) errors.to_unit_id = "Tujuan harus Unit pertama routing Line itu.";
-        else if (partais.size !== 1 || rows[0].bucket.partaiId !== null) errors._lines = "Hanya barang sebelum partai yang membentuk partai baru.";
-        else birth = { lineId: route.lineId, routingId: route.routingId };
+        // A partai is of one Line, and follows the one routing of it its goods locked.
+        const b0 = rows[0].bucket;
+        const lineRouting = map.routings.find((r) => r.id === b0.lineRoutingId);
+        if (partais.size !== 1 || b0.partaiId !== null) errors._lines = "Hanya barang sebelum partai yang membentuk partai baru.";
+        else if (rows.some((r) => r.bucket.lineId !== b0.lineId)) errors._lines = "Satu partai hanya untuk satu Line: barang antar Line tidak boleh dicampur.";
+        else if (rows.some((r) => r.bucket.lineRoutingId !== b0.lineRoutingId)) errors._lines = "Barang mengikuti versi routing Line yang berbeda: kirim dalam dokumen terpisah.";
+        else if (!b0.lineId || !lineRouting?.steps.length) errors._lines = "Barang ini tidak punya Line.";
+        else if (to.id !== lineRouting.steps[0].unitId) errors.to_unit_id = "Tujuan harus Unit pertama routing Line barang ini.";
+        else birth = { lineId: b0.lineId, routingId: lineRouting.id };
       } else {
         errors._lines = `${from.unit_label} adalah Unit terakhir routing: belum ada tujuan berikutnya.`;
       }
@@ -353,7 +352,7 @@ export async function startOptions(unitId: number): Promise<TransferOptions | nu
   const [held, steps] = await Promise.all([availableBuckets({ unitIds: [unitId], stage: "Preparation" }), unitStepsOf(prisma, unitId)]);
   const buckets = held.filter((b) => !b.auxiliary && b.qty > 0);
   const first = steps[0] ? `Proses ${STEP_PROCESS_LABEL[steps[0].process]}` : "belum ada proses";
-  return { unit: { id: unit.id, label: unit.unit_label, name: unit.unit_name }, buckets, routes: [{ toUnitId: unit.id, toLabel: first, kind: "Start", routingId: null, line: null }] };
+  return { unit: { id: unit.id, label: unit.unit_label, name: unit.unit_name }, buckets, routes: [{ toUnitId: unit.id, toLabel: first, kind: "Start", routingId: null, lineRoutingId: null, line: null }] };
 }
 
 // -------------------------------------------------------------------- reads
@@ -452,7 +451,8 @@ export async function incomingTransfers(): Promise<IncomingTransfer[]> {
   }));
 }
 
-export type TransferRoute = { toUnitId: number; toLabel: string; kind: TransferKind; routingId: number | null; line: { id: number; name: string } | null };
+/** Where goods of one routing go; at the end of the segment, of one Line's routing too (`lineRoutingId`). */
+export type TransferRoute = { toUnitId: number; toLabel: string; kind: TransferKind; routingId: number | null; lineRoutingId: number | null; line: { id: number; name: string } | null };
 export type TransferOptions = { unit: { id: number; label: string; name: string }; buckets: BucketView[]; routes: TransferRoute[] };
 
 /** What a Unit has in Stand By, and where each routing sends it: the form of a Push or BSTB. */
@@ -464,15 +464,23 @@ export async function transferOptions(unitId: number): Promise<TransferOptions |
   const routes: TransferRoute[] = [];
   const labels = new Map((await prisma.connectRefUnit.findMany({ select: { id: true, unit_label: true, workstation_id: true } })).map((u) => [u.id, u]));
   const lines = new Map(map.lines.map((l) => [l.id, l]));
-  for (const routingId of new Set(goods.map((b) => b.partaiRoutingId))) {
-    const here = placeOn(map, unitId, routingId);
+  const seen = new Set<string>();
+  for (const b of goods) {
+    const here = placeOn(map, unitId, b.routingId);
     if (!here) continue;
     const next = here.routing.steps[here.step + 1];
+    const birth = !next && here.routing.lineId === null;
+    // Before the partai, goods of each Line's routing go their own way.
+    const key = `${b.routingId}:${birth ? b.lineRoutingId : ""}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
     if (next) {
       const to = labels.get(next.unitId);
-      routes.push({ toUnitId: next.unitId, toLabel: to?.unit_label ?? "", kind: unit.workstation_id != null && unit.workstation_id === to?.workstation_id ? "Push" : "Bstb", routingId, line: null });
-    } else if (here.routing.lineId === null) {
-      for (const r of birthRoutes(map)) routes.push({ toUnitId: r.toUnitId, toLabel: labels.get(r.toUnitId)?.unit_label ?? "", kind: "BstbPartai", routingId, line: { id: r.lineId, name: lines.get(r.lineId)?.name ?? "" } });
+      routes.push({ toUnitId: next.unitId, toLabel: to?.unit_label ?? "", kind: unit.workstation_id != null && unit.workstation_id === to?.workstation_id ? "Push" : "Bstb", routingId: b.routingId, lineRoutingId: null, line: null });
+    } else if (birth) {
+      const first = map.routings.find((r) => r.id === b.lineRoutingId)?.steps[0];
+      if (first && b.lineId)
+        routes.push({ toUnitId: first.unitId, toLabel: labels.get(first.unitId)?.unit_label ?? "", kind: "BstbPartai", routingId: b.routingId, lineRoutingId: b.lineRoutingId, line: { id: b.lineId, name: lines.get(b.lineId)?.name ?? b.lineName ?? "" } });
     }
   }
   return { unit: { id: unit.id, label: unit.unit_label, name: unit.unit_name }, buckets: goods, routes };

@@ -15,7 +15,7 @@ import { sendProductionIssue } from "../src/lib/erp/production-issue";
 import { getStockReceipt, receiveStockReceipt } from "../src/lib/erp/stock-receipt";
 import { availableBuckets, startProcess, unitStepsOf, type BucketView } from "../src/lib/erp/production-ledger";
 import { cleanupFiscalYear, cleanupFixtures, cleanupStock, disconnect, makeAccount, openFiscalYear, prisma } from "./helpers";
-import { cleanupProduction, sourceOf, startAll, stockReceiptOf, takeIn } from "./production-helpers";
+import { cleanupProduction, sourceOf, startAll, stockReceiptOf, takeIn, freeRateDay } from "./production-helpers";
 import { purchasingWorld, type PurchasingWorld } from "./purchasing-helpers";
 
 /**
@@ -44,6 +44,7 @@ const docs = { rn: [] as number[], si: [] as number[], ng: [] as number[], qc: [
 const items: number[] = [];
 const partais = new Set<number>();
 let activeBefore: number[] = [];
+let restoreRateDay = async () => {};
 let savedWip: number | null | undefined;
 
 const unit = (label: string) => prisma.refUnit.findFirstOrThrow({ where: { unit_label: label } });
@@ -131,12 +132,12 @@ async function workAt(label: string) {
 }
 
 /** Kirim everything in Stand By to the next Unit: a Push lands at once, a BSTB is received. */
-async function moveOn(from: string, to: string, lineId: number | null = null) {
+async function moveOn(from: string, to: string) {
   const a = await unit(from);
   const b = await unit(to);
   const rows = await at(a.id, "StandBy");
   assert.ok(rows.length, `${from}: Stand By kosong`);
-  const r = await sendTransfer({ from_unit_id: a.id, to_unit_id: b.id, transfer_date: today, line_id: lineId, note: "", lines: rows.map((x) => ({ bucket_id: x.id, qty: x.qty })) }, w.actor);
+  const r = await sendTransfer({ from_unit_id: a.id, to_unit_id: b.id, transfer_date: today, note: "", lines: rows.map((x) => ({ bucket_id: x.id, qty: x.qty })) }, w.actor);
   assert.ok(r.ok, `${from} → ${to}: ${JSON.stringify(r)}`);
   docs.tr.push(r.id);
   if (r.kind !== "Push") {
@@ -177,10 +178,11 @@ before(async () => {
   // Rp 1 per gram at every Unit of the routing, this suite's own Standard Cost.
   const units = await prisma.refUnit.findMany({ where: { unit_label: { in: [...PRE, ...ROUTE] } }, select: { id: true } });
   activeBefore = (await prisma.prdRateVersion.findMany({ where: { status: "Active" }, select: { id: true } })).map((v) => v.id);
+  restoreRateDay = await freeRateDay(new Date(`${today}T00:00:00Z`));
   await prisma.prdRateVersion.updateMany({ where: { status: "Active" }, data: { status: "Inactive" } });
   ids.version = (
     await prisma.prdRateVersion.create({
-      data: { rate_code: `test.${w.key("V")}`, rate_label: w.key("V"), rate_name: "Simulasi 7.8", status: "Active", created_by: w.actor, lines: { create: units.map((u) => ({ unit_id: u.id, rate: 1 })) } },
+      data: { effective_from: new Date(`${today}T00:00:00Z`), rate_code: `test.${w.key("V")}`, rate_label: w.key("V"), rate_name: "Simulasi 7.8", status: "Active", created_by: w.actor, lines: { create: units.map((u) => ({ unit_id: u.id, rate: 1 })) } },
     })
   ).id;
   ids.employee = (await prisma.mEmployee.create({ data: { employee_code: `test.${w.key("EMP")}`, employee_label: w.key("EMP"), employee_name: "Simulasi", created_by: w.actor } })).id;
@@ -207,6 +209,7 @@ after(async () => {
   await prisma.prdRateVersionLine.deleteMany({ where: { rate_version_id: ids.version } });
   await prisma.prdRateVersion.deleteMany({ where: { id: ids.version } });
   await prisma.prdRateVersion.updateMany({ where: { id: { in: activeBefore } }, data: { status: "Active" } });
+  await restoreRateDay();
   await prisma.logStockIssueTracking.deleteMany({ where: { line: { stock_issue_id: { in: docs.si } } } });
   await prisma.logStockIssueLine.deleteMany({ where: { stock_issue_id: { in: docs.si } } });
   await prisma.logStockIssue.deleteMany({ where: { id: { in: docs.si } } });
@@ -238,7 +241,7 @@ describe("simulasi 7.8: dari PO sampai Gudang Finish Goods", () => {
     const lot = await prisma.logStockTracking.findFirstOrThrow({ where: { tracking_no: lotNo } });
     const ugh = await unit("UGH");
     const si = await createStockIssue(
-      { purpose: "production_issue", warehouse_id: w.f.warehouse, unit_id: ugh.id, issue_date: today, note: "" },
+      { purpose: "production_issue", warehouse_id: w.f.warehouse, unit_id: ugh.id, line_id: ids.line, issue_date: today, note: "" },
       [{ item_id: ids.raw, qty: 60, note: "", picks: [{ tracking_id: lot.id, location_id: null, qty: 60 }] }],
       w.actor
     );
@@ -257,7 +260,7 @@ describe("simulasi 7.8: dari PO sampai Gudang Finish Goods", () => {
     await workAt("UPC");
     await moveOn("UPC", "UPY");
     await workAt("UPY");
-    const r = await moveOn("UPY", "UPW", ids.line);
+    const r = await moveOn("UPY", "UPW");
     assert.equal(r.kind, "BstbPartai");
     const [arrived] = await at((await unit("UPW")).id, "Preparation");
     assert.ok(arrived.partaiId, "partai lahir saat Terima");

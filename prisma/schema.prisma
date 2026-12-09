@@ -1021,6 +1021,7 @@ model PrdLine {
 
   routings      PrdRouting[]
   posting_costs ConnectPrdPostingCost[]
+  stock_issues  LogStockIssue[]
 
   @@map("prd_line")
 }
@@ -1081,6 +1082,9 @@ model PrdRateVersion {
   rate_name  String
   note       String?
   status     ActiveStatus @default(Inactive)
+  /// The first day it prices a Unit's work: the version in force on a posting date is the latest
+  /// begun on or before it (Line-Rate-Plan §3.3). Never edited, one per day.
+  effective_from DateTime @unique @db.Date
 
   created_by Int
   updated_by Int?
@@ -1118,7 +1122,6 @@ model PrdPartai {
   partai_date        DateTime @db.Date
   line_id            Int
   routing_id         Int
-  rate_version_id    Int
   /// The document that formed it, weak (§3.1).
   source_doc_type_id Int
   source_doc_id      Int
@@ -1128,8 +1131,7 @@ model PrdPartai {
 
   line         ConnectPrdLine        @relation(fields: [line_id], references: [id])
   routing      ConnectPrdRouting     @relation(fields: [routing_id], references: [id])
-  rate_version ConnectPrdRateVersion @relation(fields: [rate_version_id], references: [id])
-  jobs         PrdJob[]
+  jobs        PrdJob[]
   transfers    PrdTransfer[]
   cleanings       PrdCleaning[]
   job_orders   PrdJobOrder[]
@@ -1177,21 +1179,28 @@ model PrdJob {
   @@map("prd_job")
 }
 
-/// One row per No. Stok that started production: the Standard Cost version and
-/// the pre-partai routing it locked.
+/// The stamp of a No. Stok in production (Line-Rate-Plan §3.1): the Line its Stock Issue named and
+/// the routings active when it came in, copied to every No. Stok made from it; goods of two Lines
+/// never mix. Written at Terima of its Production Receipt, inherited by outputs.
 model PrdTrackingInfo {
-  id              Int          @id @default(autoincrement())
-  tracking_id     Int          @unique
-  rate_version_id Int
-  routing_id      Int?
+  id              Int      @id @default(autoincrement())
+  tracking_id     Int      @unique
+  line_id         Int
+  /// The segment before the partai.
+  routing_id      Int
+  /// The Line's routing, which the partai follows.
+  line_routing_id Int
   created_by      Int
-  created_at      DateTime     @default(now()) @db.Timestamptz(6)
+  created_at      DateTime @default(now()) @db.Timestamptz(6)
 
-  tracking     PrdTracking           @relation(fields: [tracking_id], references: [id])
-  rate_version ConnectPrdRateVersion @relation(fields: [rate_version_id], references: [id])
-  routing      ConnectPrdRouting?    @relation(fields: [routing_id], references: [id])
+  tracking     PrdTracking       @relation(fields: [tracking_id], references: [id])
+  line         ConnectPrdLine    @relation(fields: [line_id], references: [id])
+  routing      ConnectPrdRouting @relation("PrdTrackingInfo_routing", fields: [routing_id], references: [id])
+  line_routing ConnectPrdRouting @relation("PrdTrackingInfo_line_routing", fields: [line_routing_id], references: [id])
 
+  @@index([line_id])
   @@index([routing_id])
+  @@index([line_routing_id])
   @@map("prd_tracking_info")
 }
 
@@ -5606,6 +5615,8 @@ model LogStockIssue {
   warehouse_id Int
   /// The Unit that takes them: the production purposes only.
   unit_id      Int?
+  /// The Line the goods are for (Line-Rate-Plan §3.2): Bahan ke Produksi only, one Line per issue.
+  line_id      Int?
   note         String?
 
   /// Σ of the lines' cost, frozen at Kirim (P317).
@@ -5623,10 +5634,12 @@ model LogStockIssue {
 
   warehouse RefWarehouse        @relation(fields: [warehouse_id], references: [id])
   unit      RefUnit?            @relation(fields: [unit_id], references: [id])
+  line      PrdLine?            @relation(fields: [line_id], references: [id])
   lines     LogStockIssueLine[]
 
   @@index([purpose, status])
   @@index([status, issue_date])
+  @@index([line_id])
   @@map("log_stock_issue")
 }
 
@@ -6366,6 +6379,8 @@ model ConnectPrdLine {
   partais   PrdPartai[]
   transfers PrdTransfer[]
   routings  ConnectPrdRouting[] @relation("ConnectPrdRouting_line_id")
+  tracking_infos PrdTrackingInfo[]
+  stock_issues   ConnectLogStockIssue[]
 
   @@map("connect_prd_line")
 }
@@ -6381,7 +6396,8 @@ model ConnectPrdRouting {
 
   line           ConnectPrdLine?         @relation("ConnectPrdRouting_line_id", fields: [line_id], references: [id])
   partais        PrdPartai[]
-  tracking_infos PrdTrackingInfo[]
+  tracking_infos PrdTrackingInfo[] @relation("PrdTrackingInfo_routing")
+  line_tracking_infos PrdTrackingInfo[] @relation("PrdTrackingInfo_line_routing")
   steps          ConnectPrdRoutingStep[] @relation("ConnectPrdRoutingStep_routing_id")
 
   @@index([line_id])
@@ -6414,9 +6430,8 @@ model ConnectPrdRateVersion {
   rate_label String
   rate_name  String
   status     ActiveStatus
+  effective_from DateTime @unique @db.Date
 
-  partais        PrdPartai[]
-  tracking_infos PrdTrackingInfo[]
   lines          ConnectPrdRateVersionLine[] @relation("ConnectPrdRateVersionLine_rate_version_id")
 
   @@map("connect_prd_rate_version")
@@ -6448,14 +6463,18 @@ model ConnectLogStockIssue {
   issue_date   DateTime @db.Date
   unit_id      Int
   warehouse_id Int
+  /// Bahan ke Produksi: the Line its goods are stamped with at Terima.
+  line_id      Int?
   note         String?
 
   unit      ConnectRefUnit             @relation(fields: [unit_id], references: [id])
   warehouse ConnectRefWarehouse        @relation(fields: [warehouse_id], references: [id])
+  line      ConnectPrdLine?            @relation(fields: [line_id], references: [id])
   lines     ConnectLogStockIssueLine[]
   receipts  PrdReceipt[]
 
   @@index([unit_id])
+  @@index([line_id])
   @@map("connect_log_stock_issue")
 }
 

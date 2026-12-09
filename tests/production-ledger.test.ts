@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 
 import { issueStock } from "../src/lib/erp/inventory";
 import { shareByWeight, shareQty } from "../src/lib/erp/production-execution";
-import { advanceToStandBy, availableBuckets, enterProduction, takeFromBucket, transferBucket } from "../src/lib/erp/production-ledger";
+import { advanceToStandBy, availableBuckets, takeFromBucket, transferBucket } from "../src/lib/erp/production-ledger";
 import { cleanupFixtures, disconnect, prisma } from "./helpers";
-import { makeProductionFixture, sourceOf, type ProductionFixture } from "./production-helpers";
+import { makeProductionFixture, sourceOf, type ProductionFixture, enterProduction } from "./production-helpers";
 
 /**
  * The production ledger (R3, R7): buckets per lot · unit, release at

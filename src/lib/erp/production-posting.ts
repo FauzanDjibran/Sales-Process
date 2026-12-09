@@ -116,3 +116,9 @@ export async function takeProductionPosted(tx: Tx, m: Posted, actorId: number): 
     : null;
   return { journalId: journal?.id ?? null, lines };
 }
+
+/** The last day a Unit's rate was charged: a new Standard Cost version must begin after it (Line-Rate-Plan §3.3). */
+export async function lastUnitCostDate(db: Pick<Tx, "connectPrdPosting">): Promise<Date | null> {
+  const row = await db.connectPrdPosting.findFirst({ where: { costs: { some: {} } }, orderBy: { posting_date: "desc" }, select: { posting_date: true } });
+  return row?.posting_date ?? null;
+}

@@ -130,17 +130,18 @@ export async function unitBoard(unitId: number): Promise<BoardRow[]> {
   const goods = buckets.filter((b) => !b.auxiliary && b.qty > 0);
   const notes = await resultNotesOfJobs([...new Set(goods.flatMap((b) => (b.jobId ? [b.jobId] : [])))]);
   const nextIds = new Set<number>();
-  const steps = new Map<number, ReturnType<typeof nextStep>>();
+  const steps = new Map<string, ReturnType<typeof nextStep>>();
+  const keyOf = (b: (typeof goods)[number]) => `${b.routingId ?? 0}:${b.lineRoutingId ?? 0}`;
   for (const b of goods) {
-    const key = b.partaiRoutingId ?? 0;
-    if (!steps.has(key)) steps.set(key, nextStep(map, unitId, b.partaiRoutingId));
+    const key = keyOf(b);
+    if (!steps.has(key)) steps.set(key, nextStep(map, unitId, b.routingId, b.lineRoutingId));
     const s = steps.get(key);
     if (s) nextIds.add(s.unitId);
   }
   const labels = new Map((await prisma.connectRefUnit.findMany({ where: { id: { in: [...nextIds] } }, select: { id: true, unit_label: true } })).map((u) => [u.id, u.unit_label]));
   const toStock = endsLine(map, unitId);
   return goods.map((b) => {
-    const s = steps.get(b.partaiRoutingId ?? 0);
+    const s = steps.get(keyOf(b));
     return {
       id: b.id,
       lotNo: b.lotNo,
@@ -150,8 +151,8 @@ export async function unitBoard(unitId: number): Promise<BoardRow[]> {
       stepId: b.stepId,
       partaiId: b.partaiId,
       partaiNo: b.partaiNo,
-      lineId: b.partaiLineId,
-      lineName: b.partaiLineName,
+      lineId: b.lineId,
+      lineName: b.lineName,
       jobId: b.jobId,
       jobNo: b.jobNo,
       qty: b.qty,

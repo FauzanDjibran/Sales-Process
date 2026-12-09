@@ -27,7 +27,7 @@ import {
   type BucketOption,
   type ValueMove,
 } from "./production-doc";
-import { type CostCharge, availableBuckets, bucketsByIds, consumeBucket, jobsByIds, unitStepsOf, type BucketView, linkTracking, lockRateVersion, produceIntoBucket, chargeUnit, recordTrackingInfo, registerDerivedStock } from "./production-ledger";
+import { type CostCharge, availableBuckets, bucketsByIds, consumeBucket, jobsByIds, unitStepsOf, type BucketView, linkTracking, inheritStamp, oneLine, ONE_LINE, produceIntoBucket, chargeUnit, registerDerivedStock, type Stamp } from "./production-ledger";
 import { GRADING_WORKFLOW } from "./production-execution-workflow";
 import { prodDocTransitionAllowed, type ProdDocAction, type ProdDocStatus } from "./production-doc-workflow";
 
@@ -161,6 +161,8 @@ async function check(db: Db, input: GradingInput, strict: boolean, selfId: numbe
   // One document, one partai (W76); before a partai the rule does not apply.
   const partais = new Set(groups.flatMap((x) => x.inputs.map((i) => i.bucket.partaiId)));
   if (partais.size > 1) errors._items = "Satu dokumen hanya untuk satu partai.";
+  // One document, one Line: bahan penolong is shared over all its lines (Line-Rate-Plan §3.1).
+  if (new Set(groups.flatMap((x) => x.inputs.map((i) => i.bucket.lineId))).size > 1) errors._items = ONE_LINE;
 
   const aux = await checkAuxLines(input.aux, unitId, errors, db);
   const wanted = [...new Set((Array.isArray(input.employee_ids) ? input.employee_ids : []).map(Number).filter((n) => n > 0))];
@@ -289,22 +291,24 @@ export async function transitionGrading(id: number, action: ProdDocAction, actor
       // Each input leaves at its value and pays qty × its own locked rate (V1, W66).
       const moves: ValueMove[] = [];
       const costs: (CostCharge | null)[] = [];
-      type Taken = { bucketId: number; lotId: number; qty: number; value: number; cost: number; rate: number; rateVersionId: number; routingId: number | null };
+      type Taken = { bucketId: number; lotId: number; qty: number; value: number; cost: number; rate: number };
       const takenBy = new Map<number, Taken[]>();
+      const stampBy = new Map<number, Stamp>();
       let partaiId: number | null = null;
       for (const grp of c.groups) {
         const list: Taken[] = [];
         for (const i of grp.inputs) {
           const t = await consumeBucket(tx, { bucketId: i.bucket_id, baseQty: i.qty, ...common });
-          const locked = await lockRateVersion(tx, { lotId: t.lotId, partaiId: t.partaiId, actorId });
-          // The Unit rate multiplies the quantity taken in, at the Unit's first process (P370).
-          const cost = await chargeUnit(tx, { unitId: c.data.unit_id, stepId: c.step.id, rateVersionId: locked.rateVersionId, lotId: t.lotId, partaiId: t.partaiId, qty: i.qty, isRework: t.qcCheckId != null, date });
+          // The Unit rate multiplies the quantity taken in, at the Unit's first process (P370), at the version in force that day.
+          const cost = await chargeUnit(tx, { unitId: c.data.unit_id, stepId: c.step.id, lotId: t.lotId, partaiId: t.partaiId, qty: i.qty, isRework: t.qcCheckId != null, date });
           costs.push(cost.charge);
           moves.push({ itemId: t.itemId, amount: -t.value });
-          list.push({ bucketId: i.bucket_id, lotId: t.lotId, qty: i.qty, value: t.value, cost: cost.amount, rate: Number(cost.rate), ...locked });
+          list.push({ bucketId: i.bucket_id, lotId: t.lotId, qty: i.qty, value: t.value, cost: cost.amount, rate: Number(cost.rate) });
           partaiId = t.partaiId;
         }
         takenBy.set(grp.group_no, list);
+        // Its outputs carry the stamp of their line's goods (Line-Rate-Plan §3.1).
+        stampBy.set(grp.group_no, await oneLine(tx, list.map((t) => t.lotId)));
       }
       let auxValue = 0;
       for (const a of c.aux) {
@@ -328,12 +332,7 @@ export async function transitionGrading(id: number, action: ProdDocAction, actor
         const weights = taken.map((t) => t.qty);
         for (const [i, o] of flagged.entries()) {
           const made = await registerDerivedStock(tx, { parentLotId: grp.parentLotId, itemId: o.item_id, ...common });
-          await recordTrackingInfo(tx, {
-            lotId: made.id,
-            rateVersionId: taken[0].rateVersionId,
-            routingId: taken[0].routingId,
-            actorId,
-          });
+          await inheritStamp(tx, made.id, stampBy.get(grp.group_no)!, actorId);
           const placed = await produceIntoBucket(tx, {
             lotId: made.id,
             itemId: o.item_id,

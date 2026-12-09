@@ -78,10 +78,12 @@ export function StockIssueForm({
   const editing = mode !== "view";
   const itemById = useMemo(() => new Map(options.items.map((i) => [i.id, i])), [options.items]);
 
+  // With one Line to issue for, it is already chosen.
+  const onlyLine = options.lines.filter((l) => l.active).length === 1 ? options.lines.find((l) => l.active)!.id : null;
   const [header, setHeader] = useState<StockIssueHeaderInput>(() =>
     issue
       ? { ...issue.header }
-      : { purpose: DEFAULT_STOCK_ISSUE_PURPOSE, warehouse_id: null, unit_id: options.firstUnitId, issue_date: todayIso(), note: "" }
+      : { purpose: DEFAULT_STOCK_ISSUE_PURPOSE, warehouse_id: null, unit_id: options.firstUnitId, line_id: onlyLine, issue_date: todayIso(), note: "" }
   );
   const [rows, setRows] = useState<RowState[]>(() =>
     (issue?.lines ?? []).flatMap((l): RowState[] =>
@@ -197,6 +199,7 @@ export function StockIssueForm({
                   onChange={(v) => {
                     set("purpose", v);
                     set("unit_id", stockIssuePurpose(v)?.firstUnitOnly ? options.firstUnitId : null);
+                    set("line_id", stockIssuePurpose(v)?.needsLine ? onlyLine : null);
                     touch("note");
                   }}
                 />
@@ -211,6 +214,22 @@ export function StockIssueForm({
                 ro(formatDate(header.issue_date))
               )}
             </Field>
+            {purpose?.needsLine && (
+              <Field label="Line Produksi" span={5} required={editing} help={editing ? "barang hanya dipakai di Line ini" : undefined} error={errors.line_id}>
+                {editing ? (
+                  <Combobox
+                    value={header.line_id ?? null}
+                    options={options.lines.filter((l) => l.active || l.id === header.line_id)}
+                    placeholder="Pilih Line…"
+                    emptyText="Belum ada Line dengan routing aktif."
+                    invalid={Boolean(errors.line_id)}
+                    onChange={(v) => set("line_id", v)}
+                  />
+                ) : (
+                  place(options.lines.find((l) => l.id === header.line_id))
+                )}
+              </Field>
+            )}
           </FormRow>
           <FormRow>
             <Field label="Gudang" span={6} required={editing} help={editing ? "asal barang" : undefined} error={errors.warehouse_id}>
