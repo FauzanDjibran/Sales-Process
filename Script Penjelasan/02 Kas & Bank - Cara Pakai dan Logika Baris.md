@@ -338,8 +338,11 @@ What `ppn_part` **does** differs by kind:
   Faktur Pajak Uang Muka. `dpp_part` goes to Cr Uang Muka Penjualan and is what
   the bill's one Uang Muka AR item is born at (first payment) or raised by
   (each later payment, *Uang Muka Diterima*, P133).
-- **Invoice** — PPN was booked by the Invoice. `ppn_part` / `dpp_part` are
-  stored **for information only**; the whole `S` is Cr Piutang Usaha (U25).
+- **Invoice** (and every other kind that is not an advance bill) — PPN was
+  booked by the Invoice. `ppn_part` / `dpp_part` are stored as **0** (P382),
+  so no line reads as if it booked PPN; the whole `S` is Cr Piutang Usaha. The
+  PPh is unaffected: it comes from the Invoice's own figures, and its DPP share
+  is on the PPh row (`fin_cash_bank_tx_line_wht.dpp_amount`).
 
 ---
 

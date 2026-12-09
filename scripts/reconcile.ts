@@ -257,6 +257,14 @@ export const CHECKS: Check[] = [
   },
   {
     area: "ar",
+    name: "only an advance line splits what it settled into DPP and PPN; every other cash & bank line keeps 0 (P382)",
+    sql: `SELECT t.tx_no, l.line_no, l.dpp_part, l.ppn_part
+          FROM fin_cash_bank_tx_line l JOIN fin_cash_bank_tx t ON t.id = l.tx_id
+          WHERE l.doc_type_id NOT IN (SELECT id FROM sys_doc_type WHERE doc_table IN ('fin_ar_advance', 'fin_ar_permit_advance', 'fin_ap_advance'))
+            AND (l.dpp_part <> 0 OR l.ppn_part <> 0)`,
+  },
+  {
+    area: "ar",
     name: "each Invoice's paid amount, held by its item, equals its posted receipt lines, and its total less it and its Credit Notes equals the item's balance (P214, P292)",
     sql: `SELECT v.invoice_no, v.total_amount, COALESCE(i.paid_amount, 0), COALESCE(p.paid, 0) AS lines, i.current_balance
           FROM fin_ar_invoice v

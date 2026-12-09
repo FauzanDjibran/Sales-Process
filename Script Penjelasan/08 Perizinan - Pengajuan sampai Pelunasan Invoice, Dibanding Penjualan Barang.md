@@ -395,7 +395,7 @@ Customer mentransfer 196.200 = 199.800 − PPh 23 2 % × 180.000 (3.600):
 | Kolom `fin_cash_bank_tx_line` | Nilai |
 | --- | ---: |
 | `settled_amount` | 199.800 |
-| `dpp_part` / `ppn_part` (informasi saja) | 180.000 / 19.800 |
+| `dpp_part` / `ppn_part` (0 untuk Invoice, P382) | 0 / 0 |
 | `pph_amount` | 3.600 |
 
 | Keterangan | Debit | Kredit |

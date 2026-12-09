@@ -529,8 +529,9 @@ async function lineRows(db: Db, lines: CheckedLine[], actorId: number, bases?: P
     base_transaction_amount: bases?.[i].tx ?? l.settled,
     fx_difference: bases ? (c100(bases[i].settled) - c100(bases[i].tx)) / 100 : 0,
     withhold: l.withhold,
-    dpp_part: l.dppPart,
-    ppn_part: l.ppnPart,
+    // Only an advance books its DPP and PPN here; an Invoice's PPN was booked at the Invoice (P382).
+    dpp_part: l.kind === "fin_ap_advance" ? l.dppPart : 0,
+    ppn_part: l.kind === "fin_ap_advance" ? l.ppnPart : 0,
     pph_amount: l.pph,
     created_by: actorId,
     whts: { create: l.withholdings.map((w) => ({ withholding_tax_id: Number(w.key), rate: w.rate, dpp_amount: w.dpp, amount: w.amount })) },

@@ -1314,8 +1314,8 @@ table fin_cash_bank_tx_line {
   base_transaction_amount     decimal(18,2) [not null] // what the money and PPh brought, in base
   fx_difference               decimal(18,2) [not null, default: 0] // base_settled_amount − base_transaction_amount; 0 within one currency
   withhold                    boolean [not null, default: true]
-  dpp_part                    decimal(18,2) [not null, default: 0]
-  ppn_part                    decimal(18,2) [not null, default: 0]
+  dpp_part                    decimal(18,2) [not null, default: 0, note: 'advance bill only; 0 on every other line (P382)']
+  ppn_part                    decimal(18,2) [not null, default: 0, note: 'advance bill only; 0 on every other line (P382)']
   pph_amount                  decimal(18,2) [not null, default: 0]
 
   created_by                  int [not null]
