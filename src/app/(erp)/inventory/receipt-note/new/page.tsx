@@ -12,7 +12,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ p
   const can = receiptNoteAbilities(actor.permissions);
   const preset = Number(source ?? sr) || null;
   if (purpose === SALES_RETURN) {
-    return <ReceiptNoteForm purpose={SALES_RETURN} mode="new" note={null} options={await returnReceiptOptions()} can={can} presetSourceId={preset} />;
+    // A key per purpose and source: changing them only changes the URL, so the form must start afresh.
+    return <ReceiptNoteForm key={`${SALES_RETURN}-${preset}`} purpose={SALES_RETURN} mode="new" note={null} options={await returnReceiptOptions()} can={can} presetSourceId={preset} />;
   }
-  return <ReceiptNoteForm purpose="purchase_receipt" mode="new" note={null} options={await receiptNoteOptions()} can={can} presetSourceId={preset} />;
+  return <ReceiptNoteForm key={`purchase_receipt-${preset}`} purpose="purchase_receipt" mode="new" note={null} options={await receiptNoteOptions()} can={can} presetSourceId={preset} />;
 }

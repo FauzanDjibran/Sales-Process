@@ -291,7 +291,7 @@ export function ReceiptNoteForm(props: Props) {
         ? l.rlots.map((p) => ({ tracking_no: "", expiry_date: "", source_tracking_id: p.source_tracking_id, qty: p.qty, location_id: p.location_id, stock_status_id: p.stock_status_id }))
         : l.lots.map((p) => ({ tracking_no: p.tracking_no, expiry_date: p.expiry_date, location_id: p.location_id, qty: p.qty })),
     }));
-    const result = mode === "edit" ? await updateReceiptNoteAction(note!.id, header, payload) : await createReceiptNoteAction(header, payload);
+    const result = mode === "edit" ? await updateReceiptNoteAction(note!.id, { ...header, purpose }, payload) : await createReceiptNoteAction({ ...header, purpose }, payload);
     setSaving(false);
     if (!result.ok) {
       setErrors(result.errors);
