@@ -14,11 +14,15 @@ import { routingInUse } from "../src/lib/erp/production-usage";
 import { checkUnitCollections, writeUnitCollections } from "../src/lib/erp/production-master";
 import { UNIT_STEPS_KEY, exitRoutes, stepRuleErrors, type RouteUnit } from "../src/lib/erp/production-master-shape";
 
+// Only with `--test`: a short line for testing, below.
+const TEST = process.argv.includes("--test");
+
 const WORKSTATIONS = [
   ["BB + PPIC", "Bahan Baku & PPIC"],
   ["CL", "Cleaning"],
   ["ML", "Moulding"],
   ["WP", "WIP Packing"],
+  ...(TEST ? [["TST", "Test"] as const] : []),
 ] as const;
 
 // The units of the Workspace simulation (P274): each an ordered list of steps, a
@@ -33,11 +37,20 @@ const UNITS: [label: string, name: string, workstation: string, steps: string][]
   ["UC1", "CCP-1", "CL", "Assign"],
   ["USR", "Sortir", "CL", "Assign"],
   ["UDA", "Dry A", "ML", "Grading+QC"],
-  ["UML", "Moulding", "ML", "Mixing>JobOrder+QC"],
+  ["UML", "Moulding", "ML", "Mixing>JobOrder>Assign+QC"],
   ["UDB", "Dry B", "ML", "Grading+QC"],
   ["UWP", "Wrapping", "WP", "Assign+QC"],
   ["UBC", "Barcoding", "WP", "Grading+QC"],
   ["UP5", "Packing 95", "WP", "Packing"],
+];
+// A short line for testing, only with `--test`: one process per Unit, all in one Workstation
+// (so every move is a Push), no QC. Grading › Assign › Cabut › Mixing + Job Order › Packing.
+const TEST_UNITS: typeof UNITS = [
+  ["TG", "Test Grading", "TST", "Grading"],
+  ["TA", "Test Assign", "TST", "Assign"],
+  ["TC", "Test Cabut", "TST", "Work"],
+  ["TM", "Test Mixing dan Job Order", "TST", "Mixing>JobOrder"],
+  ["TP", "Test Packing", "TST", "Packing"],
 ];
 // Moulding was two units, UMG and UMP, until the simulation merged them into UML (T1).
 const RETIRED = ["UMP"];
@@ -46,6 +59,7 @@ type Step = [unit: string, flags?: { checkpoint?: boolean; skippable?: boolean; 
 
 // One routing per line from its first Unit; the partai is born leaving Penyebaran (P379).
 const ROUTINGS: { label: string; name: string; line: string; steps: Step[] }[] = [
+  ...(TEST ? [{ label: "TEST-1", name: "Test, satu proses per Unit", line: "TST", steps: [["TG"], ["TA"], ["TC", { partai: true }], ["TM"], ["TP"]] as Step[] }] : []),
   {
     label: "REG-1",
     name: "Reguler, Grading Halus sampai Packing 95",
@@ -64,6 +78,7 @@ const ROUTINGS: { label: string; name: string; line: string; steps: Step[] }[] =
 const LINES = [
   ["REG", "Reguler"],
   ["MIE", "Mie"],
+  ...(TEST ? [["TST", "Test"] as const] : []),
 ] as const;
 
 async function nextCode(prefix: string, codes: string[]) {
@@ -94,7 +109,7 @@ async function main() {
 
   const unitId = new Map<string, number>();
   const units = new Map<number, RouteUnit>();
-  for (const [label, name, workstation, spec] of UNITS) {
+  for (const [label, name, workstation, spec] of TEST ? [...UNITS, ...TEST_UNITS] : UNITS) {
     const [stepList, qc] = spec.split("+");
     const legacy = label === "UML" ? [{ unit_label: "UMG" }, { unit_name: "Moulding (grading)" }] : [];
     const known = await prisma.refUnit.findFirst({ where: { OR: [{ unit_label: label }, { unit_name: name }, ...legacy] } });

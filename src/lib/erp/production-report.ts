@@ -180,27 +180,20 @@ export async function productionBooksReconcile(): Promise<boolean> {
  * Kartu Produksi: the production ledger as blocks, one per Unit, per item, or
  * per chosen No. Stok. A row is one document, one No. Stok, one day, one Unit,
  * with what it did to each stage as signed columns, so a move between stages is
- * read off the columns. **Masuk and Keluar cross the Unit's border**; what a
- * document consumes and produces inside it is neither, and the gap between the
- * two is its **susut** — summed over a document's items, so only where they
- * share one unit of measure, and never over bahan penolong. Nothing here holds
- * a price (P275).
+ * read off the columns. **Masuk and Keluar cross the Unit's border**, and what
+ * a Unit's documents consume beyond what they produce is Keluar too (the loss is
+ * an ordinary Keluar, P366); a net gain, such as a change of unit, is Masuk.
+ * Nothing here holds a price (P275).
  */
 export type ProductionCardKind = "unit" | "item" | "lot";
 export type ProductionCardFilter = { unitIds: number[]; itemIds: number[]; lotIds: number[] };
 
-/** A block's figures in one unit of measure: opening + in − out + worked = closing, per stage too. */
+/** A block's figures in one unit of measure: opening + in − out = closing, per stage too. */
 export type ProductionFigures = {
   uomLabel: string;
   opening: number;
   totalIn: number;
   totalOut: number;
-  /** Produced − consumed. */
-  worked: number;
-  /** Lost by documents in one unit of measure; null where an item or No. Stok filter hides part of a document. */
-  shrinkage: number | null;
-  /** Produced − consumed by documents that change the unit of measure; null with `shrinkage`. */
-  converted: number | null;
   closing: number;
   stageOpening: StageFigures;
   stageClosing: StageFigures;
@@ -237,16 +230,12 @@ export type ProductionCardEntry = {
   stages: StageFigures;
   /** Signed: across the Unit's border. */
   crossed: number;
-  /** On the last row of a document that consumes and produces in one unit of measure. */
-  shrinkage: number | null;
 };
 
 const CARD_LIMIT = 300;
 
 const cardWhere = (f: ProductionCardFilter) => Prisma.sql`${inIds("unit_id", f.unitIds)} ${inIds("item_id", f.itemIds)} ${inIds("tracking_id", f.lotIds)}`;
 const SUBJECT: Record<ProductionCardKind, "unit_id" | "item_id" | "tracking_id"> = { unit: "unit_id", item: "item_id", lot: "tracking_id" };
-/** Part of a document is hidden, so what it lost cannot be said. */
-const partial = (kind: ProductionCardKind, f: ProductionCardFilter) => kind !== "unit" || f.itemIds.length > 0 || f.lotIds.length > 0;
 
 const perStage = Prisma.join(PRODUCTION_STAGES.map((st) => Prisma.sql`SUM(qty_change) FILTER (WHERE stage::text = ${st}) AS ${Prisma.raw(`"${st}"`)}`));
 type StageSums = Record<ProductionStage, Prisma.Decimal | null>;
@@ -265,19 +254,16 @@ const cardRows = (f: ProductionCardFilter, from: string, to: string) => Prisma.s
            array_agg(DISTINCT l.movement::text) AS movements,
            COALESCE(SUM(l.qty_change) FILTER (WHERE l.movement IN ('Issued', 'Released', 'TransferIn', 'TransferOut')), 0) AS crossed,
            COALESCE(SUM(l.qty_change) FILTER (WHERE l.movement IN ('Consumed', 'Produced')), 0) AS worked,
-           (bool_or(l.movement IN ('Consumed', 'Produced')) AND NOT b.auxiliary) AS works,
            ${Prisma.raw(PRODUCTION_STAGES.map((st) => `COALESCE(SUM(l.qty_change) FILTER (WHERE l.stage = '${st}'), 0) AS "${st}"`).join(", "))}
       FROM (SELECT * FROM prd_ledger WHERE posting_date BETWEEN ${from}::date AND ${to}::date ${cardWhere(f)}) l
       JOIN prd_balance b ON b.id = l.bucket_id
       JOIN m_item i ON i.id = l.item_id
      GROUP BY l.posting_date, l.source_doc_type_id, l.source_doc_id, l.unit_id, l.item_id, l.tracking_id, b.auxiliary, i.base_uom_id, l.stage, l.unit_step_id),
   w AS (
-    SELECT e.*, SUM(worked) FILTER (WHERE works) OVER doc AS doc_worked, MAX(id) FILTER (WHERE works) OVER doc AS doc_last,
-           (MIN(uom_id) FILTER (WHERE works) OVER doc = MAX(uom_id) FILTER (WHERE works) OVER doc) AS one_uom,
+    SELECT e.*,
            -- A stage move is written as out-and-in rows; only the No. Stok's net across its places crosses the Unit's border.
            SUM(crossed) OVER trk AS trk_crossed, SUM(qty) OVER trk AS trk_net, (id = MIN(id) OVER trk) AS trk_first
-      FROM e WINDOW doc AS (PARTITION BY posting_date, source_doc_type_id, source_doc_id, unit_id),
-                    trk AS (PARTITION BY posting_date, source_doc_type_id, source_doc_id, unit_id, tracking_id, auxiliary))`;
+      FROM e WINDOW trk AS (PARTITION BY posting_date, source_doc_type_id, source_doc_id, unit_id, tracking_id, auxiliary))`;
 
 /** Blocks with an opening or a movement, figures from the database's own sums; No. Stok blocks stop at a limit. */
 export async function productionCardReport(
@@ -295,20 +281,18 @@ export async function productionCardReport(
                 FROM (SELECT * FROM prd_ledger WHERE posting_date < ${range.from}::date ${cardWhere(f)}) l
                 JOIN prd_balance b ON b.id = l.bucket_id JOIN m_item i ON i.id = l.item_id) o
        WHERE ${counted} GROUP BY ${subject}, uom_id`,
-    prisma.$queryRaw<({ subject: number; uom_id: number; qin: Prisma.Decimal; qout: Prisma.Decimal; worked: Prisma.Decimal; converted: Prisma.Decimal } & StageSums)[]>`
+    prisma.$queryRaw<({ subject: number; uom_id: number; qin: Prisma.Decimal; qout: Prisma.Decimal; worked: Prisma.Decimal } & StageSums)[]>`
       ${cardRows(f, range.from, range.to)}
       SELECT ${subject} AS subject, uom_id, SUM(GREATEST(trk_crossed, 0)) FILTER (WHERE trk_first) AS qin, SUM(GREATEST(-trk_crossed, 0)) FILTER (WHERE trk_first) AS qout, SUM(worked) AS worked,
-             COALESCE(SUM(worked) FILTER (WHERE works AND NOT one_uom), 0) AS converted,
              ${Prisma.raw(PRODUCTION_STAGES.map((st) => `SUM("${st}") AS "${st}"`).join(", "))}
         FROM w WHERE ${counted} GROUP BY ${subject}, uom_id`,
     prisma.$queryRaw<{ subject: number; n: bigint }[]>`${cardRows(f, range.from, range.to)} SELECT ${subject} AS subject, COUNT(*) AS n FROM w GROUP BY ${subject}`,
   ]);
-  const hidden = partial(kind, f);
   const acc = new Map<number, Map<number, ProductionFigures>>();
   const figures = (subjectId: number, uomId: number) => {
     const block = acc.get(subjectId) ?? new Map<number, ProductionFigures>();
     acc.set(subjectId, block);
-    const found = block.get(uomId) ?? { uomLabel: "", opening: 0, totalIn: 0, totalOut: 0, worked: 0, shrinkage: null, converted: null, closing: 0, stageOpening: noStages(), stageClosing: noStages() };
+    const found = block.get(uomId) ?? { uomLabel: "", opening: 0, totalIn: 0, totalOut: 0, closing: 0, stageOpening: noStages(), stageClosing: noStages() };
     block.set(uomId, found);
     return found;
   };
@@ -320,20 +304,17 @@ export async function productionCardReport(
   for (const m of moved) {
     const x = figures(m.subject, m.uom_id);
     const stages = stagesOf(m);
-    Object.assign(x, { totalIn: num(m.qin), totalOut: num(m.qout), worked: num(m.worked) });
+    // What the Unit's documents produced beyond or consumed beyond the other is Masuk or Keluar too.
+    const worked = num(m.worked);
+    Object.assign(x, { totalIn: round6(num(m.qin) + Math.max(worked, 0)), totalOut: round6(num(m.qout) + Math.max(-worked, 0)) });
     for (const st of PRODUCTION_STAGES) x.stageClosing[st] = stages[st];
   }
-  const convertedOf = new Map(moved.map((m) => [`${m.subject}:${m.uom_id}`, num(m.converted)]));
-  for (const [subjectId, block] of acc) {
+  for (const block of acc.values()) {
     for (const [uomId, x] of block) {
       for (const st of PRODUCTION_STAGES) x.stageClosing[st] = round6(x.stageOpening[st] + x.stageClosing[st]);
-      x.closing = round6(x.opening + x.totalIn - x.totalOut + x.worked);
-      if (!hidden) {
-        x.converted = convertedOf.get(`${subjectId}:${uomId}`) ?? 0;
-        x.shrinkage = round6(x.converted - x.worked);
-      }
+      x.closing = round6(x.opening + x.totalIn - x.totalOut);
       // What never stood nor moved has nothing to say.
-      if (!x.opening && !x.totalIn && !x.totalOut && !x.worked && !x.closing && PRODUCTION_STAGES.every((st) => !x.stageClosing[st]) && block.size > 1) block.delete(uomId);
+      if (!x.opening && !x.totalIn && !x.totalOut && !x.closing && PRODUCTION_STAGES.every((st) => !x.stageClosing[st]) && block.size > 1) block.delete(uomId);
     }
   }
   const countOf = new Map(counts.map((c) => [c.subject, Number(c.n)]));
@@ -431,9 +412,6 @@ export async function productionCardEntriesPage(
       crossed: Prisma.Decimal;
       trk_crossed: Prisma.Decimal;
       trk_net: Prisma.Decimal;
-      doc_worked: Prisma.Decimal | null;
-      doc_last: number | null;
-      one_uom: boolean | null;
     } & StageSums)[]
   >`
     ${cardRows(own, cursor?.date ?? range.from, range.to)}
@@ -462,7 +440,6 @@ export async function productionCardEntriesPage(
   const unitBy = new Map(units.map((u) => [u.id, u.unit_label]));
   const itemBy = new Map(items.map((i) => [i.id, itemRef(i)]));
   const lotBy = new Map(lots.map((l) => [l.id, l.tracking_no]));
-  const hidden = partial(kind, f);
   const entries = page.map((x): ProductionCardEntry => {
     const stages = stagesOf(x);
     // A place's out-and-in rows of one stage move cross nothing.
@@ -489,7 +466,6 @@ export async function productionCardEntriesPage(
       auxiliary: x.auxiliary,
       stages,
       crossed,
-      shrinkage: !hidden && x.one_uom && x.doc_last === x.id ? round6(0 - num(x.doc_worked)) : null,
     };
   });
   return { entries, next: rows.length > ENTRY_PAGE_SIZE && last ? { date: iso(last.posting_date), id: last.id } : null };

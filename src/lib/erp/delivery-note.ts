@@ -18,6 +18,9 @@ import {
   type DeliveryNoteSourceLine,
 } from "./delivery-order";
 import { DEFAULT_DELIVERY_NOTE_PURPOSE, deliveryNotePurpose } from "./delivery-note-purposes";
+import { lockReturnOrder, recordPurchaseReturnShipped, shippableReturns, type ShippableReturn } from "./purchase-return";
+import { addressesOf } from "./sales-order";
+import { returnReceiptDetails, type ReturnReceiptDetail } from "./receipt-note";
 import { InventoryRefusal, issueStock, locationLabelsByIds, lotOptions, lotTrackedItems, type LotOption } from "./inventory";
 import { fallbackAccounts } from "./system-settings";
 import { accountsForItems } from "./item-account";
@@ -63,8 +66,8 @@ import {
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
-/** The purpose this module serves today (P106). */
 const SALES_DELIVERY = "sales_delivery";
+const PURCHASE_RETURN = "purchase_return";
 
 // ------------------------------------------------------------------ input
 
@@ -239,8 +242,17 @@ type CheckedLine = {
   picks: CheckedPick[];
 };
 
+/** What a `purchase_return` note knows of its source (P383). */
+type ReturnContext = {
+  ret: ShippableReturn;
+  /** Receipt Note line → what it came in at, by the line it came back on. */
+  details: Map<number, ReturnReceiptDetail>;
+};
+
 type Checked = {
-  source: DnSourceOption;
+  /** A sale's Delivery Order; absent on a purchase return, which carries `ret`. */
+  source?: DnSourceOption;
+  ret?: ReturnContext;
   data: {
     purpose: string;
     source_doc_type_id: number;
@@ -274,6 +286,7 @@ export async function checkDeliveryNote(
 
   // The only purpose so far; a second one brings its own source reader here.
   const purpose = deliveryNotePurpose(header.purpose ?? DEFAULT_DELIVERY_NOTE_PURPOSE);
+  if (purpose?.key === PURCHASE_RETURN) return checkReturnNote(db, header, lines, selfId, forPosting);
   if (purpose?.key !== SALES_DELIVERY) return { ok: false, errors: { purpose: "Tujuan Delivery Note tidak dikenal." } };
 
   const doId = Number(header.source_doc_id) || null;
@@ -422,6 +435,127 @@ function checkPicks(
   return { ok: true, picks };
 }
 
+// ------------------------------------------------------- purchase return (P383)
+
+/** What a return note may take from a return line: its base quantity less what notes — Draft or Posted — already hold. */
+export type ReturnNoteSource = Omit<ShippableReturn, "lines"> & {
+  warehouseId: number;
+  warehouseLabel: string;
+  /** The address the note goes to: the supplier's first (P106). */
+  addressText: string;
+  lines: (ShippableReturn["lines"][number] & { held: number; lots: LotOption[] })[];
+};
+
+/** The Open Purchase Returns with something left to send, each with the lots its goods can leave from. */
+export async function returnNoteOptions(current: { id: number; sourceId: number } | null = null): Promise<{ returns: ReturnNoteSource[] }> {
+  const rets = await shippableReturns(current ? { ids: [current.sourceId] } : { openOnly: true });
+  const returns: ReturnNoteSource[] = [];
+  for (const r of rets) {
+    const details = await returnReceiptDetails(r.lines.map((l) => l.receiptNoteLineId));
+    const held = await heldByLines(prisma, PURCHASE_RETURN, r.lines.map((l) => l.id), current?.id ?? null);
+    const warehouseIds = [...new Set([...details.values()].map((d) => d.warehouseId))];
+    const statuses = deliveryNotePurpose(PURCHASE_RETURN)!.statusLabels;
+    const byWarehouse = await lotOptions(r.lines.map((l) => l.itemId), warehouseIds, prisma, [], statuses);
+    const first = warehouseIds[0];
+    const wh = first ? await prisma.refWarehouse.findUnique({ where: { id: first }, select: { warehouse_label: true } }) : null;
+    const lines = r.lines.map((l) => {
+      const d = details.get(l.receiptNoteLineId);
+      const own = new Set(d?.trackingIds ?? []);
+      const lots = d ? ((byWarehouse.get(d.warehouseId)?.get(l.itemId) ?? []).filter((o) => own.has(o.id))) : [];
+      return { ...l, held: held.get(l.id) ?? 0, lots };
+    });
+    if (!current && !lines.some((l) => units(l.baseQty) > units(l.held))) continue;
+    const address = (await addressesOf(prisma, [r.supplierId])).get(r.supplierId)?.[0];
+    returns.push({ ...r, warehouseId: first ?? 0, warehouseLabel: wh?.warehouse_label ?? "", addressText: address?.text ?? "", lines });
+  }
+  return { returns };
+}
+
+async function checkReturnNote(
+  db: Db,
+  header: DeliveryNoteHeaderInput,
+  lines: DeliveryNoteLineInput[],
+  selfId: number | null,
+  forPosting: boolean
+): Promise<{ ok: true; c: Checked } | { ok: false; errors: Record<string, string> }> {
+  const errors: Record<string, string> = {};
+  const retId = Number(header.source_doc_id) || null;
+  const [ret] = retId ? await shippableReturns({ ids: [retId] }, db) : [];
+  if (!retId) errors.source_doc_id = "Pilih Purchase Return.";
+  else if (!ret) errors.source_doc_id = "Purchase Return tidak ditemukan.";
+  else if (ret.status !== "Open") errors.source_doc_id = "Purchase Return harus berstatus Open.";
+
+  const dnDate = String(header.dn_date ?? "").trim();
+  if (!DAY.test(dnDate)) errors.dn_date = "Tanggal kirim wajib diisi.";
+  else if (ret && dnDate < ret.returnDate) errors.dn_date = "Tidak boleh sebelum tanggal Purchase Return.";
+
+  const details = ret ? await returnReceiptDetails(ret.lines.map((l) => l.receiptNoteLineId), db) : new Map<number, ReturnReceiptDetail>();
+  const held = ret ? await heldByLines(db, PURCHASE_RETURN, ret.lines.map((l) => l.id), selfId) : new Map<number, number>();
+  const statuses = deliveryNotePurpose(PURCHASE_RETURN)!.statusLabels;
+  const warehouseIds = [...new Set([...details.values()].map((d) => d.warehouseId))];
+  const lotsBy = ret ? await lotOptions(ret.lines.map((l) => l.itemId), warehouseIds, db, [], statuses) : new Map();
+
+  const raw = Array.isArray(lines) ? lines : [];
+  const out: CheckedLine[] = [];
+  if (!raw.length) errors._lines = "Tambahkan minimal satu barang.";
+  const byId = new Map((ret?.lines ?? []).map((l) => [l.id, l]));
+  const seen = new Set<number>();
+  let warehouseId: number | null = null;
+  for (const [i, l] of raw.entries()) {
+    const lineId = Number(l.source_doc_line_id) || null;
+    const rl = lineId ? byId.get(lineId) : undefined;
+    if (!lineId) { errors[lineKey(i, "source_doc_line_id")] = "Pilih barang."; continue; }
+    if (!rl) { if (ret) errors[lineKey(i, "source_doc_line_id")] = "Barang bukan bagian Purchase Return ini."; continue; }
+    if (seen.has(lineId)) { errors[lineKey(i, "source_doc_line_id")] = `${rl.itemLabel} dipilih lebih dari sekali.`; continue; }
+    seen.add(lineId);
+    const rn = details.get(rl.receiptNoteLineId);
+    if (!rn) { errors[lineKey(i, "source_doc_line_id")] = "Receipt Note barang ini belum diposting."; continue; }
+    if (warehouseId && rn.warehouseId !== warehouseId) { errors[lineKey(i, "source_doc_line_id")] = "Satu Delivery Note hanya untuk satu gudang; barang ini masuk ke gudang lain."; continue; }
+    warehouseId = rn.warehouseId;
+    const qty = Number(String(l.qty ?? "").replace(",", "."));
+    // What a return line still has to send; a rest below 0,0001 cannot be typed, so it is rounded to what can.
+    const left = fromUnits(units(rl.baseQty) - units(held.get(lineId) ?? 0));
+    if (!Number.isFinite(qty) || !(qty > 0)) errors[lineKey(i, "qty")] = "Isi jumlah lebih dari 0.";
+    else if (Math.abs(qty * QTY_SCALE - units(qty)) > 1e-6) errors[lineKey(i, "qty")] = "Paling banyak 4 angka desimal.";
+    else if (units(qty) > units(left) + 1) errors[lineKey(i, "qty")] = `Melebihi sisa Purchase Return (${qtyText(left)} ${rl.baseUomLabel}).`;
+    else {
+      const baseQty = fromUnits(units(qty));
+      const own = new Set(rn.trackingIds);
+      const lots = ((lotsBy.get(rn.warehouseId)?.get(rl.itemId) ?? []) as LotOption[]).filter((o) => own.has(o.id));
+      const picks = checkPicks(l.picks, { itemLabel: rl.itemLabel, lotTracked: true, baseUomLabel: rl.baseUomLabel } as DnSourceLine, lots, baseQty, forPosting);
+      if (!picks.ok) { errors[lineKey(i, "picks")] = picks.error; continue; }
+      const uom = await db.mItem.findUniqueOrThrow({ where: { id: rl.itemId }, select: { base_uom_id: true } });
+      out.push({ line_no: out.length + 1, source_doc_line_id: lineId, item_id: rl.itemId, uom_id: uom.base_uom_id, uom_factor: 1, qty: baseQty, base_qty: baseQty, note: text(l.note), picks: picks.picks });
+    }
+  }
+  if (!errors._lines && Object.keys(errors).some((k) => k.startsWith("lines."))) errors._lines = "Ada baris yang perlu diperbaiki.";
+  if (Object.keys(errors).length || !ret || !warehouseId) return { ok: false, errors };
+
+  // A supplier has no shipping address on the return: its shipping one, else its first, goes on the note.
+  const address = (await addressesOf(db, [ret.supplierId])).get(ret.supplierId)?.[0];
+  if (!address) return { ok: false, errors: { source_doc_id: "Supplier belum punya alamat." } };
+  return {
+    ok: true,
+    c: {
+      ret: { ret, details },
+      data: {
+        purpose: PURCHASE_RETURN,
+        source_doc_type_id: await docTypeId(db, "pur_return"),
+        source_doc_id: ret.id,
+        source_no: ret.returnNo,
+        partner_id: ret.supplierId,
+        warehouse_id: warehouseId,
+        address_id: address.id,
+        dn_date: asDate(dnDate),
+        vehicle_no: text(header.vehicle_no),
+        driver_name: text(header.driver_name),
+        note: text(header.note),
+      },
+      lines: out,
+    },
+  };
+}
+
 // ------------------------------------------------------------------ writes
 
 async function nextDnNo(db: Db, date: Date, isTaxable: boolean): Promise<string> {
@@ -467,14 +601,14 @@ export async function createDeliveryNote(
   const sourceId = Number(header.source_doc_id) || null;
   return refusable(async () => {
     const made = await prisma.$transaction(async (tx) => {
-      if (sourceId) await lockDeliveryOrderScope(tx, sourceId);
+      if (sourceId) await lockSource(tx, header.purpose, sourceId);
       const r = await checkDeliveryNote(tx, header, lines, null);
       if (!r.ok) throw new Refused(r.errors);
       const row = await tx.logDeliveryNote.create({
         data: {
           ...r.c.data,
           // A sale's note follows its PO Customer's series (P109).
-          dn_no: await nextDnNo(tx, r.c.data.dn_date, r.c.source.isTaxable),
+          dn_no: await nextDnNo(tx, r.c.data.dn_date, (r.c.source?.isTaxable ?? r.c.ret?.ret.isTaxable)!),
           created_by: actorId,
           lines: { create: r.c.lines.map(({ picks, ...l }) => ({ ...l, trackings: { create: picks } })) },
         },
@@ -508,7 +642,7 @@ export async function updateDeliveryNote(
   }
   return refusable(async () => {
     await prisma.$transaction(async (tx) => {
-      await lockDeliveryOrderScope(tx, current.source_doc_id);
+      await lockSource(tx, current.purpose, current.source_doc_id);
       const r = await checkDeliveryNote(tx, { ...header, purpose: current.purpose }, lines, id);
       if (!r.ok) throw new Refused(r.errors);
       const done = await tx.logDeliveryNote.updateMany({ where: { id, status: "Draft" }, data: { ...r.c.data, updated_by: actorId } });
@@ -707,7 +841,7 @@ export async function transitionDeliveryNote(
 /** One line as it left: its checked content and what its tracking rows released. */
 type IssuedLine = { line: CheckedLine; cost: number };
 
-type ItemAccounts = Map<number, { debit: number; credit: number }>;
+type ItemAccounts = Map<number, { debit: number; credit: number; diff?: number | null }>;
 
 /**
  * What one purpose does at Posting (P268). The stock leaving is the same for
@@ -757,7 +891,8 @@ const SALES_DELIVERY_POSTING: PurposePosting = {
   lock: (tx, sourceId) => lockDeliveryOrderScope(tx, sourceId),
   // Dr HPP / Cr Persediaan per line, at what its tracking rows released.
   journal({ checked, issued, dnNo, accounts }) {
-    const byId = new Map(checked.source.lines.map((l) => [l.id, l]));
+    const source = checked.source!;
+    const byId = new Map(source.lines.map((l) => [l.id, l]));
     const currencyId = baseCurrencyId!;
     const lines = issued.flatMap(({ line, cost }) => {
       if (cost <= 0) return [];
@@ -766,17 +901,73 @@ const SALES_DELIVERY_POSTING: PurposePosting = {
       const what = `${d.itemLabel} · ${qtyText(line.qty)} ${d.uomLabel}`;
       return [
         { accountId: a.debit, currencyId, rate: 1, debit: cost, credit: 0, description: `HPP ${what}` },
-        { accountId: a.credit, currencyId, rate: 1, debit: 0, credit: cost, description: `Keluar ${checked.source.warehouseLabel} · ${what}` },
+        { accountId: a.credit, currencyId, rate: 1, debit: 0, credit: cost, description: `Keluar ${source.warehouseLabel} · ${what}` },
       ];
     });
-    return { description: `${dnNo} · Pengiriman ${checked.source.doNo} — ${checked.source.customerName}`, lines };
+    return { description: `${dnNo} · Pengiriman ${source.doNo} — ${source.customerName}`, lines };
   },
   // What left, told to the Delivery Order — which may close it and its Sales Orders.
   writeBack: (tx, { issued, sourceId, actorId }) =>
     recordDeliveryOrderDelivery(tx, sourceId, new Map(issued.map(({ line }) => [line.source_doc_line_id, line.qty])), actorId),
 };
 
-const PURPOSE_POSTING: Record<string, PurposePosting> = { [SALES_DELIVERY]: SALES_DELIVERY_POSTING };
+const PURCHASE_RETURN_POSTING: PurposePosting = {
+  // Dr Barang Diterima Belum Ditagih at what the goods came in at / Cr Persediaan at what the
+  // stock released; the difference goes to Selisih Retur Pembelian (P383, PR4 A).
+  async prepare(itemIds) {
+    const fallback = await fallbackAccounts(["goods_received_account", "inventory_account", "purchase_return_difference_account"] as const);
+    if (!fallback.goods_received_account) return { ok: false, error: "Lengkapi Account Mapping dulu: Account Barang Diterima Belum Ditagih." };
+    const byCategory = await accountsForItems(itemIds);
+    const accounts: ItemAccounts = new Map();
+    for (const itemId of byCategory.keys()) {
+      const inventory = byCategory.get(itemId)!.inventory ?? fallback.inventory_account;
+      if (!inventory) return { ok: false, error: "Lengkapi Account Mapping atau Account Kategori Item dulu: Account Persediaan." };
+      accounts.set(itemId, { debit: fallback.goods_received_account, credit: inventory, diff: fallback.purchase_return_difference_account });
+    }
+    if (!(await baseCurrency())) return { ok: false, error: "Mata uang dasar tidak ditemukan." };
+    return { ok: true, accounts };
+  },
+  lock: (tx, sourceId) => lockReturnOrder(tx, sourceId),
+  journal({ checked, issued, dnNo, accounts }) {
+    const { ret, details } = checked.ret!;
+    const byId = new Map(ret.lines.map((l) => [l.id, l]));
+    const currencyId = baseCurrencyId!;
+    const lines = issued.flatMap(({ line, cost }) => {
+      const d = byId.get(line.source_doc_line_id)!;
+      const rn = details.get(d.receiptNoteLineId)!;
+      const received = cumulativeValue(rn.baseCostAmount, rn.baseQty, d.sentOfReceiptLine, line.base_qty);
+      if (received <= 0 && cost <= 0) return [];
+      const a = accounts.get(line.item_id)!;
+      const what = `${d.itemLabel} · ${qtyText(line.qty)} ${d.baseUomLabel}`;
+      const out: JournalLineInput[] = [];
+      if (received > 0) out.push({ accountId: a.debit, partnerId: ret.supplierId, currencyId, rate: 1, debit: received, credit: 0, description: `Retur ${what}` });
+      if (cost > 0) out.push({ accountId: a.credit, currencyId, rate: 1, debit: 0, credit: cost, description: `Keluar ${what}` });
+      const diff = cost - received;
+      if (diff !== 0) {
+        if (!a.diff) throw new Refused({ _form: "Lengkapi Account Mapping dulu: Account Selisih Retur Pembelian." });
+        out.push({ accountId: a.diff, currencyId, rate: 1, debit: diff > 0 ? diff : 0, credit: diff < 0 ? -diff : 0, description: `Selisih retur ${what}` });
+      }
+      return out;
+    });
+    return { description: `${dnNo} · Retur ${ret.returnNo} — ${ret.supplierName}`, lines };
+  },
+  writeBack: async (tx, { issued, actorId }) =>
+    recordPurchaseReturnShipped(tx, new Map(issued.map(({ line }) => [line.source_doc_line_id, line.base_qty])), actorId),
+};
+
+const PURPOSE_POSTING: Record<string, PurposePosting> = { [SALES_DELIVERY]: SALES_DELIVERY_POSTING, [PURCHASE_RETURN]: PURCHASE_RETURN_POSTING };
+
+/** The lock every document on a purpose's source takes. */
+function lockSource(tx: Prisma.TransactionClient, purpose: string | undefined, sourceId: number): Promise<void> {
+  return purpose === PURCHASE_RETURN ? lockReturnOrder(tx, sourceId) : lockDeliveryOrderScope(tx, sourceId);
+}
+
+/** A cumulative share of `total` for the quantity after `before` — rounded once each side (P112). */
+function cumulativeValue(total: number, whole: number, before: number, qty: number): number {
+  if (!(whole > 0)) return 0;
+  const upTo = (q: number) => Math.round((total * Math.min(q, whole)) / whole);
+  return upTo(before + qty) - upTo(before);
+}
 
 /**
  * Why a Delivery Order may not be closed yet, or null: a Delivery Note on it is
@@ -789,6 +980,14 @@ export async function liveDeliveryNoteRefusal(tx: Prisma.TransactionClient, deli
     orderBy: { id: "asc" },
     select: { dn_no: true },
   });
+  if (!live.length) return null;
+  const names = live.map((n) => n.dn_no);
+  return `Masih ada Delivery Note Draft: ${names.slice(0, 3).join(", ")}${names.length > 3 ? ` dan ${names.length - 3} lainnya` : ""}. Posting atau batalkan dulu.`;
+}
+
+/** Why a Purchase Return may not be closed yet, or null: a Delivery Note on it is still Draft. Handed to its Tutup by the action. */
+export async function liveReturnNoteRefusal(tx: Prisma.TransactionClient, returnId: number): Promise<string | null> {
+  const live = await tx.logDeliveryNote.findMany({ where: { purpose: PURCHASE_RETURN, source_doc_id: returnId, status: "Draft" }, orderBy: { id: "asc" }, select: { dn_no: true } });
   if (!live.length) return null;
   const names = live.map((n) => n.dn_no);
   return `Masih ada Delivery Note Draft: ${names.slice(0, 3).join(", ")}${names.length > 3 ? ` dan ${names.length - 3} lainnya` : ""}. Posting atau batalkan dulu.`;

@@ -1,6 +1,7 @@
 # Purchase Return — Plan & Outline Implementasi
 
-> Status: **usulan, menunggu keputusan user. Belum ada yang dibangun.**
+> Status: **usulan; keputusan 10/12/2026 ada di §12 dan menggantikan teks di bawahnya
+> bila berbeda. Belum ada yang dibangun.**
 > Titik keputusan diberi nomor **PRx** dan pertanyaan terbuka **QP1…**.
 > Setelah disetujui, keputusan masuk `Claude-ERP.md` §12 sebagai P3xx dan
 > langkah build dicatat di §9 satu per satu saat selesai.
@@ -287,8 +288,8 @@ test ikut di setiap langkah.
 | # | Langkah | Selesai bila |
 | --- | --- | --- |
 | 0 | Keputusan PR1–PR9 dicatat di `Claude-ERP.md` §12 | user setuju |
-| 1 | **Purchase Return** — skema, modul, workflow, form + dialog pilih RN, register, izin, menu | buat → ajukan → setujui di browser; batas qty dicek |
-| 2 | **Delivery Note `purchase_return`** — purpose, lot dari tracking RN, status apa pun, nilai lepas vs nilai terima, jurnal GR/IR, tulis balik, tutup otomatis | stock keluar dari No. Stok yang sama; jurnal dan Kartu / Nilai Persediaan benar; weighed line kembali tepat |
+| 1 | **Purchase Return** — skema, modul, workflow, form + dialog pilih RN, register, izin, menu — **selesai 10/12/2026 (P384)** | buat → ajukan → setujui di browser; batas qty dicek |
+| 2 | **Delivery Note `purchase_return`** — purpose, lot dari tracking RN, status apa pun, nilai lepas vs nilai terima, jurnal GR/IR, tulis balik, tutup otomatis — **backend dan form selesai 10/12/2026 (P385); hook Credit Note menyusul** | stock keluar dari No. Stok yang sama; jurnal dan Kartu / Nilai Persediaan benar; weighed line kembali tepat |
 | 3 | **Invoice Pembelian menagih qty bersih** (Kasus A) + cek GR/IR baru | GR/IR per supplier bersih setelah retur sebelum tagih |
 | 4 | **Debit Note Pembelian** — skema, AP item *Retur*, jurnal + PPh, dry run, register; Pengeluaran dan laporan Hutang membaca retur | Kasus B belum bayar, lunas, USD benar |
 | 5 | **Penerapan Debit Note** + tab Penggunaan Kredit | kredit PO A memotong Invoice PO B; rupiah tanpa jurnal |
@@ -321,3 +322,17 @@ kali → penuh tepat di angka Invoice, baris ditimbang, USD).
 | QP2 | Pembetulan bukti potong PPh yang sudah terbit saat retur (menunggu modul Pajak) |
 | QP3 | Retur barang bonus (`purchase_bonus`, nilai 0) — perlu atau tidak |
 | QP4 | Kekurangan timbang (Q10 `Purchase-UOM-Plan.md`) — tetap di luar; bukan retur |
+
+---
+
+## 12. Keputusan 10/12/2026 (menyesuaikan rencana ke penjualan terkini)
+
+Rencana di atas ditulis sebelum P329–P332 dan P381. Keputusan user:
+
+| # | Keputusan |
+| --- | --- |
+| PD1 | **Nama: Credit Note Pembelian**, bukan Debit Note. `fin_ap_credit_note(_line)`, `CNP/…` / `CNP-NP/…`, Finance › Invoice, izin `PURCHASE_CREDIT_NOTE_*`; kode modul `ap-credit-note.ts`, cermin `ar-credit-note.ts`. Di §2, §6, §8, §9 baca *Debit Note* sebagai *Credit Note Pembelian*; *Penerapan Debit Note* menjadi *Penerapan Kredit Pembelian* (nanti). |
+| PD2 | **Delivery Note retur menerbitkan Credit Note Pembelian otomatis hanya bila barangnya sudah ditagih** (cermin P381 / SR19–SR22): dalam transaksi posting yang sama, satu per Invoice Pembelian posted yang menagih baris Receipt Note itu, angka bagian kumulatif baris Invoice, hook `creditReturn` diisi Server Action (modul Persediaan tidak memanggil Finance). Konfirmasi Posting menampilkan kedua jurnal (dry run). **Bila belum ditagih: tidak ada Credit Note** — hanya stock dan GR/IR dibalik, dan Invoice berikutnya menagih qty bersih (Kasus A). |
+| PD3 | **PR4 opsi A dengan akun baru** *Selisih Retur Pembelian* (Account Mapping kartu Pembelian, starter chart). |
+| PD4 | **Cakupan build sekarang:** langkah 1 (Purchase Return), 2 (Delivery Note `purchase_return`), 3 (Invoice Pembelian menagih qty bersih) dan 4 (Credit Note Pembelian, termasuk AP item *Retur* terbuka, jurnal, Pengeluaran dan laporan Hutang membaca retur). **Ditunda:** Penerapan Kredit Pembelian dan Pengembalian Dana Supplier (langkah 5–6). Kredit hanya terbuka; tidak pernah memotong Invoice otomatis (P330). |
+| PD5 | PR2, PR3, PR5, PR7, PR8, PR9 dan QP1–QP4 **tetap seperti rekomendasi** kecuali dikoreksi user; prefiks Purchase Return `RTB/…` dan Delivery Note memakai seri `SJ/…`. |

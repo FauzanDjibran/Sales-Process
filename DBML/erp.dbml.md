@@ -2602,6 +2602,67 @@ table pur_order_line_request {
   }
 }
 
+// Purchase Return, RTB/… / RTB-NP/… (P383, Purchase-Return-Plan.md §4): goods of one Purchase Order sent back
+// to the supplier from its posted Receipt Notes; Draft → Submitted → Open → Closed, Cancelled / Rejected final; posts nothing
+table pur_return {
+  id                          int [pk, increment, not null]
+
+  return_no                   varchar [not null, unique] // RTB/YYYY/MM/NNNN, RTB-NP/… without PPN
+  return_date                 date [not null]
+  status                      enum(Draft, Submitted, Open, Closed, Cancelled, Rejected) [not null, default: Draft]
+
+  purchase_order_id           int [not null, ref : > pur_order.id] // Open or Closed, Barang, chosen once and locked
+  supplier_id                 int [not null, ref : > m_partner.id] // the Purchase Order supplier, for the list
+
+  reason                      varchar [not null] // a key of PURCHASE_RETURN_REASONS in code
+  reason_note                 varchar // required when the reason is other
+  supplier_return_no          varchar // the supplier RMA number, as given
+  note                        varchar
+  status_reason               varchar
+
+  created_by                  int [not null]
+  updated_by                  int
+
+  created_at                  timestamptz [not null, default: `now()`]
+  updated_at                  timestamptz [not null, default: `now()`]
+
+  indexes {
+    purchase_order_id
+    (status, return_date)
+  }
+}
+
+// a quantity of one posted stock Receipt Note line, once per return, in the PO line unit and in base units (P320);
+// the Receipt Note is another module (weak ids)
+table pur_return_line {
+  id                          int [pk, increment, not null]
+
+  return_id                   int [not null, ref : > pur_return.id]
+  line_no                     int [not null]
+
+  receipt_note_id             int [not null] // weak → log_receipt_note.id
+  receipt_note_line_id        int [not null] // weak → log_receipt_note_line.id, purpose purchase_receipt, Posted, is_stock
+  purchase_order_line_id      int [not null] // weak → pur_order_line.id
+
+  item_id                     int [not null, ref : > m_item.id]
+  uom_id                      int [not null, ref : > ref_uom.id] // the PO line unit
+
+  qty                         decimal(18,6) [not null] // > 0; returns on a note line never exceed what came in
+  base_qty                    decimal(18,6) [not null] // > 0; the receipt ratio, the rest of a line taking the rest of both
+  shipped_qty                 decimal(18,6) [not null, default: 0] // what posted Delivery Notes sent out; ≤ qty
+  shipped_base_qty            decimal(18,6) [not null, default: 0] // ≤ base_qty
+
+  note                        varchar
+
+  indexes {
+    (return_id, line_no) [unique]
+    (return_id, receipt_note_line_id) [unique]
+    receipt_note_line_id
+    item_id
+    uom_id
+  }
+}
+
 //////////////////////////////////
 //
 // Logistik
@@ -4557,7 +4618,6 @@ table prd_job_order {
   unit_id                     int [not null, ref : > connect_ref_unit.id]
   unit_step_id                int [not null, ref : > connect_ref_unit_step.id] // its Job Order step
   partai_id                   int [ref : > prd_partai.id]
-  status                      enum('Running', 'Finished') [not null, default: 'Running'] // derived from the lines
   note                        varchar
 
   created_by                  int [not null]
@@ -4580,11 +4640,7 @@ table prd_job_order_line {
   job_id                      int [not null, ref : > prd_job.id]
   tracking_id                 int [not null] // the new No. Stok
   tracking_no                 varchar [not null]
-  to_bucket_id                int [not null] // where the output is: in the process while Running, moved on once Finished
-  employee_id                 int [not null, ref : > m_employee.id]
-  status                      enum('Running', 'Finished') [not null, default: 'Running'] // CHECK Finished ⇔ finished_at
-  finished_at                 timestamptz
-  finished_by                 int
+  to_bucket_id                int [not null] // where the output went: the next process (Assign), QC Check or Stand By; the karyawan is named in Assign (P386)
 
   indexes {
     (job_order_id, line_no) [unique]

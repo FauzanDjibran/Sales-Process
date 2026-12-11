@@ -2,7 +2,7 @@ import test, { after, before, describe } from "node:test";
 import assert from "node:assert/strict";
 
 import { availableBuckets } from "../src/lib/erp/production-ledger";
-import { finishJobOrderLines, getJobOrder, postJobOrder, type JobOrderInput } from "../src/lib/erp/production-job-order";
+import { getJobOrder, postJobOrder, type JobOrderInput } from "../src/lib/erp/production-job-order";
 import { cleanupFiscalYear, cleanupFixtures, disconnect, openFiscalYear, prisma } from "./helpers";
 import { cleanupProduction, makeProductionFixture, sourceOf, startAll, type ProductionFixture, enterProduction } from "./production-helpers";
 
@@ -45,7 +45,6 @@ before(async () => {
   await openFiscalYear();
   f = await makeProductionFixture("JO");
   s = await sourceOf("log_stock_issue", "SI/TEST/JO");
-  ids.emp = (await prisma.mEmployee.create({ data: { employee_code: `test.${f.key("E")}`, employee_label: f.key("E"), employee_name: "Uji", created_by: f.actor } })).id;
   ids.m = (
     await prisma.refUnit.create({ data: { unit_code: `test.${f.key("M")}`, unit_label: f.key("M"), unit_name: "Moulding", created_by: f.actor, steps: { create: [{ seq: 1, process: "JobOrder" }, { seq: 2, process: "Assign" }] } } })
   ).id;
@@ -59,7 +58,6 @@ after(async () => {
   await prisma.prdJobOrder.deleteMany({ where: { id: { in: docs } } });
   await cleanupProduction([f.material, f.product, f.byproduct]);
   await prisma.refUnit.deleteMany({ where: { id: ids.m } });
-  await prisma.mEmployee.deleteMany({ where: { id: ids.emp } });
   await f.teardown();
   await cleanupFixtures();
   await cleanupFiscalYear();
@@ -70,7 +68,7 @@ describe("Job Order", () => {
   test("mixes No. Stok, in part, into one new No. Stok with its own No. Job; gram and value kept; as the Unit's first process it charges the Unit rate (P370)", async () => {
     const a = await lotAt(ids.m, 300, 3_000);
     const b = await lotAt(ids.m, 200, 4_000);
-    const r = await post({ lines: [{ target_item_id: f.product, employee_id: ids.emp, parts: [{ bucket_id: a.id, qty: 150 }, { bucket_id: b.id, qty: 200 }] }] });
+    const r = await post({ lines: [{ target_item_id: f.product, parts: [{ bucket_id: a.id, qty: 150 }, { bucket_id: b.id, qty: 200 }] }] });
     assert.ok(r.ok, JSON.stringify(r));
     assert.match(r.no, new RegExp(`^JOD_${f.key("M")}_\\d{6}_00001$`));
     const doc = (await getJobOrder(r.id))!;
@@ -78,15 +76,9 @@ describe("Job Order", () => {
     assert.equal(line.qty, 350);
     assert.ok(line.trackingNo.startsWith(`${b.lotNo}-`), "numbered from the input that gave the most quantity");
     assert.equal(line.jobOrderNo, `JO_${line.jobNo}`);
-    assert.equal(doc.status, "Running");
     const assign = (await prisma.refUnitStep.findFirstOrThrow({ where: { unit_id: ids.m, process: "Assign" } })).id;
-    const running = (await prep(ids.m)).find((x) => x.lotNo === line.trackingNo)!;
-    assert.equal(running.stepId, a.stepId, "stays in the Job Order process, Sedang Dikerjakan");
-    const done = await finishJobOrderLines([running.id], today, f.actor);
-    assert.ok(done.ok, JSON.stringify(done));
-    assert.equal((await getJobOrder(r.id))!.status, "Finished", "the document finishes with its last line");
     const made = (await prep(ids.m)).find((x) => x.lotNo === line.trackingNo)!;
-    assert.equal(made.stepId, assign, "Selesai moves it to the next step");
+    assert.equal(made.stepId, assign, "goes straight on to the Assign process: Job Order only makes the Job");
     assert.equal(made.qty, 350);
     assert.equal(made.value, 1_500 + 4_000, "half of A's value and all of B's");
     assert.equal(made.itemId, f.product);
@@ -98,14 +90,12 @@ describe("Job Order", () => {
 
   test("refuses more than the bucket holds across lines, and goods not in the Job Order process", async () => {
     const a = await lotAt(ids.m, 100, 1_000);
-    const over = await post({ lines: [{ target_item_id: f.product, employee_id: ids.emp, parts: [{ bucket_id: a.id, qty: 60 }] }, { target_item_id: f.product, employee_id: ids.emp, parts: [{ bucket_id: a.id, qty: 60 }] }] });
+    const over = await post({ lines: [{ target_item_id: f.product, parts: [{ bucket_id: a.id, qty: 60 }] }, { target_item_id: f.product, parts: [{ bucket_id: a.id, qty: 60 }] }] });
     assert.ok(!over.ok && /melebihi saldo/.test(Object.values(over.errors).join(" ")), JSON.stringify(over));
     const made = (await prep(ids.m)).find((x) => x.stepId !== a.stepId)!;
-    const noEmp = await post({ lines: [{ target_item_id: f.product, employee_id: null, parts: [{ bucket_id: a.id, qty: 1 }] }] });
-    assert.ok(!noEmp.ok && noEmp.errors["lines.0.employee_id"], JSON.stringify(noEmp));
-    const wrong = await post({ lines: [{ target_item_id: f.product, employee_id: ids.emp, parts: [{ bucket_id: made.id, qty: 1 }] }] });
+    const wrong = await post({ lines: [{ target_item_id: f.product, parts: [{ bucket_id: made.id, qty: 1 }] }] });
     assert.ok(!wrong.ok && /Proses Job Order/.test(Object.values(wrong.errors).join(" ")));
-    const noTarget = await post({ lines: [{ target_item_id: null, employee_id: ids.emp, parts: [{ bucket_id: a.id, qty: 1 }] }] });
+    const noTarget = await post({ lines: [{ target_item_id: null, parts: [{ bucket_id: a.id, qty: 1 }] }] });
     assert.ok(!noTarget.ok && noTarget.errors["lines.0.target_item_id"]);
   });
 });

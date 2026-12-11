@@ -182,6 +182,9 @@ const DOC_TYPES: [label: string, table: string][] = [
   ["Stock Revaluation", "log_stock_revaluation"],
   // Moulding's first process (P374).
   ["Mixing", "prd_mixing"],
+  // Goods sent back to a supplier from posted Receipt Notes (P383); the Delivery Note
+  // purchase_return will name it as its source.
+  ["Purchase Return", "pur_return"],
 ];
 
 /**

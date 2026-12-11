@@ -164,6 +164,7 @@ export async function itemInUse(itemId: number): Promise<boolean> {
         { delivery_note_lines: some },
         { credit_note_lines: some },
         { sales_return_lines: some },
+        { purchase_return_lines: some },
         { stock_trackings: some },
         { stock_ledger: some },
         { stock_issue_lines: some },

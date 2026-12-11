@@ -19,6 +19,7 @@ import { permitRequestNumbersByIds } from "./permit-request";
 import { salesOrderNumbersByIds } from "./sales-order";
 import { deliveryOrderNumbersByIds } from "./delivery-order";
 import { salesReturnNumbersByIds } from "./sales-return";
+import { purchaseReturnNumbersByIds } from "./purchase-return";
 import { creditNoteNumbersByIds } from "./ar-credit-note";
 import { creditApplicationNumbersByIds } from "./ar-credit-application";
 import { deliveryNoteNumbersByIds } from "./delivery-note";
@@ -107,6 +108,7 @@ const EXTRA_SUBJECTS: Record<string, Subject> = {
   sal_order: { label: "Sales Order", resolve: salesOrderNumbersByIds },
   sal_delivery_order: { label: "Delivery Order", resolve: deliveryOrderNumbersByIds },
   sal_return: { label: "Sales Return", resolve: salesReturnNumbersByIds },
+  pur_return: { label: "Purchase Return", resolve: purchaseReturnNumbersByIds },
   log_delivery_note: { label: "Delivery Note", resolve: deliveryNoteNumbersByIds },
   log_receipt_note: { label: "Receipt Note", resolve: receiptNoteNumbersByIds },
   prd_cost_bill: { label: "Tagihan Biaya", resolve: costBillNumbersByIds },

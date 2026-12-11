@@ -276,6 +276,13 @@ export const PERMISSIONS = [
   { code: "PURCHASE_ORDER_APPROVE", name: "Setujui / Tolak Purchase Order", module: "purchasing" },
   { code: "PURCHASE_ORDER_CANCEL", name: "Batalkan Purchase Order", module: "purchasing", description: "Hanya Draft, dengan alasan." },
   { code: "PURCHASE_ORDER_CLOSE", name: "Tutup Purchase Order", module: "purchasing", description: "Mengembalikan sisa yang belum diterima ke Purchase Request, dengan alasan." },
+  { code: "PURCHASE_RETURN_VIEW", name: "Lihat Purchase Return", module: "purchasing", description: "Termasuk yang masih Draft, ditolak dan dibatalkan." },
+  { code: "PURCHASE_RETURN_CREATE", name: "Buat Purchase Return", module: "purchasing", description: "Membuat Draft dari Receipt Note yang sudah diposting." },
+  { code: "PURCHASE_RETURN_EDIT", name: "Ubah Purchase Return", module: "purchasing", description: "Hanya selama masih Draft." },
+  { code: "PURCHASE_RETURN_SUBMIT", name: "Ajukan Purchase Return", module: "purchasing", description: "Mengunci Draft untuk disetujui." },
+  { code: "PURCHASE_RETURN_APPROVE", name: "Setujui / Tolak Purchase Return", module: "purchasing", description: "Purchase Return yang disetujui dapat dikirim gudang." },
+  { code: "PURCHASE_RETURN_CANCEL", name: "Batalkan Purchase Return", module: "purchasing", description: "Hanya Draft, dengan alasan." },
+  { code: "PURCHASE_RETURN_CLOSE", name: "Tutup Purchase Return", module: "purchasing", description: "Menutup Purchase Return Open, dengan alasan." },
 
   // ------------------------------------------------------------- production
   { code: "MENU_PRODUCTION_ACCESS", name: "Akses aplikasi Produksi", module: "production" },
@@ -324,8 +331,7 @@ export const PERMISSIONS = [
   { code: "PRODUCTION_PACKING_POST", name: "Posting Packing", module: "production", description: "Tiap baris menjadi satu No. Stok barang jadi dari inputnya, dan biaya unit dibebankan." },
   { code: "PRODUCTION_PACKING_CANCEL", name: "Batalkan Packing", module: "production", description: "Hanya Draft, dengan alasan." },
   { code: "PRODUCTION_JOB_ORDER_VIEW", name: "Lihat Job Order", module: "production", description: "No. Stok yang dicampur menjadi No. Stok baru dengan No. Job sendiri." },
-  { code: "PRODUCTION_JOB_ORDER_POST", name: "Mulai Job Order", module: "production", description: "Mengambil input tiap baris menjadi No. Stok dan No. Job baru yang Sedang Dikerjakan; satu karyawan per baris." },
-  { code: "PRODUCTION_JOB_ORDER_FINISH", name: "Selesaikan Job Order", module: "production", description: "Per baris; barang lanjut ke QC Check atau Stand By tanpa mengubah qty atau nilai." },
+  { code: "PRODUCTION_JOB_ORDER_POST", name: "Posting Job Order", module: "production", description: "Mengambil input tiap baris menjadi No. Stok dan No. Job baru, yang lanjut ke proses berikutnya (Assign)." },
   { code: "PRODUCTION_MIXING_VIEW", name: "Lihat Mixing", module: "production", description: "Termasuk yang masih Draft dan yang dibatalkan." },
   { code: "PRODUCTION_MIXING_CREATE", name: "Buat Mixing", module: "production" },
   { code: "PRODUCTION_MIXING_EDIT", name: "Ubah Mixing", module: "production", description: "Hanya selama masih Draft." },

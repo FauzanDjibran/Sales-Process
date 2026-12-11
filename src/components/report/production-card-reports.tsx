@@ -23,7 +23,7 @@ import { formatDate } from "@/lib/format";
  * sits under its item (P366). A block's figures speak of its own
  * subject only. Quantities only — the Produksi application shows no prices
  * (P275). A Unit adds its goods up within one unit of measure: production's own
- * exception to P135, without which a document's susut cannot be said.
+ * exception to P135, without which what it lost could not be read as Keluar.
  */
 
 export type ProductionGroupBy = "item" | "unit";
@@ -204,12 +204,6 @@ function headline(kind: ProductionCardKind, all: ProductionFigures[]): ReportFig
       opening,
       { label: of("Masuk"), value: qty(x.totalIn), zero: !x.totalIn },
       { label: of("Keluar"), value: qty(x.totalOut), zero: !x.totalOut },
-      ...(x.shrinkage === null
-        ? [{ label: of("Hasil − Pakai"), value: qty(x.worked), zero: !x.worked }]
-        : [
-            { label: of("Susut"), value: qty(x.shrinkage), zero: !x.shrinkage },
-            ...(x.converted ? [{ label: of("Ubah Satuan"), value: qty(x.converted) }] : []),
-          ]),
       closing,
     ];
   });
@@ -305,20 +299,18 @@ function CardTable({
   onMore: () => void;
 }) {
   const entries = have?.entries ?? [];
-  const shrinks = c.figures.some((x) => x.shrinkage !== null);
   const uoms = new Set([...c.figures.map((x) => x.uomLabel), ...entries.map((e) => e.uomLabel)]);
   const manyUoms = uoms.size > 1;
   // A column no row fills is left out.
   const inPartai = entries.some((e) => e.partaiNo);
   const inJob = entries.some((e) => e.jobNo);
   const lead = 5 + [inPartai, inJob].filter(Boolean).length;
-  const cols = lead + 3 + (shrinks ? 1 : 0) + (manyUoms ? 1 : 0);
+  const cols = lead + 3 + (manyUoms ? 1 : 0);
   // The opening and closing stand in the Saldo column; a row moves its own place only.
   const tail = (n: number) => (
     <>
       <td colSpan={2} />
       <td className="num"><b><Figure n={n} /></b></td>
-      {shrinks && <td />}
     </>
   );
   return (
@@ -336,7 +328,6 @@ function CardTable({
             <th className="num" style={{ width: 72 }}>Masuk</th>
             <th className="num" style={{ width: 72 }}>Keluar</th>
             <th className="num" style={{ width: 80 }}>Saldo</th>
-            {shrinks && <th className="num" style={{ width: 64 }}>Susut</th>}
             {manyUoms && <th style={{ width: 60 }}>Satuan</th>}
           </tr>
         </thead>
@@ -366,7 +357,6 @@ function CardTable({
               <td className="num">{e.qty > 0 && <Figure n={e.qty} />}</td>
               <td className="num">{e.qty < 0 && <Figure n={-e.qty} />}</td>
               <td />
-              {shrinks && <td className="num">{e.shrinkage !== null && <span className="mny">{e.shrinkage ? qty(e.shrinkage) : "0"}</span>}</td>}
               {manyUoms && <td><span className="lab">{e.uomLabel}</span></td>}
             </tr>
           ))}
@@ -385,7 +375,6 @@ function CardTable({
               <td colSpan={lead}>Saldo per {formatDate(range.to)}</td>
               <td colSpan={2} />
               <td className="num"><b><Figure n={x.closing} /></b></td>
-              {shrinks && <td className="num"><Figure n={x.shrinkage ?? 0} /></td>}
               {manyUoms && <td><span className="lab">{x.uomLabel}</span></td>}
             </tr>
           ))}

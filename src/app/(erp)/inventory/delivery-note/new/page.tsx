@@ -1,14 +1,18 @@
 import { DeliveryNoteForm } from "@/components/inventory/delivery-note-form";
 import { requirePermission } from "@/lib/erp/auth";
-import { deliveryNoteOptions } from "@/lib/erp/delivery-note";
+import { ReturnNoteForm } from "@/components/inventory/return-note-form";
+import { deliveryNoteOptions, returnNoteOptions } from "@/lib/erp/delivery-note";
 import { deliveryNoteAbilities } from "@/lib/erp/delivery-note-workflow";
 
 export const dynamic = "force-dynamic";
 
 /** A new Delivery Note — with `?do=<id>`, started from that Delivery Order's page. */
-export default async function Page({ searchParams }: { searchParams: Promise<{ do?: string }> }) {
+export default async function Page({ searchParams }: { searchParams: Promise<{ do?: string; purpose?: string; source?: string }> }) {
   const actor = await requirePermission("DELIVERY_NOTE_CREATE", "/inventory/delivery-note/new");
-  const { do: doId } = await searchParams;
+  const { do: doId, purpose, source } = await searchParams;
+  if (purpose === "purchase_return") {
+    return <ReturnNoteForm mode="new" note={null} options={await returnNoteOptions()} can={deliveryNoteAbilities(actor.permissions)} presetReturnId={Number(source) || null} />;
+  }
   return (
     <DeliveryNoteForm
       mode="new"

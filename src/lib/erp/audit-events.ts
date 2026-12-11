@@ -30,6 +30,7 @@ import { PERMIT_REQUEST_TRANSITIONS } from "./permit-request-workflow";
 import { SALES_ORDER_TRANSITIONS } from "./sales-order-workflow";
 import { DELIVERY_ORDER_TRANSITIONS } from "./delivery-order-workflow";
 import { SALES_RETURN_TRANSITIONS } from "./sales-return-workflow";
+import { PURCHASE_RETURN_TRANSITIONS } from "./purchase-return-workflow";
 import { CREDIT_NOTE_TRANSITIONS } from "./ar-credit-note-workflow";
 import { CREDIT_APPLICATION_TRANSITIONS } from "./ar-credit-application-workflow";
 import { DELIVERY_NOTE_TRANSITIONS } from "./delivery-note-workflow";
@@ -172,6 +173,18 @@ const SALES_RETURN_EVENTS: Record<string, AuditEventLabel> = {
   fulfil: { label: "Ditutup — seluruhnya diterima", icon: "box", tone: "primary", systemDriven: true },
 };
 
+/** Purchase Return: the same lifecycle as the Sales Return's (P383). */
+const PURCHASE_RETURN_EVENTS: Record<string, AuditEventLabel> = {
+  ...COMMON,
+  create: { label: "Purchase Return dibuat", icon: "box", tone: "neutral" },
+  submit: fromTransition(PURCHASE_RETURN_TRANSITIONS.submit, "Diajukan"),
+  approve: fromTransition(PURCHASE_RETURN_TRANSITIONS.approve, "Disetujui — Open"),
+  reject: fromTransition(PURCHASE_RETURN_TRANSITIONS.reject, "Ditolak"),
+  cancel: fromTransition(PURCHASE_RETURN_TRANSITIONS.cancel, "Dibatalkan"),
+  close: fromTransition(PURCHASE_RETURN_TRANSITIONS.close, "Ditutup"),
+  fulfil: { label: "Ditutup — seluruhnya dikirim", icon: "box", tone: "primary", systemDriven: true },
+};
+
 /** Purchase Request: Draft → Open → Ditutup, or Dibatalkan (P123). */
 const PURCHASE_REQUEST_EVENTS: Record<string, AuditEventLabel> = {
   ...COMMON,
@@ -270,9 +283,7 @@ const PACKING_EVENTS: Record<string, AuditEventLabel> = {
 
 const JOB_ORDER_EVENTS: Record<string, AuditEventLabel> = {
   ...COMMON,
-  post: { label: "Job Order dimulai — No. Stok dan No. Job baru Sedang Dikerjakan", icon: "clip", tone: "neutral" },
-  finish_line: { label: "Baris Job Order selesai — Job ke tahap berikutnya", icon: "check", tone: "neutral" },
-  finish: { label: "Job Order selesai — semua baris selesai", icon: "check", tone: "primary" },
+  post: { label: "Diposting — No. Stok dan No. Job baru lanjut ke proses berikutnya", icon: "clip", tone: "primary" },
 };
 
 const MIXING_EVENTS: Record<string, AuditEventLabel> = {
@@ -489,6 +500,7 @@ const BY_ENTITY: Record<string, Record<string, AuditEventLabel>> = {
   sal_order: SALES_ORDER_EVENTS,
   sal_delivery_order: DELIVERY_ORDER_EVENTS,
   sal_return: SALES_RETURN_EVENTS,
+  pur_return: PURCHASE_RETURN_EVENTS,
   log_delivery_note: DELIVERY_NOTE_EVENTS,
   log_receipt_note: RECEIPT_NOTE_EVENTS,
   prd_cost_bill: COST_BILL_EVENTS,

@@ -177,6 +177,20 @@ export const MODULES: NavModule[] = [
           },
         ],
       },
+      {
+        key: "return",
+        name: "Retur",
+        entities: [
+          {
+            key: "pur_return",
+            slug: "return",
+            name: "Purchase Return",
+            icon: "box",
+            desc: "Barang yang dikembalikan ke supplier dari Receipt Note yang sudah diposting. Tidak memposting apa pun; gudang mengirimnya dengan Delivery Note.",
+            permission: "PURCHASE_RETURN_VIEW",
+          },
+        ],
+      },
     ],
   },
   {
@@ -260,7 +274,7 @@ export const MODULES: NavModule[] = [
           { key: "prd_grading", slug: "grading", name: "No. Grading", icon: "layers", desc: "Satu No. Stok dari Persiapan menjadi output baru; di sinilah jenis dan qty berubah.", permission: "PRODUCTION_GRADING_VIEW" },
           { key: "prd_mixing", slug: "mixing", name: "Mixing", icon: "layers", desc: "Barang satu partai dicampur menjadi No. Stok baru tanpa No. Job, menunggu Job Order.", permission: "PRODUCTION_MIXING_VIEW" },
           { key: "prd_assign", slug: "assign", name: "Assign", icon: "check", desc: "No. Job yang dikerjakan di unit Assign dan oleh siapa; barang dan qty tetap.", permission: "PRODUCTION_ASSIGN_VIEW" },
-          { key: "prd_job_order", slug: "job-order", name: "Job Order", icon: "clip", desc: "Hasil Mixing dibentuk per karyawan menjadi No. Stok baru dengan No. Job sendiri; Mulai, lalu Selesai per baris.", permission: "PRODUCTION_JOB_ORDER_VIEW" },
+          { key: "prd_job_order", slug: "job-order", name: "Job Order", icon: "clip", desc: "Hasil Mixing dibentuk menjadi No. Stok baru dengan No. Job sendiri; karyawannya ditentukan di Assign.", permission: "PRODUCTION_JOB_ORDER_VIEW" },
           { key: "prd_packing", slug: "packing", name: "Packing", icon: "box", desc: "Barang jadi dari barang di proses Packing; tiap baris satu No. Stok barang jadi dan inputnya.", permission: "PRODUCTION_PACKING_VIEW" },
           { key: "prd_cleaning", slug: "work", name: "Cabut", icon: "clock", desc: "Job yang dikerjakan dari Mulai sampai Selesai, Single (satu karyawan per Job) atau Team; qty tetap.", permission: "PRODUCTION_WORK_VIEW" },
           { key: "prd_qc_check", slug: "qc-check", name: "QC Check", icon: "check", desc: "QC memvalidasi hasil proses: Lulus ke Stand By, Balik ke Persiapan.", permission: "PRODUCTION_QC_VIEW" },

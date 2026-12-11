@@ -13,7 +13,7 @@
  * Client-safe on purpose — no `server-only`, no database import.
  */
 
-export type DeliveryNotePurposeKey = "sales_delivery";
+export type DeliveryNotePurposeKey = "sales_delivery" | "purchase_return";
 
 export type DeliveryNotePurpose = {
   key: DeliveryNotePurposeKey;
@@ -51,6 +51,21 @@ export const DELIVERY_NOTE_PURPOSES: readonly DeliveryNotePurpose[] = [
     // A customer is sent only what may be sold; a purchase return will take any status.
     statusLabels: ["TERSEDIA"],
     billed: true,
+  },
+  {
+    key: "purchase_return",
+    name: "Retur Pembelian",
+    desc:
+      "Barang keluar kembali ke supplier berdasarkan Purchase Return yang disetujui, dari lot Receipt Note-nya " +
+      "dalam status apa pun. Posting membalik Barang Diterima Belum Ditagih; Credit Note Pembelian dibuat " +
+      "bila barangnya sudah ditagih.",
+    sourceTable: "pur_return",
+    sourceNoun: "Purchase Return",
+    partnerCategory: "Supplier",
+    sourceLineNoun: "Receipt Note",
+    remainingLabel: "Sisa Retur",
+    statusLabels: ["TERSEDIA", "KARANTINA", "DIBLOKIR"],
+    billed: false,
   },
 ];
 

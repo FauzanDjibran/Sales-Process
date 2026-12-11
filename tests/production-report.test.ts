@@ -51,7 +51,7 @@ describe("Saldo Produksi", () => {
 describe("Kartu Produksi", () => {
   test("a Unit, narrowed to an item: what came in over the period, its opening and its closing", async () => {
     const { cards } = await productionCardReport("unit", filter(), { from: today, to: today });
-    assert.deepEqual(cards.map((c) => [c.id, c.entryCount, c.figures.map((x) => [x.uomLabel, x.opening, x.totalIn, x.totalOut, x.closing, x.shrinkage])]), [[f.wsA, 1, [["GR", 0, 500, 0, 500, null]]]]);
+    assert.deepEqual(cards.map((c) => [c.id, c.entryCount, c.figures.map((x) => [x.uomLabel, x.opening, x.totalIn, x.totalOut, x.closing])]), [[f.wsA, 1, [["GR", 0, 500, 0, 500]]]]);
     const { entries } = await productionCardEntriesPage("unit", f.wsA, filter(), { from: today, to: today }, null);
     assert.deepEqual(entries.map((e) => [e.text, e.process, e.crossed, e.stages.Preparation]), [["Dari gudang", "", 500, 500]]);
   });
@@ -100,10 +100,10 @@ describe("Kartu Produksi reads moves off the stage columns", () => {
     });
     const { cards } = await productionCardReport("unit", filter(), range);
     assert.deepEqual(
-      new Map(cards.map((c) => [c.label, c.figures.map((x) => [x.opening, x.totalIn, x.totalOut, x.worked, x.closing])])),
+      new Map(cards.map((c) => [c.label, c.figures.map((x) => [x.opening, x.totalIn, x.totalOut, x.closing])])),
       new Map([
-        [f.key("WSA"), [[0, 510, 150, 0, 360]]],
-        [f.key("WSB"), [[0, 150, 0, 0, 150]]],
+        [f.key("WSA"), [[0, 510, 150, 360]]],
+        [f.key("WSB"), [[0, 150, 0, 150]]],
       ])
     );
     for (const c of cards) {
@@ -135,7 +135,7 @@ describe("Kartu Produksi reads moves off the stage columns", () => {
     }
   });
 
-  test("susut: what a document consumed and did not produce, on its last row, whatever page it falls on", async () => {
+  test("what a document consumed and did not produce is the Unit's Keluar", async () => {
     const bucket = await prisma.prdBalance.findFirstOrThrow({ where: { tracking_id: f.lot, unit_id: f.wsB, stage: "Preparation" } });
     const work = await sourceOf("prd_assign", "ASG-RP-2", 900_500_000);
     const child = await prisma.prdTracking.create({
@@ -155,14 +155,12 @@ describe("Kartu Produksi reads moves off the stage columns", () => {
     });
     const all = { unitIds: [f.wsB], itemIds: [], lotIds: [] };
     const { cards } = await productionCardReport("unit", all, range);
-    assert.deepEqual(cards[0].figures.map((x) => [x.opening, x.totalIn, x.totalOut, x.shrinkage, x.converted, x.closing]), [[0, 150, 0, 3, 0, 147]]);
+    assert.deepEqual(cards[0].figures.map((x) => [x.opening, x.totalIn, x.totalOut, x.closing]), [[0, 150, 3, 147]], "what the Assign lost is Keluar");
     const { entries } = await productionCardEntriesPage("unit", f.wsB, all, range, null);
-    assert.deepEqual(entries.map((e) => [e.lotNo === f.key("ANAK"), e.crossed, e.shrinkage]), [[false, 150, null], [false, 0, null], [false, 0, null], [true, 0, 3]]);
-    const rest = await productionCardEntriesPage("unit", f.wsB, all, range, { date: entries[2].date, id: entries[2].id });
-    assert.deepEqual(rest.entries.map((e) => e.shrinkage), [3], "a page that splits the document still knows its susut");
-    // Part of the document is hidden by an item filter, so nothing is said.
+    assert.deepEqual(entries.map((e) => [e.lotNo === f.key("ANAK"), e.crossed]), [[false, 150], [false, 0], [false, 0], [true, 0]]);
+    // An item filter sees only the product made, as Masuk.
     const narrowed = await productionCardReport("unit", { ...all, itemIds: [f.product] }, range);
-    assert.deepEqual(narrowed.cards[0].figures.map((x) => [x.shrinkage, x.worked, x.closing]), [[null, 97, 97]]);
+    assert.deepEqual(narrowed.cards[0].figures.map((x) => [x.totalIn, x.totalOut, x.closing]), [[97, 0, 97]]);
   });
 
   test("goods Dalam Perjalanan stay at the sender", async () => {

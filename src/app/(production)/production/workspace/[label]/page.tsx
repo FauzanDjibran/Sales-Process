@@ -7,7 +7,6 @@ import { unitBoard, unitByLabel } from "@/lib/erp/production-workspace";
 import { incomingTransfers } from "@/lib/erp/production-transfer";
 import { waitingShipments } from "@/lib/erp/production-receipt";
 import { runningByBuckets } from "@/lib/erp/production-work";
-import { jobOrderRunningByBuckets } from "@/lib/erp/production-job-order";
 import { MIXING_WORKFLOW, PACKING_WORKFLOW } from "@/lib/erp/production-execution-workflow";
 
 export const dynamic = "force-dynamic";
@@ -24,10 +23,9 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   const [board, issues, transfers] = await Promise.all([unitBoard(unit.id), waitingShipments(), incomingTransfers()]);
   // Who works each row of the Cabut process and under which Cabut: composed from the Cabut module (§3.1). A row without one waits for its Cabut.
   const working = board.filter((r) => r.stage === "Working").map((r) => r.id);
-  // Likewise the Job Order lines still being worked (P374, Pola Kerja).
-  const [running, jobOrders] = await Promise.all([runningByBuckets(working), jobOrderRunningByBuckets(working)]);
+  const running = await runningByBuckets(working);
   const rows = board.map((r) => {
-    const k = running.get(r.id) ?? jobOrders.get(r.id);
+    const k = running.get(r.id);
     return k ? { ...r, notes: [...r.notes, `${k.employee} · ${k.no}`] } : r;
   });
   const incoming = issues
@@ -64,14 +62,13 @@ export default async function Page({ params, searchParams }: { params: Promise<{
         workStart: actor.permissions.has("PRODUCTION_WORK_START"),
         workFinish: actor.permissions.has("PRODUCTION_WORK_FINISH"),
         jobOrder: actor.permissions.has("PRODUCTION_JOB_ORDER_POST"),
-        jobOrderFinish: actor.permissions.has("PRODUCTION_JOB_ORDER_FINISH"),
         mixing: MIXING_WORKFLOW.abilities(actor.permissions).create,
         packing: PACKING_WORKFLOW.abilities(actor.permissions).create,
         finishGoods: actor.permissions.has("PRODUCTION_ISSUE_SEND"),
       }}
       canTakeIn={actor.permissions.has("PRODUCTION_RECEIPT_RECEIVE")}
       initialTab={initial}
-      running={[...[...running].map(([id, k]) => ({ id, teamWorkId: k.team ? k.workId : null })), ...[...jobOrders.keys()].map((id) => ({ id, teamWorkId: null }))]}
+      running={[...running].map(([id, k]) => ({ id, teamWorkId: k.team ? k.workId : null }))}
     />
   );
 }

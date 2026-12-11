@@ -1384,3 +1384,95 @@ export async function apInvoiceSourceLines(filter: { orderIds?: number[]; lineId
 export async function draftReceiptNotesUpTo(to: Date, db: Db = prisma): Promise<number> {
   return db.logReceiptNote.count({ where: { status: "Draft", rn_date: { lte: to } } });
 }
+
+// ------------------------------------------------ for the Purchase Return
+
+/**
+ * A posted purchase Receipt Note line a Purchase Return may send back (P383):
+ * stock lines only, in the Purchase Order line's unit and in base units. What
+ * returns already hold of it is the return's own figure.
+ */
+export type ReturnableReceiptLine = {
+  id: number;
+  receiptNoteId: number;
+  rnNo: string;
+  rnDate: string;
+  purchaseOrderId: number;
+  purchaseOrderLineId: number;
+  itemId: number;
+  itemLabel: string;
+  itemName: string;
+  uomId: number;
+  uomLabel: string;
+  baseUomLabel: string;
+  qty: number;
+  baseQty: number;
+};
+
+/** Lines of the POs' posted stock receipts, or the lines named — always stock lines of a posted note. */
+export async function returnableReceiptLines(filter: { orderIds?: number[]; lineIds?: number[] }, db: Db = prisma): Promise<ReturnableReceiptLine[]> {
+  const rows = await db.logReceiptNoteLine.findMany({
+    where: {
+      is_stock: true,
+      receipt_note: { purpose: PURCHASE_RECEIPT, status: "Posted", ...(filter.lineIds ? {} : { source_doc_id: { in: filter.orderIds ?? [] } }) },
+      ...(filter.lineIds ? { id: { in: filter.lineIds } } : {}),
+    },
+    include: { receipt_note: true, item: { include: { base_uom: true } }, uom: true },
+    orderBy: [{ receipt_note: { rn_date: "asc" } }, { receipt_note_id: "asc" }, { line_no: "asc" }],
+  });
+  return rows.map((l) => ({
+    id: l.id,
+    receiptNoteId: l.receipt_note_id,
+    rnNo: l.receipt_note.rn_no,
+    rnDate: isoDay(l.receipt_note.rn_date),
+    purchaseOrderId: l.receipt_note.source_doc_id,
+    purchaseOrderLineId: l.source_doc_line_id,
+    itemId: l.item_id,
+    itemLabel: l.item.item_label,
+    itemName: l.item.item_name,
+    uomId: l.uom_id,
+    uomLabel: l.uom.uom_label,
+    baseUomLabel: l.item.base_uom.uom_label,
+    qty: l.qty.toNumber(),
+    baseQty: l.base_qty.toNumber(),
+  }));
+}
+
+/** The Purchase Orders with a posted stock receipt — the Purchase Return's picker. */
+export async function returnableOrderIds(db: Db = prisma): Promise<number[]> {
+  const rows = await db.logReceiptNote.findMany({
+    where: { purpose: PURCHASE_RECEIPT, status: "Posted", lines: { some: { is_stock: true } } },
+    distinct: ["source_doc_id"],
+    select: { source_doc_id: true },
+  });
+  return rows.map((r) => r.source_doc_id);
+}
+
+/**
+ * What a Delivery Note `purchase_return` needs of the Receipt Note lines it
+ * sends back (P383): the warehouse they came into, what they were valued at
+ * (the cumulative share of the order line's DPP, so the Barang Diterima Belum
+ * Ditagih account clears exactly) and the lots they became.
+ */
+export type ReturnReceiptDetail = { lineId: number; warehouseId: number; baseQty: number; baseCostAmount: number; trackingIds: number[] };
+
+export async function returnReceiptDetails(lineIds: number[], db: Db = prisma): Promise<Map<number, ReturnReceiptDetail>> {
+  if (!lineIds.length) return new Map();
+  const rows = await db.logReceiptNoteLine.findMany({
+    where: { id: { in: lineIds }, receipt_note: { purpose: PURCHASE_RECEIPT, status: "Posted" } },
+    include: { receipt_note: { select: { warehouse_id: true } }, trackings: { select: { tracking_id: true } } },
+  });
+  return new Map(
+    rows.flatMap((l) =>
+      l.receipt_note.warehouse_id
+        ? [[l.id, {
+            lineId: l.id,
+            warehouseId: l.receipt_note.warehouse_id,
+            baseQty: l.base_qty.toNumber(),
+            baseCostAmount: l.base_cost_amount.toNumber(),
+            trackingIds: l.trackings.flatMap((t) => (t.tracking_id ? [t.tracking_id] : [])),
+          }] as const]
+        : []
+    )
+  );
+}

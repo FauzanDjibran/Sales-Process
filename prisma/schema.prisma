@@ -566,6 +566,7 @@ model RefUom {
   customer_order_lines SalCustomerOrderLine[]
   delivery_note_lines  LogDeliveryNoteLine[]
   sales_return_lines   SalReturnLine[]
+  purchase_return_lines PurReturnLine[]
 
   purchase_request_lines  PurRequestLine[]           @relation("PurRequestLineUom")
   purchase_order_lines    PurOrderLine[]             @relation("PurOrderLineUom")
@@ -698,6 +699,7 @@ model MItem {
   delivery_note_lines          LogDeliveryNoteLine[]
   credit_note_lines            FinArCreditNoteLine[]         @relation("CreditNoteLineItem")
   sales_return_lines           SalReturnLine[]
+  purchase_return_lines        PurReturnLine[]
   stock_issue_lines            LogStockIssueLine[]
   stock_receipt_lines          LogStockReceiptLine[]
   connect_prd_issue_lines      ConnectPrdIssueLine[]
@@ -1284,7 +1286,6 @@ model MEmployee {
   cleaning_lines       PrdCleaningLine[]
   cleaning_teams       PrdCleaningEmployee[]
   mixing_employees     PrdMixingEmployee[]
-  job_order_lines      PrdJobOrderLine[]
 
   @@map("m_employee")
 }
@@ -1383,6 +1384,7 @@ model MPartner {
   permit_invoices     FinArPermitInvoice[]     @relation("PermitInvoiceCustomer")
   sales_orders        SalOrder[]
   sales_returns       SalReturn[]
+  purchase_returns    PurReturn[]
   credit_notes        FinArCreditNote[]        @relation("CreditNoteCustomer")
   credit_applications FinArCreditApplication[]
   delivery_orders     SalDeliveryOrder[]
@@ -4170,6 +4172,7 @@ model PurOrder {
   term      RefPaymentTerm @relation("PurOrderTerm", fields: [term_id], references: [id])
   warehouse RefWarehouse?  @relation("PurOrderWarehouse", fields: [warehouse_id], references: [id])
   lines     PurOrderLine[]
+  returns   PurReturn[]
 
   /// The document's currency (MC3); a dependent document takes its source's.
   currency_id   Int
@@ -4774,8 +4777,9 @@ model PrdGradingEmployee {
 
 /// Job Order (P283, T7): at a Unit's Job Order step, several No. Stok (in part, if wanted) and
 /// one target jenis become one new No. Stok `<largest input>-<n>` with its own No. Job and Job
-/// Order number `JO_<job no>`. `JOD_<unit>_<ddmmyy>_<NNNNN>`, posted in one step; no rate, quantity
-/// unchanged, a journal only when the WIP accounts differ.
+/// Order number `JO_<job no>`. `JOD_<unit>_<ddmmyy>_<NNNNN>`, posted in one step; the output goes on
+/// to the next process (Assign assigns the karyawan, P386); quantity unchanged, a journal only when
+/// the WIP accounts differ.
 model PrdJobOrder {
   id               Int               @id @default(autoincrement())
   job_order_doc_no String            @unique
@@ -4783,8 +4787,6 @@ model PrdJobOrder {
   unit_id          Int
   unit_step_id     Int
   partai_id        Int?
-  /// Derived from the lines: Running while one is open (P374, P376).
-  status           PrdJobOrderStatus @default(Running)
   note             String?
   created_by       Int
   created_at       DateTime @default(now()) @db.Timestamptz(6)
@@ -4809,19 +4811,12 @@ model PrdJobOrderLine {
   job_id           Int
   tracking_id      Int
   tracking_no      String
-  /// Where the output waits Sedang Dikerjakan; after Selesai, where it went.
+  /// Where the output went: the bucket of the next process (Assign), QC Check or Stand By.
   to_bucket_id     Int
-  /// One karyawan per output (MX2).
-  employee_id      Int
-  /// Each line is finished on its own (MX2); Selesai moves its output on unchanged (MX3).
-  status           PrdJobOrderStatus @default(Running)
-  finished_at      DateTime?         @db.Timestamptz(6)
-  finished_by      Int?
 
   job_order PrdJobOrder        @relation(fields: [job_order_id], references: [id], onDelete: Cascade)
   target    ConnectMItem       @relation(fields: [target_item_id], references: [id])
   job       PrdJob             @relation(fields: [job_id], references: [id])
-  employee  MEmployee          @relation(fields: [employee_id], references: [id])
   inputs    PrdJobOrderInput[]
 
   @@unique([job_order_id, line_no])
@@ -5172,10 +5167,6 @@ model PrdTrackingLink {
 
 /// The lifecycle of the execution documents: Draft → Posted, or Cancelled.
 /// A Job Order and each of its lines: worked, then finished (P374).
-enum PrdJobOrderStatus {
-  Running
-  Finished
-}
 
 enum PrdDocStatus {
   Draft
@@ -6535,4 +6526,87 @@ model ConnectPrdUsage {
 
   @@unique([source_table, source_id])
   @@map("connect_prd_usage")
+}
+
+/// A Purchase Return's lifecycle (P383): approved like a Sales Return, closed by
+/// the Delivery Notes that send the goods out once every line is gone, or by hand.
+enum PurchaseReturnStatus {
+  Draft
+  Submitted
+  Open
+  Closed
+  Cancelled
+  Rejected
+}
+
+/// A Purchase Return (P383, `Purchase-Return-Plan.md` §4): goods of one Purchase
+/// Order the company sends back to its supplier. Quantity only, and it posts
+/// nothing: the Delivery Note `purchase_return` sends them out and a Credit Note
+/// Pembelian reverses what was billed.
+model PurReturn {
+  id          Int                  @id @default(autoincrement())
+  /// `RTB/YYYY/MM/NNNN`, `RTB-NP/…` for a Purchase Order without PPN (P109).
+  return_no   String               @unique
+  return_date DateTime             @db.Date
+  status      PurchaseReturnStatus @default(Draft)
+
+  /// The one Purchase Order the goods were bought on, chosen once and locked.
+  purchase_order_id  Int
+  /// The order's supplier, kept here so a list reads without a join.
+  supplier_id        Int
+  /// A key of `PURCHASE_RETURN_REASONS` (`purchase-return-workflow.ts`).
+  reason             String
+  reason_note        String?
+  /// The supplier's own RMA / return number, recorded as given.
+  supplier_return_no String?
+  note               String?
+
+  /// Why it was cancelled, rejected or closed by hand.
+  status_reason String?
+
+  created_by Int
+  updated_by Int?
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  purchase_order PurOrder        @relation(fields: [purchase_order_id], references: [id])
+  supplier       MPartner        @relation(fields: [supplier_id], references: [id])
+  lines          PurReturnLine[]
+
+  @@index([purchase_order_id])
+  @@index([status, return_date])
+  @@map("pur_return")
+}
+
+/// One line of a Purchase Return: a quantity of one posted Receipt Note line, in
+/// the Purchase Order line's unit and in base units (P320). The Receipt Note is
+/// another module's document, named by id (§3.1).
+model PurReturnLine {
+  id                     Int     @id @default(autoincrement())
+  return_id              Int
+  line_no                Int
+  receipt_note_id        Int
+  receipt_note_line_id   Int
+  purchase_order_line_id Int
+  item_id                Int
+  /// The Purchase Order line's unit: what is credited (P320).
+  uom_id                 Int
+  qty                    Decimal @db.Decimal(18, 6)
+  base_qty               Decimal @db.Decimal(18, 6)
+  /// What posted Delivery Notes sent out of this line; a closed return holds
+  /// only this much of its Receipt Note line.
+  shipped_qty            Decimal @default(0) @db.Decimal(18, 6)
+  shipped_base_qty       Decimal @default(0) @db.Decimal(18, 6)
+  note                   String?
+
+  purchase_return PurReturn @relation(fields: [return_id], references: [id])
+  item            MItem     @relation(fields: [item_id], references: [id])
+  uom             RefUom    @relation(fields: [uom_id], references: [id])
+
+  @@unique([return_id, line_no])
+  @@unique([return_id, receipt_note_line_id])
+  @@index([receipt_note_line_id])
+  @@index([item_id])
+  @@index([uom_id])
+  @@map("pur_return_line")
 }

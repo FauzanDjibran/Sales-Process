@@ -93,6 +93,7 @@ Dua draf yang belum di-commit juga sudah dipindah dan belum didaftar: `penjualan
 | [Production-Process.md](produksi/Production-Process.md) | Proses produksi |
 | [Production-Plan.md](produksi/Production-Plan.md) | Rencana restart produksi (sebagian sudah diganti) |
 | [Production-Baseline-Analysis.md](produksi/Production-Baseline-Analysis.md) | Analisa awal produksi |
+| [Production-Generic-Analysis.md](produksi/Production-Generic-Analysis.md) | Produksi vs ERP umum; model 1 Unit = 1 Proses (analisa) |
 
 ## Di luar folder ini
 

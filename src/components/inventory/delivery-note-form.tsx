@@ -6,15 +6,12 @@ import { useRouter } from "next/navigation";
 import { Icon } from "@/components/icon";
 import { Amount } from "@/components/ui/amount";
 import { CancelButton } from "@/components/ui/cancel-button";
-import { Combobox } from "@/components/ui/combobox";
-import { DateInput } from "@/components/ui/date-input";
 import { DocumentHeader } from "@/components/ui/document-header";
-import { JournalReference } from "@/components/ui/journal-reference";
-import { Field, FormBody, FormRow, FormSection } from "@/components/ui/form";
 import { MoneyInput } from "@/components/ui/money-input";
 import { useToast } from "@/components/ui/toast";
 import { DEFAULT_DELIVERY_NOTE_PURPOSE, deliveryNotePurpose } from "@/lib/erp/delivery-note-purposes";
 import { DeliveryNoteActions } from "./delivery-note-actions";
+import { DeliveryNoteHeaderCard } from "./delivery-note-header";
 import { DeliveryNoteLinePicker } from "@/components/inventory/delivery-note-line-picker";
 import { DeliveryNoteLotPicker, type LotPick } from "@/components/inventory/delivery-note-lot-picker";
 import { createDeliveryNoteAction, updateDeliveryNoteAction } from "@/app/actions/delivery-note";
@@ -193,141 +190,47 @@ export function DeliveryNoteForm({
   }
 
   const backHref = note ? `/inventory/delivery-note/${note.id}` : "/inventory/delivery-note";
-  const ro = (node: React.ReactNode) => <div className="ro">{node}</div>;
-  const nil = (text?: string) => <div className={`ro nil${text || editing ? "" : " opt"}`}>{text ?? "tidak diisi"}</div>;
-  const waitSource = `menunggu ${purpose.sourceNoun}`;
   const lineErr = (key: string, f: string) => errors[`lines.${key}.${f}`];
 
   // ======================================================= header card
   const headerCard = (
-    <div className="card">
-      <FormBody>
-        <FormSection title="Sumber">
-          <FormRow>
-            <Field label="Tujuan" span={4} locked={mode !== "view"} help={mode !== "view" ? "menentukan sumber dan jurnalnya" : undefined}>
-              {ro(purpose.name)}
-            </Field>
-            <Field
-              label={purpose.sourceNoun}
-              span={4}
-              required={mode === "new"}
-              locked={mode === "edit"}
-              help={mode === "new" ? "yang sudah diterbitkan" : undefined}
-              error={errors.source_doc_id}
-            >
-              {mode === "new" ? (
-                <Combobox
-                  value={header.source_doc_id}
-                  options={options.orders
-                    .filter((o) => o.status === "Issued")
-                    .map((o) => ({ id: o.id, label: o.doNo, name: o.customerName, active: true }))}
-                  placeholder={`Pilih ${purpose.sourceNoun}…`}
-                  emptyText={`Belum ada ${purpose.sourceNoun} yang diterbitkan.`}
-                  invalid={Boolean(errors.source_doc_id)}
-                  onChange={pickOrder}
-                />
-              ) : source ? (
-                ro(
-                  <Link className="drl" href={`/sales/delivery-order/${source.id}`}>
-                    <span className="mono">{source.doNo}</span>
-                  </Link>
-                )
-              ) : (
-                nil()
-              )}
-            </Field>
-            <Field label="PO Customer" span={4}>
-              {source ? (
-                ro(
-                  <Link className="drl" href={`/sales/customer-order/${source.customerOrderId}`}>
-                    <span className="mono">{source.customerOrderNo}</span>
-                  </Link>
-                )
-              ) : (
-                nil(waitSource)
-              )}
-            </Field>
-            <Field label="Customer" span={12}>
-              {source ? (
-                ro(
-                  <>
-                    <span className="lab">{source.customerLabel}</span>
-                    <span>{source.customerName}</span>
-                  </>
-                )
-              ) : (
-                nil(waitSource)
-              )}
-            </Field>
-          </FormRow>
-        </FormSection>
-        <FormSection title="Pengiriman">
-          <FormRow>
-            <Field label="Tanggal Kirim" span={3} required={editing} help={editing ? "hari barang keluar" : undefined} error={errors.dn_date}>
-              {editing ? (
-                <DateInput value={header.dn_date} invalid={Boolean(errors.dn_date)} onChange={(v) => set("dn_date", v)} />
-              ) : (
-                ro(formatDate(header.dn_date))
-              )}
-            </Field>
-            <Field label="Gudang" span={3} help={editing ? `dari ${purpose.sourceNoun}` : undefined}>
-              {source ? (
-                ro(
-                  <>
-                    <span className="lab">{source.warehouseLabel}</span>
-                    <span>{source.warehouseName}</span>
-                  </>
-                )
-              ) : (
-                nil(waitSource)
-              )}
-            </Field>
-            <Field label="No. Kendaraan" span={3}>
-              {editing ? (
-                <input className="inp" value={header.vehicle_no} placeholder="B 1234 XYZ" onChange={(e) => set("vehicle_no", e.target.value)} />
-              ) : header.vehicle_no ? (
-                ro(<span className="mono">{header.vehicle_no}</span>)
-              ) : (
-                nil()
-              )}
-            </Field>
-            <Field label="Pengemudi" span={3}>
-              {editing ? (
-                <input className="inp" value={header.driver_name} placeholder="Nama pengemudi" onChange={(e) => set("driver_name", e.target.value)} />
-              ) : header.driver_name ? (
-                ro(header.driver_name)
-              ) : (
-                nil()
-              )}
-            </Field>
-            <Field label="Alamat Kirim" span={12} help={editing ? `dari ${purpose.sourceNoun}` : undefined}>
-              {source ? <div className="ro multi">{source.addressText}</div> : nil(waitSource)}
-            </Field>
-            <Field label="Catatan" span={12}>
-              {editing ? (
-                <textarea className="ta" rows={2} value={header.note} placeholder="Catatan pada surat jalan…" onChange={(e) => set("note", e.target.value)} />
-              ) : header.note ? (
-                <div className="ro multi">{header.note}</div>
-              ) : (
-                <div className="ro multi nil opt">tidak diisi</div>
-              )}
-            </Field>
-          </FormRow>
-        </FormSection>
-        <JournalReference id={note?.journalId} no={note?.journalNo} />
-        {note?.cancelReason && status === "Cancelled" ? (
-          <p className="fnote">
-            <b>Dibatalkan:</b> {note.cancelReason}
-          </p>
+    <DeliveryNoteHeaderCard
+      mode={mode}
+      purpose={purpose}
+      header={header}
+      set={set}
+      errors={errors}
+      source={
+        source
+          ? {
+              id: source.id,
+              no: source.doNo,
+              href: `/sales/delivery-order/${source.id}`,
+              referenceNo: source.customerOrderNo,
+              referenceHref: `/sales/customer-order/${source.customerOrderId}`,
+              partnerLabel: source.customerLabel,
+              partnerName: source.customerName,
+              warehouseLabel: source.warehouseLabel,
+              warehouseName: source.warehouseName,
+              addressText: source.addressText,
+            }
+          : undefined
+      }
+      sourceOptions={options.orders.filter((o) => o.status === "Issued").map((o) => ({ id: o.id, label: o.doNo, name: o.customerName }))}
+      onPickSource={pickOrder}
+      note={note}
+      fnote={
+        note?.cancelReason && status === "Cancelled" ? (
+          <p className="fnote"><b>Dibatalkan:</b> {note.cancelReason}</p>
         ) : (
           <p className="fnote">
             {posted
               ? "Diposting: barang sudah keluar dari stok dan tidak dapat diubah. Koreksi dengan dokumen baru."
               : "Draft belum mengubah stok maupun journal; Posting mengeluarkan setiap lot dari stok."}
           </p>
-        )}
-      </FormBody>
-    </div>
+        )
+      }
+    />
   );
 
   // ======================================================== lines card

@@ -7,7 +7,7 @@ import { createGrading, transitionGrading } from "../src/lib/erp/production-grad
 import { createQcCheck, transitionQcCheck } from "../src/lib/erp/production-qc";
 import { createAssign, transitionAssign } from "../src/lib/erp/production-assign";
 import { closeWork, startWork } from "../src/lib/erp/production-work";
-import { finishJobOrderLines, getJobOrder, postJobOrder } from "../src/lib/erp/production-job-order";
+import { postJobOrder } from "../src/lib/erp/production-job-order";
 import { createMixing, transitionMixing } from "../src/lib/erp/production-mixing";
 import { createPacking, transitionPacking } from "../src/lib/erp/production-packing";
 import { receiveTransfer, sendTransfer } from "../src/lib/erp/production-transfer";
@@ -112,11 +112,9 @@ async function workAt(label: string) {
       const p = await transitionMixing(r.id, "post", w.actor);
       assert.ok(p.ok, `${label} mixing post: ${JSON.stringify(p)}`);
     } else if (step.process === "JobOrder") {
-      const r = await postJobOrder({ unit_id: u.id, job_order_date: today, note: "", lines: [{ target_item_id: ids.moulded, employee_id: ids.employee, parts: rows.map((b) => ({ bucket_id: b.id, qty: b.qty })) }] }, w.actor);
+      const r = await postJobOrder({ unit_id: u.id, job_order_date: today, note: "", lines: [{ target_item_id: ids.moulded, parts: rows.map((b) => ({ bucket_id: b.id, qty: b.qty })) }] }, w.actor);
       assert.ok(r.ok, `${label} job order: ${JSON.stringify(r)}`);
       docs.jo.push(r.id);
-      const done = await finishJobOrderLines((await getJobOrder(r.id))!.items.map((i) => i.bucketId), today, w.actor);
-      assert.ok(done.ok, `${label} selesai job order: ${JSON.stringify(done)}`);
     } else {
       assert.fail(`${label}: proses ${step.process} tidak dijalankan oleh simulasi ini`);
     }

@@ -9,7 +9,7 @@ import { SearchField } from "@/components/ui/search-field";
 import type { JobOrderRow } from "@/lib/erp/production-job-order";
 import { formatDate, formatQty } from "@/lib/format";
 
-/** The register of Job Order: newest first, its status derived from its lines (P374). No prices (P275). */
+/** The register of Job Order: newest first. No prices (P275). */
 export function JobOrderList({ rows: all, canCreate = false }: { rows: JobOrderRow[]; canCreate?: boolean }) {
   const router = useRouter();
   const [query, setQuery] = useState("");
@@ -40,7 +40,7 @@ export function JobOrderList({ rows: all, canCreate = false }: { rows: JobOrderR
             </div>
           )}
         </div>
-        <p className="ph-sub">Dibuat di sini atau dari Workspace Unit. Tiap baris menjadi No. Stok baru dengan No. Job sendiri, Sedang Dikerjakan sampai diselesaikan.</p>
+        <p className="ph-sub">Dibuat di sini atau dari Workspace Unit. Tiap baris menjadi No. Stok baru dengan No. Job sendiri, lalu menuju proses berikutnya (Assign).</p>
       </div>
       <div className="card">
         <div className="toolbar">
@@ -57,7 +57,6 @@ export function JobOrderList({ rows: all, canCreate = false }: { rows: JobOrderR
                 <thead>
                   <tr>
                     <th style={{ width: 250 }}>Nomor</th>
-                    <th style={{ width: 110 }}>Status</th>
                     <th style={{ width: 100 }}>Tanggal</th>
                     <th style={{ width: 160 }}>Unit</th>
                     <th>Partai</th>
@@ -73,7 +72,6 @@ export function JobOrderList({ rows: all, canCreate = false }: { rows: JobOrderR
                           {r.no}
                         </Link>
                       </td>
-                      <td>{r.status === "Running" ? <span className="bdg s-warn">Berjalan · {r.open}</span> : <span className="bdg s-ok">Selesai</span>}</td>
                       <td>{formatDate(r.date)}</td>
                       <td>
                         <span className="lab">{r.unitLabel}</span> {r.unitName}

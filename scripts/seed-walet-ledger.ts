@@ -33,7 +33,7 @@ import { createDeliveryOrder, transitionDeliveryOrder } from "../src/lib/erp/del
 import { createPacking, transitionPacking } from "../src/lib/erp/production-packing";
 import { createGrading, transitionGrading, type GradingItemInput } from "../src/lib/erp/production-grading";
 import { sendProductionIssue } from "../src/lib/erp/production-issue";
-import { finishJobOrderLines, getJobOrder, postJobOrder } from "../src/lib/erp/production-job-order";
+import { postJobOrder } from "../src/lib/erp/production-job-order";
 import { createMixing, transitionMixing } from "../src/lib/erp/production-mixing";
 import { closeWork, startWork } from "../src/lib/erp/production-work";
 import { availableBuckets, unitStepsOf, type BucketView } from "../src/lib/erp/production-ledger";
@@ -228,8 +228,7 @@ async function assign(label: string, batch: string, opts: { qcReturn?: boolean; 
       ok(await transitionAssign(d.id, "post", actor), `Posting Assign ${label}`);
     } else if (step.process === "JobOrder") {
       const target = (await item("MLD-A")).id;
-      const made = ok(await postJobOrder({ unit_id: u.id, job_order_date: day(), note: "", lines: [{ target_item_id: target, employee_id: ani, parts: rows.map((b) => ({ bucket_id: b.id, qty: b.qty })) }] }, actor), `Job Order ${label}`);
-      ok(await finishJobOrderLines((await getJobOrder(made.id))!.items.map((x) => x.bucketId), day(), actor), `Selesai Job Order ${label}`);
+      ok(await postJobOrder({ unit_id: u.id, job_order_date: day(), note: "", lines: [{ target_item_id: target, parts: rows.map((b) => ({ bucket_id: b.id, qty: b.qty })) }] }, actor), `Job Order ${label}`);
     } else if (step.process === "Mixing") {
       // One pool, mixed into one jenis of the same gram (P374).
       const jobs = [...new Set(rows.flatMap((b) => (b.jobId ? [b.jobId] : [])))];

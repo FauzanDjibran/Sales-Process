@@ -1224,15 +1224,6 @@ export const CHECKS: Check[] = [
   },
   {
     area: "production",
-    name: "a running Job Order line holds its whole output in its Job Order process; a finished one has left it, and a document is Finished exactly when no line runs (P374)",
-    sql: `SELECT l.job_order_no FROM prd_job_order_line l JOIN prd_job_order j ON j.id = l.job_order_id
-          JOIN prd_balance b ON b.id = l.to_bucket_id
-          WHERE (l.status = 'Running' AND (b.stage <> 'Working' OR b.unit_step_id IS DISTINCT FROM j.unit_step_id OR b.qty_balance <> l.base_qty))
-             OR (l.status = 'Finished' AND b.stage = 'Working' AND b.unit_step_id = j.unit_step_id)
-             OR ((j.status = 'Finished') <> NOT EXISTS (SELECT 1 FROM prd_job_order_line x WHERE x.job_order_id = j.id AND x.status = 'Running'))`,
-  },
-  {
-    area: "production",
     name: "an open Cabut line holds goods in its Unit's Cabut process, a bucket's whole quantity (P282, P371)",
     sql: `SELECT k.cleaning_bucket_id FROM (SELECT cleaning_bucket_id, SUM(base_qty) AS qty FROM prd_cleaning_line WHERE finished_at IS NULL AND cancelled_at IS NULL GROUP BY 1) k
           JOIN prd_balance b ON b.id = k.cleaning_bucket_id LEFT JOIN ref_unit_step s ON s.id = b.unit_step_id

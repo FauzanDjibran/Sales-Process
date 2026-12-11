@@ -69,6 +69,7 @@ export type SystemDefaultKey =
   | "cogs_account"
   | "inventory_account"
   | "stock_difference_account"
+  | "purchase_return_difference_account"
   | "stock_revaluation_account"
   | "stock_disposal_account"
   | "stock_sample_account"
@@ -778,6 +779,15 @@ export const SYSTEM_DEFAULTS = [
     help: "0 berarti tagihan supplier harus sama persis",
   },
   {
+    key: "purchase_return_difference_account",
+    name: "Account Selisih Retur Pembelian",
+    icon: "scale",
+    type: "ref",
+    ref: "acc_account",
+    group: "purchase",
+    help: "selisih nilai barang yang diretur ke supplier: nilai stok keluar dibanding nilai saat diterima",
+  },
+  {
     key: "goods_received_account",
     name: "Account Barang Diterima Belum Ditagih",
     icon: "box",
@@ -950,6 +960,7 @@ export const EMPTY_SYSTEM_DEFAULTS: SystemDefaultValues = {
   cogs_account: null,
   inventory_account: null,
   stock_difference_account: null,
+  purchase_return_difference_account: null,
   stock_revaluation_account: null,
   stock_disposal_account: null,
   stock_sample_account: null,
