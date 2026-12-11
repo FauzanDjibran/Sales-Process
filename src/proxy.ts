@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { SESSION_COOKIE } from "@/lib/erp/session";
+import { SESSION_COOKIE } from "@/lib/erp/session-cookie";
 
 /**
  * Optimistic route protection.

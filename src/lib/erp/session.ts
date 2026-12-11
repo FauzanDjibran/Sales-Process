@@ -19,7 +19,7 @@ import { prisma } from "@/lib/prisma";
  * wiring lives in `auth.ts`, which keeps the lifecycle testable.
  */
 
-export const SESSION_COOKIE = "erp_session";
+export { SESSION_COOKIE } from "./session-cookie";
 
 /** Absolute lifetime. A session older than this is dead regardless of use. */
 export const SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
