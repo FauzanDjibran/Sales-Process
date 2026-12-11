@@ -52,11 +52,12 @@ export function ReturnLotDialog({
   const set = (key: string, patch: Partial<ReturnLot>) => setRows((rs) => rs.map((x) => (x.key === key ? { ...x, ...patch } : x)));
   const split = rows.reduce((s, x) => s + units(x.qty), 0);
   const rest = units(lineQty) - split;
-  // What one lot still has room for, less what the other rows of the same lot take.
-  const roomOf = (r: ReturnLot) =>
-    units(byId.get(r.source_tracking_id)?.room ?? 0) -
-    rows.filter((x) => x.key !== r.key && x.source_tracking_id === r.source_tracking_id).reduce((s, x) => s + units(x.qty), 0);
-  const lotOptions = trackings.map((t) => ({ id: t.id, label: t.trackingNo, name: `bisa kembali ${qtyText(t.room)} ${uomLabel}`, active: Number(t.room) > 0 }));
+  // One No. Stok is one row: a lot another row took is not offered again.
+  const lotOptions = (r: ReturnLot) =>
+    trackings
+      .filter((t) => Number(t.room) > 0 && !rows.some((x) => x.key !== r.key && x.source_tracking_id === t.id))
+      .map((t) => ({ id: t.id, label: t.trackingNo, name: t.expiryDate ? `kadaluarsa ${formatDate(t.expiryDate)}` : "", active: true }));
+  const freeLots = trackings.filter((t) => Number(t.room) > 0 && !rows.some((x) => x.source_tracking_id === t.id)).length;
 
   return (
     <Dialog
@@ -64,7 +65,7 @@ export function ReturnLotDialog({
       icon="box"
       title="Atur Lot"
       subtitle={`${itemLabel} · ${qtyText(lineQty)} ${uomLabel} diterima kembali`}
-      width={locations ? 940 : 780}
+      width={locations ? 1060 : 900}
       onClose={onClose}
       foot={
         <>
@@ -85,12 +86,15 @@ export function ReturnLotDialog({
       }
     >
       <div className="tw">
-        <table className="grid ltab" style={{ minWidth: locations ? 880 : 720 }}>
+        <table className="grid ltab" style={{ minWidth: locations ? 1000 : 840 }}>
           <thead>
             <tr>
               <th style={{ width: 40 }}>No</th>
               <th>Lot</th>
               <th style={{ width: 120 }}>Kadaluarsa</th>
+              <th className="num" style={{ width: 130 }}>
+                Bisa Kembali
+              </th>
               {locations && <th style={{ width: 180 }}>Lokasi *</th>}
               <th style={{ width: 230 }}>Qty</th>
               <th style={{ width: 40 }} />
@@ -99,20 +103,29 @@ export function ReturnLotDialog({
           <tbody>
             {rows.map((r, i) => {
               const t = byId.get(r.source_tracking_id);
-              const room = roomOf(r);
+              const room = units(t?.room ?? 0);
               return (
                 <tr key={r.key} style={{ cursor: "default" }}>
                   <td className="no">{i + 1}</td>
                   <td>
                     <Combobox
                       value={r.source_tracking_id || null}
-                      options={lotOptions}
+                      options={lotOptions(r)}
                       placeholder="Pilih Lot dari Delivery Note…"
                       emptyText="Tidak ada lot yang bisa kembali."
                       onChange={(v) => set(r.key, { source_tracking_id: v ?? 0 })}
                     />
                   </td>
                   <td>{t?.expiryDate ? formatDate(t.expiryDate) : <span className="dash">—</span>}</td>
+                  <td className="num">
+                    {t ? (
+                      <span className="mny">
+                        {qtyText(t.room)} {uomLabel}
+                      </span>
+                    ) : (
+                      <span className="dash">—</span>
+                    )}
+                  </td>
                   {locations && (
                     <td>
                       <Combobox
@@ -129,9 +142,9 @@ export function ReturnLotDialog({
                       <MoneyInput size="sm" decimals={4} value={r.qty} ariaLabel={`Qty lot ${i + 1}`} onChange={(v) => set(r.key, { qty: v })} />
                       <span className="qu">{uomLabel}</span>
                     </div>
-                    {t && (
-                      <span className="fulltag" style={{ display: "block", color: units(r.qty) > room ? "var(--bad)" : undefined }}>
-                        bisa kembali {qtyText(Math.max(room, 0) / 10_000)} {uomLabel}
+                    {t && units(r.qty) > room && (
+                      <span className="fulltag" style={{ display: "block", color: "var(--bad)" }}>
+                        melebihi yang bisa kembali
                       </span>
                     )}
                   </td>
@@ -147,7 +160,7 @@ export function ReturnLotDialog({
         </table>
       </div>
       <div style={{ marginTop: 10 }}>
-        <button className="btn sm" onClick={() => setRows((rs) => [...rs, blank(rest > 0 ? String(rest / 10_000) : "")])}>
+        <button className="btn sm" disabled={!freeLots} onClick={() => setRows((rs) => [...rs, blank(rest > 0 ? String(rest / 10_000) : "")])}>
           <Icon name="plus" size={13} /> Tambah Lot
         </button>
       </div>

@@ -938,9 +938,10 @@ export async function checkReturnReceipt(
       else if (place.useLocation && !locationId && forPosting) lotError = `Lot ${t.trackingNo}: pilih lokasinya.`;
       else if (!Number.isFinite(q) || !(q > 0)) lotError = "Isi jumlah setiap lot lebih dari 0.";
       else if (Math.abs(q * QTY_SCALE - units(q)) > 1e-6) lotError = "Jumlah lot paling banyak 4 angka desimal.";
-      else if (keys.has(`${t.id}:${locationId ?? 0}:${statusId}`)) lotError = `Lot ${t.trackingNo} diisi lebih dari sekali di lokasi dan status yang sama.`;
+      // One No. Stok is one tracking row of a return line.
+      else if (keys.has(String(t.id))) lotError = `Lot ${t.trackingNo} diisi lebih dari sekali.`;
       if (lotError || !t) break;
-      keys.add(`${t.id}:${locationId ?? 0}:${statusId}`);
+      keys.add(String(t.id));
       const after = units(taken.get(t.id) ?? 0) + units(q);
       if (after > units(t.room)) {
         lotError = `Lot ${t.trackingNo} melebihi yang bisa kembali (${qtyText(t.room)} ${sr.uomLabel}).`;

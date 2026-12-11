@@ -357,13 +357,16 @@ describe("a Receipt Note sales_return brings the goods back", () => {
     assert.match((await prisma.$transaction((tx) => liveReturnReceiptRefusal(tx, srId))) ?? "", /Receipt Note Draft/);
     const partial = await transitionReceiptNote(r.id, "post", actor);
     assert.ok(partial.ok, JSON.stringify(partial));
-    // The second receipt brings the rest, part of it held back.
-    const rest = await createReceiptNote(head(), [{ source_doc_line_id: srLine, qty: 6, note: "", lots: [lot(4, f.available), lot(1, f.blocked)] }], actor);
+    // One No. Stok is one tracking row of a line.
+    const twice = await createReceiptNote(head(), [{ source_doc_line_id: srLine, qty: 6, note: "", lots: [lot(4, f.available), lot(1, f.blocked)] }], actor);
+    assert.ok(!twice.ok && /lebih dari sekali/.test(twice.errors["lines.0.lots"]));
+    // The second receipt brings the rest.
+    const rest = await createReceiptNote(head(), [{ source_doc_line_id: srLine, qty: 6, note: "", lots: [lot(5, f.available)] }], actor);
     assert.ok(rest.ok, JSON.stringify(rest));
     ids.rn.push(rest.id);
     const short = await transitionReceiptNote(rest.id, "post", actor);
     assert.ok(!short.ok && /Lengkapi lotnya/.test(short.errors._form), "posting needs the lots in full");
-    assert.ok((await updateReceiptNote(rest.id, head(), [{ source_doc_line_id: srLine, qty: 6, note: "", lots: [lot(5, f.available), lot(1, f.blocked)] }], actor)).ok);
+    assert.ok((await updateReceiptNote(rest.id, head(), [{ source_doc_line_id: srLine, qty: 6, note: "", lots: [lot(6, f.available)] }], actor)).ok);
   });
 
   test("posting returns the stock at the value it left at, reverses HPP and closes the return", async () => {
@@ -383,8 +386,7 @@ describe("a Receipt Note sales_return brings the goods back", () => {
     assert.equal(lines.filter((l) => l.account_id === inv).reduce((a, l) => a + l.debit_amount.toNumber(), 0), 60_000);
     assert.equal(lines.filter((l) => l.account_id === cogs).reduce((a, l) => a + l.kredit_amount.toNumber(), 0), 60_000);
     const back = await prisma.logStockBalance.findMany({ where: { item_id: f.goods, warehouse_id: f.warehouse, tracking_id: f.lot } });
-    assert.equal(back.find((b) => b.stock_status_id === f.available)?.qty_balance.toNumber(), 60 + 9, "the same lot, Tersedia");
-    assert.equal(back.find((b) => b.stock_status_id === f.blocked)?.qty_balance.toNumber(), 1, "one held back under its own status");
+    assert.equal(back.find((b) => b.stock_status_id === f.available)?.qty_balance.toNumber(), 60 + 10, "the same lot, Tersedia");
     assert.equal((await prisma.salReturnLine.findUniqueOrThrow({ where: { id: srLine } })).received_qty.toNumber(), 10);
     assert.equal((await prisma.logDeliveryNoteLine.findUniqueOrThrow({ where: { id: flow.dnLine } })).returned_qty.toNumber(), 10);
   });
