@@ -2,9 +2,9 @@
 
 import { useState } from "react";
 import { Icon } from "@/components/icon";
+import { Combobox } from "@/components/ui/combobox";
 import { Dialog } from "@/components/ui/dialog";
 import { MoneyInput } from "@/components/ui/money-input";
-import { Select } from "@/components/ui/select";
 import type { RrSourceTracking } from "@/lib/erp/receipt-note";
 import type { WarehouseLocationOption } from "@/lib/erp/inventory";
 import { formatDate, formatQty } from "@/lib/format";
@@ -17,19 +17,18 @@ const qtyText = formatQty;
 const units = (v: string | number) => Math.round((Number(v) || 0) * 10_000);
 
 /**
- * How one returned line comes back lot by lot (P288), in a dialog so the line
- * itself only holds its quantity. Every lot that left on the Delivery Note is a
- * row — its No. Stok and expiry are the ones it left with — and the warehouse
- * types how much of it came back, under which stock status and, where the
- * warehouse keeps them, in which location. *Bagi* adds a second row of the same
- * lot, for part of it held back or put elsewhere. A row left at 0 is dropped.
+ * How one returned line comes back lot by lot, shaped like the purchase Atur Lot
+ * but the No. Stok is picked from the lots that left on the Delivery Note, never
+ * typed and never pre-filled: the user picks one, sees how much of it can come
+ * back, and types the quantity. Goods returned are received as Tersedia
+ * (`defaultStatusId`); no status is asked. A row without a lot or quantity is
+ * dropped.
  */
 export function ReturnLotDialog({
   itemLabel,
   uomLabel,
   lineQty,
   trackings,
-  statuses,
   locations,
   defaultStatusId,
   lots: initial,
@@ -40,7 +39,6 @@ export function ReturnLotDialog({
   uomLabel: string;
   lineQty: number;
   trackings: RrSourceTracking[];
-  statuses: { id: number; name: string }[];
   /** The warehouse's locations, or null when it keeps none. */
   locations: WarehouseLocationOption[] | null;
   defaultStatusId: number | null;
@@ -48,27 +46,17 @@ export function ReturnLotDialog({
   onApply: (lots: ReturnLot[]) => void;
   onClose: () => void;
 }) {
-  // Every lot that left is offered; one not yet taken shows as an empty row. A
-  // line not split yet starts with its quantity spread over the lots in order.
-  const [rows, setRows] = useState<ReturnLot[]>(() => {
-    let rest = units(lineQty);
-    const spread = (t: RrSourceTracking) => {
-      if (initial.length) return "";
-      const take = Math.min(rest, units(t.room));
-      rest -= take;
-      return take > 0 ? String(take / 10_000) : "";
-    };
-    return [
-      ...initial,
-      ...trackings
-        .filter((t) => !initial.some((x) => x.source_tracking_id === t.id))
-        .map((t) => ({ key: newReturnLotKey(), source_tracking_id: t.id, qty: spread(t), location_id: null, stock_status_id: defaultStatusId })),
-    ];
-  });
+  const blank = (qty = ""): ReturnLot => ({ key: newReturnLotKey(), source_tracking_id: 0, qty, location_id: null, stock_status_id: defaultStatusId });
+  const [rows, setRows] = useState<ReturnLot[]>(() => (initial.length ? initial : [blank(lineQty ? String(lineQty) : "")]));
   const byId = new Map(trackings.map((t) => [t.id, t]));
   const set = (key: string, patch: Partial<ReturnLot>) => setRows((rs) => rs.map((x) => (x.key === key ? { ...x, ...patch } : x)));
   const split = rows.reduce((s, x) => s + units(x.qty), 0);
   const rest = units(lineQty) - split;
+  // What one lot still has room for, less what the other rows of the same lot take.
+  const roomOf = (r: ReturnLot) =>
+    units(byId.get(r.source_tracking_id)?.room ?? 0) -
+    rows.filter((x) => x.key !== r.key && x.source_tracking_id === r.source_tracking_id).reduce((s, x) => s + units(x.qty), 0);
+  const lotOptions = trackings.map((t) => ({ id: t.id, label: t.trackingNo, name: `bisa kembali ${qtyText(t.room)} ${uomLabel}`, active: Number(t.room) > 0 }));
 
   return (
     <Dialog
@@ -76,7 +64,7 @@ export function ReturnLotDialog({
       icon="box"
       title="Atur Lot"
       subtitle={`${itemLabel} · ${qtyText(lineQty)} ${uomLabel} diterima kembali`}
-      width={locations ? 920 : 780}
+      width={locations ? 940 : 780}
       onClose={onClose}
       foot={
         <>
@@ -90,78 +78,66 @@ export function ReturnLotDialog({
           <button className="btn" onClick={onClose}>
             Batal
           </button>
-          <button className="btn primary" onClick={() => onApply(rows.filter((x) => units(x.qty) > 0))}>
+          <button className="btn primary" onClick={() => onApply(rows.filter((x) => x.source_tracking_id && units(x.qty) > 0).map((x) => ({ ...x, stock_status_id: defaultStatusId })))}>
             <Icon name="check" size={15} /> Terapkan
           </button>
         </>
       }
     >
       <div className="tw">
-        <table className="grid ltab" style={{ minWidth: locations ? 860 : 720 }}>
+        <table className="grid ltab" style={{ minWidth: locations ? 880 : 720 }}>
           <thead>
             <tr>
+              <th style={{ width: 40 }}>No</th>
               <th>Lot</th>
               <th style={{ width: 120 }}>Kadaluarsa</th>
-              <th className="num" style={{ width: 120 }}>
-                Bisa Kembali
-              </th>
-              <th style={{ width: 150 }}>Status Stok</th>
-              {locations && <th style={{ width: 150 }}>Lokasi</th>}
-              <th style={{ width: 150 }}>Qty</th>
-              <th style={{ width: 70 }} />
+              {locations && <th style={{ width: 180 }}>Lokasi *</th>}
+              <th style={{ width: 230 }}>Qty</th>
+              <th style={{ width: 40 }} />
             </tr>
           </thead>
           <tbody>
-            {rows.map((r) => {
+            {rows.map((r, i) => {
               const t = byId.get(r.source_tracking_id);
+              const room = roomOf(r);
               return (
                 <tr key={r.key} style={{ cursor: "default" }}>
+                  <td className="no">{i + 1}</td>
                   <td>
-                    <span className="lab">{t?.trackingNo}</span>
-                  </td>
-                  <td>{t?.expiryDate ? formatDate(t.expiryDate) : <span className="dash">—</span>}</td>
-                  <td className="num">
-                    <span className="mny">
-                      {qtyText(t?.room ?? 0)} {uomLabel}
-                    </span>
-                  </td>
-                  <td>
-                    <Select
-                      value={r.stock_status_id ? String(r.stock_status_id) : ""}
-                      options={statuses.map((s) => ({ value: String(s.id), label: s.name }))}
-                      placeholder="Pilih Status…"
-                      onChange={(v) => set(r.key, { stock_status_id: v ? Number(v) : null })}
+                    <Combobox
+                      value={r.source_tracking_id || null}
+                      options={lotOptions}
+                      placeholder="Pilih Lot dari Delivery Note…"
+                      emptyText="Tidak ada lot yang bisa kembali."
+                      onChange={(v) => set(r.key, { source_tracking_id: v ?? 0 })}
                     />
                   </td>
+                  <td>{t?.expiryDate ? formatDate(t.expiryDate) : <span className="dash">—</span>}</td>
                   {locations && (
                     <td>
-                      <Select
-                        value={r.location_id ? String(r.location_id) : ""}
-                        options={locations.filter((x) => x.active || x.id === r.location_id).map((x) => ({ value: String(x.id), label: x.label }))}
+                      <Combobox
+                        value={r.location_id}
+                        options={locations}
                         placeholder="Pilih Lokasi…"
-                        onChange={(v) => set(r.key, { location_id: v ? Number(v) : null })}
+                        emptyText="Gudang ini belum punya lokasi aktif."
+                        onChange={(v) => set(r.key, { location_id: v })}
                       />
                     </td>
                   )}
                   <td>
                     <div className="qcell">
-                      <MoneyInput size="sm" decimals={4} value={r.qty} ariaLabel={`Qty lot ${t?.trackingNo ?? ""}`} onChange={(v) => set(r.key, { qty: v })} />
+                      <MoneyInput size="sm" decimals={4} value={r.qty} ariaLabel={`Qty lot ${i + 1}`} onChange={(v) => set(r.key, { qty: v })} />
                       <span className="qu">{uomLabel}</span>
                     </div>
+                    {t && (
+                      <span className="fulltag" style={{ display: "block", color: units(r.qty) > room ? "var(--bad)" : undefined }}>
+                        bisa kembali {qtyText(Math.max(room, 0) / 10_000)} {uomLabel}
+                      </span>
+                    )}
                   </td>
                   <td>
-                    <button
-                      className="btn sm"
-                      title="Bagi lot ini ke status atau lokasi lain"
-                      onClick={() =>
-                        setRows((rs) => {
-                          const at = rs.findIndex((x) => x.key === r.key);
-                          const copy = { key: newReturnLotKey(), source_tracking_id: r.source_tracking_id, qty: "", location_id: null, stock_status_id: defaultStatusId };
-                          return [...rs.slice(0, at + 1), copy, ...rs.slice(at + 1)];
-                        })
-                      }
-                    >
-                      Bagi
+                    <button className="iact del" title="Hapus lot" onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))}>
+                      <Icon name="trash" size={13} />
                     </button>
                   </td>
                 </tr>
@@ -169,6 +145,11 @@ export function ReturnLotDialog({
             })}
           </tbody>
         </table>
+      </div>
+      <div style={{ marginTop: 10 }}>
+        <button className="btn sm" onClick={() => setRows((rs) => [...rs, blank(rest > 0 ? String(rest / 10_000) : "")])}>
+          <Icon name="plus" size={13} /> Tambah Lot
+        </button>
       </div>
     </Dialog>
   );

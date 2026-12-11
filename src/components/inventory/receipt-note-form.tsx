@@ -672,7 +672,6 @@ export function ReceiptNoteForm(props: Props) {
           uomLabel={r.uomLabel}
           lineQty={Number(l.qty) || 0}
           trackings={r.trackings}
-          statuses={statuses}
           locations={located ? warehouse!.locations : null}
           defaultStatusId={available}
           lots={l.rlots}
