@@ -19,7 +19,8 @@ Aturan: P291, `Sales-Return-Plan.md` §2.1. Angka contoh diuji `tests/sales-retu
    *Diretur*). Baris sebagian menampilkan *diretur n* di bawah Qty.
 5. Invoice Draft yang dibuat sebelum retur **dihitung ulang saat Posting**.
 
-Retur yang datang **sesudah** Invoice diposting tidak mengubah Invoice. Itu Kasus B, Credit Note (script 04).
+Retur yang datang **sesudah** Invoice diposting tidak mengubah Invoice. Itu Kasus B: Credit Note terbit
+otomatis bersama Receipt Note-nya (P381, script 04).
 
 ## 2. Angka
 

@@ -7,7 +7,7 @@
 | Delivery Note | rata-rata bergerak saat keluar, disimpan per lot | Dr HPP / Cr Persediaan |
 | Receipt Note retur | bagian kumulatif biaya keluar lot itu | Dr Persediaan / Cr HPP |
 | Invoice (Kasus A) | harga PO Customer untuk qty kirim − retur | Dr Piutang / Cr Penjualan · PPN Keluaran |
-| Credit Note (Kasus B) | bagian kumulatif baris Invoice | Dr Retur Penjualan · PPN Keluaran / Cr Piutang |
+| Credit Note (Kasus B), terbit bersama Receipt Note (P381) | bagian kumulatif baris Invoice | Dr Retur Penjualan · PPN Keluaran / Cr Piutang |
 | Penerapan Kredit | nilai yang dipotong | rupiah: tanpa jurnal |
 | Pengembalian Dana | nilai yang dikembalikan | Dr Piutang / Cr Kas & Bank |
 
@@ -78,6 +78,22 @@ WHERE c.credit_no = 'CNS/2026/11/0001';
 
 Pengembalian dananya ada di `fin_cash_bank_tx_line` dengan `doc_type` `fin_ar_credit_note`.
 Halaman Credit Note menampilkan keduanya di tab *Penggunaan Kredit*.
+
+## 6a. Credit Note yang terbit dari Receipt Note (P381)
+
+Keduanya tidak saling menyimpan id; pertemuannya *No. Nota Retur customer* dari Sales Return.
+
+```sql
+SELECT n.rn_no, n.rn_date, c.credit_no, c.credit_date, c.customer_return_no, c.total_amount
+FROM log_receipt_note n
+JOIN sal_return r ON r.id = n.source_doc_id
+JOIN fin_ar_credit_note c ON c.customer_return_no = r.customer_return_no
+WHERE n.purpose = 'sales_return' AND n.status = 'Posted'
+  AND COALESCE(r.customer_return_no, '') <> ''
+ORDER BY n.rn_date, n.rn_no;
+```
+
+Sales Return tanpa No. Nota Retur tidak muncul di sini; cari lewat tanggal dan Customer Order.
 
 ## 7. `npm run db:reconcile`
 

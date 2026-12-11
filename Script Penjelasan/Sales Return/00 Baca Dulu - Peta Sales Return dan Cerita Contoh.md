@@ -1,7 +1,7 @@
 # Sales Return — baca dulu: peta, tabel dan cerita contoh
 
-Pintu masuk folder ini. Aturan bisnisnya ada di `Sales-Return-Plan.md` (SR1–SR18, QR1–QR4)
-dan P287–P295, P329, P330, P332, P335 di `Claude-ERP.md`.
+Pintu masuk folder ini. Aturan bisnisnya ada di `Sales-Return-Plan.md` (SR1–SR22, QR1–QR4)
+dan P287–P295, P329, P330, P332, P335, P381 di `Claude-ERP.md`.
 
 ## 1. Alur
 
@@ -13,7 +13,8 @@ Sales Return ──► Receipt Note sales_return ──┬─► (belum ditagih)
  (permintaan,     (barang kembali ke stok,    │
   persetujuan)     Dr Persediaan / Cr HPP)    └─► (sudah ditagih) Credit Note Penjualan          — Kasus B
                                                    (Dr Retur Penjualan · PPN / Cr Piutang,
-                                                    AR item Retur = kredit customer)
+                                                    AR item Retur = kredit customer;
+                                                    terbit otomatis bersama Receipt Note, P381)
                                                         │
                                                         ├─► Penerapan Kredit ──► Invoice terbuka mana pun
                                                         └─► Pengeluaran Pengembalian Dana Customer
@@ -46,7 +47,8 @@ Dokumen yang sudah diposting tidak bisa diubah atau dibatalkan. Koreksinya dokum
    Total retur hidup atas satu baris Delivery Note tidak pernah melebihi yang keluar.
 2. **Barang kembali senilai saat keluar**, bukan rata-rata hari ini. HPP dibalik tepat.
 3. **Retur sebelum ditagih tidak menyentuh piutang** (Kasus A). Invoice cukup menagih sisanya.
-   **Retur sesudah ditagih** (Kasus B) dikoreksi oleh Credit Note.
+   **Retur sesudah ditagih** (Kasus B) dikoreksi oleh Credit Note, yang **terbit dan diposting sendiri
+   dalam transaksi Receipt Note** yang menerima barangnya (P381). Tidak perlu dibuat dengan tangan.
 4. **Credit Note tidak pernah memotong Invoice sendiri** (P330). Kreditnya terbuka sampai
    dipotongkan lewat Penerapan Kredit atau dikembalikan lewat Pengeluaran.
 
@@ -78,7 +80,8 @@ Semua script di folder ini memakai satu cerita. **Angkanya dijalankan kode asli 
 | 6 | 5 PCS lagi kembali setelah ditagih; Credit Note 2 PCS lalu 3 PCS (Kasus B) | 2.220 + 3.330 = 5.550 |
 | 7 | Kredit dipotongkan ke Invoice, sisanya dibayar | Penerimaan 27.750 |
 | 8 | 5 PCS lagi kembali setelah lunas; Credit Note 5.550, sebagian dikembalikan | refund 2.000, sisa 3.550 |
-| 9 | Delivery Note kedua 10 PCS, Invoice 11.100; 5 kembali, Credit Note 5.550 dibiarkan terbuka | |
+| 9 | Delivery Note kedua 10 PCS, Invoice 11.100; 5 kembali: **Credit Note 5.550 terbit sendiri** saat Receipt Note diposting, dibiarkan terbuka (P381) | DPP 5.000, PPN 550 |
 | 10 | Penerapan Kredit 3.550 + 1.000 ke Invoice kedua | Invoice tinggal 6.550 |
 
-Script 01–02 memakai langkah 1–4, script 03 langkah 5, script 04 langkah 6–7, script 05 langkah 8–10.
+Script 01–02 memakai langkah 1–4, script 03 langkah 5, script 04 langkah 6–7 dan 9, script 05 langkah 8–10.
+Langkah 6 dan 8 membuat Credit Note dengan tangan (menu manual); langkah 9 lewat Receipt Note.
