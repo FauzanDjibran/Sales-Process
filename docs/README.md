@@ -62,6 +62,7 @@ Dua draf yang belum di-commit juga sudah dipindah dan belum didaftar: `penjualan
 | Dokumen | Isi |
 | --- | --- |
 | [Cash-Bank-Transfer-Plan.md](keuangan/Cash-Bank-Transfer-Plan.md) | Transfer Kas & Bank |
+| [Jaminan-Customer-Plan.md](keuangan/Jaminan-Customer-Plan.md) | Jaminan customer atas bahan lebih karena MoQ (rencana) |
 | [Multi-Currency-Plan.md](keuangan/Multi-Currency-Plan.md) | Dokumen mata uang asing |
 | [Multi-Currency-KMK-Plan.md](keuangan/Multi-Currency-KMK-Plan.md) | Kurs KMK per dokumen (Receipt Note, Invoice, Pembayaran), analisa |
 | [One-Doc-One-Item-Plan.md](keuangan/One-Doc-One-Item-Plan.md) | Satu dokumen satu item AR/AP |
