@@ -1,6 +1,7 @@
 "use client";
 
 import { CashBalanceTile } from "@/components/finance/cash-balance-tile";
+import { QueueTiles, type QueueTileData } from "@/components/ui/queue-tile";
 import { Amount } from "@/components/ui/amount";
 import { DocumentRegister, rowSteps } from "@/components/ui/document-register";
 import type { CashBookSummary } from "@/lib/erp/cash-bank";
@@ -21,7 +22,7 @@ import { formatMoney } from "@/lib/format";
 const STATUSES: CashBankTxStatus[] = ["Draft", "Posted", "Cancelled"];
 
 /** The Pengeluaran Kas & Bank register, paged by the database (P224). */
-export function CashPaymentList({ paged, can, cash }: { paged: Paged<CashPaymentListRow>; can: CashPaymentAbilities; cash: CashBookSummary }) {
+export function CashPaymentList({ paged, can, cash, tiles }: { paged: Paged<CashPaymentListRow>; can: CashPaymentAbilities; cash: CashBookSummary; tiles: QueueTileData[] }) {
   return (
     <DocumentRegister
       module="Finance"
@@ -41,9 +42,7 @@ export function CashPaymentList({ paged, can, cash }: { paged: Paged<CashPayment
       valueLabel="Nilai"
       empty="Catat dana yang dibayarkan ke supplier atas tagihannya."
       banner={
-        <div className="kpis bud">
-          <CashBalanceTile cash={cash} />
-        </div>
+        <QueueTiles lead={<CashBalanceTile cash={cash} />} tiles={tiles} />
       }
       paged={paged}
       rows={paged.rows.map((r) => ({

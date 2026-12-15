@@ -327,6 +327,11 @@ async function openBills(
   return out.sort((a, b) => (a.dueDate === b.dueDate ? (a.date === b.date ? a.id - b.id : a.date < b.date ? -1 : 1) : a.dueDate < b.dueDate ? -1 : 1));
 }
 
+/** Every customer document still open to receive, for the register's overview tiles. */
+export async function openReceivables(): Promise<OpenBill[]> {
+  return (await openBills(prisma, { openOnly: true })).filter((b) => b.open > 0);
+}
+
 // ---------------------------------------------------------------- options
 
 export type ReceiptPartnerOption = { id: number; label: string; name: string; active: boolean; category: string };

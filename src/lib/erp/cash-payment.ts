@@ -258,6 +258,11 @@ async function openPayables(
   return out.sort((a, b) => (a.dueDate === b.dueDate ? a.id - b.id : a.dueDate < b.dueDate ? -1 : 1));
 }
 
+/** Every document still open to pay, for the register's overview tiles. */
+export async function openPayablesNow(): Promise<OpenPayable[]> {
+  return (await openPayables(prisma, { openOnly: true })).filter((b) => b.open > 0);
+}
+
 /** What Draft refunds take of each Credit Note, for the Penerapan Kredit (P332). */
 export async function draftRefundsByCreditNotes(db: Db, ids: number[]): Promise<Map<number, number>> {
   if (!ids.length) return new Map();
