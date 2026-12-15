@@ -32,11 +32,9 @@ export type QueueTileData = {
   empty: string;
 };
 
-/** `lead` is a tile drawn first in the same row (the Saldo Kas & Bank tile). */
-export function QueueTiles({ tiles, lead }: { tiles: QueueTileData[]; lead?: React.ReactNode }) {
+export function QueueTiles({ tiles }: { tiles: QueueTileData[] }) {
   return (
     <div className="kpis bud">
-      {lead}
       {tiles.map((t) => (
         <QueueTile key={t.key} tile={t} />
       ))}
