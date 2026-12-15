@@ -14,10 +14,13 @@ import {
 } from "@/lib/erp/purchase-order";
 import { PURCHASE_ORDER_TRANSITIONS, type PurchaseOrderAction } from "@/lib/erp/purchase-order-workflow";
 import { liveReceiptNoteRefusal } from "@/lib/erp/receipt-note";
+import { createAdvancesFromPlans } from "@/lib/erp/ap-advance";
+import type { AdvancePlanInput } from "@/lib/erp/po-advance-plan";
 
 /**
  * The Purchase Order's write path. Tutup is handed the Receipt Note module's
- * check, so a Purchase Order with a Draft receipt stays open. The permission is checked here; every
+ * check, so a Purchase Order with a Draft receipt stays open; Setujui is handed
+ * the advance module's, which makes its planned Uang Muka Pembelian (P388). The permission is checked here; every
  * rule is in `lib/erp/purchase-order.ts`, where the tests can reach it.
  */
 
@@ -36,15 +39,17 @@ async function authorize(code: string): Promise<Guard> {
 
 function revalidate() {
   revalidatePath("/purchasing/order", "layout");
+  revalidatePath("/finance/advance/purchase", "layout");
 }
 
 export async function createPurchaseOrderAction(
   header: PurchaseOrderHeaderInput,
-  lines: PurchaseOrderLineInput[]
+  lines: PurchaseOrderLineInput[],
+  plans: AdvancePlanInput[] = []
 ): Promise<PurchaseOrderResult> {
   const g = await authorize("PURCHASE_ORDER_CREATE");
   if (!g.ok) return g.denial;
-  const result = await createPurchaseOrder(header, lines, g.actor.user.id);
+  const result = await createPurchaseOrder(header, lines, g.actor.user.id, plans);
   if (result.ok) revalidate();
   return result;
 }
@@ -52,11 +57,12 @@ export async function createPurchaseOrderAction(
 export async function updatePurchaseOrderAction(
   id: number,
   header: PurchaseOrderHeaderInput,
-  lines: PurchaseOrderLineInput[]
+  lines: PurchaseOrderLineInput[],
+  plans: AdvancePlanInput[] = []
 ): Promise<PurchaseOrderResult> {
   const g = await authorize("PURCHASE_ORDER_EDIT");
   if (!g.ok) return g.denial;
-  const result = await updatePurchaseOrder(id, header, lines, g.actor.user.id);
+  const result = await updatePurchaseOrder(id, header, lines, g.actor.user.id, plans);
   if (result.ok) revalidate();
   return result;
 }
@@ -73,7 +79,15 @@ export async function transitionPurchaseOrderAction(
   const g = await authorize(transition.permission);
   if (!g.ok) return g.denial;
   try {
-    const result = await transitionPurchaseOrder(id, action, g.actor.user.id, reason, action === "close" ? liveReceiptNoteRefusal : undefined);
+    const actorId = g.actor.user.id;
+    const result = await transitionPurchaseOrder(
+      id,
+      action,
+      actorId,
+      reason,
+      action === "close" ? liveReceiptNoteRefusal : undefined,
+      action === "approve" ? (tx, orderId) => createAdvancesFromPlans(tx, orderId, actorId) : undefined
+    );
     if (!result.ok) return result;
   } catch (error) {
     return { ok: false, errors: { _form: error instanceof Error ? error.message : "Gagal diproses." } };

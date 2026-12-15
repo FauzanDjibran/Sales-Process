@@ -1,6 +1,6 @@
 # Tab Uang Muka di Purchase Order — rencana yang menjadi tagihan
 
-> **Status: disetujui user 15/12/2026 (P388), belum dibangun.** PO menyimpan *rencana*; tagihan
+> **Status: disetujui user 15/12/2026 (P388), dibangun 15/12/2026.** PO menyimpan *rencana*; tagihan
 > Draft dibuat saat PO disetujui. Q1–Q4 dijawab (§5).
 
 ## 0. Permintaan

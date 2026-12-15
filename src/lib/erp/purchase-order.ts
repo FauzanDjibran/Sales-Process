@@ -7,6 +7,7 @@ import { SUPPLIER_CATEGORY } from "./entities";
 import { PPN_SETTINGS_MISSING, ppnRates, isTransitWarehouse, notTransitWarehouse, TRANSIT_WAREHOUSE_REFUSED } from "./system-settings";
 import { checkDocumentCurrency, documentCurrencyOptions, orderLineBase, orderTotalsData, type CurrencyOption, type TransactionRate } from "./document-currency";
 import { computeSalesTotals, lineProblem, type AdvanceBasis, type DiscountType, type PpnRates, type PriceMode, type SalesTotals } from "./sales-tax";
+import { checkAdvancePlans, type AdvancePlanInput, type CheckedAdvancePlan } from "./po-advance-plan";
 import { lockPurchaseRequestLines, purchaseOrderSourceLines, recordPurchaseRequestOrdered, type PoSourceLine } from "./purchase-request";
 import {
   PURCHASE_ORDER_TRANSITIONS,
@@ -197,6 +198,8 @@ export type PurchaseOrderCheck =
       lines: CheckedLine[];
       totals: SalesTotals;
       rates: PpnRates | null;
+      /** The currency's minor unit, for the advance plan (P388). */
+      scale: number;
     }
   | { ok: false; errors: Record<string, string> };
 
@@ -400,8 +403,17 @@ export async function checkPurchaseOrder(
     lines: checked,
     totals,
     rates,
+    scale: currency.scale,
   };
 }
+
+/** The order's advance plan against the order as just checked (P388 UP3). */
+function checkPlans(plans: AdvancePlanInput[], c: Extract<PurchaseOrderCheck, { ok: true }>) {
+  const basis = { mode: c.header.price_mode, taxable: c.header.is_taxable, dpp: c.totals.dpp, total: c.totals.total };
+  return checkAdvancePlans(plans, basis, isoDay(c.header.order_date), c.scale);
+}
+
+const planData = (r: CheckedAdvancePlan) => ({ ...r, planned_date: asDate(r.planned_date) });
 
 // ------------------------------------------------------------------ writes
 
@@ -441,9 +453,16 @@ async function audit(db: Db, id: number, action: "TAMBAH" | "UPDATE", event: str
   await db.auditLog.create({ data: { entity_key: "pur_order", row_id: id, action, event, by } });
 }
 
-export async function createPurchaseOrder(header: PurchaseOrderHeaderInput, lines: PurchaseOrderLineInput[], actorId: number): Promise<PurchaseOrderResult> {
+export async function createPurchaseOrder(
+  header: PurchaseOrderHeaderInput,
+  lines: PurchaseOrderLineInput[],
+  actorId: number,
+  plans: AdvancePlanInput[] = []
+): Promise<PurchaseOrderResult> {
   const c = await checkPurchaseOrder(header, lines);
   if (!c.ok) return c;
+  const p = checkPlans(plans, c);
+  if (!p.ok) return p;
   const made = await prisma.$transaction(async (tx) => {
     const order = await tx.purOrder.create({
       data: {
@@ -453,6 +472,7 @@ export async function createPurchaseOrder(header: PurchaseOrderHeaderInput, line
         order_no: await nextOrderNo(tx, c.header.order_date, c.header.is_taxable),
         created_by: actorId,
         lines: { create: c.lines.map((l, i) => lineData(l, c.totals, i, c.header.exchange_rate)) },
+        advance_plans: { create: p.rows.map(planData) },
       },
     });
     await audit(tx, order.id, "TAMBAH", "create", actorId);
@@ -461,16 +481,27 @@ export async function createPurchaseOrder(header: PurchaseOrderHeaderInput, line
   return { ok: true, id: made.id, orderNo: made.order_no };
 }
 
-export async function updatePurchaseOrder(id: number, header: PurchaseOrderHeaderInput, lines: PurchaseOrderLineInput[], actorId: number): Promise<PurchaseOrderResult> {
+/** `plans` left out keeps the stored advance plan as it is. */
+export async function updatePurchaseOrder(
+  id: number,
+  header: PurchaseOrderHeaderInput,
+  lines: PurchaseOrderLineInput[],
+  actorId: number,
+  plans?: AdvancePlanInput[]
+): Promise<PurchaseOrderResult> {
   const current = await prisma.purOrder.findUnique({ where: { id }, select: { status: true, order_no: true, is_taxable: true, item_type: true } });
   if (!current) return { ok: false, errors: { _form: "Purchase Order tidak ditemukan." } };
   if (!purchaseOrderIsEditable(current.status as PurchaseOrderStatus)) return { ok: false, errors: { _form: "Hanya Purchase Order berstatus Draft yang dapat diubah." } };
   if (header.item_type !== current.item_type) return { ok: false, errors: { _form: "Jenis Purchase Order tidak dapat diubah." } };
   const c = await checkPurchaseOrder(header, lines);
   if (!c.ok) return c;
+  const kept = plans ?? (await prisma.purOrderAdvancePlan.findMany({ where: { order_id: id }, orderBy: { seq: "asc" } })).map(planInput);
+  const p = checkPlans(kept, c);
+  if (!p.ok) return p;
   const orderNo = await prisma.$transaction(async (tx) => {
     const renumbered = c.header.is_taxable !== current.is_taxable ? await nextOrderNo(tx, c.header.order_date, c.header.is_taxable) : null;
     await tx.purOrderLine.deleteMany({ where: { order_id: id } });
+    await tx.purOrderAdvancePlan.deleteMany({ where: { order_id: id } });
     await tx.purOrder.update({
       where: { id },
       data: {
@@ -480,6 +511,7 @@ export async function updatePurchaseOrder(id: number, header: PurchaseOrderHeade
         ...(renumbered ? { order_no: renumbered } : {}),
         updated_by: actorId,
         lines: { create: c.lines.map((l, i) => lineData(l, c.totals, i, c.header.exchange_rate)) },
+        advance_plans: { create: p.rows.map(planData) },
       },
     });
     await audit(tx, id, "UPDATE", "update", actorId);
@@ -489,6 +521,18 @@ export async function updatePurchaseOrder(id: number, header: PurchaseOrderHeade
 }
 
 type StoredOrder = Prisma.PurOrderGetPayload<{ include: { lines: { include: { requests: true } } } }>;
+type StoredPlan = Prisma.PurOrderAdvancePlanGetPayload<object>;
+
+function planInput(r: StoredPlan): AdvancePlanInput {
+  return {
+    amount_type: r.amount_type,
+    amount_value: r.amount_value.toNumber(),
+    planned_date: isoDay(r.planned_date),
+    due_days: r.due_days,
+    description: r.description,
+    note: r.note ?? "",
+  };
+}
 
 function asInput(o: StoredOrder) {
   const header: PurchaseOrderHeaderInput = {
@@ -543,9 +587,15 @@ export async function transitionPurchaseOrder(
    * moves; a message refuses it. Tutup is handed the Receipt Note module's
    * check by the caller, so this module never reads its tables.
    */
-  guard?: (tx: Prisma.TransactionClient, id: number) => Promise<string | null>
+  guard?: (tx: Prisma.TransactionClient, id: number) => Promise<string | null>,
+  /**
+   * Run inside the step's transaction after the order has moved; a message
+   * refuses it and rolls everything back. Setujui is handed the advance
+   * module's `createAdvancesFromPlans` (P388 UP9), so this module never writes its table.
+   */
+  after?: (tx: Prisma.TransactionClient, id: number) => Promise<string | null>
 ): Promise<PurchaseOrderTransitionResult> {
-  const order = await prisma.purOrder.findUnique({ where: { id }, include: { lines: { include: { requests: true } } } });
+  const order = await prisma.purOrder.findUnique({ where: { id }, include: { lines: { include: { requests: true } }, advance_plans: { orderBy: { seq: "asc" } } } });
   if (!order) return { ok: false, errors: { _form: "Purchase Order tidak ditemukan." } };
   const t = PURCHASE_ORDER_TRANSITIONS[action];
   if (!purchaseOrderTransitionAllowed(action, order.status as PurchaseOrderStatus)) {
@@ -564,6 +614,12 @@ export async function transitionPurchaseOrder(
       const c = await checkPurchaseOrder(input.header, input.lines, tx);
       if (!c.ok) {
         refused = `Belum bisa diajukan: ${Object.entries(c.errors).find(([k]) => k !== "_lines")?.[1] ?? c.errors._lines}`;
+        return;
+      }
+      // The figures are frozen now, so the plan is checked against them once more (P388 UP4).
+      const p = checkPlans(order.advance_plans.map(planInput), c);
+      if (!p.ok) {
+        refused = `Belum bisa diajukan: ${p.errors.advance_plans}`;
         return;
       }
       const done = await tx.purOrder.updateMany({
@@ -591,6 +647,7 @@ export async function transitionPurchaseOrder(
   }
 
   let refused: string | null = null;
+  const rollback = new Error("refused after the move");
   await prisma.$transaction(async (tx) => {
     if (guard) {
       await lockPurchaseOrder(tx, id);
@@ -627,7 +684,13 @@ export async function transitionPurchaseOrder(
       }
       await recordPurchaseRequestOrdered(tx, back, actorId);
     }
+    if (after) {
+      refused = await after(tx, id);
+      if (refused) throw rollback;
+    }
     await audit(tx, id, "UPDATE", action, actorId);
+  }).catch((e) => {
+    if (e !== rollback) throw e;
   });
   return refused ? { ok: false, errors: { _form: refused } } : { ok: true };
 }
@@ -704,6 +767,8 @@ export type PurchaseOrderView = {
   statusReason: string | null;
   totals: { gross: number; discount: number; dpp: number; dppOther: number; ppn: number; total: number };
   rates: PpnRates | null;
+  /** The advance plan (P388); `advanceId` is the bill a row became at Setujui. */
+  advancePlans: (AdvancePlanInput & { advanceId: number | null })[];
 };
 
 export async function getPurchaseOrder(id: number): Promise<PurchaseOrderView | null> {
@@ -717,6 +782,7 @@ export async function getPurchaseOrder(id: number): Promise<PurchaseOrderView | 
         include: { item: { include: { base_uom: true } }, uom: true, withholding_tax: true, requests: true },
         orderBy: { line_no: "asc" },
       },
+      advance_plans: { orderBy: { seq: "asc" } },
     },
   });
   if (!o) return null;
@@ -767,7 +833,21 @@ export async function getPurchaseOrder(id: number): Promise<PurchaseOrderView | 
       o.ppn_rate && o.ppn_dpp_other_numerator && o.ppn_dpp_other_denominator
         ? { rate: o.ppn_rate.toNumber(), otherNum: o.ppn_dpp_other_numerator, otherDen: o.ppn_dpp_other_denominator }
         : null,
+    advancePlans: o.advance_plans.map((r) => ({ ...planInput(r), advanceId: r.advance_id })),
   };
+}
+
+// ------------------------------------------------------ for the advance bill
+
+/** The plan rows not yet made into a bill, for Setujui (P388 UP5). */
+export async function advancePlansToBill(tx: Prisma.TransactionClient, orderId: number): Promise<(AdvancePlanInput & { id: number; seq: number })[]> {
+  const rows = await tx.purOrderAdvancePlan.findMany({ where: { order_id: orderId, advance_id: null }, orderBy: { seq: "asc" } });
+  return rows.map((r) => ({ ...planInput(r), id: r.id, seq: r.seq }));
+}
+
+/** Each plan row names the bill it became (UP6). */
+export async function recordAdvancePlanBills(tx: Prisma.TransactionClient, made: Map<number, number>): Promise<void> {
+  for (const [planId, advanceId] of made) await tx.purOrderAdvancePlan.update({ where: { id: planId }, data: { advance_id: advanceId } });
 }
 
 /** Order numbers by id, for the audit panel. */

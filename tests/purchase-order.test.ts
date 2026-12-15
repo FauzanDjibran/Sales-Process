@@ -15,6 +15,9 @@ import {
   type PurchaseOrderLineInput,
 } from "../src/lib/erp/purchase-order";
 import { checkItemBaseUom } from "../src/lib/erp/item";
+import { createAdvancesFromPlans } from "../src/lib/erp/ap-advance";
+import { addDays, type AdvancePlanInput } from "../src/lib/erp/po-advance-plan";
+import { todayDay } from "../src/lib/erp/fiscal";
 import { createPurchaseRequest, getPurchaseRequest, transitionPurchaseRequest } from "../src/lib/erp/purchase-request";
 import { sharePurchaseOrderLine } from "../src/lib/erp/purchase-order-workflow";
 import { dueTag, requestTiles } from "../src/lib/erp/purchasing-overview";
@@ -106,6 +109,9 @@ before(async () => {
 });
 
 after(async () => {
+  const bills = (await prisma.finApAdvance.findMany({ where: { purchase_order_id: { in: orders } }, select: { id: true } })).map((b) => b.id);
+  await prisma.auditLog.deleteMany({ where: { entity_key: "fin_ap_advance", row_id: { in: bills } } });
+  await prisma.finApAdvance.deleteMany({ where: { id: { in: bills } } });
   await prisma.purOrderLineRequest.deleteMany({ where: { order_line: { order_id: { in: orders } } } });
   await prisma.purOrderLine.deleteMany({ where: { order_id: { in: orders } } });
   await prisma.purOrder.deleteMany({ where: { id: { in: orders } } });
@@ -305,5 +311,82 @@ describe("the work tiles above the registers (Purchasing-Overview-Plan.md)", () 
       ]
     );
     assert.equal(tiles[2].detail, "1 baris sudah lewat tanggal");
+  });
+});
+
+describe("the advance plan (P388)", () => {
+  const plan = (over: Partial<AdvancePlanInput> = {}): AdvancePlanInput => ({
+    amount_type: "Percent",
+    amount_value: 30,
+    planned_date: "2026-10-06",
+    due_days: 7,
+    description: "Uang muka 30%",
+    note: "",
+    ...over,
+  });
+  const approve = (id: number) => transitionPurchaseOrder(id, "approve", actor, undefined, undefined, (tx, orderId) => createAdvancesFromPlans(tx, orderId, actor));
+
+  async function planned(plans: AdvancePlanInput[]) {
+    const req = await openRequest([[10, "2026-10-20"]]);
+    const r = await createPurchaseOrder(header(), [line(req.lines)], actor, plans);
+    if (r.ok) orders.push(r.id);
+    return r;
+  }
+
+  test("the plan never asks for more than the order is worth", async () => {
+    const r = await planned([plan({ amount_value: 60 }), plan({ amount_value: 50 })]);
+    assert.equal(r.ok, false);
+    assert.match(!r.ok ? r.errors.advance_plans : "", /Uang muka ke-2/);
+  });
+
+  test("Setujui makes each row a Draft bill and the row names it", async () => {
+    const future = "2099-01-01";
+    const r = await planned([plan(), plan({ amount_type: "Amount", amount_value: 2000, planned_date: future, due_days: 14, description: "Termin 2" })]);
+    assert.ok(r.ok, JSON.stringify(r));
+    // Saving without the plan keeps it.
+    const kept = await getPurchaseOrder(r.id);
+    assert.ok(kept);
+    assert.deepEqual(await updatePurchaseOrder(r.id, kept.header, kept.lines, actor), { ok: true, id: r.id, orderNo: r.orderNo });
+    assert.equal((await getPurchaseOrder(r.id))!.advancePlans.length, 2);
+    assert.equal(await prisma.finApAdvance.count({ where: { purchase_order_id: r.id } }), 0);
+
+    assert.deepEqual(await transitionPurchaseOrder(r.id, "submit", actor), { ok: true });
+    assert.deepEqual(await approve(r.id), { ok: true });
+    const bills = await prisma.finApAdvance.findMany({ where: { purchase_order_id: r.id }, orderBy: { id: "asc" } });
+    assert.equal(bills.length, 2);
+    const today = todayDay();
+    const first = "2026-10-06" < today ? today : "2026-10-06";
+    assert.deepEqual(
+      bills.map((b) => [b.status, b.advance_date.toISOString().slice(0, 10), b.due_date.toISOString().slice(0, 10), b.dpp_amount.toNumber(), b.ppn_amount.toNumber(), b.total_amount.toNumber()]),
+      [
+        ["Draft", first, addDays(first, 7), 3000, 330, 3330],
+        ["Draft", future, addDays(future, 14), 2000, 220, 2220],
+      ]
+    );
+    assert.deepEqual((await getPurchaseOrder(r.id))!.advancePlans.map((p) => p.advanceId), bills.map((b) => b.id));
+  });
+
+  test("a bill that cannot be made refuses Setujui and leaves the order Diajukan", async () => {
+    const r = await planned([plan()]);
+    assert.ok(r.ok);
+    await transitionPurchaseOrder(r.id, "submit", actor);
+    await prisma.mPartner.update({ where: { id: f.pkp }, data: { status: "Inactive" } });
+    try {
+      const a = await approve(r.id);
+      assert.equal(a.ok, false);
+      assert.match(!a.ok ? a.errors._form : "", /Uang muka ke-1 belum bisa dibuat/);
+    } finally {
+      await prisma.mPartner.update({ where: { id: f.pkp }, data: { status: "Active" } });
+    }
+    assert.equal((await prisma.purOrder.findUniqueOrThrow({ where: { id: r.id } })).status, "Submitted");
+    assert.equal(await prisma.finApAdvance.count({ where: { purchase_order_id: r.id } }), 0);
+  });
+
+  test("Tolak makes nothing", async () => {
+    const r = await planned([plan()]);
+    assert.ok(r.ok);
+    await transitionPurchaseOrder(r.id, "submit", actor);
+    assert.deepEqual(await transitionPurchaseOrder(r.id, "reject", actor, "uji"), { ok: true });
+    assert.equal(await prisma.finApAdvance.count({ where: { purchase_order_id: r.id } }), 0);
   });
 });

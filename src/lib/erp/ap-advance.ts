@@ -5,7 +5,9 @@ import { apPaidByDocument } from "./ap-item";
 import { formatMoney } from "@/lib/format";
 import type { Prisma } from "@/generated/prisma/client";
 import { nextDocumentNumber, taxSeriesPrefix } from "./document-number";
-import { purchaseAdvanceSources, purchaseOrderNumbersByIds, lockPurchaseOrder, type PurchaseAdvanceSource } from "./purchase-order";
+import { purchaseAdvanceSources, purchaseOrderNumbersByIds, lockPurchaseOrder, advancePlansToBill, recordAdvancePlanBills, type PurchaseAdvanceSource } from "./purchase-order";
+import { addDays } from "./po-advance-plan";
+import { todayDay } from "./fiscal";
 import { PPN_SETTINGS_MISSING, ppnRates } from "./system-settings";
 import {
   advanceAmountProblem,
@@ -284,6 +286,41 @@ export async function createPurchaseAdvance(input: PurchaseAdvanceInput, actorId
     });
     return { ok: true as const, id: made.id, advanceNo: made.advance_no };
   });
+}
+
+/**
+ * Setujui's step on the advance side (P388 UP5): each plan row of the order,
+ * now Open, becomes one Draft bill through the same check as the form's, dated
+ * the planned day or today when that has passed, due its days after. A row
+ * that fails refuses Setujui with its message.
+ */
+export async function createAdvancesFromPlans(tx: Prisma.TransactionClient, orderId: number, actorId: number): Promise<string | null> {
+  const plans = await advancePlansToBill(tx, orderId);
+  if (!plans.length) return null;
+  const today = todayDay();
+  const made = new Map<number, number>();
+  for (const p of plans) {
+    const date = p.planned_date < today ? today : p.planned_date;
+    const r = await checkPurchaseAdvance(
+      tx,
+      { order_id: orderId, advance_date: date, due_date: addDays(date, p.due_days), supplier_ref_no: "", description: p.description, note: p.note, amount_type: p.amount_type, amount_value: p.amount_value },
+      null
+    );
+    if (!r.ok) return `Uang muka ke-${p.seq} belum bisa dibuat: ${Object.values(r.errors)[0]}`;
+    const row = await tx.finApAdvance.create({
+      data: {
+        ...r.c.data,
+        ...figureData(r.c.figures),
+        ...rateData(r.c.rates),
+        advance_no: await nextAdvanceNo(tx, r.c.data.advance_date, r.c.data.is_taxable),
+        created_by: actorId,
+      },
+    });
+    await audit(tx, row.id, "TAMBAH", "create", actorId);
+    made.set(p.id, row.id);
+  }
+  await recordAdvancePlanBills(tx, made);
+  return null;
 }
 
 export async function updatePurchaseAdvance(

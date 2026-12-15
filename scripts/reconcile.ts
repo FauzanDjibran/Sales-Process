@@ -836,6 +836,16 @@ export const CHECKS: Check[] = [
           WHERE COALESCE(pi.paid_amount, 0) <> COALESCE(p.paid, 0) OR COALESCE(pi.paid_amount, 0) > a.total_amount
              OR (COALESCE(pi.paid_amount, 0) > 0 AND a.status <> 'Issued')`,
   },
+  {
+    area: "ap",
+    name: "a Purchase Order's advance plan is made into bills only once it is approved, each row into a bill of that order (P388)",
+    sql: `SELECT o.order_no, o.status::text, p.seq, p.advance_id, a.purchase_order_id
+          FROM pur_order_advance_plan p JOIN pur_order o ON o.id = p.order_id
+          LEFT JOIN fin_ap_advance a ON a.id = p.advance_id
+          WHERE (p.advance_id IS NOT NULL AND (a.id IS NULL OR a.purchase_order_id <> p.order_id))
+             OR (p.advance_id IS NOT NULL AND o.status NOT IN ('Open', 'Closed'))
+             OR (p.advance_id IS NULL AND o.status IN ('Open', 'Closed'))`,
+  },
   // --------------------------------------------------------------- books
   {
     area: "books",

@@ -14,6 +14,7 @@ import { Select } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
 import { PurchaseOrderActions } from "@/components/purchasing/purchase-order-actions";
 import { PurchaseOrderRequestPicker } from "@/components/purchasing/purchase-order-request-picker";
+import { PurchaseOrderAdvanceTab, type PlanBill, type PlanRow } from "@/components/purchasing/purchase-order-advance-tab";
 import { createPurchaseOrderAction, updatePurchaseOrderAction } from "@/app/actions/purchase-order";
 import { computeSalesTotals, taxScale, type DiscountType, type PriceMode } from "@/lib/erp/sales-tax";
 import { CurrencyFields } from "@/components/finance/currency-fields";
@@ -72,6 +73,7 @@ const discountOf = (l: { discount_type: DiscountType; discount_value: string }) 
 
 export function PurchaseOrderForm({
   extraTabs,
+  advanceBills,
   kind,
   mode,
   order,
@@ -80,6 +82,8 @@ export function PurchaseOrderForm({
 }: {
   /** Tabs the page composes from other modules (§3.1). */
   extraTabs?: FormTab[];
+  /** The Uang Muka bills of the order, which its plan rows link to (P388). */
+  advanceBills?: PlanBill[];
   kind: PurchaseOrderKind;
   mode: "new" | "edit" | "view";
   order: PurchaseOrderView | null;
@@ -125,6 +129,9 @@ export function PurchaseOrderForm({
       request_line_ids: l.request_line_ids,
     }))
   );
+  const [draftPlans, setPlans] = useState<PlanRow[]>(() => order?.advancePlans ?? []);
+  // A page re-rendered after Setujui brings the rows' bills; client state would keep the old rows.
+  const plans = editing ? draftPlans : (order?.advancePlans ?? []);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -273,11 +280,12 @@ export function PurchaseOrderForm({
       note: l.note,
       request_line_ids: l.request_line_ids,
     }));
-    const result = mode === "edit" ? await updatePurchaseOrderAction(order!.id, header, payload) : await createPurchaseOrderAction(header, payload);
+    const plan = plans.map((p) => ({ amount_type: p.amount_type, amount_value: p.amount_value, planned_date: p.planned_date, due_days: p.due_days, description: p.description, note: p.note }));
+    const result = mode === "edit" ? await updatePurchaseOrderAction(order!.id, header, payload, plan) : await createPurchaseOrderAction(header, payload, plan);
     setSaving(false);
     if (!result.ok) {
       setErrors(result.errors);
-      toast(result.errors._form ? "Tidak diizinkan" : "Belum bisa disimpan", result.errors._form ?? result.errors._lines ?? "Periksa kembali isian.", "err");
+      toast(result.errors._form ? "Tidak diizinkan" : "Belum bisa disimpan", result.errors._form ?? result.errors._lines ?? result.errors.advance_plans ?? "Periksa kembali isian.", "err");
       return;
     }
     setDirty(false);
@@ -762,6 +770,35 @@ export function PurchaseOrderForm({
           <FormTabs
             tabs={[
               { key: "lines", label: kind === "goods" ? "Barang" : "Jasa", icon: "box", count: lines.length, bad: tabHasError(errors, "_lines", "lines.", "line."), content: linesCard },
+              ...(editing || plans.length
+                ? [
+                    {
+                      key: "advance",
+                      label: "Uang Muka",
+                      icon: "wallet" as const,
+                      count: plans.length,
+                      bad: tabHasError(errors, "advance_plans"),
+                      content: (
+                        <PurchaseOrderAdvanceTab
+                          plans={plans}
+                          onChange={(p) => {
+                            setPlans(p);
+                            touch("advance_plans");
+                          }}
+                          editing={editing}
+                          basis={{ mode: priceMode, taxable: header.is_taxable, vatCollector: false, dpp: totals.dpp, total: totals.total, withholdings: [] }}
+                          rates={rates}
+                          scale={scale}
+                          currencyLabel={currencyLabel}
+                          orderDate={header.order_date}
+                          defaultDescription={`Uang muka ${order?.orderNo ?? "Purchase Order"}${header.quotation_no ? ` (Penawaran ${header.quotation_no})` : ""}`}
+                          bills={new Map((advanceBills ?? []).map((b) => [b.id, b]))}
+                          error={errors.advance_plans}
+                        />
+                      ),
+                    },
+                  ]
+                : []),
               ...(extraTabs ?? []),
             ]}
           />

@@ -34,6 +34,7 @@ export default async function Page({ params }: { params: Promise<{ kind: string;
         mode="view"
         order={order}
         options={options}
+        advanceBills={advances}
         can={purchaseOrderAbilities(actor.permissions)}
         extraTabs={
           receipts.length || invoices.length || advances.length

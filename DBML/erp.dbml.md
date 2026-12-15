@@ -2602,6 +2602,26 @@ table pur_order_line_request {
   }
 }
 
+// a planned Uang Muka Pembelian (P388, PO-Advance-Tab-Plan.md): saved with the PO while Draft, locked with it,
+// each row made into one Draft fin_ap_advance when the PO is approved
+table pur_order_advance_plan {
+  id                          int [pk, increment, not null]
+
+  order_id                    int [not null, ref : > pur_order.id] // cascade
+  seq                         int [not null]
+  amount_type                 enum(Percent, Amount) [not null]
+  amount_value                decimal(18,4) [not null] // > 0
+  planned_date                date [not null] // the bill takes the approval day once this has passed
+  due_days                    int [not null] // >= 0, days after the bill's date
+  description                 varchar [not null]
+  note                        varchar
+  advance_id                  int // weak: fin_ap_advance.id, set at Setujui
+
+  indexes {
+    (order_id, seq) [unique]
+  }
+}
+
 // Purchase Return, RTB/… / RTB-NP/… (P383, Purchase-Return-Plan.md §4): goods of one Purchase Order sent back
 // to the supplier from its posted Receipt Notes; Draft → Submitted → Open → Closed, Cancelled / Rejected final; posts nothing
 table pur_return {

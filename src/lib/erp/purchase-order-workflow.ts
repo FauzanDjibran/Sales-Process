@@ -73,7 +73,7 @@ export const PURCHASE_ORDER_TRANSITIONS: Record<PurchaseOrderAction, PurchaseOrd
     icon: "check",
     tone: "primary",
     title: "Setujui Purchase Order",
-    body: "Pesanan menjadi Open: siap dikirim ke supplier, diterima dan ditagihkan uang muka. Tidak ada journal yang dibuat.",
+    body: "Pesanan menjadi Open: siap dikirim ke supplier, diterima dan ditagihkan uang muka. Setiap baris di tab Uang Muka dibuat menjadi Uang Muka Pembelian berstatus Draft. Tidak ada journal yang dibuat.",
     confirmLabel: "Ya, Setujui",
     done: "Purchase Order disetujui",
   },

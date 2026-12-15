@@ -4119,6 +4119,30 @@ model PurRequestLine {
   @@map("pur_request_line")
 }
 
+/// A planned Uang Muka Pembelian on a Purchase Order (P388, PO-Advance-Tab-Plan.md):
+/// written with the order while Draft, locked with it, and turned into one
+/// Draft `fin_ap_advance` when the order is approved.
+model PurOrderAdvancePlan {
+  id           Int               @id @default(autoincrement())
+  order_id     Int
+  seq          Int
+  amount_type  AdvanceAmountType
+  amount_value Decimal           @db.Decimal(18, 4)
+  /// Rencana Tanggal Tagihan; the bill takes the approval day when this has passed.
+  planned_date DateTime          @db.Date
+  /// Jatuh tempo, days after the bill's date.
+  due_days     Int
+  description  String
+  note         String?
+  /// The bill it became at Setujui: weak, a Finance document (§3.1).
+  advance_id   Int?
+
+  order PurOrder @relation(fields: [order_id], references: [id], onDelete: Cascade)
+
+  @@unique([order_id, seq])
+  @@map("pur_order_advance_plan")
+}
+
 /// The Purchase Order (P124, Purchasing-Concept.md B10–B16): one supplier, one
 /// kind (Barang or Jasa), made only from Open Purchase Requests. Posts nothing.
 model PurOrder {
@@ -4173,6 +4197,7 @@ model PurOrder {
   warehouse RefWarehouse?  @relation("PurOrderWarehouse", fields: [warehouse_id], references: [id])
   lines     PurOrderLine[]
   returns   PurReturn[]
+  advance_plans PurOrderAdvancePlan[]
 
   /// The document's currency (MC3); a dependent document takes its source's.
   currency_id   Int
