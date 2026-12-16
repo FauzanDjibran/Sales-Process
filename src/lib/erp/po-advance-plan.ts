@@ -1,7 +1,8 @@
 /**
  * The Uang Muka a Purchase Order plans (P388, PO-Advance-Tab-Plan.md UP2–UP3).
  * Client-safe, so the form checks a plan row exactly as Simpan and Ajukan do.
- * Setujui turns each row into one Draft Uang Muka Pembelian (`ap-advance.ts`).
+ * The tab plans one advance; Setujui makes it a Draft Uang Muka Pembelian
+ * (`ap-advance.ts`). Any further advance is made in the Uang Muka menu.
  */
 import { advanceAmountOf, advanceAmountProblem, orderAdvanceValue, type AdvanceAmountType, type AdvanceBasis } from "./sales-tax";
 
@@ -25,6 +26,8 @@ export type CheckedAdvancePlan = {
 };
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+export const ONE_PLAN = "Tab Uang Muka membuat satu uang muka. Uang muka berikutnya dibuat di menu Uang Muka Pembelian.";
 
 /** Why plan row `i` cannot stand, or null; the rows before it spend the order's room first. */
 export function advancePlanProblems(
@@ -57,6 +60,7 @@ export function checkAdvancePlans(
   orderDate: string,
   scale = 1
 ): { ok: true; rows: CheckedAdvancePlan[] } | { ok: false; errors: Record<string, string> } {
+  if (plans.length > 1) return { ok: false, errors: { advance_plans: ONE_PLAN } };
   const problems = advancePlanProblems(plans, basis, orderDate, scale);
   const i = problems.findIndex(Boolean);
   if (i >= 0) return { ok: false, errors: { advance_plans: `Uang muka ke-${i + 1}: ${problems[i]}` } };

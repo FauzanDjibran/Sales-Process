@@ -39,14 +39,14 @@ pola yang sama: **syarat disimpan di PO, tagihannya dokumen sendiri yang lahir d
   Nominal, dalam mode harga dan mata uang PO), **Rencana Tanggal Tagihan** (tidak sebelum tanggal
   PO), **Jatuh Tempo** (jumlah hari setelah tanggal tagihan, Q3), **Uraian** (default dari PO dan
   No. Penawaran Supplier) dan **Catatan**. Tabel di tab menampilkan nilai, PPN dan total sebagai
-  perkiraan, dihitung dengan fungsi yang sama dengan tagihan (`computeAdvance`). **Satu PO boleh
-  punya beberapa baris** (termin).
+  perkiraan, dihitung dengan fungsi yang sama dengan tagihan (`computeAdvance`). **Tab ini membuat
+  satu uang muka** (user, 16/12/2026). Uang muka berikutnya dibuat di menu Uang Muka Pembelian (UP8).
 - **UP3 — Rencana tidak menulis apa pun selain PO.** Tidak ada nomor APA, jurnal, atau baris di
   register Uang Muka. Total rencana ≤ nilai PO, dicek saat Simpan dan Ajukan. Baris % dihitung ulang
   setiap kali baris PO berubah.
 - **UP4 — Rencana terkunci bersama PO** setelah Ajukan, sehingga yang disetujui adalah yang
   diajukan.
-- **UP5 — Setujui membuat tagihannya.** Dalam transaksi Setujui, setiap baris rencana membuat satu
+- **UP5 — Setujui membuat tagihannya.** Dalam transaksi Setujui, baris rencana membuat satu
   Uang Muka Pembelian berstatus **Draft**; Finance memeriksa dan menerbitkannya dari menu Uang Muka (Q1, user 15/12/2026). Isinya dari baris rencana: tanggal
   (tanggal Setujui bila rencananya sudah lewat, Q2), jatuh tempo = tanggal tagihan + hari, nilai,
   uraian. Dari PO: supplier, mode harga, PPN dan mata uang. Snapshot PPN diambil saat
@@ -84,3 +84,4 @@ pola yang sama: **syarat disimpan di PO, tagihannya dokumen sendiri yang lahir d
 - **Q2** *Dijawab:* rencana yang sudah lewat memakai **tanggal Setujui**.
 - **Q3** *Dijawab:* jatuh tempo diisi sebagai **jumlah hari** setelah tanggal tagihan.
 - **Q4** *Dijawab:* PO Customer **nanti**, setelah pembelian terbukti.
+- **Q5** *Diputuskan 16/12/2026:* tab Uang Muka membuat **satu** uang muka; lebih dari itu dibuat di menu Uang Muka Pembelian. Server menolak lebih dari satu baris, dan form tidak menawarkan *Tambah Uang Muka* setelah ada satu.

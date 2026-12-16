@@ -14,8 +14,8 @@ import { ADVANCE_STATUS_BADGE, ADVANCE_STATUS_TEXT, type AdvanceStatus } from "@
 import { formatDate, formatMoney, formatPct } from "@/lib/format";
 
 /**
- * The Purchase Order's *Uang Muka* tab (P388, PO-Advance-Tab-Plan.md): the
- * advance plan, a row per planned bill, changed in a dialog and written by the
+ * The Purchase Order's *Uang Muka* tab (P388, PO-Advance-Tab-Plan.md): one
+ * planned bill (more are made in the Uang Muka menu), changed in a dialog and written by the
  * order's own Simpan (P38). Each row previews its figures with `computeAdvance`,
  * as the bill will; Setujui makes each row a Draft Uang Muka Pembelian, which
  * the row then links to.
@@ -78,9 +78,9 @@ export function PurchaseOrderAdvanceTab({
         </span>
         <div className="ct">
           <h3>Rencana Uang Muka</h3>
-          <p>Saat Purchase Order disetujui, tiap baris menjadi Uang Muka Pembelian berstatus Draft untuk diterbitkan Finance.</p>
+          <p>Satu uang muka: saat Purchase Order disetujui menjadi Uang Muka Pembelian berstatus Draft untuk diterbitkan Finance. Uang muka berikutnya dibuat di menu Uang Muka Pembelian.</p>
         </div>
-        {editing && addButton}
+        {editing && plans.length === 0 && addButton}
       </div>
       {error && (
         <div className="nbox bad slim">

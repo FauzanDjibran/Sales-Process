@@ -16,7 +16,7 @@ import {
 } from "../src/lib/erp/purchase-order";
 import { checkItemBaseUom } from "../src/lib/erp/item";
 import { createAdvancesFromPlans } from "../src/lib/erp/ap-advance";
-import { addDays, type AdvancePlanInput } from "../src/lib/erp/po-advance-plan";
+import { ONE_PLAN, addDays, type AdvancePlanInput } from "../src/lib/erp/po-advance-plan";
 import { todayDay } from "../src/lib/erp/fiscal";
 import { createPurchaseRequest, getPurchaseRequest, transitionPurchaseRequest } from "../src/lib/erp/purchase-request";
 import { sharePurchaseOrderLine } from "../src/lib/erp/purchase-order-workflow";
@@ -333,35 +333,34 @@ describe("the advance plan (P388)", () => {
     return r;
   }
 
-  test("the plan never asks for more than the order is worth", async () => {
-    const r = await planned([plan({ amount_value: 60 }), plan({ amount_value: 50 })]);
-    assert.equal(r.ok, false);
-    assert.match(!r.ok ? r.errors.advance_plans : "", /Uang muka ke-2/);
+  test("the tab plans one advance, never more than the order is worth", async () => {
+    const two = await planned([plan(), plan({ amount_value: 10 })]);
+    assert.equal(two.ok, false);
+    assert.equal(!two.ok ? two.errors.advance_plans : "", ONE_PLAN);
+    const over = await planned([plan({ amount_type: "Amount", amount_value: 10_001 })]);
+    assert.equal(over.ok, false);
+    assert.match(!over.ok ? over.errors.advance_plans : "", /Uang muka ke-1: Melebihi sisa nilai Purchase Order/);
   });
 
-  test("Setujui makes each row a Draft bill and the row names it", async () => {
-    const future = "2099-01-01";
-    const r = await planned([plan(), plan({ amount_type: "Amount", amount_value: 2000, planned_date: future, due_days: 14, description: "Termin 2" })]);
+  test("Setujui makes the planned advance a Draft bill and the row names it", async () => {
+    const r = await planned([plan()]);
     assert.ok(r.ok, JSON.stringify(r));
     // Saving without the plan keeps it.
     const kept = await getPurchaseOrder(r.id);
     assert.ok(kept);
     assert.deepEqual(await updatePurchaseOrder(r.id, kept.header, kept.lines, actor), { ok: true, id: r.id, orderNo: r.orderNo });
-    assert.equal((await getPurchaseOrder(r.id))!.advancePlans.length, 2);
+    assert.equal((await getPurchaseOrder(r.id))!.advancePlans.length, 1);
     assert.equal(await prisma.finApAdvance.count({ where: { purchase_order_id: r.id } }), 0);
 
     assert.deepEqual(await transitionPurchaseOrder(r.id, "submit", actor), { ok: true });
     assert.deepEqual(await approve(r.id), { ok: true });
     const bills = await prisma.finApAdvance.findMany({ where: { purchase_order_id: r.id }, orderBy: { id: "asc" } });
-    assert.equal(bills.length, 2);
+    assert.equal(bills.length, 1);
     const today = todayDay();
     const first = "2026-10-06" < today ? today : "2026-10-06";
     assert.deepEqual(
       bills.map((b) => [b.status, b.advance_date.toISOString().slice(0, 10), b.due_date.toISOString().slice(0, 10), b.dpp_amount.toNumber(), b.ppn_amount.toNumber(), b.total_amount.toNumber()]),
-      [
-        ["Draft", first, addDays(first, 7), 3000, 330, 3330],
-        ["Draft", future, addDays(future, 14), 2000, 220, 2220],
-      ]
+      [["Draft", first, addDays(first, 7), 3000, 330, 3330]]
     );
     assert.deepEqual((await getPurchaseOrder(r.id))!.advancePlans.map((p) => p.advanceId), bills.map((b) => b.id));
   });
