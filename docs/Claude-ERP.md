@@ -94,6 +94,8 @@ are in **`knowledge/`**, kept in step with the shared knowledge base (§20):
 
 **Makloon plan (`Makloon-Plan.md`, P390).** The Makloon module from `Makloon-Akhir-Bulan.md` (M1–M23): masters, Pemakaian Bahan, Penerimaan Barang Jadi, Pengeluaran Biaya paid directly and Penutupan HPP Makloon; Tagihan Biaya deferred (M23). Steps 0–1 built; mark each further step there as it lands.
 
+**Perizinan realisation plan (`Perizinan-Realisasi-Plan.md`, P397).** Realisasi Perizinan as its own document, many per Pengajuan, Biaya Perizinan paid without a partner, Invoice Perizinan billing Realisasi; RZ1–RZ17 and six build steps. Agreed, not yet built; mark each step there as it lands.
+
 **Proforma Invoice plan (`Proforma-Invoice-Plan.md`, P361).** Proforma Invoice as a type of Uang Muka Penjualan and Tutup by hand; its open questions Q1–Q4.
 
 **Connector plan (`Connector-Plan.md`, P341).** How ERP and Produksi meet through `connect_` tables, master copies with view-only menus, one No. Stok register per side, and its eight build steps; `DB-Consistency-Review.md` holds the naming review behind its step 0. Mark each step there as it lands.
