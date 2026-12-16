@@ -12,7 +12,7 @@ const qtyText = formatQty;
 /** One bucket: lot · location · status. */
 export const placeKey = (l: { tracking_no: string; location_id: number | null; stock_status_id: number }) => `${l.tracking_no}|${l.location_id ?? 0}|${l.stock_status_id}`;
 
-/** The warehouse's stock with qty > 0, to tick what is corrected; a search narrows by item or lot. */
+/** Shared with QC Inspection (P391). The warehouse's stock with qty > 0, to tick what is corrected; a search narrows by item or lot. */
 export function StockAdjustmentPicker({
   choices,
   current,
@@ -20,6 +20,9 @@ export function StockAdjustmentPicker({
   statusName,
   onApply,
   onClose,
+  subtitle = "Stok yang masih ada di gudang ini; centang yang qty-nya akan disesuaikan",
+  pickedHint = "Qty Baru diisi di baris",
+  emptyHint = "Stock Adjustment hanya mengoreksi stok yang ada.",
 }: {
   choices: StockChoices;
   current: Set<string>;
@@ -27,6 +30,9 @@ export function StockAdjustmentPicker({
   statusName: (id: number) => string;
   onApply: (picked: Choice[]) => void;
   onClose: () => void;
+  subtitle?: string;
+  pickedHint?: string;
+  emptyHint?: string;
 }) {
   const [on, setOn] = useState<Set<string>>(() => new Set(choices.rows.map(placeKey).filter((k) => current.has(k))));
   const [q, setQ] = useState("");
@@ -50,13 +56,13 @@ export function StockAdjustmentPicker({
       open
       icon="layers"
       title="Pilih Stok"
-      subtitle="Stok yang masih ada di gudang ini; centang yang qty-nya akan disesuaikan"
+      subtitle={subtitle}
       width={860}
       onClose={onClose}
       headExtra={<input className="inp sm" value={q} placeholder="Cari barang atau lot…" aria-label="Cari stok" onChange={(e) => setQ(e.target.value)} />}
       foot={
         <>
-          <span className="fnote">{on.size ? `${on.size} stok dipilih · Qty Baru diisi di baris` : "Centang stok yang akan disesuaikan."}</span>
+          <span className="fnote">{on.size ? `${on.size} stok dipilih · ${pickedHint}` : "Centang stoknya."}</span>
           <button className="btn" onClick={onClose}>
             Batal
           </button>
@@ -114,7 +120,7 @@ export function StockAdjustmentPicker({
       ) : (
         <div className="empty sm">
           <h4>Gudang ini tidak punya stok</h4>
-          <p>Stock Adjustment hanya mengoreksi stok yang ada.</p>
+          <p>{emptyHint}</p>
         </div>
       )}
     </Dialog>

@@ -1090,6 +1090,7 @@ export type PurchaseInvoiceSource = {
     price: number;
     discountType: DiscountType | null;
     discountValue: number;
+    itemId: number;
     withholdingTaxId: number | null;
     withholdingRate: number | null;
     withholdingLabel: string | null;
@@ -1132,6 +1133,7 @@ export async function purchaseInvoiceSources(filter: { ids: number[] }, db: Db =
       price: l.price.toNumber(),
       discountType: l.discount_value?.toNumber() ? (l.discount_type as DiscountType | null) : null,
       discountValue: l.discount_value?.toNumber() ?? 0,
+      itemId: l.item_id,
       withholdingTaxId: l.withholding_tax_id,
       withholdingRate: l.withholding_rate?.toNumber() ?? null,
       withholdingLabel: l.withholding_tax?.wht_label ?? null,

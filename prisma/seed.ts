@@ -185,6 +185,10 @@ const DOC_TYPES: [label: string, table: string][] = [
   // Goods sent back to a supplier from posted Receipt Notes (P383); the Delivery Note
   // purchase_return will name it as its source.
   ["Purchase Return", "pur_return"],
+  // Stock moved between statuses, quantity and value unchanged (P391).
+  ["QC Inspection", "log_qc_inspection"],
+  // Credits what was sent back of a posted Invoice Pembelian (P393); its journal and Retur AP item name it.
+  ["Credit Note Pembelian", "fin_ap_credit_note"],
 ];
 
 /**

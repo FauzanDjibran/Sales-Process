@@ -1033,3 +1033,136 @@ export async function purchaseOrderInvoices(purchaseOrderId: number): Promise<{ 
 export async function receiptNoteBilling(lineIds: number[]): Promise<Record<number, { id: number; no: string }>> {
   return Object.fromEntries(await billedReceiptLines(prisma, lineIds, null));
 }
+
+// ------------------------------------------------------ for the Credit Note Pembelian
+
+/**
+ * A posted Invoice Pembelian as its Credit Note reads it (P393): each line's own
+ * figures, and what was sent back of its Receipt Note line after it was billed
+ * (`returnedAfter`, in the line's unit) — what came back before billing it was
+ * billed net of (P392).
+ */
+export type CreditSourcePurchaseInvoice = {
+  id: number;
+  invoiceNo: string;
+  invoiceDate: string;
+  status: InvoiceStatus;
+  purchaseOrderId: number;
+  orderNo: string;
+  supplierId: number;
+  supplierLabel: string;
+  supplierName: string;
+  currencyId: number;
+  currency: string;
+  exchangeRate: number;
+  isTaxable: boolean;
+  lines: {
+    id: number;
+    lineNo: number;
+    receiptNoteLineId: number;
+    rnNo: string;
+    itemId: number;
+    itemLabel: string;
+    itemName: string;
+    uomLabel: string;
+    qty: number;
+    dpp: number;
+    netDpp: number;
+    dppOther: number;
+    ppn: number;
+    baseDpp: number;
+    basePpn: number;
+    withholdingKey: string | null;
+    withholdingRate: number | null;
+    withholdingLabel: string | null;
+    returnedAfter: number;
+  }[];
+};
+
+/**
+ * Posted Invoices billing Receipt Note lines something was sent back of
+ * (`withReturns`), the posted ones billing these Receipt Note lines
+ * (`receiptNoteLineIds`), or the ones named.
+ */
+export async function creditSourcePurchaseInvoices(
+  filter: { ids?: number[]; withReturns?: boolean; receiptNoteLineIds?: number[] },
+  db: Db = prisma
+): Promise<CreditSourcePurchaseInvoice[]> {
+  let ids = filter.ids ?? [];
+  const byLines = filter.receiptNoteLineIds ?? (filter.withReturns ? [...(await returnedByReceiptLines(await receiptLinesBilled(db), db)).keys()] : null);
+  if (byLines) {
+    const rows = byLines.length
+      ? await db.finApInvoiceLine.findMany({ where: { receipt_note_line_id: { in: byLines }, invoice: { status: "Posted" } }, select: { invoice_id: true }, distinct: ["invoice_id"] })
+      : [];
+    ids = rows.map((r) => r.invoice_id);
+  }
+  if (!ids.length) return [];
+  const rows = await db.finApInvoice.findMany({
+    where: { id: { in: ids } },
+    include: { supplier: true, currency: true, lines: { orderBy: { line_no: "asc" } } },
+    orderBy: [{ invoice_date: "asc" }, { id: "asc" }],
+  });
+  const rnIds = rows.flatMap((r) => r.lines.map((l) => l.receipt_note_line_id));
+  const [receipts, returned, orders] = await Promise.all([
+    apInvoiceSourceLines({ lineIds: rnIds }, db),
+    returnedByReceiptLines(rnIds, db),
+    purchaseInvoiceSources({ ids: [...new Set(rows.map((r) => r.purchase_order_id))] }, db),
+  ]);
+  const rnBy = new Map(receipts.map((n) => [n.id, n]));
+  const orderBy = new Map(orders.map((o) => [o.id, o]));
+  const q = (n: number) => Math.round(n * 1e6) / 1e6;
+  return rows.map((r) => {
+    const o = orderBy.get(r.purchase_order_id);
+    const poLine = new Map((o?.lines ?? []).map((l) => [l.id, l]));
+    return {
+      id: r.id,
+      invoiceNo: r.invoice_no,
+      invoiceDate: isoDay(r.invoice_date),
+      status: r.status as InvoiceStatus,
+      purchaseOrderId: r.purchase_order_id,
+      orderNo: o?.orderNo ?? "",
+      supplierId: r.supplier_id,
+      supplierLabel: r.supplier.partner_label,
+      supplierName: r.supplier.partner_name,
+      currencyId: r.currency_id,
+      currency: r.currency.currency_label,
+      exchangeRate: o?.exchangeRate ?? 1,
+      isTaxable: r.is_taxable,
+      lines: r.lines.map((l) => {
+        const n = rnBy.get(l.receipt_note_line_id);
+        const p = poLine.get(l.purchase_order_line_id);
+        const billed = l.qty.toNumber();
+        const back = returned.get(l.receipt_note_line_id)?.qty ?? 0;
+        return {
+          id: l.id,
+          lineNo: l.line_no,
+          receiptNoteLineId: l.receipt_note_line_id,
+          rnNo: n?.rnNo ?? "",
+          itemId: p?.itemId ?? 0,
+          itemLabel: p?.itemLabel ?? "",
+          itemName: p?.itemName ?? "",
+          uomLabel: p?.uomLabel ?? "",
+          qty: billed,
+          dpp: l.dpp_amount.toNumber(),
+          netDpp: l.net_dpp_amount.toNumber(),
+          dppOther: l.dpp_other_amount.toNumber(),
+          ppn: l.ppn_amount.toNumber(),
+          baseDpp: l.base_dpp_amount.toNumber(),
+          basePpn: l.base_ppn_amount.toNumber(),
+          withholdingKey: l.withholding_tax_id ? String(l.withholding_tax_id) : null,
+          withholdingRate: l.withholding_rate?.toNumber() ?? null,
+          withholdingLabel: p?.withholdingLabel ?? null,
+          // What went back beyond what the Invoice was billed net of.
+          returnedAfter: Math.min(billed, Math.max(0, q(back - ((n?.qty ?? billed) - billed)))),
+        };
+      }),
+    };
+  });
+}
+
+/** Receipt Note lines a posted Invoice billed — where a return after billing can be. */
+// shortcut: reads every posted invoice line to find the few with returns; move the join into SQL when the Credit Note picker gets slow.
+async function receiptLinesBilled(db: Db): Promise<number[]> {
+  const rows = await db.finApInvoiceLine.findMany({ where: { invoice: { status: "Posted" } }, select: { receipt_note_line_id: true } });
+  return rows.map((r) => r.receipt_note_line_id);
+}

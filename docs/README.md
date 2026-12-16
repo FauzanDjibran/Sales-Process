@@ -54,6 +54,7 @@ Dua draf yang belum di-commit juga sudah dipindah dan belum didaftar: `penjualan
 | [Stock-Adjustment-Plan.md](persediaan/Stock-Adjustment-Plan.md) | Stock Adjustment sebagai koreksi kuantitas langsung, nilai hanya rata-rata (P357) |
 | [Stock-Transfer-Plan.md](persediaan/Stock-Transfer-Plan.md) | Transfer antar gudang |
 | [Warehouse-Location-Plan.md](persediaan/Warehouse-Location-Plan.md) | Lokasi gudang |
+| [QC-Inspection-Plan.md](persediaan/QC-Inspection-Plan.md) | QC Inspection: ubah status stok tanpa mengubah qty dan nilai (P391) |
 | [Stock-Reports-Plan.md](persediaan/Stock-Reports-Plan.md) | Kartu Stok dan Saldo Stok |
 | [Stock-Report-UI-Plan.md](persediaan/Stock-Report-UI-Plan.md) | Tampilan laporan stok |
 | [Stock-Position-Report-Plan.md](persediaan/Stock-Position-Report-Plan.md) | Laporan stok gudang dan produksi dua tingkat |

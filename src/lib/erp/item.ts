@@ -172,6 +172,7 @@ export async function itemInUse(itemId: number): Promise<boolean> {
         { stock_transfer_lines: some },
         { stock_transfer_receipt_lines: some },
         { stock_adjustment_lines: some },
+        { qc_inspection_lines: some },
       ],
     },
     select: { id: true },

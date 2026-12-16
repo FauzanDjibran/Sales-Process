@@ -25,11 +25,11 @@ import { ENTRY_PAGE_SIZE, afterBookCursor, type BookCursor } from "./register-qu
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
-export type ApItemType = "Advance" | "Invoice";
+export type ApItemType = "Advance" | "Invoice" | "Return";
 export type ApEvent = "Create" | "Payment" | "AdvanceUsed" | "AdvanceApplied" | "AdvanceReceived";
 
 /** Which way an item moves Hutang Usaha: an Invoice raises it, an Uang Muka lowers it. */
-export const AP_SIGN: Record<ApItemType, 1 | -1> = { Invoice: 1, Advance: -1 };
+export const AP_SIGN: Record<ApItemType, 1 | -1> = { Invoice: 1, Advance: -1, Return: -1 };
 
 const asDate = (d: string) => new Date(`${d}T00:00:00Z`);
 const isoDay = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : "");
@@ -389,12 +389,20 @@ export async function openApItemsAsOf(
     .filter((r) => Math.round(r.open * 100) !== 0);
 }
 
+/**
+ * Hutang Usaha holds the Retur items of Credit Notes Pembelian too (P393), which
+ * lower it, so their movements are turned round, as in Buku Piutang (P293).
+ */
+const bookTypes = (book: BookKind): ApItemType[] => (book === "Invoice" ? ["Invoice", "Return"] : [book]);
+const bookSign = (type: string) => (type === "Return" ? -1 : 1);
+
 /** Hutang Usaha or Uang Muka Supplier over a period: `arBook` mirrored (P233). */
 export async function apBook(book: BookKind, range: PeriodRange, partnerIds: number[] = []): Promise<PartnerBook> {
   const items = await prisma.finApItem.findMany({
-    where: { item_type: book, item_date: { lte: asDate(range.to) }, ...(partnerIds.length ? { partner_id: { in: partnerIds } } : {}) },
+    where: { item_type: { in: bookTypes(book) }, item_date: { lte: asDate(range.to) }, ...(partnerIds.length ? { partner_id: { in: partnerIds } } : {}) },
     select: {
       id: true,
+      item_type: true,
       partner_id: true,
       item_date: true,
       source_no: true,
@@ -422,7 +430,7 @@ export async function apBook(book: BookKind, range: PeriodRange, partnerIds: num
       sourceId: i.source_doc_id,
       scopeTable: i.purchase_order_id ? "pur_order" : null,
       scopeId: i.purchase_order_id,
-      entries: i.entries.map((e) => ({ event: e.event, date: isoDay(e.entry_date), movement: e.movement.toNumber() })),
+      entries: i.entries.map((e) => ({ event: e.event, date: isoDay(e.entry_date), movement: bookSign(i.item_type) * e.movement.toNumber() })),
     })),
     "ap",
     book,
@@ -439,12 +447,12 @@ export async function apBookEntriesPage(
 ): Promise<{ entries: BookEntry[]; next: BookCursor | null }> {
   const rows = await prisma.finApLedger.findMany({
     where: {
-      item: { partner_id: partnerId, item_type: book },
+      item: { partner_id: partnerId, item_type: { in: bookTypes(book) } },
       entry_date: { gte: asDate(range.from), lte: asDate(range.to) },
       ...afterBookCursor(cursor),
     },
     include: {
-      item: { select: { source_no: true, source_doc_id: true, source_doc_type: { select: { doc_table: true } }, purchase_order_id: true } },
+      item: { select: { item_type: true, source_no: true, source_doc_id: true, source_doc_type: { select: { doc_table: true } }, purchase_order_id: true } },
       doc_type: { select: { doc_table: true } },
     },
     orderBy: [{ entry_date: "asc" }, { id: "asc" }],
@@ -465,9 +473,9 @@ export async function apBookEntriesPage(
       sourceId: r.item.source_doc_id,
       scopeTable: r.item.purchase_order_id ? "pur_order" : null,
       scopeId: r.item.purchase_order_id,
-      eventText: bookEventText("ap", book, r.event),
+      eventText: bookEventText("ap", r.item.item_type === "Return" ? "Return" : book, r.event),
       note: r.note,
-      movement: r.movement.toNumber(),
+      movement: bookSign(r.item.item_type) * r.movement.toNumber(),
     })),
     next: rows.length > ENTRY_PAGE_SIZE ? { date: isoDay(last.entry_date), id: last.id } : null,
   };
@@ -499,3 +507,10 @@ export async function apItemsReconcileFor(partnerId: number | null = null): Prom
   );
 }
 
+
+/** Each item's balance and what was paid of it — a Credit Note page reads what is left of its credit. */
+export async function apItemBalances(db: Db, ids: number[]): Promise<Map<number, { balance: number; paid: number }>> {
+  if (!ids.length) return new Map();
+  const rows = await db.finApItem.findMany({ where: { id: { in: ids } }, select: { id: true, current_balance: true, paid_amount: true } });
+  return new Map(rows.map((r) => [r.id, { balance: r.current_balance.toNumber(), paid: r.paid_amount.toNumber() }]));
+}

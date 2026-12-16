@@ -182,6 +182,8 @@
   "fin_ap_advance": "erp-finance",
   "fin_ap_invoice": "erp-finance",
   "fin_ap_invoice_line": "erp-finance",
+  "fin_ap_credit_note": "erp-finance",
+  "fin_ap_credit_note_line": "erp-finance",
   "fin_ap_invoice_advance_deduction": "erp-finance",
   "fin_ar_invoice": "erp-finance",
   "fin_ar_invoice_line": "erp-finance",
@@ -237,6 +239,8 @@
   "log_user_warehouse": "erp-transfer-stok",
   "log_stock_adjustment": "erp-transfer-stok",
   "log_stock_adjustment_line": "erp-transfer-stok",
+  "log_qc_inspection": "erp-transfer-stok",
+  "log_qc_inspection_line": "erp-transfer-stok",
   "log_stock_revaluation": "erp-transfer-stok",
   "log_stock_revaluation_line": "erp-transfer-stok",
   "log_stock_transfer": "erp-transfer-stok",
@@ -319,6 +323,14 @@
    ],
    "r": [
     "fin_ar_invoice",
+    "fin_ar_invoice_advance_deduction",
+    "fin_ar_invoice_line",
+    "fin_ar_item",
+    "fin_ar_ledger",
+    "log_delivery_note",
+    "log_delivery_note_line",
+    "log_delivery_note_tracking",
+    "m_cash_bank",
     "m_item",
     "m_partner",
     "m_partner_address",
@@ -326,9 +338,13 @@
     "ref_exchange_rate",
     "ref_payment_term",
     "ref_uom",
+    "ref_warehouse",
     "ref_withholding_tax",
+    "sal_delivery_order",
+    "sal_delivery_order_line",
     "sal_order",
     "sal_order_line",
+    "sys_doc_type",
     "sys_partner_category",
     "sys_region_city",
     "sys_region_district",
@@ -351,6 +367,7 @@
     "m_partner",
     "m_partner_address",
     "ref_uom",
+    "ref_warehouse",
     "sal_customer_order",
     "sal_customer_order_line",
     "sal_delivery_order",
@@ -359,7 +376,8 @@
     "sys_region_city",
     "sys_region_district",
     "sys_region_province",
-    "sys_region_village"
+    "sys_region_village",
+    "sys_setting"
    ]
   },
   "sal_delivery_order": {
@@ -1493,6 +1511,32 @@
     "sys_stock_status"
    ]
   },
+  "log_qc_inspection": {
+   "main": "log_qc_inspection",
+   "w": [
+    "audit_log",
+    "log_qc_inspection",
+    "log_qc_inspection_line",
+    "log_stock_balance",
+    "log_stock_ledger",
+    "log_stock_tracking",
+    "log_stock_valuation_balance",
+    "log_stock_valuation_ledger"
+   ],
+   "r": [
+    "acc_fiscal_closing",
+    "acc_fiscal_period",
+    "acc_fiscal_year",
+    "log_user_warehouse",
+    "m_item",
+    "ref_uom",
+    "ref_warehouse",
+    "ref_warehouse_location",
+    "sys_doc_type",
+    "sys_setting",
+    "sys_stock_status"
+   ]
+  },
   "log_stock_revaluation": {
    "main": "log_stock_revaluation",
    "w": [
@@ -1528,6 +1572,10 @@
     "acc_journal",
     "acc_journal_line",
     "audit_log",
+    "fin_ap_credit_note",
+    "fin_ap_credit_note_line",
+    "fin_ap_item",
+    "fin_ap_ledger",
     "log_delivery_note",
     "log_delivery_note_line",
     "log_delivery_note_tracking",
@@ -1551,6 +1599,8 @@
     "acc_fiscal_period_lock",
     "acc_fiscal_year",
     "acc_item_category_account",
+    "fin_ap_invoice",
+    "fin_ap_invoice_line",
     "fin_ar_invoice",
     "fin_ar_invoice_line",
     "log_receipt_note",
@@ -1564,9 +1614,11 @@
     "pur_order",
     "pur_order_line",
     "ref_currency",
+    "ref_payment_term",
     "ref_uom",
     "ref_warehouse",
     "ref_warehouse_location",
+    "ref_withholding_tax",
     "sys_doc_type",
     "sys_item_category",
     "sys_region_city",
@@ -1705,6 +1757,7 @@
     "fin_cash_bank_tx_line",
     "m_partner",
     "pur_order",
+    "pur_order_advance_plan",
     "pur_order_line",
     "ref_currency",
     "ref_payment_term",
@@ -1851,6 +1904,42 @@
     "sys_setting"
    ]
   },
+  "fin_ap_credit_note": {
+   "main": "fin_ap_credit_note",
+   "w": [
+    "acc_journal",
+    "acc_journal_line",
+    "audit_log",
+    "fin_ap_credit_note",
+    "fin_ap_credit_note_line",
+    "fin_ap_item",
+    "fin_ap_ledger"
+   ],
+   "r": [
+    "acc_account",
+    "acc_fiscal_closing",
+    "acc_fiscal_period",
+    "acc_fiscal_period_lock",
+    "acc_fiscal_year",
+    "fin_ap_invoice",
+    "fin_ap_invoice_line",
+    "log_receipt_note",
+    "log_receipt_note_line",
+    "m_item",
+    "m_partner",
+    "pur_order",
+    "pur_order_line",
+    "pur_return_line",
+    "ref_currency",
+    "ref_payment_term",
+    "ref_uom",
+    "ref_warehouse",
+    "ref_warehouse_location",
+    "ref_withholding_tax",
+    "sys_doc_type",
+    "sys_setting"
+   ]
+  },
   "fin_ar_permit_invoice": {
    "main": "fin_ar_permit_invoice",
    "w": [
@@ -1925,6 +2014,7 @@
     "m_partner",
     "pur_order",
     "pur_order_line",
+    "pur_return_line",
     "ref_currency",
     "ref_payment_term",
     "ref_uom",

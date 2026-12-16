@@ -375,10 +375,11 @@ async function apReport(
 
   const advances = await openApItemsAsOf("Advance", asOf, supplierId);
   if (report.key === "ap_aging") {
-    const invoices = await openApItemsAsOf("Invoice", asOf, supplierId);
+    // Kredit Retur from Credit Notes Pembelian lowers the net, never aged (P393, P293 mirrored).
+    const [invoices, credits] = await Promise.all([openApItemsAsOf("Invoice", asOf, supplierId), openApItemsAsOf("Return", asOf, supplierId)]);
     return (
       <ReportView report={report} filter={filter} runAt={runAt} footnote={mismatch ?? <>Umur dihitung dari tanggal jatuh tempo invoice per {formatDate(asOf)}.</>}>
-        <PartnerAgingReport key={`${asOf}|${supplierId}`} report={foldAging(invoices, advances, asOf)} side="ap" asOf={asOf} />
+        <PartnerAgingReport key={`${asOf}|${supplierId}`} report={foldAging(invoices, advances, asOf, credits)} side="ap" asOf={asOf} />
       </ReportView>
     );
   }

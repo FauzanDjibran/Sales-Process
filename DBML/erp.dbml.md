@@ -1842,6 +1842,75 @@ table fin_ap_invoice_line {
   }
 }
 
+// Credit Note Pembelian, CNP/… and CNP-NP/… (P393, Purchase-Return-Plan.md §6, PD1): credits one posted
+// Invoice Pembelian for goods sent back after it was billed. Draft → Posted, Cancelled final. Posting writes
+// Dr Hutang Usaha · Dr Hutang PPh / Cr Barang Diterima Belum Ditagih · Cr PPN Masukan and a Retur AP item:
+// open supplier credit; it never lowers the Invoice itself (P330)
+table fin_ap_credit_note {
+  id                          int [pk, increment, not null]
+
+  credit_no                   varchar [unique, not null]
+  credit_date                 date [not null]
+  status                      enum('Draft', 'Posted', 'Cancelled') [not null, default: 'Draft']
+
+  invoice_id                  int [not null, ref : > fin_ap_invoice.id] // the one Invoice it credits, locked once saved
+  purchase_order_id           int [not null] // weak: the Invoice's Purchase Order — the lock and the AP scope
+  supplier_id                 int [not null, ref : > m_partner.id]
+  currency_id                 int [not null, ref : > ref_currency.id]
+  exchange_rate               decimal(18,6) [not null, default: 1] // the Invoice's rate (MC8)
+  is_taxable                  boolean [not null]
+  supplier_return_no          varchar // the supplier's return reference (RMA)
+  note                        varchar
+
+  dpp_amount                  decimal(18,2) [not null, default: 0]
+  dpp_other_amount            decimal(18,2) [not null, default: 0]
+  ppn_amount                  decimal(18,2) [not null, default: 0]
+  pph_amount                  decimal(18,2) [not null, default: 0] // the PPh withheld on the goods credited, given back
+  total_amount                decimal(18,2) [not null, default: 0] // dpp + ppn − pph (CHECK): the Retur AP item's original
+  base_dpp_amount             decimal(18,2) [not null, default: 0]
+  base_ppn_amount             decimal(18,2) [not null, default: 0]
+  base_pph_amount             decimal(18,2) [not null, default: 0]
+  base_total_amount           decimal(18,2) [not null, default: 0]
+
+  ap_item_id                  int // weak: its Retur AP item, once posted
+  journal_id                  int // weak: its journal, once posted
+  status_reason               varchar
+
+  created_by                  int [not null]
+  updated_by                  int
+
+  created_at                  timestamptz [not null, default: `now()`]
+  updated_at                  timestamptz [not null, default: `now()`]
+
+  indexes {
+    invoice_id
+    (status, credit_date)
+  }
+}
+
+// a quantity of one Invoice Pembelian line, its figures the cumulative share of the line's after posted credits (P112)
+table fin_ap_credit_note_line {
+  id                          int [pk, increment, not null]
+
+  credit_note_id              int [not null, ref : > fin_ap_credit_note.id]
+  line_no                     int [not null]
+  invoice_line_id             int [not null, ref : > fin_ap_invoice_line.id]
+  item_id                     int [not null, ref : > m_item.id]
+
+  qty                         decimal(18,6) [not null] // in the Invoice line's unit; CHECK > 0
+  dpp_amount                  decimal(18,2) [not null, default: 0]
+  net_dpp_amount              decimal(18,2) [not null, default: 0] // DPP after the advance — the PPh base (B31)
+  dpp_other_amount            decimal(18,2) [not null, default: 0]
+  ppn_amount                  decimal(18,2) [not null, default: 0]
+  base_dpp_amount             decimal(18,2) [not null, default: 0]
+  base_ppn_amount             decimal(18,2) [not null, default: 0]
+
+  indexes {
+    (credit_note_id, line_no) [unique]
+    (credit_note_id, invoice_line_id) [unique]
+  }
+}
+
 // the PO's Uang Muka AP items an invoice uses: the DPP typed, its PPN recalculated (P118)
 table fin_ap_invoice_advance_deduction {
   id                          int [pk, increment, not null]
@@ -3461,6 +3530,51 @@ table log_stock_adjustment_line {
 
   indexes {
     (stock_adjustment_id, line_no) [unique]
+    tracking_id
+  }
+}
+
+// QC Inspection (P391, QC-Inspection-Plan.md): stock a warehouse holds (qty > 0) moved from one status
+// to another — same lot, location, quantity and value. Each line issues from the old bucket and
+// receives into the new one at the value just released, so the pool is unchanged; no journal.
+// Draft → Posting, no approval. QCI/YYYY/MM/NNNN
+table log_qc_inspection {
+  id                          int [pk, increment, not null]
+  inspection_no               varchar [not null, unique]
+  inspection_date             date [not null]
+  status                      enum('Draft', 'Posted', 'Cancelled') [not null, default: 'Draft']
+  warehouse_id                int [not null, ref : > ref_warehouse.id]
+  inspector                   varchar // who inspected, free text
+  note                        varchar
+  status_reason               varchar // why cancelled
+  created_by                  int [not null]
+  updated_by                  int
+  created_at                  timestamptz [not null, default: `now()`]
+  updated_at                  timestamptz [not null, default: `now()`]
+
+  indexes {
+    (status, inspection_date)
+    warehouse_id
+  }
+}
+
+table log_qc_inspection_line {
+  id                          int [pk, increment, not null]
+  qc_inspection_id            int [not null, ref : > log_qc_inspection.id]
+  line_no                     int [not null]
+  item_id                     int [not null, ref : > m_item.id]
+  tracking_id                 int [not null] // log_stock_tracking.id, no FK
+  tracking_no                 varchar [not null]
+  location_id                 int // ref_warehouse_location.id, no FK
+  from_stock_status_id        int [not null] // sys_stock_status.id, no FK; CHECK <> to
+  to_stock_status_id          int [not null] // sys_stock_status.id, no FK
+  book_qty                    decimal(18,6) [not null] // the bucket when picked
+  base_qty                    decimal(18,6) [not null] // moved to the new status; CHECK > 0, <= book_qty
+  base_cost_amount            decimal(18,2) [not null, default: 0] // left and came back in at, at Posting
+  reason                      varchar
+
+  indexes {
+    (qc_inspection_id, line_no) [unique]
     tracking_id
   }
 }

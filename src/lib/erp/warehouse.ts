@@ -6,6 +6,7 @@ import { receiptNoteLocationUse } from "./receipt-note";
 import { deliveryNoteLocationUse } from "./delivery-note";
 import { stockIssueLocationUse } from "./stock-issue";
 import { stockAdjustmentLocationUse } from "./stock-adjustment";
+import { qcInspectionDrafts } from "./qc-inspection";
 import { stockTransferLocationUse } from "./stock-transfer";
 import { transferReceiptLocationUse } from "./stock-transfer-receipt";
 import { locationDisplayLabel } from "./warehouse-location";
@@ -70,15 +71,16 @@ export async function locationDeactivateRefusal(id: number): Promise<string | nu
 }
 
 async function draftsInWarehouse(warehouseId: number): Promise<number> {
-  const [receipts, deliveries, issues, transfers, transferReceipts, adjustments] = await Promise.all([
+  const [receipts, deliveries, issues, transfers, transferReceipts, adjustments, inspections] = await Promise.all([
     receiptNoteLocationUse(warehouseId, []),
     deliveryNoteLocationUse(warehouseId, []),
     stockIssueLocationUse(warehouseId, []),
     stockTransferLocationUse(warehouseId),
     transferReceiptLocationUse(warehouseId, []),
     stockAdjustmentLocationUse(warehouseId, []),
+    qcInspectionDrafts(warehouseId),
   ]);
-  return receipts.drafts + deliveries.drafts + issues.drafts + transfers.drafts + transferReceipts.drafts + adjustments.drafts;
+  return receipts.drafts + deliveries.drafts + issues.drafts + transfers.drafts + transferReceipts.drafts + adjustments.drafts + inspections;
 }
 
 // -------------------------------------------------------------------- reads

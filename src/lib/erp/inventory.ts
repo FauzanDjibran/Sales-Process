@@ -596,9 +596,9 @@ export async function issueStock(tx: Tx, issue: StockIssue): Promise<{ unitCost:
 }
 
 /** No. Stok by number, with the item each is of (P318). */
-export async function trackingsByNo(db: Db, nos: string[]): Promise<Map<string, { id: number; itemId: number }>> {
-  const rows = await db.logStockTracking.findMany({ where: { tracking_no: { in: [...new Set(nos)] } }, select: { id: true, tracking_no: true, item_id: true } });
-  return new Map(rows.map((r) => [r.tracking_no, { id: r.id, itemId: r.item_id }]));
+export async function trackingsByNo(db: Db, nos: string[]): Promise<Map<string, { id: number; itemId: number; expiry: Date | null }>> {
+  const rows = await db.logStockTracking.findMany({ where: { tracking_no: { in: [...new Set(nos)] } }, select: { id: true, tracking_no: true, item_id: true, expiry_date: true } });
+  return new Map(rows.map((r) => [r.tracking_no, { id: r.id, itemId: r.item_id, expiry: r.expiry_date }]));
 }
 
 // ------------------------------------------------------------- counting

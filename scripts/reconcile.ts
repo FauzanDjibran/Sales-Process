@@ -730,9 +730,9 @@ export const CHECKS: Check[] = [
   },
   {
     area: "ap",
-    name: "Invoice AP items equal the Hutang Usaha account, per supplier (P128)",
+    name: "Invoice AP items less Retur items equal the Hutang Usaha account, per supplier (P128, P393)",
     sql: `SELECT p.partner_label, COALESCE(items.bal, 0) AS items, COALESCE(-gl.bal, 0) AS gl FROM m_partner p
-          LEFT JOIN (SELECT partner_id, SUM(base_current_balance) AS bal FROM fin_ap_item WHERE item_type = 'Invoice' GROUP BY partner_id) items ON items.partner_id = p.id
+          LEFT JOIN (SELECT partner_id, SUM(CASE item_type WHEN 'Return' THEN -base_current_balance ELSE base_current_balance END) AS bal FROM fin_ap_item WHERE item_type IN ('Invoice', 'Return') GROUP BY partner_id) items ON items.partner_id = p.id
           LEFT JOIN (${glByPartner(acc("payable_account"))}) gl ON gl.partner_id = p.id
           WHERE COALESCE(items.bal, 0) <> COALESCE(-gl.bal, 0)`,
   },
@@ -746,17 +746,45 @@ export const CHECKS: Check[] = [
   },
   {
     area: "ap",
-    name: "Barang Diterima Belum Ditagih equals posted receipts less posted invoices and returns sent, per supplier (B22, P392)",
+    name: "Barang Diterima Belum Ditagih equals posted receipts less posted invoices and returns sent, plus posted Credit Notes, per supplier (B22, P392, P393)",
     // A return takes off the received value's share of all sent back of its Receipt Note line (P385).
-    sql: `SELECT p.partner_label, COALESCE(r.v, 0) - COALESCE(b.v, 0) - COALESCE(rt.v, 0) AS open_receipts, COALESCE(-gl.bal, 0) AS gl FROM m_partner p
+    sql: `SELECT p.partner_label, COALESCE(r.v, 0) - COALESCE(b.v, 0) - COALESCE(rt.v, 0) + COALESCE(cn.v, 0) AS open_receipts, COALESCE(-gl.bal, 0) AS gl FROM m_partner p
           LEFT JOIN (SELECT n.partner_id, SUM(n.base_cost_amount) AS v FROM log_receipt_note n WHERE n.status = 'Posted' AND n.purpose = 'purchase_receipt' GROUP BY n.partner_id) r ON r.partner_id = p.id
-          LEFT JOIN (SELECT v.supplier_id, SUM(v.dpp_amount) AS v FROM fin_ap_invoice v WHERE v.status = 'Posted' GROUP BY v.supplier_id) b ON b.supplier_id = p.id
+          LEFT JOIN (SELECT v.supplier_id, SUM(v.base_dpp_amount) AS v FROM fin_ap_invoice v WHERE v.status = 'Posted' GROUP BY v.supplier_id) b ON b.supplier_id = p.id
+          LEFT JOIN (SELECT supplier_id, SUM(base_dpp_amount) AS v FROM fin_ap_credit_note WHERE status = 'Posted' GROUP BY supplier_id) cn ON cn.supplier_id = p.id
           LEFT JOIN (SELECT n.partner_id, SUM(ROUND(rl.base_cost_amount * LEAST(s.q, rl.base_qty) / rl.base_qty)) AS v
                      FROM (SELECT receipt_note_line_id, SUM(shipped_base_qty) AS q FROM pur_return_line GROUP BY receipt_note_line_id HAVING SUM(shipped_base_qty) > 0) s
                      JOIN log_receipt_note_line rl ON rl.id = s.receipt_note_line_id JOIN log_receipt_note n ON n.id = rl.receipt_note_id
                      WHERE rl.base_qty > 0 GROUP BY n.partner_id) rt ON rt.partner_id = p.id
           LEFT JOIN (${glByPartner(acc("goods_received_account"))}) gl ON gl.partner_id = p.id
-          WHERE COALESCE(r.v, 0) - COALESCE(b.v, 0) - COALESCE(rt.v, 0) <> COALESCE(-gl.bal, 0)`,
+          WHERE COALESCE(r.v, 0) - COALESCE(b.v, 0) - COALESCE(rt.v, 0) + COALESCE(cn.v, 0) <> COALESCE(-gl.bal, 0)`,
+  },
+  {
+    area: "ap",
+    name: "each posted Credit Note Pembelian: its Retur item born at its total, and a journal; total = DPP + PPN − PPh (P393)",
+    sql: `SELECT c.credit_no, c.total_amount, i.original_amount, c.journal_id
+          FROM fin_ap_credit_note c
+          LEFT JOIN fin_ap_item i ON i.id = c.ap_item_id
+          WHERE c.status = 'Posted' AND (c.ap_item_id IS NULL OR c.journal_id IS NULL OR i.item_type <> 'Return'
+                OR i.source_doc_type_id <> ${docType("fin_ap_credit_note")} OR i.source_doc_id <> c.id
+                OR i.original_amount <> c.total_amount OR i.base_original_amount <> c.base_total_amount
+                OR c.base_total_amount <> c.base_dpp_amount + c.base_ppn_amount - c.base_pph_amount)`,
+  },
+  {
+    area: "ap",
+    name: "live Credit Notes Pembelian credit only what was sent back after billing, and their figures are the sum of their lines (P393)",
+    sql: `SELECT il.id AS invoice_line, rl.qty AS received, il.qty AS billed, COALESCE(s.q, 0) AS returned, SUM(cl.qty) AS credited
+          FROM fin_ap_credit_note_line cl
+          JOIN fin_ap_credit_note c ON c.id = cl.credit_note_id AND c.status IN ('Draft', 'Posted')
+          JOIN fin_ap_invoice_line il ON il.id = cl.invoice_line_id
+          JOIN log_receipt_note_line rl ON rl.id = il.receipt_note_line_id
+          LEFT JOIN (SELECT receipt_note_line_id, SUM(shipped_qty) AS q FROM pur_return_line GROUP BY receipt_note_line_id) s ON s.receipt_note_line_id = rl.id
+          GROUP BY il.id, il.qty, rl.qty, s.q
+          HAVING SUM(cl.qty) > GREATEST(0, COALESCE(s.q, 0) - (rl.qty - il.qty)) + 0.000001
+          UNION ALL
+          SELECT c.id, c.dpp_amount, SUM(l.dpp_amount), c.ppn_amount, SUM(l.ppn_amount)
+          FROM fin_ap_credit_note c JOIN fin_ap_credit_note_line l ON l.credit_note_id = c.id
+          GROUP BY c.id HAVING c.dpp_amount <> SUM(l.dpp_amount) OR c.ppn_amount <> SUM(l.ppn_amount) OR c.base_dpp_amount <> SUM(l.base_dpp_amount)`,
   },
   {
     area: "ap",
@@ -1052,6 +1080,24 @@ export const CHECKS: Check[] = [
           SELECT * FROM a
           WHERE (status = 'Posted' AND (lines <> base_over_amount - base_short_amount OR moved <> lines OR qty <> diff OR journal <> base_over_amount + base_short_amount))
              OR (status <> 'Posted' AND (moved <> 0 OR qty <> 0 OR journal_id IS NOT NULL))`,
+  },
+  {
+    area: "stock",
+    name: "a posted QC Inspection moved each line's quantity out of its old status and into its new one, nets to nothing in quantity and value, and has no journal; one not posted moved nothing (P391)",
+    sql: `WITH q AS (SELECT q.id, q.inspection_no, q.status,
+                        COALESCE((SELECT SUM(l.base_qty) FROM log_qc_inspection_line l WHERE l.qc_inspection_id = q.id), 0) AS lines,
+                        COALESCE((SELECT SUM(l.base_cost_amount) FROM log_qc_inspection_line l WHERE l.qc_inspection_id = q.id), 0) AS cost,
+                        COALESCE((SELECT SUM(x.qty_change) FILTER (WHERE x.qty_change < 0) FROM log_stock_ledger x WHERE x.source_doc_type_id = ${docType("log_qc_inspection")} AND x.source_doc_id = q.id), 0) AS qty_out,
+                        COALESCE((SELECT SUM(x.qty_change) FROM log_stock_ledger x WHERE x.source_doc_type_id = ${docType("log_qc_inspection")} AND x.source_doc_id = q.id), 0) AS qty_net,
+                        COALESCE((SELECT SUM(v.value_change) FILTER (WHERE v.value_change < 0) FROM log_stock_valuation_ledger v WHERE v.source_doc_type_id = ${docType("log_qc_inspection")} AND v.source_doc_id = q.id), 0) AS value_out,
+                        COALESCE((SELECT SUM(v.value_change) FROM log_stock_valuation_ledger v WHERE v.source_doc_type_id = ${docType("log_qc_inspection")} AND v.source_doc_id = q.id), 0) AS value_net,
+                        (SELECT COUNT(*) FROM acc_journal j WHERE j.source_doc_type_id = ${docType("log_qc_inspection")} AND j.source_doc_id = q.id) AS journals,
+                        (SELECT COUNT(*) FROM log_stock_ledger x WHERE x.source_doc_type_id = ${docType("log_qc_inspection")} AND x.source_doc_id = q.id) AS rows
+                 FROM log_qc_inspection q)
+          SELECT * FROM q
+          WHERE journals > 0 OR qty_net <> 0 OR value_net <> 0
+             OR (status = 'Posted' AND (-qty_out <> lines OR -value_out <> cost))
+             OR (status <> 'Posted' AND rows > 0)`,
   },
   {
     area: "stock",

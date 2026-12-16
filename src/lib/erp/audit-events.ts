@@ -32,12 +32,14 @@ import { DELIVERY_ORDER_TRANSITIONS } from "./delivery-order-workflow";
 import { SALES_RETURN_TRANSITIONS } from "./sales-return-workflow";
 import { PURCHASE_RETURN_TRANSITIONS } from "./purchase-return-workflow";
 import { CREDIT_NOTE_TRANSITIONS } from "./ar-credit-note-workflow";
+import { PURCHASE_CREDIT_NOTE_TRANSITIONS } from "./ap-credit-note-workflow";
 import { CREDIT_APPLICATION_TRANSITIONS } from "./ar-credit-application-workflow";
 import { DELIVERY_NOTE_TRANSITIONS } from "./delivery-note-workflow";
 import { RECEIPT_NOTE_TRANSITIONS } from "./receipt-note-workflow";
 import { COST_BILL_TRANSITIONS } from "./production-cost-bill-workflow";
 import { CASH_TRANSFER_TRANSITIONS } from "./cash-transfer-workflow";
 import { STOCK_ADJUSTMENT_TRANSITIONS } from "./stock-adjustment-workflow";
+import { QC_INSPECTION_TRANSITIONS } from "./qc-inspection-workflow";
 import { STOCK_REVALUATION_TRANSITIONS } from "./stock-revaluation-workflow";
 import { STOCK_ISSUE_TRANSITIONS } from "./stock-issue-workflow";
 import { STOCK_TRANSFER_RECEIPT_TRANSITIONS, STOCK_TRANSFER_TRANSITIONS } from "./stock-transfer-workflow";
@@ -317,6 +319,13 @@ const STOCK_ISSUE_EVENTS: Record<string, AuditEventLabel> = {
   cancel: fromTransition(STOCK_ISSUE_TRANSITIONS.cancel, "Dibatalkan"),
 };
 
+const QC_INSPECTION_EVENTS: Record<string, AuditEventLabel> = {
+  ...COMMON,
+  create: { label: "QC Inspection dibuat", icon: "check", tone: "neutral" },
+  post: fromTransition(QC_INSPECTION_TRANSITIONS.post, "Diposting"),
+  cancel: fromTransition(QC_INSPECTION_TRANSITIONS.cancel, "Dibatalkan"),
+};
+
 const STOCK_ADJUSTMENT_EVENTS: Record<string, AuditEventLabel> = {
   ...COMMON,
   create: { label: "Stock Adjustment dibuat", icon: "scale", tone: "neutral" },
@@ -371,6 +380,14 @@ const CREDIT_NOTE_EVENTS: Record<string, AuditEventLabel> = {
   create: { label: "Credit Note Penjualan dibuat", icon: "file", tone: "neutral" },
   post: fromTransition(CREDIT_NOTE_TRANSITIONS.post, "Diposting — piutang dikurangi"),
   cancel: fromTransition(CREDIT_NOTE_TRANSITIONS.cancel, "Dibatalkan"),
+};
+
+/** Credit Note Pembelian: Draft → Posted, or Dibatalkan (P393). */
+const PURCHASE_CREDIT_NOTE_EVENTS: Record<string, AuditEventLabel> = {
+  ...COMMON,
+  create: { label: "Credit Note Pembelian dibuat", icon: "file", tone: "neutral" },
+  post: fromTransition(PURCHASE_CREDIT_NOTE_TRANSITIONS.post, "Diposting — hutang dikurangi"),
+  cancel: fromTransition(PURCHASE_CREDIT_NOTE_TRANSITIONS.cancel, "Dibatalkan"),
 };
 
 /** Penerapan Kredit: Draft → Posted, or Dibatalkan (P332). */
@@ -510,6 +527,7 @@ const BY_ENTITY: Record<string, Record<string, AuditEventLabel>> = {
   prd_receipt: PRODUCTION_RECEIPT_EVENTS,
   prd_issue: PRODUCTION_ISSUE_EVENTS,
   log_stock_adjustment: STOCK_ADJUSTMENT_EVENTS,
+  log_qc_inspection: QC_INSPECTION_EVENTS,
   log_stock_revaluation: STOCK_REVALUATION_EVENTS,
   log_stock_transfer: STOCK_TRANSFER_EVENTS,
   log_stock_transfer_receipt: STOCK_TRANSFER_RECEIPT_EVENTS,
@@ -525,6 +543,7 @@ const BY_ENTITY: Record<string, Record<string, AuditEventLabel>> = {
   pur_order: PURCHASE_ORDER_EVENTS,
   fin_ar_invoice: INVOICE_EVENTS,
   fin_ar_credit_note: CREDIT_NOTE_EVENTS,
+  fin_ap_credit_note: PURCHASE_CREDIT_NOTE_EVENTS,
   fin_ar_credit_application: CREDIT_APPLICATION_EVENTS,
   fin_ar_permit_invoice: INVOICE_EVENTS,
   fin_ap_invoice: PURCHASE_INVOICE_EVENTS,

@@ -577,6 +577,7 @@ export type ShippableReturn = {
   id: number;
   returnNo: string;
   returnDate: string;
+  supplierReturnNo: string | null;
   status: PurchaseReturnStatus;
   orderId: number;
   orderNo: string;
@@ -631,6 +632,7 @@ export async function shippableReturns(filter: { ids?: number[]; openOnly?: bool
     id: r.id,
     returnNo: r.return_no,
     returnDate: isoDay(r.return_date),
+    supplierReturnNo: r.supplier_return_no,
     status: r.status as PurchaseReturnStatus,
     orderId: r.purchase_order_id,
     orderNo: poBy.get(r.purchase_order_id)?.orderNo ?? "",

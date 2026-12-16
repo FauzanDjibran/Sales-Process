@@ -702,9 +702,9 @@ function asInput(n: StoredNote): {
  * full, Account Mapping incomplete, a closed period) says why in Posting's own
  * words.
  */
-export async function deliveryNotePreview(id: number, actorId: number): Promise<JournalPreviewResult> {
+export async function deliveryNotePreview(id: number, actorId: number, creditReturn?: PurchaseReturnCreditHook): Promise<JournalPreviewResult> {
   try {
-    const r = await transitionDeliveryNote(id, "post", actorId, undefined, { dryRun: true });
+    const r = await transitionDeliveryNote(id, "post", actorId, undefined, { dryRun: true, creditReturn });
     if (!r.ok) return r;
     return { ok: true, lines: await describeJournalLines(r.journal ?? []) };
   } catch (e) {
@@ -716,8 +716,18 @@ export async function deliveryNotePreview(id: number, actorId: number): Promise<
 
 // --------------------------------------------------------------- lifecycle
 
+/**
+ * The Credit Note Pembelian a purchase return raises for goods already invoiced
+ * (PD2, P381 mirrored): Finance's function, handed in by the Server Action, so
+ * this module never names a Finance document.
+ */
+export type PurchaseReturnCreditHook = (
+  tx: Prisma.TransactionClient,
+  input: { receiptNoteLineIds: number[]; date: string; supplierReturnNo: string | null; note: string; actorId: number }
+) => Promise<{ journal: JournalLineInput[]; creditNos: string[] }>;
+
 export type DeliveryNoteTransitionResult =
-  | { ok: true; closed?: string[]; /** Only on a dry run: the journal Posting would write. */ journal?: JournalLineInput[] }
+  | { ok: true; closed?: string[]; credited?: string[]; /** Only on a dry run: the journal Posting would write. */ journal?: JournalLineInput[] }
   | { ok: false; errors: Record<string, string> };
 
 /**
@@ -737,7 +747,7 @@ export async function transitionDeliveryNote(
   actorId: number,
   reason?: string,
   /** Run the whole posting, then roll it back and return its journal (P103). */
-  options: { dryRun?: boolean } = {}
+  options: { dryRun?: boolean; creditReturn?: PurchaseReturnCreditHook } = {}
 ): Promise<DeliveryNoteTransitionResult> {
   const note = await prisma.logDeliveryNote.findUnique({ where: { id }, include: WITH_PICKS });
   if (!note) return { ok: false, errors: { _form: "Delivery Note tidak ditemukan." } };
@@ -769,7 +779,7 @@ export async function transitionDeliveryNote(
   if (!ready.ok) return { ok: false, errors: { _form: ready.error } };
 
   return refusable(async () => {
-    const closed = await prisma.$transaction(async (tx) => {
+    const { closed, credited } = await prisma.$transaction(async (tx) => {
       await holdPostingPeriod(tx, isoDay(note.dn_date));
       await posting.lock(tx, note.source_doc_id);
       const input = asInput(note);
@@ -829,10 +839,22 @@ export async function transitionDeliveryNote(
       await tx.logDeliveryNote.update({ where: { id }, data: { journal_id: journal?.id ?? null, base_cost_amount: total } });
       await audit(tx, id, "UPDATE", "post", actorId);
       const closed = await posting.writeBack(tx, { checked: r.c, issued, sourceId: note.source_doc_id, actorId });
-      if (options.dryRun) throw new PostingDryRun(booked.lines);
-      return closed;
+      // Goods sent back after they were invoiced are credited at once (PD2).
+      const ret = note.purpose === PURCHASE_RETURN ? r.c.ret : undefined;
+      const credit =
+        ret && options.creditReturn
+          ? await options.creditReturn(tx, {
+              receiptNoteLineIds: [...new Set(issued.map(({ line }) => ret.ret.lines.find((l) => l.id === line.source_doc_line_id)!.receiptNoteLineId))],
+              date: isoDay(r.c.data.dn_date),
+              supplierReturnNo: ret.ret.supplierReturnNo,
+              note: `Retur ${ret.ret.returnNo} dikirim di ${note.dn_no}`,
+              actorId,
+            })
+          : { journal: [], creditNos: [] };
+      if (options.dryRun) throw new PostingDryRun([...booked.lines, ...credit.journal]);
+      return { closed, credited: credit.creditNos };
     });
-    return { ok: true as const, closed };
+    return { ok: true as const, closed, credited };
   });
 }
 

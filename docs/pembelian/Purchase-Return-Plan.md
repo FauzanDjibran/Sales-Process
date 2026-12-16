@@ -289,9 +289,9 @@ test ikut di setiap langkah.
 | --- | --- | --- |
 | 0 | Keputusan PR1–PR9 dicatat di `Claude-ERP.md` §12 | user setuju |
 | 1 | **Purchase Return** — skema, modul, workflow, form + dialog pilih RN, register, izin, menu — **selesai 10/12/2026 (P384)** | buat → ajukan → setujui di browser; batas qty dicek |
-| 2 | **Delivery Note `purchase_return`** — purpose, lot dari tracking RN, status apa pun, nilai lepas vs nilai terima, jurnal GR/IR, tulis balik, tutup otomatis — **backend dan form selesai 10/12/2026 (P385); hook Credit Note menyusul** | stock keluar dari No. Stok yang sama; jurnal dan Kartu / Nilai Persediaan benar; weighed line kembali tepat |
+| 2 | **Delivery Note `purchase_return`** — purpose, lot dari tracking RN, status apa pun, nilai lepas vs nilai terima, jurnal GR/IR, tulis balik, tutup otomatis — **backend dan form selesai 10/12/2026 (P385); hook Credit Note 16/12/2026 (P393)** | stock keluar dari No. Stok yang sama; jurnal dan Kartu / Nilai Persediaan benar; weighed line kembali tepat |
 | 3 | **Invoice Pembelian menagih qty bersih** (Kasus A) + cek GR/IR baru — **selesai 16/12/2026 (P392)** | GR/IR per supplier bersih setelah retur sebelum tagih |
-| 4 | **Debit Note Pembelian** — skema, AP item *Retur*, jurnal + PPh, dry run, register; Pengeluaran dan laporan Hutang membaca retur | Kasus B belum bayar, lunas, USD benar |
+| 4 | **Debit Note Pembelian** (dibangun sebagai *Credit Note Pembelian*, PD1) — skema, AP item *Retur*, jurnal + PPh, dry run, register; Pengeluaran dan laporan Hutang membaca retur — **selesai 16/12/2026 (P393)**; Pengeluaran tidak berubah karena kredit belum diterapkan ke Invoice (langkah 5) | Kasus B belum bayar, lunas, USD benar |
 | 5 | **Penerapan Debit Note** + tab Penggunaan Kredit | kredit PO A memotong Invoice PO B; rupiah tanpa jurnal |
 | 6 | **Pengembalian Dana Supplier** (Penerimaan `supplier_refund`) | refund menutup item Retur; Kas & Bank naik |
 

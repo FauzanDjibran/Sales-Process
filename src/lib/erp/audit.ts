@@ -21,6 +21,7 @@ import { deliveryOrderNumbersByIds } from "./delivery-order";
 import { salesReturnNumbersByIds } from "./sales-return";
 import { purchaseReturnNumbersByIds } from "./purchase-return";
 import { creditNoteNumbersByIds } from "./ar-credit-note";
+import { purchaseCreditNoteNumbersByIds } from "./ap-credit-note";
 import { creditApplicationNumbersByIds } from "./ar-credit-application";
 import { deliveryNoteNumbersByIds } from "./delivery-note";
 import { receiptNoteNumbersByIds } from "./receipt-note";
@@ -31,6 +32,7 @@ import { stockReceiptNumbersByIds } from "./stock-receipt";
 import { productionReceiptNumbersByIds } from "./production-receipt";
 import { productionIssueNumbersByIds } from "./production-issue";
 import { stockAdjustmentNumbersByIds } from "./stock-adjustment";
+import { qcInspectionNumbersByIds } from "./qc-inspection";
 import { stockRevaluationNumbersByIds } from "./stock-revaluation";
 import { stockTransferNumbersByIds } from "./stock-transfer";
 import { transferReceiptNumbersByIds } from "./stock-transfer-receipt";
@@ -118,6 +120,7 @@ const EXTRA_SUBJECTS: Record<string, Subject> = {
   prd_receipt: { label: "Production Receipt", resolve: productionReceiptNumbersByIds },
   prd_issue: { label: "Production Issue", resolve: productionIssueNumbersByIds },
   log_stock_adjustment: { label: "Stock Adjustment", resolve: stockAdjustmentNumbersByIds },
+  log_qc_inspection: { label: "QC Inspection", resolve: qcInspectionNumbersByIds },
   log_stock_revaluation: { label: "Stock Revaluation", resolve: stockRevaluationNumbersByIds },
   log_stock_transfer: { label: "Transfer Kirim", resolve: stockTransferNumbersByIds },
   log_stock_transfer_receipt: { label: "Transfer Terima", resolve: transferReceiptNumbersByIds },
@@ -133,6 +136,7 @@ const EXTRA_SUBJECTS: Record<string, Subject> = {
   pur_order: { label: "Purchase Order", resolve: purchaseOrderNumbersByIds },
   fin_ar_invoice: { label: "Invoice Penjualan", resolve: invoiceNumbersByIds },
   fin_ar_credit_note: { label: "Credit Note Penjualan", resolve: creditNoteNumbersByIds },
+  fin_ap_credit_note: { label: "Credit Note Pembelian", resolve: purchaseCreditNoteNumbersByIds },
   fin_ar_credit_application: { label: "Penerapan Kredit", resolve: creditApplicationNumbersByIds },
   fin_ar_permit_invoice: { label: "Invoice Perizinan", resolve: permitInvoiceNumbersByIds },
   fin_ap_invoice: { label: "Invoice Pembelian", resolve: purchaseInvoiceNumbersByIds },
