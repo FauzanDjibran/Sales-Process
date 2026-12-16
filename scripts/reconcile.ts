@@ -746,12 +746,25 @@ export const CHECKS: Check[] = [
   },
   {
     area: "ap",
-    name: "Barang Diterima Belum Ditagih equals posted receipts less posted invoices, per supplier (B22)",
-    sql: `SELECT p.partner_label, COALESCE(r.v, 0) - COALESCE(b.v, 0) AS open_receipts, COALESCE(-gl.bal, 0) AS gl FROM m_partner p
+    name: "Barang Diterima Belum Ditagih equals posted receipts less posted invoices and returns sent, per supplier (B22, P392)",
+    // A return takes off the received value's share of all sent back of its Receipt Note line (P385).
+    sql: `SELECT p.partner_label, COALESCE(r.v, 0) - COALESCE(b.v, 0) - COALESCE(rt.v, 0) AS open_receipts, COALESCE(-gl.bal, 0) AS gl FROM m_partner p
           LEFT JOIN (SELECT n.partner_id, SUM(n.base_cost_amount) AS v FROM log_receipt_note n WHERE n.status = 'Posted' AND n.purpose = 'purchase_receipt' GROUP BY n.partner_id) r ON r.partner_id = p.id
           LEFT JOIN (SELECT v.supplier_id, SUM(v.dpp_amount) AS v FROM fin_ap_invoice v WHERE v.status = 'Posted' GROUP BY v.supplier_id) b ON b.supplier_id = p.id
+          LEFT JOIN (SELECT n.partner_id, SUM(ROUND(rl.base_cost_amount * LEAST(s.q, rl.base_qty) / rl.base_qty)) AS v
+                     FROM (SELECT receipt_note_line_id, SUM(shipped_base_qty) AS q FROM pur_return_line GROUP BY receipt_note_line_id HAVING SUM(shipped_base_qty) > 0) s
+                     JOIN log_receipt_note_line rl ON rl.id = s.receipt_note_line_id JOIN log_receipt_note n ON n.id = rl.receipt_note_id
+                     WHERE rl.base_qty > 0 GROUP BY n.partner_id) rt ON rt.partner_id = p.id
           LEFT JOIN (${glByPartner(acc("goods_received_account"))}) gl ON gl.partner_id = p.id
-          WHERE COALESCE(r.v, 0) - COALESCE(b.v, 0) <> COALESCE(-gl.bal, 0)`,
+          WHERE COALESCE(r.v, 0) - COALESCE(b.v, 0) - COALESCE(rt.v, 0) <> COALESCE(-gl.bal, 0)`,
+  },
+  {
+    area: "ap",
+    name: "an Invoice Pembelian line bills between its Receipt Note line less what was sent back and the whole line (P392)",
+    sql: `SELECT v.invoice_no, il.id AS invoice_line, rl.qty AS received, il.qty AS billed, COALESCE(s.q, 0) AS returned FROM fin_ap_invoice_line il
+          JOIN fin_ap_invoice v ON v.id = il.invoice_id JOIN log_receipt_note_line rl ON rl.id = il.receipt_note_line_id
+          LEFT JOIN (SELECT receipt_note_line_id, SUM(shipped_qty) AS q FROM pur_return_line GROUP BY receipt_note_line_id) s ON s.receipt_note_line_id = rl.id
+          WHERE v.status = 'Posted' AND (il.qty > rl.qty OR il.qty < rl.qty - COALESCE(s.q, 0) - 0.000001)`,
   },
   {
     area: "ap",

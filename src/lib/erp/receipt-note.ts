@@ -1344,6 +1344,7 @@ export type ApInvoiceSourceLine = {
   purchaseOrderId: number;
   purchaseOrderLineId: number;
   qty: number;
+  baseQty: number;
   /** Cost in the PO currency (its DPP for this quantity, MC7), and in base. */
   cost: number;
   baseCost: number;
@@ -1376,6 +1377,7 @@ export async function apInvoiceSourceLines(filter: { orderIds?: number[]; lineId
     purchaseOrderId: l.receipt_note.source_doc_id,
     purchaseOrderLineId: l.source_doc_line_id,
     qty: l.qty.toNumber(),
+    baseQty: l.base_qty.toNumber(),
     cost: l.cost_amount.toNumber(),
     baseCost: l.base_cost_amount.toNumber(),
   }));

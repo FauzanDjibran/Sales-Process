@@ -14,6 +14,7 @@ import { ApItemOverdrawn, apAdvanceItems, apItemHeld, apPaidByDocument, createAp
 import { advancePpnUsed, taxScale } from "./sales-tax";
 import { formatMoney } from "@/lib/format";
 import { advanceRatesByIds } from "./ap-advance";
+import { returnedByReceiptLines } from "./purchase-return";
 import { postingAccounts, supplierInvoiceTolerance } from "./system-settings";
 import { carryingRate, relieve, roundBase, sumBase, withBaseOf } from "./fx";
 
@@ -157,6 +158,8 @@ export type PiReceiptLine = ApInvoiceSourceLine & {
   price: number;
   withholdingLabel: string | null;
   billedBy: { id: number; no: string } | null;
+  /** What a Purchase Return sent back before it was billed, in the line's unit; `qty`, `cost` and `baseCost` are net of it (P392). */
+  returnedQty: number;
 };
 export type PiAdvance = ApAdvanceItem & { reserved: number };
 export type PiOrderOption = PurchaseInvoiceSource & { receiptLines: PiReceiptLine[]; advances: PiAdvance[] };
@@ -178,17 +181,35 @@ async function orderOptions(
   ]);
   const lines = [...posted, ...kept.filter((k) => !posted.some((p) => p.id === k.id))];
   const items = [...open, ...keptItems.filter((k) => !open.some((o) => o.id === k.id))];
-  const [billed, reserved] = await Promise.all([billedReceiptLines(db, lines.map((l) => l.id), exceptId), reservedAdvances(db, items.map((i) => i.id), exceptId)]);
+  const lineIds = lines.map((l) => l.id);
+  const [billed, reserved, returned, postedBilled] = await Promise.all([
+    billedReceiptLines(db, lineIds, exceptId),
+    reservedAdvances(db, items.map((i) => i.id), exceptId),
+    returnedByReceiptLines(lineIds, db),
+    db.finApInvoiceLine.findMany({ where: { receipt_note_line_id: { in: lineIds }, invoice: { status: "Posted" } }, select: { receipt_note_line_id: true } }),
+  ]);
+  // A line a posted invoice billed keeps what it billed: a return after that is a Credit Note's (Kasus B).
+  const frozen = new Set(postedBilled.map((r) => r.receipt_note_line_id));
   return orders.map((o) => {
     const poLine = new Map(o.lines.map((l) => [l.id, l]));
+    const scale = taxScale(o.currency);
     return {
       ...o,
       receiptLines: lines
         .filter((l) => l.purchaseOrderId === o.id)
         .map((l) => {
           const p = poLine.get(l.purchaseOrderLineId);
+          const r = frozen.has(l.id) ? undefined : returned.get(l.id);
+          // What the returns took off Barang Diterima Belum Ditagih telescopes to the share of all
+          // that was sent back (P385), so the rest clears the account exactly.
+          const share = (v: number, s: number) => (r && l.baseQty > 0 ? Math.round((v * s * Math.min(r.baseQty, l.baseQty)) / l.baseQty) / s : 0);
           return {
             ...l,
+            qty: r ? Math.max(0, Math.round((l.qty - r.qty) * 1e6) / 1e6) : l.qty,
+            baseQty: r ? Math.max(0, Math.round((l.baseQty - r.baseQty) * 1e6) / 1e6) : l.baseQty,
+            cost: Math.round((l.cost - share(l.cost, scale)) * scale) / scale,
+            baseCost: l.baseCost - share(l.baseCost, 1),
+            returnedQty: r?.qty ?? 0,
             itemLabel: p?.itemLabel ?? "",
             itemName: p?.itemName ?? "",
             uomLabel: p?.uomLabel ?? "",
@@ -216,7 +237,7 @@ export async function purchaseInvoiceOptions(current: { id: number; orderId: num
     return { orders: await orderOptions(prisma, await purchaseInvoiceSources({ ids: [current.orderId] }), current.id, { lineIds: current.lineIds, itemIds: current.itemIds }), tolerance };
   }
   const sources = (await purchaseInvoiceSources({ ids: await ordersWithUnbilledLines() })).filter((o) => o.status === "Open" || o.status === "Closed");
-  return { orders: (await orderOptions(prisma, sources, null)).filter((o) => o.receiptLines.some((l) => !l.billedBy)), tolerance };
+  return { orders: (await orderOptions(prisma, sources, null)).filter((o) => o.receiptLines.some((l) => !l.billedBy && l.qty > 0)), tolerance };
 }
 
 // ------------------------------------------------------------- validation
@@ -320,6 +341,7 @@ export async function checkPurchaseInvoice(
     if (!n) errors[key] = order ? "Baris bukan bagian Receipt Note Purchase Order ini." : "Pilih Purchase Order dulu…";
     else if (n.status !== "Posted") errors[key] = `${n.rnNo} belum diposting.`;
     else if (n.billedBy) errors[key] = `Sudah ditagih dengan ${n.billedBy.no}.`;
+    else if (!(n.qty > 0)) errors[key] = `${n.itemLabel} (${n.rnNo}) sudah diretur seluruhnya.`;
     else if (seen.has(n.id)) errors[key] = `${n.itemLabel} (${n.rnNo}) dipilih lebih dari sekali.`;
     else {
       seen.add(n.id);

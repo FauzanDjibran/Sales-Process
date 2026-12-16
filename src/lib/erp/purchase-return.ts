@@ -598,6 +598,20 @@ export type ShippableReturn = {
   }[];
 };
 
+/**
+ * What posted Delivery Notes `purchase_return` sent back of each Receipt Note
+ * line, in its unit and in base units — the Invoice Pembelian bills the rest (P392).
+ */
+export async function returnedByReceiptLines(lineIds: number[], db: Db = prisma): Promise<Map<number, { qty: number; baseQty: number }>> {
+  if (!lineIds.length) return new Map();
+  const rows = await db.purReturnLine.groupBy({
+    by: ["receipt_note_line_id"],
+    where: { receipt_note_line_id: { in: lineIds }, shipped_base_qty: { gt: 0 } },
+    _sum: { shipped_qty: true, shipped_base_qty: true },
+  });
+  return new Map(rows.map((r) => [r.receipt_note_line_id, { qty: r._sum?.shipped_qty?.toNumber() ?? 0, baseQty: r._sum?.shipped_base_qty?.toNumber() ?? 0 }]));
+}
+
 export async function shippableReturns(filter: { ids?: number[]; openOnly?: boolean }, db: Db = prisma): Promise<ShippableReturn[]> {
   const rows = await db.purReturn.findMany({
     where: { ...(filter.ids ? { id: { in: filter.ids } } : {}), ...(filter.openOnly ? { status: "Open" } : {}) },
