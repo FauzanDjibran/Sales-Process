@@ -41,6 +41,8 @@ const DELEGATES = {
   prd_rate_version: (db: Client) => db.prdRateVersion,
   m_employee: (db: Client) => db.mEmployee,
   acc_cost_type: (db: Client) => db.accCostType,
+  mkl_hpp_group: (db: Client) => db.mklHppGroup,
+  mkl_cost_type: (db: Client) => db.mklCostType,
   sys_partner_category: (db: Client) => db.sysPartnerCategory,
   acc_account: (db: Client) => db.accAccount,
   acc_account_subcategory: (db: Client) => db.accAccountSubcategory,
@@ -193,6 +195,10 @@ export async function optionsFor(
         name: r.category_name,
         active: r.status === "Active",
       }));
+    }
+    case "mkl_hpp_group": {
+      const rows = await prisma.mklHppGroup.findMany({ orderBy: { hpp_group_label: "asc" } });
+      return rows.map((r) => ({ id: r.id, label: r.hpp_group_label, name: r.hpp_group_name, active: r.status === "Active" }));
     }
     case "sys_bank": {
       const rows = await prisma.sysBank.findMany({ orderBy: { bank_label: "asc" } });

@@ -240,6 +240,39 @@ export const MODULES: NavModule[] = [
       },
     ],
   },
+  {
+    // Makloon (P390, Makloon-Plan.md): material, output, direct costs and HPP of
+    // contract manufacturing per fiscal period. Menus arrive with their steps.
+    key: "makloon",
+    name: "Makloon",
+    icon: "layers",
+    desc: "Pemakaian bahan, hasil, biaya dan HPP produksi makloon per fiscal period.",
+    permission: "MENU_MAKLOON_ACCESS",
+    groups: [
+      {
+        key: "makloon-master",
+        name: "Master",
+        entities: [
+          {
+            key: "mkl_hpp_group",
+            slug: "hpp-group",
+            name: "Kelompok HPP Makloon",
+            icon: "layers",
+            desc: "Kelompok barang jadi yang berbagi bahan dan biaya, dengan satuan, account WIP dan account HPP-nya.",
+            permission: "MAKLOON_HPP_GROUP_VIEW",
+          },
+          {
+            key: "mkl_cost_type",
+            slug: "expense-type",
+            name: "Jenis Biaya Makloon",
+            icon: "coin",
+            desc: "Biaya produksi makloon beserta account biayanya; dibayar langsung lewat Pengeluaran Biaya.",
+            permission: "MAKLOON_COST_TYPE_VIEW",
+          },
+        ],
+      },
+    ],
+  },
   // The Produksi application (P254, P258): modules on the rail like the ERP's,
   // each opening only its own menu. They share the URL segment `/production`.
   {

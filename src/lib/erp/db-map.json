@@ -81,6 +81,11 @@
    "app": "erp"
   },
   {
+   "key": "erp-makloon",
+   "name": "Makloon",
+   "app": "erp"
+  },
+  {
    "key": "production-konektor-dari-erp",
    "name": "Konektor dari ERP",
    "app": "production"
@@ -200,6 +205,7 @@
   "pur_order": "erp-pembelian",
   "pur_order_line": "erp-pembelian",
   "pur_order_line_request": "erp-pembelian",
+  "pur_order_advance_plan": "erp-pembelian",
   "pur_return": "erp-pembelian",
   "pur_return_line": "erp-pembelian",
   "log_receipt_note": "erp-penerimaan-pengiriman",
@@ -248,6 +254,8 @@
   "acc_cost_type": "erp-costing-produksi",
   "prd_cost_bill": "erp-costing-produksi",
   "prd_cost_bill_line": "erp-costing-produksi",
+  "mkl_hpp_group": "erp-makloon",
+  "mkl_cost_type": "erp-makloon",
   "connect_ref_uom": "production-konektor-dari-erp",
   "connect_m_item": "production-konektor-dari-erp",
   "connect_ref_warehouse": "production-konektor-dari-erp",
@@ -478,14 +486,15 @@
    "main": "pur_order",
    "w": [
     "audit_log",
+    "fin_ap_advance",
     "pur_order",
+    "pur_order_advance_plan",
     "pur_order_line",
     "pur_order_line_request",
     "pur_request",
     "pur_request_line"
    ],
    "r": [
-    "fin_ap_advance",
     "fin_ap_invoice",
     "log_receipt_note",
     "m_item",
@@ -505,14 +514,15 @@
    "main": "pur_order",
    "w": [
     "audit_log",
+    "fin_ap_advance",
     "pur_order",
+    "pur_order_advance_plan",
     "pur_order_line",
     "pur_order_line_request",
     "pur_request",
     "pur_request_line"
    ],
    "r": [
-    "fin_ap_advance",
     "fin_ap_invoice",
     "log_receipt_note",
     "m_item",
@@ -538,6 +548,7 @@
    "r": [
     "fin_ap_invoice",
     "fin_ap_invoice_line",
+    "log_delivery_note",
     "log_receipt_note",
     "log_receipt_note_line",
     "m_item",
@@ -595,6 +606,27 @@
     "acc_account"
    ]
   },
+  "mkl_hpp_group": {
+   "main": "mkl_hpp_group",
+   "w": [
+    "audit_log",
+    "mkl_hpp_group"
+   ],
+   "r": [
+    "acc_account",
+    "ref_uom"
+   ]
+  },
+  "mkl_cost_type": {
+   "main": "mkl_cost_type",
+   "w": [
+    "audit_log",
+    "mkl_cost_type"
+   ],
+   "r": [
+    "acc_account"
+   ]
+  },
   "prd_unit": {
    "main": "prd_balance",
    "w": [
@@ -609,8 +641,6 @@
     "prd_cleaning",
     "prd_cleaning_line",
     "prd_job",
-    "prd_job_order",
-    "prd_job_order_line",
     "prd_ledger",
     "prd_partai",
     "prd_transfer",
@@ -844,7 +874,6 @@
     "connect_ref_unit",
     "connect_ref_unit_step",
     "connect_ref_uom",
-    "m_employee",
     "m_item",
     "prd_line",
     "prd_partai",
@@ -1506,6 +1535,8 @@
     "log_stock_ledger",
     "log_stock_valuation_balance",
     "log_stock_valuation_ledger",
+    "pur_return",
+    "pur_return_line",
     "sal_customer_order",
     "sal_customer_order_line",
     "sal_delivery_order",
@@ -1522,10 +1553,16 @@
     "acc_item_category_account",
     "fin_ar_invoice",
     "fin_ar_invoice_line",
+    "log_receipt_note",
+    "log_receipt_note_line",
+    "log_receipt_note_tracking",
     "log_stock_tracking",
     "m_item",
+    "m_item_weighting",
     "m_partner",
     "m_partner_address",
+    "pur_order",
+    "pur_order_line",
     "ref_currency",
     "ref_uom",
     "ref_warehouse",
@@ -2352,6 +2389,7 @@
     "m_item_uom"
    ],
    "r": [
+    "mkl_hpp_group",
     "ref_uom",
     "sys_item_category"
    ]

@@ -84,6 +84,7 @@ export type SystemDefaultKey =
   | "production_scrap_account"
   | "production_absorbed_account"
   | "production_variance_account"
+  | "makloon_bop_applied_account"
   | "ppn_rate"
   | "ppn_dpp_other_numerator"
   | "ppn_dpp_other_denominator"
@@ -115,6 +116,7 @@ export type SystemDefaultGroupKey =
   | "delivery"
   | "purchase"
   | "production"
+  | "makloon"
   | "fx"
   | "equity_pl";
 
@@ -302,6 +304,16 @@ export const SYSTEM_DEFAULT_GROUPS = [
       "biaya produksi. WIP tidak memiliki cadangan di sini: setiap Kategori Item " +
       "yang masuk produksi menentukan Account WIP-nya sendiri.",
     icon: "gear",
+  },
+  {
+    key: "makloon",
+    page: "account",
+    name: "Makloon",
+    desc:
+      "Account yang dikredit Penutupan HPP Makloon sebesar BOP yang dibebankan " +
+      "ke barang jadi makloon. WIP dan HPP mengikuti Kelompok HPP Makloon; " +
+      "Persediaan barang jadi mengikuti Kategori Item.",
+    icon: "layers",
   },
   {
     key: "fx",
@@ -873,6 +885,16 @@ export const SYSTEM_DEFAULTS = [
     group: "production",
     help: "selisih biaya aktual dan standar saat Closing; biaya periode, tidak masuk persediaan",
   },
+  {
+    // Contra to the Jenis Biaya Makloon expense accounts (P390): the expenses keep the actual cost.
+    key: "makloon_bop_applied_account",
+    name: "Account BOP Makloon Dibebankan",
+    icon: "layers",
+    type: "ref",
+    ref: "acc_account",
+    group: "makloon",
+    help: "dikredit Penutupan HPP Makloon sebesar BOP yang masuk ke barang jadi",
+  },
 
   // ------------------------------------------------------------------ fx
   //
@@ -975,6 +997,7 @@ export const EMPTY_SYSTEM_DEFAULTS: SystemDefaultValues = {
   production_scrap_account: null,
   production_absorbed_account: null,
   production_variance_account: null,
+  makloon_bop_applied_account: null,
   ppn_rate: null,
   ppn_dpp_other_numerator: null,
   ppn_dpp_other_denominator: null,

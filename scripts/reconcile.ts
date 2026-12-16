@@ -1042,6 +1042,14 @@ export const CHECKS: Check[] = [
   },
   {
     area: "stock",
+    // shortcut: Penutupan HPP Makloon does not exist yet, so no value-only row of such an item is allowed; it becomes the one exception at step 5.
+    name: "a Barang Jadi Makloon moves in and out of stock at value 0; its value moves only by Penutupan HPP Makloon (P390, M16, M18)",
+    sql: `SELECT v.id, i.item_label, v.source_no, v.qty_change, v.value_change
+          FROM log_stock_valuation_ledger v JOIN m_item i ON i.id = v.item_id
+          WHERE i.is_makloon_fg AND v.value_change <> 0`,
+  },
+  {
+    area: "stock",
     name: "a Stock Revaluation line = Nilai Baru − Nilai Lama (P358); a posted one = its lines = the value-only rows of the valuation book = its journal, and moves no unit; one not posted moved nothing (P356)",
     sql: `WITH r AS (SELECT r.id, r.revaluation_no, r.status, r.base_cost_amount, r.journal_id,
                         COALESCE((SELECT SUM(l.base_cost_amount) FROM log_stock_revaluation_line l WHERE l.stock_revaluation_id = r.id), 0) AS lines,

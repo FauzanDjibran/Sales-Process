@@ -29,7 +29,7 @@ import {
 import {
   systemDefaultsUsingAccount,
 } from "@/lib/erp/system-settings";
-import { CUSTOMER_CATEGORY, SUPPLIER_CATEGORY } from "@/lib/erp/entities";
+import { CUSTOMER_CATEGORY, SUPPLIER_CATEGORY, itemMakloonApplies } from "@/lib/erp/entities";
 import {
   checkPartnerCollections,
   checkPartnerSalesDefaults,
@@ -40,6 +40,7 @@ import { normalizeTaxId } from "@/lib/erp/partner-shape";
 import {
   checkItemBaseUom,
   checkItemBjl,
+  checkItemMakloon,
   checkItemWeighting,
   writeItemWeighting,
   checkItemCategory,
@@ -60,6 +61,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { paymentTermDaysError, withholdingRateError } from "@/lib/erp/reference-rules";
 import { categoriesUsingAccount } from "@/lib/erp/item-account";
 import { costTypesUsingAccount } from "@/lib/erp/production-cost";
+import { checkHppGroup, checkMakloonCostType, hppGroupDeactivateRefusal, makloonUsesOfAccount } from "@/lib/erp/makloon-master";
 
 /**
  * Every action here is permission-gated before it touches anything, and every
@@ -267,6 +269,10 @@ async function applicableFields(
       if (values.cash_bank_type === "Bank") applies.add(field.name);
       continue;
     }
+    if (field.visibleWhen === "itemIsStocked" || field.visibleWhen === "itemIsMakloonFg") {
+      if (itemMakloonApplies(field.visibleWhen, values)) applies.add(field.name);
+      continue;
+    }
     if (field.visibleWhen === "partnerIsCustomer" || field.visibleWhen === "partnerIsSupplier") {
       const categoryId = refValue(values, "category_id");
       const label = categoryId ? await refLabel("sys_partner_category", categoryId) : null;
@@ -382,6 +388,7 @@ async function validate(
       ...(await checkItemCategory(values, currentId)),
       ...(await checkItemBaseUom(values, currentId)),
       ...(await checkItemBjl(values, currentId)),
+      ...(await checkItemMakloon(values, currentId)),
     })) {
       errors[k] ??= v;
     }
@@ -394,6 +401,12 @@ async function validate(
   if (entity.key === "m_partner") {
     const tax = checkPartnerTax(values, applies.has("vat_collector"));
     for (const [k, v] of Object.entries(tax)) errors[k] ??= v;
+  }
+  if (entity.key === "mkl_hpp_group") {
+    for (const [k, v] of Object.entries(await checkHppGroup(values))) errors[k] ??= v;
+  }
+  if (entity.key === "mkl_cost_type") {
+    for (const [k, v] of Object.entries(await checkMakloonCostType(values))) errors[k] ??= v;
   }
   if (entity.key === "acc_fiscal_year" && !parseYear(String(values.year_label ?? ""))) {
     // Everything else about a fiscal year is derived from this, so a value the
@@ -796,6 +809,12 @@ export async function toggleStatus(
     if (refusal) return { ok: false, message: refusal };
   }
 
+  // A Kelompok HPP keeps its active items' closing reachable (P390).
+  if (entity.key === "mkl_hpp_group" && !nextActive) {
+    const refusal = await hppGroupDeactivateRefusal(id);
+    if (refusal) return { ok: false, message: refusal };
+  }
+
   // A location still holding stock keeps its stock reachable (P267).
   if (entity.key === "ref_warehouse_location" && !nextActive) {
     const refusal = await locationDeactivateRefusal(id);
@@ -824,6 +843,10 @@ export async function toggleStatus(
     const costTypes = await costTypesUsingAccount(id);
     if (costTypes.length) {
       return { ok: false, message: `Account ini dipakai Jenis Biaya (${costTypes.join(", ")}) dan tidak dapat dinonaktifkan.` };
+    }
+    const makloon = await makloonUsesOfAccount(id);
+    if (makloon.length) {
+      return { ok: false, message: `Account ini dipakai ${makloon.join(", ")} dan tidak dapat dinonaktifkan.` };
     }
     const dependents = await prisma.mCashBank.findMany({
       where: { account_id: id },

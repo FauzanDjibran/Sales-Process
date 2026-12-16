@@ -249,10 +249,25 @@ async function statusId(db: Db, label = AVAILABLE_STATUS): Promise<number> {
   return row.id;
 }
 
+/** Of these items, the Barang Jadi Makloon — which leave stock only by sale for now (M19). */
+export async function makloonGoods(itemIds: number[], db: Db = prisma): Promise<Set<number>> {
+  if (!itemIds.length) return new Set();
+  const rows = await db.mItem.findMany({ where: { id: { in: itemIds }, is_makloon_fg: true }, select: { id: true } });
+  return new Set(rows.map((r) => r.id));
+}
+
+/** Said on a document that may not move a Barang Jadi Makloon (M19). */
+export const MAKLOON_GOODS_REFUSED = "Barang Jadi Makloon hanya keluar lewat penjualan; dokumen ini tidak dapat memakainya.";
+
+/** A Barang Jadi Makloon's value is formed only by Penutupan HPP Makloon (M16, M18). */
+function makloonValueRefusal(label: string): string {
+  return `${label} adalah Barang Jadi Makloon: nilainya hanya dibentuk oleh Penutupan HPP Makloon, jadi masuk dan keluar dengan nilai 0.`;
+}
+
 async function stockItem(tx: Tx, itemId: number) {
   const item = await tx.mItem.findUnique({
     where: { id: itemId },
-    select: { item_label: true, item_type: true, track_stock: true, has_expiry: true, base_uom_id: true },
+    select: { item_label: true, item_type: true, track_stock: true, has_expiry: true, base_uom_id: true, is_makloon_fg: true },
   });
   if (!item) throw new InventoryRefusal("Barang tidak ditemukan.");
   if (item.item_type !== "Barang" || !item.track_stock) {
@@ -455,6 +470,7 @@ export async function receiveStock(tx: Tx, r: StockReceipt): Promise<{ trackingI
   if (value.lt(0) || !value.isInteger()) throw new InventoryRefusal("Nilai persediaan harus rupiah utuh, tidak negatif.");
   if (qty.decimalPlaces() > 6) throw new InventoryRefusal("Jumlah paling banyak 6 angka desimal.");
   const item = await stockItem(tx, r.itemId);
+  if (item.is_makloon_fg && !value.isZero()) throw new InventoryRefusal(makloonValueRefusal(item.item_label));
   const lotNo = String(r.lotNo ?? "").trim().toUpperCase();
   if (!lotNo) throw new InventoryRefusal(`${item.item_label} dikelola per lot: isi Lot.`);
   const expiryIso = r.expiry ? r.expiry.toISOString().slice(0, 10) : null;
@@ -559,7 +575,8 @@ export async function issueStock(tx: Tx, issue: StockIssue): Promise<{ unitCost:
     );
   }
   // The pool counts every warehouse and status, so it holds at least the bucket.
-  const release = qty.eq(pool.qty) ? pool.value : pool.value.mul(qty).div(pool.qty).toDecimalPlaces(0, D.ROUND_HALF_UP);
+  // A Barang Jadi Makloon leaves at 0: Penutupan HPP Makloon takes its value to HPP (M18).
+  const release = item.is_makloon_fg ? new D(0) : qty.eq(pool.qty) ? pool.value : pool.value.mul(qty).div(pool.qty).toDecimalPlaces(0, D.ROUND_HALF_UP);
   const unitCost = await move(tx, {
     pool,
     bucket,
@@ -699,12 +716,18 @@ export async function injectStock(rows: InjectionRow[], actorId: number, runDate
  * book has no row, so Σ value of the two books differs by exactly these rows.
  * Refuses an empty pool (nothing carries the value) and a result below zero.
  */
-export async function revaluePool(tx: Tx, r: { itemId: number; value: number; date: Date; source: StockSource; actorId: number }): Promise<void> {
+export async function revaluePool(
+  tx: Tx,
+  r: { itemId: number; value: number; date: Date; source: StockSource; actorId: number; /** Only Penutupan HPP Makloon says so (M16). */ makloonClose?: boolean }
+): Promise<void> {
   if (!Number.isInteger(r.value)) throw new InventoryRefusal("Nilai penyesuaian harus rupiah utuh.");
   if (r.value === 0) return;
   const costed = await costedPeriodRefusal(r.date, tx);
   if (costed) throw new InventoryRefusal(costed);
   const item = await stockItem(tx, r.itemId);
+  if (item.is_makloon_fg !== Boolean(r.makloonClose)) {
+    throw new InventoryRefusal(item.is_makloon_fg ? makloonValueRefusal(item.item_label) : `${item.item_label} bukan Barang Jadi Makloon.`);
+  }
   const pool = await lockPool(tx, r.itemId, item.base_uom_id, r.actorId);
   if (!pool.qty.gt(0)) throw new InventoryRefusal(`Persediaan ${item.item_label} kosong: nilai tidak dapat ditambahkan.`);
   const value = pool.value.add(r.value);

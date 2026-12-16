@@ -603,6 +603,8 @@ table m_item {
   track_stock                 boolean [not null, default: false]
   has_expiry                  boolean [not null, default: false]
   is_bjl                      boolean [not null, default: false] // BJL (W32): valued 0 in production; locked once used
+  is_makloon_fg               boolean [not null, default: false] // Barang Jadi Makloon (P390): value formed only by Penutupan HPP Makloon
+  mkl_hpp_group_id            int [ref : > mkl_hpp_group.id] // set exactly when is_makloon_fg (CHECK)
 
   note                        varchar
 
@@ -3804,6 +3806,65 @@ table prd_cost_bill_line {
 
   indexes {
     bill_id
+  }
+}
+
+//////////////////////////////////
+//
+// Makloon
+//
+/////////////////////////////////
+
+// Kelompok HPP Makloon (P390, M5, M6): one unit; Bahan belongs to it, BOP is shared by its output qty
+table mkl_hpp_group {
+  id                          int [pk, increment, not null]
+
+  hpp_group_code              varchar [not null, unique] // mhg.NNNN
+
+  hpp_group_label             varchar [not null]
+  hpp_group_name              varchar [not null]
+  uom_id                      int [not null, ref : > ref_uom.id] // the item's base unit must be this
+  wip_account_id              int [not null, ref : > acc_account.id] // WIP Makloon of the group
+  hpp_account_id              int [not null, ref : > acc_account.id] // HPP Makloon of the group
+
+  note                        varchar
+
+  status                      enum('Active', 'Inactive') [not null, default: 'Active']
+
+  created_by                  int [not null]
+  updated_by                  int
+
+  created_at                  timestamptz [not null, default: `now()`]
+  updated_at                  timestamptz [not null, default: `now()`]
+
+  indexes {
+    wip_account_id
+    hpp_account_id
+  }
+}
+
+// Jenis Biaya Makloon (P390, M7): a production cost paid directly by Pengeluaran Biaya (M23)
+table mkl_cost_type {
+  id                          int [pk, increment, not null]
+
+  cost_type_code              varchar [not null, unique] // mct.NNNN
+
+  cost_type_label             varchar [not null]
+  cost_type_name              varchar [not null]
+  expense_account_id          int [not null, ref : > acc_account.id] // fixed once chosen; requires no Partner
+
+  note                        varchar
+
+  status                      enum('Active', 'Inactive') [not null, default: 'Active']
+
+  created_by                  int [not null]
+  updated_by                  int
+
+  created_at                  timestamptz [not null, default: `now()`]
+  updated_at                  timestamptz [not null, default: `now()`]
+
+  indexes {
+    expense_account_id
   }
 }
 

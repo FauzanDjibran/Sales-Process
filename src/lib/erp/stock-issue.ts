@@ -7,7 +7,7 @@ import { formatQty } from "@/lib/format";
 import { BASE_CURRENCY_LABEL } from "./currency";
 import { checkTransactionDate, holdPostingPeriod, PeriodShut } from "./fiscal";
 import { PostingDryRun, describeJournalLines, journalNumbersByIds, postJournal, type JournalLineInput, type JournalPreviewResult } from "./journal";
-import { InventoryRefusal, issueStock, locationLabelsByIds, lotOptions, lotTrackedItems, type LotOption } from "./inventory";
+import { InventoryRefusal, MAKLOON_GOODS_REFUSED, makloonGoods, issueStock, locationLabelsByIds, lotOptions, lotTrackedItems, type LotOption } from "./inventory";
 import { HandoverRefusal, deliver, type HandoverLine, type HandoverMessage } from "./handover";
 import { fallbackAccounts, isTransitWarehouse, notTransitWarehouse, TRANSIT_WAREHOUSE_REFUSED } from "./system-settings";
 import { accountsForItems } from "./item-account";
@@ -138,7 +138,7 @@ export async function stockIssueOptions(
       select: { id: true, unit_label: true, unit_name: true, status: true },
     }),
     db.mItem.findMany({
-      where: { item_type: "Barang", track_stock: true, OR: [{ status: "Active" }, ...(current?.itemIds.length ? [{ id: { in: current.itemIds } }] : [])] },
+      where: { item_type: "Barang", track_stock: true, is_makloon_fg: false, OR: [{ status: "Active" }, ...(current?.itemIds.length ? [{ id: { in: current.itemIds } }] : [])] },
       orderBy: { item_label: "asc" },
       select: { id: true, item_label: true, item_name: true, status: true, base_uom_id: true, base_uom: { select: { uom_label: true } } },
     }),
@@ -260,6 +260,7 @@ export async function checkStockIssue(
   if (!raw.length) errors._lines = "Tambahkan minimal satu barang.";
   const itemById = new Map(options.items.map((i) => [i.id, i]));
   const tracked = await lotTrackedItems([...itemById.keys()], db);
+  const makloon = await makloonGoods(raw.map((l) => Number(l.item_id) || 0).filter(Boolean), db);
   const seen = new Set<number>();
   for (const [i, l] of raw.entries()) {
     const itemId = Number(l.item_id) || null;
@@ -270,6 +271,10 @@ export async function checkStockIssue(
     }
     if (!item || !tracked.has(item.id)) {
       errors[lineKey(i, "item_id")] = "Hanya Barang dengan Kelola Stok yang dapat dikeluarkan.";
+      continue;
+    }
+    if (makloon.has(item.id)) {
+      errors[lineKey(i, "item_id")] = MAKLOON_GOODS_REFUSED;
       continue;
     }
     if (!item.active && forPosting) {

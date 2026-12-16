@@ -118,6 +118,8 @@ describe("the settings catalogue lives in code", () => {
         "stock_sample_account",
         // The Stock Receipt's Penerimaan Lain-lain (P339).
         "stock_other_receipt_account",
+        // The Purchase Return's Delivery Note (P385).
+        "purchase_return_difference_account",
         // Purchasing's (P122), ahead of the documents that post them.
         "goods_received_account",
         "payable_account",
@@ -130,6 +132,8 @@ describe("the settings catalogue lives in code", () => {
         "production_absorbed_account",
         // One global variance, a period cost (P347).
         "production_variance_account",
+        // Makloon (P390).
+        "makloon_bop_applied_account",
         "fx_account",
         "accumulated_pl_account",
         "current_pl_account",

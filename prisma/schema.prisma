@@ -560,12 +560,13 @@ model RefUom {
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  base_items MItem[]    @relation("ItemBaseUom")
-  item_uoms  MItemUom[]
+  base_items     MItem[]       @relation("ItemBaseUom")
+  mkl_hpp_groups MklHppGroup[]
+  item_uoms      MItemUom[]
 
-  customer_order_lines SalCustomerOrderLine[]
-  delivery_note_lines  LogDeliveryNoteLine[]
-  sales_return_lines   SalReturnLine[]
+  customer_order_lines  SalCustomerOrderLine[]
+  delivery_note_lines   LogDeliveryNoteLine[]
+  sales_return_lines    SalReturnLine[]
   purchase_return_lines PurReturnLine[]
 
   purchase_request_lines  PurRequestLine[]           @relation("PurRequestLineUom")
@@ -664,15 +665,19 @@ model MItem {
   base_uom_id Int
 
   /// Offered on a Sales Order.
-  can_sell    Boolean @default(true)
+  can_sell         Boolean @default(true)
   /// Offered on purchasing documents, once they exist.
-  can_buy     Boolean @default(false)
+  can_buy          Boolean @default(false)
   /// Barang only. Stored now; stock itself is ignored until P5 is lifted.
-  track_stock Boolean @default(false)
+  track_stock      Boolean @default(false)
   /// Barang only. Batch / expiry tracking, meaningful once stock exists.
-  has_expiry  Boolean @default(false)
+  has_expiry       Boolean @default(false)
   /// BJL (W32): always valued 0, still counts in quantity. Locked once used in production.
-  is_bjl      Boolean @default(false)
+  is_bjl           Boolean @default(false)
+  /// Barang Jadi Makloon (M15): its stock value is formed only by Penutupan HPP Makloon.
+  is_makloon_fg    Boolean @default(false)
+  /// Its Kelompok HPP Makloon; set exactly when is_makloon_fg (CHECK).
+  mkl_hpp_group_id Int?
 
   note   String?
   status ActiveStatus @default(Active)
@@ -682,10 +687,11 @@ model MItem {
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  category  SysItemCategory @relation(fields: [category_id], references: [id])
-  base_uom  RefUom          @relation("ItemBaseUom", fields: [base_uom_id], references: [id])
-  uoms      MItemUom[]
-  weighting MItemWeighting?
+  category      SysItemCategory @relation(fields: [category_id], references: [id])
+  base_uom      RefUom          @relation("ItemBaseUom", fields: [base_uom_id], references: [id])
+  uoms          MItemUom[]
+  weighting     MItemWeighting?
+  mkl_hpp_group MklHppGroup?    @relation(fields: [mkl_hpp_group_id], references: [id], onDelete: Restrict)
 
   customer_order_lines         SalCustomerOrderLine[]
   stock_trackings              LogStockTracking[]
@@ -1080,15 +1086,15 @@ model PrdRoutingStep {
 /// index keeps one Active. A partai and a No. Stok keep the id they started on,
 /// so closing a version changes nothing for them. An empty rate is 0 (W17).
 model PrdRateVersion {
-  id         Int          @id @default(autoincrement())
-  rate_code  String       @unique
-  rate_label String
-  rate_name  String
-  note       String?
-  status     ActiveStatus @default(Inactive)
+  id             Int          @id @default(autoincrement())
+  rate_code      String       @unique
+  rate_label     String
+  rate_name      String
+  note           String?
+  status         ActiveStatus @default(Inactive)
   /// The first day it prices a Unit's work: the version in force on a posting date is the latest
   /// begun on or before it (Line-Rate-Plan §3.3). Never edited, one per day.
-  effective_from DateTime @unique @db.Date
+  effective_from DateTime     @unique @db.Date
 
   created_by Int
   updated_by Int?
@@ -1133,16 +1139,16 @@ model PrdPartai {
   created_by         Int
   created_at         DateTime @default(now()) @db.Timestamptz(6)
 
-  line         ConnectPrdLine        @relation(fields: [line_id], references: [id])
-  routing      ConnectPrdRouting     @relation(fields: [routing_id], references: [id])
-  jobs        PrdJob[]
-  transfers    PrdTransfer[]
-  cleanings       PrdCleaning[]
-  job_orders   PrdJobOrder[]
-  mixings      PrdMixing[]
+  line          ConnectPrdLine    @relation(fields: [line_id], references: [id])
+  routing       ConnectPrdRouting @relation(fields: [routing_id], references: [id])
+  jobs          PrdJob[]
+  transfers     PrdTransfer[]
+  cleanings     PrdCleaning[]
+  job_orders    PrdJobOrder[]
+  mixings       PrdMixing[]
   packing_lines PrdPackingLine[]
-  balances     PrdBalance[]
-  ledger       PrdLedger[]
+  balances      PrdBalance[]
+  ledger        PrdLedger[]
 
   @@index([line_id])
   @@index([routing_id])
@@ -1175,7 +1181,7 @@ model PrdJob {
   ledger          PrdLedger[]
   gradings        PrdGrading[]
   transfer_lines  PrdTransferLine[]
-  cleaning_lines     PrdCleaningLine[]
+  cleaning_lines  PrdCleaningLine[]
   job_order_lines PrdJobOrderLine[]
 
   @@index([tracking_id])
@@ -1187,17 +1193,17 @@ model PrdJob {
 /// the routings active when it came in, copied to every No. Stok made from it; goods of two Lines
 /// never mix. Written at Terima of its Production Receipt, inherited by outputs.
 model PrdTrackingInfo {
-  id              Int      @id @default(autoincrement())
-  tracking_id     Int      @unique
-  line_id         Int
+  id          Int      @id @default(autoincrement())
+  tracking_id Int      @unique
+  line_id     Int
   /// The Line's routing, which its partai follows (P379).
-  routing_id      Int
-  created_by      Int
-  created_at      DateTime @default(now()) @db.Timestamptz(6)
+  routing_id  Int
+  created_by  Int
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
 
-  tracking     PrdTracking       @relation(fields: [tracking_id], references: [id])
-  line         ConnectPrdLine    @relation(fields: [line_id], references: [id])
-  routing      ConnectPrdRouting @relation(fields: [routing_id], references: [id])
+  tracking PrdTracking       @relation(fields: [tracking_id], references: [id])
+  line     ConnectPrdLine    @relation(fields: [line_id], references: [id])
+  routing  ConnectPrdRouting @relation(fields: [routing_id], references: [id])
 
   @@index([line_id])
   @@index([routing_id])
@@ -1281,11 +1287,11 @@ model MEmployee {
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  assign_lines        PrdAssignLine[]
+  assign_lines      PrdAssignLine[]
   grading_employees PrdGradingEmployee[]
-  cleaning_lines       PrdCleaningLine[]
-  cleaning_teams       PrdCleaningEmployee[]
-  mixing_employees     PrdMixingEmployee[]
+  cleaning_lines    PrdCleaningLine[]
+  cleaning_teams    PrdCleaningEmployee[]
+  mixing_employees  PrdMixingEmployee[]
 
   @@map("m_employee")
 }
@@ -1540,19 +1546,19 @@ model SysRegionVillage {
 }
 
 model MCashBank {
-  id              Int          @id @default(autoincrement())
-  cash_bank_code  String       @unique
-  cash_bank_label String
-  cash_bank_name  String
-  cash_bank_type  CashBankType
-  currency_id     Int
-  account_id      Int
+  id                  Int          @id @default(autoincrement())
+  cash_bank_code      String       @unique
+  cash_bank_label     String
+  cash_bank_name      String
+  cash_bank_type      CashBankType
+  currency_id         Int
+  account_id          Int
   /// A Bank's bank, account number and holder, printed where a bill says where to pay (P363).
   bank_id             Int?
   bank_account_no     String?
   bank_account_holder String?
-  note            String?
-  status          ActiveStatus @default(Active)
+  note                String?
+  status              ActiveStatus @default(Active)
 
   created_by Int
   updated_by Int?
@@ -1820,6 +1826,9 @@ model AccAccount {
   category_expense   AccItemCategoryAccount[] @relation("CategoryExpense")
   category_wip       AccItemCategoryAccount[] @relation("CategoryWip")
   cost_types         AccCostType[]            @relation("CostTypeExpense")
+  mkl_hpp_group_wip  MklHppGroup[]            @relation("MklHppGroupWip")
+  mkl_hpp_group_hpp  MklHppGroup[]            @relation("MklHppGroupHpp")
+  mkl_cost_types     MklCostType[]            @relation("MklCostTypeExpense")
   cost_bills         PrdCostBill[]            @relation("CostBillPayable")
 
   @@unique([account_label])
@@ -4192,11 +4201,11 @@ model PurOrder {
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  supplier  MPartner       @relation("PurOrderSupplier", fields: [supplier_id], references: [id])
-  term      RefPaymentTerm @relation("PurOrderTerm", fields: [term_id], references: [id])
-  warehouse RefWarehouse?  @relation("PurOrderWarehouse", fields: [warehouse_id], references: [id])
-  lines     PurOrderLine[]
-  returns   PurReturn[]
+  supplier      MPartner              @relation("PurOrderSupplier", fields: [supplier_id], references: [id])
+  term          RefPaymentTerm        @relation("PurOrderTerm", fields: [term_id], references: [id])
+  warehouse     RefWarehouse?         @relation("PurOrderWarehouse", fields: [warehouse_id], references: [id])
+  lines         PurOrderLine[]
+  returns       PurReturn[]
   advance_plans PurOrderAdvancePlan[]
 
   /// The document's currency (MC3); a dependent document takes its source's.
@@ -4806,9 +4815,9 @@ model PrdGradingEmployee {
 /// to the next process (Assign assigns the karyawan, P386); quantity unchanged, a journal only when
 /// the WIP accounts differ.
 model PrdJobOrder {
-  id               Int               @id @default(autoincrement())
-  job_order_doc_no String            @unique
-  job_order_date   DateTime          @db.Date
+  id               Int      @id @default(autoincrement())
+  job_order_doc_no String   @unique
+  job_order_date   DateTime @db.Date
   unit_id          Int
   unit_step_id     Int
   partai_id        Int?
@@ -4880,24 +4889,24 @@ enum PrdCleaningType {
 /// (Pengerjaan is always the first process, P370). `CBT_<unit>_<ddmmyy>_<NNNNN>` (`PGJ_` before
 /// P371); one document, one partai (W76). Running until every line is finished.
 model PrdCleaning {
-  id           Int            @id @default(autoincrement())
-  cleaning_no     String         @unique
-  cleaning_date   DateTime       @db.Date
-  unit_id      Int
-  unit_step_id Int
-  partai_id    Int?
-  cleaning_type    PrdCleaningType   @default(Single)
-  status       PrdCleaningStatus @default(Running)
-  note         String?
+  id            Int               @id @default(autoincrement())
+  cleaning_no   String            @unique
+  cleaning_date DateTime          @db.Date
+  unit_id       Int
+  unit_step_id  Int
+  partai_id     Int?
+  cleaning_type PrdCleaningType   @default(Single)
+  status        PrdCleaningStatus @default(Running)
+  note          String?
 
   created_by Int
   updated_by Int?
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  unit      ConnectRefUnit     @relation(fields: [unit_id], references: [id])
-  step      ConnectRefUnitStep @relation(fields: [unit_step_id], references: [id])
-  partai    PrdPartai?         @relation(fields: [partai_id], references: [id])
+  unit      ConnectRefUnit        @relation(fields: [unit_id], references: [id])
+  step      ConnectRefUnitStep    @relation(fields: [unit_step_id], references: [id])
+  partai    PrdPartai?            @relation(fields: [partai_id], references: [id])
   lines     PrdCleaningLine[]
   employees PrdCleaningEmployee[]
 
@@ -4909,10 +4918,10 @@ model PrdCleaning {
 /// what Selesai charged; `journal_id` the journal of that Selesai.
 model PrdCleaningLine {
   id                  Int       @id @default(autoincrement())
-  cleaning_id            Int
+  cleaning_id         Int
   line_no             Int
   from_bucket_id      Int
-  cleaning_bucket_id      Int?
+  cleaning_bucket_id  Int?
   to_bucket_id        Int?
   tracking_id         Int
   job_id              Int?
@@ -4927,9 +4936,9 @@ model PrdCleaningLine {
   cancelled_at        DateTime? @db.Timestamptz(6)
   closed_by           Int?
 
-  work     PrdCleaning    @relation(fields: [cleaning_id], references: [id], onDelete: Cascade)
-  job      PrdJob?    @relation(fields: [job_id], references: [id])
-  employee MEmployee? @relation(fields: [employee_id], references: [id], onDelete: Restrict)
+  work     PrdCleaning @relation(fields: [cleaning_id], references: [id], onDelete: Cascade)
+  job      PrdJob?     @relation(fields: [job_id], references: [id])
+  employee MEmployee?  @relation(fields: [employee_id], references: [id], onDelete: Restrict)
 
   @@unique([cleaning_id, line_no])
   @@index([cleaning_bucket_id])
@@ -4939,11 +4948,11 @@ model PrdCleaningLine {
 /// The karyawan of a Team Cabut (P371): all of them work all its Jobs.
 model PrdCleaningEmployee {
   id          Int @id @default(autoincrement())
-  cleaning_id     Int
+  cleaning_id Int
   employee_id Int
 
-  work     PrdCleaning   @relation(fields: [cleaning_id], references: [id], onDelete: Cascade)
-  employee MEmployee @relation(fields: [employee_id], references: [id])
+  work     PrdCleaning @relation(fields: [cleaning_id], references: [id], onDelete: Cascade)
+  employee MEmployee   @relation(fields: [employee_id], references: [id])
 
   @@unique([cleaning_id, employee_id])
   @@map("prd_cleaning_employee")
@@ -5037,16 +5046,16 @@ model PrdIssue {
 }
 
 model PrdIssueLine {
-  id                Int      @id @default(autoincrement())
+  id                Int     @id @default(autoincrement())
   issue_id          Int
   line_no           Int
   item_id           Int
   tracking_id       Int
   job_id            Int?
   partai_id         Int?
-  base_qty          Decimal  @db.Decimal(18, 6)
+  base_qty          Decimal @db.Decimal(18, 6)
   /// Whole rupiah, frozen at Kirim.
-  base_cost_amount  Decimal  @default(0) @db.Decimal(18, 2)
+  base_cost_amount  Decimal @default(0) @db.Decimal(18, 2)
   from_bucket_id    Int
   transit_bucket_id Int
 
@@ -5096,18 +5105,18 @@ model PrdTransfer {
 /// One pickup of a transfer (T8): a Job sent whole, or the quantity taken from a No. Stok that
 /// has no Job, which gets a new No. Job of its own.
 model PrdTransferLine {
-  id                Int      @id @default(autoincrement())
+  id                Int     @id @default(autoincrement())
   transfer_id       Int
   line_no           Int
   from_bucket_id    Int
   tracking_id       Int
   /// The Job sent, or the one this pickup made.
   job_id            Int?
-  is_new_job        Boolean  @default(false)
+  is_new_job        Boolean @default(false)
   /// In the item base unit.
-  base_qty          Decimal  @db.Decimal(18, 6)
+  base_qty          Decimal @db.Decimal(18, 6)
   /// Whole rupiah the move carried; read in the ERP, never shown on a Produksi screen (P275).
-  base_cost_amount  Decimal  @default(0) @db.Decimal(18, 2)
+  base_cost_amount  Decimal @default(0) @db.Decimal(18, 2)
   /// The Dalam Perjalanan bucket of a BSTB.
   transit_bucket_id Int?
   /// The bucket the goods now sit in at the receiving Unit.
@@ -5289,8 +5298,8 @@ model PrdGradingOutput {
 model PrdAssign {
   id                  Int          @id @default(autoincrement())
   /// `KRJ_<unit>_<ddmmyy>_<NNNNN>` (W11).
-  assign_no             String       @unique
-  assign_date           DateTime     @db.Date
+  assign_no           String       @unique
+  assign_date         DateTime     @db.Date
   unit_id             Int
   status              PrdDocStatus @default(Draft)
   /// Pre Cleaning's note, read at Penyebaran (W42).
@@ -5307,7 +5316,7 @@ model PrdAssign {
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  unit  ConnectRefUnit @relation(fields: [unit_id], references: [id])
+  unit  ConnectRefUnit  @relation(fields: [unit_id], references: [id])
   lines PrdAssignLine[]
   aux   PrdAuxUse[]
 
@@ -5317,7 +5326,7 @@ model PrdAssign {
 
 model PrdAssignLine {
   id                  Int     @id @default(autoincrement())
-  assign_id             Int
+  assign_id           Int
   line_no             Int
   bucket_id           Int
   /// The bucket's No. Job, kept so Penyebaran finds the note (W42).
@@ -5331,7 +5340,7 @@ model PrdAssignLine {
   base_cost_amount    Decimal @default(0) @db.Decimal(18, 2)
   to_bucket_id        Int?
 
-  assign   PrdAssign   @relation(fields: [assign_id], references: [id], onDelete: Cascade)
+  assign   PrdAssign @relation(fields: [assign_id], references: [id], onDelete: Cascade)
   employee MEmployee @relation(fields: [employee_id], references: [id])
 
   @@unique([assign_id, line_no])
@@ -5434,7 +5443,7 @@ model PrdMixingEmployee {
 model PrdAuxUse {
   id               Int     @id @default(autoincrement())
   grading_id       Int?
-  assign_id          Int?
+  assign_id        Int?
   mixing_id        Int?
   packing_id       Int?
   line_no          Int
@@ -5445,9 +5454,9 @@ model PrdAuxUse {
   base_cost_amount Decimal @default(0) @db.Decimal(18, 2)
 
   grading PrdGrading? @relation(fields: [grading_id], references: [id], onDelete: Cascade)
-  assign  PrdAssign?    @relation(fields: [assign_id], references: [id], onDelete: Cascade)
-  mixing  PrdMixing?    @relation(fields: [mixing_id], references: [id], onDelete: Cascade)
-  packing PrdPacking?   @relation(fields: [packing_id], references: [id], onDelete: Cascade)
+  assign  PrdAssign?  @relation(fields: [assign_id], references: [id], onDelete: Cascade)
+  mixing  PrdMixing?  @relation(fields: [mixing_id], references: [id], onDelete: Cascade)
+  packing PrdPacking? @relation(fields: [packing_id], references: [id], onDelete: Cascade)
 
   @@index([grading_id])
   @@index([assign_id])
@@ -5913,17 +5922,17 @@ enum StockAdjustmentStatus {
 /// The Stock Revaluation (P356): an item pool's value raised or lowered without
 /// moving a unit, so its average moves. Named only by `stock-revaluation.ts`.
 model LogStockRevaluation {
-  id                Int                    @id @default(autoincrement())
-  revaluation_no    String                 @unique
-  revaluation_date  DateTime               @db.Date
-  status            StockRevaluationStatus @default(Draft)
+  id               Int                    @id @default(autoincrement())
+  revaluation_no   String                 @unique
+  revaluation_date DateTime               @db.Date
+  status           StockRevaluationStatus @default(Draft)
   /// Why the value is corrected; required.
-  note              String
+  note             String
   /// Σ of the lines, signed.
-  base_cost_amount  Decimal                @default(0) @db.Decimal(18, 2)
-  journal_id        Int?
+  base_cost_amount Decimal                @default(0) @db.Decimal(18, 2)
+  journal_id       Int?
   /// Why it was cancelled.
-  status_reason     String?
+  status_reason    String?
 
   created_by Int
   updated_by Int?
@@ -6351,7 +6360,7 @@ model ConnectRefUnit {
   transfers_out PrdTransfer[]               @relation("PrdTransferFrom")
   transfers_in  PrdTransfer[]               @relation("PrdTransferTo")
   jobs          PrdJob[]
-  cleanings        PrdCleaning[]
+  cleanings     PrdCleaning[]
   job_orders    PrdJobOrder[]
   mixings       PrdMixing[]
   packings      PrdPacking[]
@@ -6373,7 +6382,7 @@ model ConnectRefUnitStep {
 
   unit       ConnectRefUnit @relation("ConnectRefUnitStep_unit_id", fields: [unit_id], references: [id], onDelete: Cascade)
   balances   PrdBalance[]   @relation("PrdBalanceStep")
-  cleanings     PrdCleaning[]
+  cleanings  PrdCleaning[]
   job_orders PrdJobOrder[]
 
   @@unique([unit_id, seq])
@@ -6390,9 +6399,9 @@ model ConnectPrdLine {
   line_name  String
   status     ActiveStatus
 
-  partais   PrdPartai[]
-  transfers PrdTransfer[]
-  routings  ConnectPrdRouting[] @relation("ConnectPrdRouting_line_id")
+  partais        PrdPartai[]
+  transfers      PrdTransfer[]
+  routings       ConnectPrdRouting[]    @relation("ConnectPrdRouting_line_id")
   tracking_infos PrdTrackingInfo[]
   stock_issues   ConnectLogStockIssue[]
 
@@ -6439,14 +6448,14 @@ model ConnectPrdRoutingStep {
 
 /// Copy of `prd_rate_version` for Produksi (P341): same id, written by a trigger on the source, never changed here.
 model ConnectPrdRateVersion {
-  id         Int          @id
-  rate_code  String       @unique
-  rate_label String
-  rate_name  String
-  status     ActiveStatus
-  effective_from DateTime @unique @db.Date
+  id             Int          @id
+  rate_code      String       @unique
+  rate_label     String
+  rate_name      String
+  status         ActiveStatus
+  effective_from DateTime     @unique @db.Date
 
-  lines          ConnectPrdRateVersionLine[] @relation("ConnectPrdRateVersionLine_rate_version_id")
+  lines ConnectPrdRateVersionLine[] @relation("ConnectPrdRateVersionLine_rate_version_id")
 
   @@map("connect_prd_rate_version")
 }
@@ -6634,4 +6643,55 @@ model PurReturnLine {
   @@index([item_id])
   @@index([uom_id])
   @@map("pur_return_line")
+}
+
+// ================================================================ Makloon (P390)
+// Tables of the Makloon module only (M3): no other module names them (§3.1).
+
+/// Kelompok HPP Makloon (M5, M6): one unit, its WIP and HPP accounts. Bahan belongs to it; BOP is shared by its output qty.
+model MklHppGroup {
+  id              Int          @id @default(autoincrement())
+  hpp_group_code  String       @unique
+  hpp_group_label String
+  hpp_group_name  String
+  uom_id          Int
+  wip_account_id  Int
+  hpp_account_id  Int
+  note            String?
+  status          ActiveStatus @default(Active)
+
+  created_by Int
+  updated_by Int?
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  uom         RefUom     @relation(fields: [uom_id], references: [id])
+  wip_account AccAccount @relation("MklHppGroupWip", fields: [wip_account_id], references: [id])
+  hpp_account AccAccount @relation("MklHppGroupHpp", fields: [hpp_account_id], references: [id])
+  items       MItem[]
+
+  @@index([wip_account_id])
+  @@index([hpp_account_id])
+  @@map("mkl_hpp_group")
+}
+
+/// Jenis Biaya Makloon (M7): a production cost and its expense account, paid directly by Pengeluaran Biaya (M23).
+model MklCostType {
+  id                 Int          @id @default(autoincrement())
+  cost_type_code     String       @unique
+  cost_type_label    String
+  cost_type_name     String
+  expense_account_id Int
+  note               String?
+  status             ActiveStatus @default(Active)
+
+  created_by Int
+  updated_by Int?
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  expense_account AccAccount @relation("MklCostTypeExpense", fields: [expense_account_id], references: [id])
+
+  @@index([expense_account_id])
+  @@map("mkl_cost_type")
 }

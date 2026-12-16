@@ -1321,6 +1321,31 @@ export async function draftDeliveryNotesUpTo(to: Date, db: Db = prisma): Promise
   return db.logDeliveryNote.count({ where: { status: "Draft", dn_date: { lte: to } } });
 }
 
+/**
+ * What posted sales Delivery Notes took of each item, in its base unit, dated
+ * from–to inclusive — the qty sold Penutupan HPP Makloon reads (M18).
+ */
+export async function deliveredQtyByItems(itemIds: number[], from: Date, to: Date, db: Db = prisma): Promise<Map<number, number>> {
+  if (!itemIds.length) return new Map();
+  const rows = await db.logDeliveryNoteLine.groupBy({
+    by: ["item_id"],
+    where: { item_id: { in: itemIds }, delivery_note: { purpose: SALES_DELIVERY, status: "Posted", dn_date: { gte: from, lte: to } } },
+    _sum: { base_qty: true },
+  });
+  return new Map(rows.map((r) => [r.item_id, r._sum.base_qty?.toNumber() ?? 0]));
+}
+
+/** Drafts of sales Delivery Notes holding any of these items, dated up to a day (Penutupan HPP Makloon's checklist). */
+export async function draftDeliveryNotesOfItems(itemIds: number[], to: Date, db: Db = prisma): Promise<string[]> {
+  if (!itemIds.length) return [];
+  const rows = await db.logDeliveryNote.findMany({
+    where: { status: "Draft", dn_date: { lte: to }, lines: { some: { item_id: { in: itemIds } } } },
+    select: { dn_no: true },
+    orderBy: { dn_no: "asc" },
+  });
+  return rows.map((r) => r.dn_no);
+}
+
 export type LotDelivery = { lotId: number; noteId: number; noteNo: string; date: string; partnerLabel: string; partnerName: string; baseQty: number };
 
 /** Posted Delivery Notes that took these lots — where goods went to the customer (Telusur Produksi, R27). */

@@ -145,6 +145,20 @@ const ENTITY_PERMISSIONS: Record<string, EntityPermissions> = {
     activate: "COST_TYPE_ACTIVATE",
     deactivate: "COST_TYPE_DEACTIVATE",
   },
+  mkl_hpp_group: {
+    view: "MAKLOON_HPP_GROUP_VIEW",
+    create: "MAKLOON_HPP_GROUP_CREATE",
+    edit: "MAKLOON_HPP_GROUP_EDIT",
+    activate: "MAKLOON_HPP_GROUP_ACTIVATE",
+    deactivate: "MAKLOON_HPP_GROUP_DEACTIVATE",
+  },
+  mkl_cost_type: {
+    view: "MAKLOON_COST_TYPE_VIEW",
+    create: "MAKLOON_COST_TYPE_CREATE",
+    edit: "MAKLOON_COST_TYPE_EDIT",
+    activate: "MAKLOON_COST_TYPE_ACTIVATE",
+    deactivate: "MAKLOON_COST_TYPE_DEACTIVATE",
+  },
   sys_partner_category: {
     view: "PARTNER_CATEGORY_VIEW",
     create: "PARTNER_CATEGORY_CREATE",

@@ -269,6 +269,8 @@ export async function checkSalesReturn(
       })
     ).map((i) => [i.id, i.base_uom_id])
   );
+  // Returns of a Barang Jadi Makloon are set aside for now (M19).
+  const makloon = new Set((await db.mItem.findMany({ where: { id: { in: [...baseUom.keys()] }, is_makloon_fg: true }, select: { id: true } })).map((i) => i.id));
   const seen = new Set<number>();
   for (const [i, l] of raw.entries()) {
     const lineId = Number(l.delivery_note_line_id) || null;
@@ -286,6 +288,10 @@ export async function checkSalesReturn(
       continue;
     }
     seen.add(lineId);
+    if (makloon.has(dn.itemId)) {
+      errors[lineKey(i, "delivery_note_line_id")] = `${dn.itemLabel} adalah Barang Jadi Makloon: returnya belum didukung.`;
+      continue;
+    }
     if (DAY.test(returnDate) && returnDate < dn.dnDate) {
       errors[lineKey(i, "delivery_note_line_id")] = `Tanggal retur sebelum ${dn.dnNo} dikirim.`;
       continue;

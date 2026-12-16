@@ -446,3 +446,14 @@ describe("Produksi reads the ERP only through its connect_ copies (P341)", () =>
     assert.deepEqual(bad, [], "Produksi has its own period check, route reader and refusals (P341 step 6).");
   });
 });
+
+// ------------------------------------------------------------- makloon
+
+describe("the Makloon tables are named only by the Makloon module (P390, M3)", () => {
+  test("no other module reads an mkl_ table", () => {
+    // item.ts checks the Item's Kelompok HPP (M15); records.ts is the registry writing master rows.
+    const allowed = /src\/lib\/erp\/(makloon-[a-z-]+|item|records)\.ts$|src\/app\/actions\/makloon-[a-z-]+\.ts$/;
+    const bad = files.filter((f) => !allowed.test(f.rel) && /\b(?:prisma|tx|db)\.mkl[A-Z]\w*/.test(code(f.text))).map((f) => f.rel);
+    assert.deepEqual(bad, [], "Ask the Makloon module (makloon-*.ts) instead of reading its tables.");
+  });
+});

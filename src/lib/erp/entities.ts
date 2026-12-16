@@ -145,6 +145,10 @@ export type Field = {
      * flags are not offered and are stored false.
      */
     | "itemIsGoods"
+    /** A Barang with Kelola Stok: only stock can be a Barang Jadi Makloon (M15). */
+    | "itemIsStocked"
+    /** A stocked Barang marked Barang Jadi Makloon: it names its Kelompok HPP. */
+    | "itemIsMakloonFg"
     /** The Unit grades: only a grading releases a No. Job (W92); stored false elsewhere. */
     ;
   /**
@@ -710,6 +714,28 @@ export const ENTITIES: Entity[] = [
         caption: "BJL",
         captionDetail: "selalu bernilai 0, qty tetap dihitung",
       },
+      {
+        name: "is_makloon_fg",
+        label: "Barang Jadi Makloon",
+        type: "bool",
+        tab: "makloon",
+        span: 6,
+        visibleWhen: "itemIsStocked",
+        caption: "Barang Jadi Makloon",
+        captionDetail: "nilai stok dibentuk oleh Penutupan HPP Makloon",
+        resets: ["mkl_hpp_group_id"],
+      },
+      {
+        name: "mkl_hpp_group_id",
+        label: "Kelompok HPP Makloon",
+        type: "ref",
+        ref: "mkl_hpp_group",
+        tab: "makloon",
+        span: 6,
+        required: true,
+        visibleWhen: "itemIsMakloonFg",
+        help: "satuannya harus sama dengan Satuan Dasar",
+      },
       STATUS_FIELD,
       NOTE_FIELD,
     ],
@@ -727,6 +753,13 @@ export const ENTITIES: Entity[] = [
         icon: "scale",
         desc: "Berat satuan dan toleransi untuk barang yang ditimbang saat diterima.",
         kind: "custom",
+      },
+      {
+        key: "makloon",
+        label: "Makloon",
+        icon: "layers",
+        desc: "Barang jadi produksi makloon: qty masuk lewat Penerimaan Barang Jadi, nilainya dari Penutupan HPP Makloon.",
+        kind: "fields",
       },
     ],
     columns: [
@@ -1652,6 +1685,98 @@ export const ENTITIES: Entity[] = [
 
   // ------------------------------------------------------ pengaturan
 
+  // ------------------------------------------------------ makloon (P390)
+
+  {
+    // Kelompok HPP Makloon (M5, M6): Bahan belongs to a group; BOP is shared by
+    // the groups' output qty. One unit per group, its own WIP and HPP accounts.
+    key: "mkl_hpp_group",
+    slug: "hpp-group",
+    module: "makloon",
+    name: "Kelompok HPP Makloon",
+    icon: "layers",
+    desc: "Kelompok barang jadi makloon yang berbagi bahan dan biaya. Bahan dipakai per kelompok, BOP dibagi menurut qty hasil, dan HPP dijumlahkan per kelompok.",
+    codeField: "hpp_group_code",
+    codePrefix: "mhg",
+    labelField: "hpp_group_label",
+    nameField: "hpp_group_name",
+    statusModel: ACTIVE_STATUS,
+    fields: [
+      { name: "hpp_group_label", label: "Label", type: "text", required: true, unique: true, ident: true, placeholder: "MKL", help: identHelp },
+      { name: "hpp_group_name", label: "Nama Kelompok", type: "text", required: true, span: 8, placeholder: "Makloon", help: "nama lengkap" },
+      { name: "uom_id", label: "Satuan", type: "ref", ref: "ref_uom", required: true, span: 4, help: "Satuan Dasar barang jadinya harus sama" },
+      {
+        name: "wip_account_id",
+        label: "Account WIP",
+        type: "ref",
+        ref: "acc_account",
+        refFilter: "postableAccount",
+        required: true,
+        span: 4,
+        help: "didebit Pemakaian Bahan; sisanya terbawa ke bulan berikutnya",
+      },
+      {
+        name: "hpp_account_id",
+        label: "Account HPP",
+        type: "ref",
+        ref: "acc_account",
+        refFilter: "postableAccount",
+        required: true,
+        span: 4,
+        help: "didebit Penutupan HPP Makloon untuk yang terjual",
+      },
+      STATUS_FIELD,
+      NOTE_FIELD,
+    ],
+    columns: [
+      { field: "hpp_group_label", label: "Label", isLabel: true, width: "130px", filter: "text" },
+      { field: "hpp_group_name", label: "Nama Kelompok", primary: true, filter: "text" },
+      { field: "uom_id", label: "Satuan", isRef: true, refLabelOnly: true, width: "96px" },
+      { field: "wip_account_id", label: "Account WIP", isRef: true, width: "240px" },
+      { field: "hpp_account_id", label: "Account HPP", isRef: true, width: "240px" },
+      { field: "status", label: "Status", isStatus: true, width: "120px", filter: "enum" },
+    ],
+  },
+
+  {
+    // Jenis Biaya Makloon (M7): its own master, apart from Costing Walet's.
+    // Paid directly by Pengeluaran Biaya (M23), so its account takes no Partner.
+    key: "mkl_cost_type",
+    slug: "expense-type",
+    module: "makloon",
+    name: "Jenis Biaya Makloon",
+    icon: "coin",
+    desc: "Biaya produksi makloon — gaji, listrik, sewa mesin — beserta account biayanya. Dibayar langsung lewat Pengeluaran Biaya dan dibebankan ke barang jadi saat Penutupan HPP Makloon.",
+    codeField: "cost_type_code",
+    codePrefix: "mct",
+    labelField: "cost_type_label",
+    nameField: "cost_type_name",
+    statusModel: ACTIVE_STATUS,
+    fields: [
+      { name: "cost_type_label", label: "Label", type: "text", required: true, unique: true, ident: true, placeholder: "GAJI", help: identHelp },
+      { name: "cost_type_name", label: "Nama Jenis Biaya", type: "text", required: true, placeholder: "Gaji Produksi", help: "nama lengkap" },
+      {
+        name: "expense_account_id",
+        label: "Account Biaya",
+        type: "ref",
+        ref: "acc_account",
+        refFilter: "postableAccount",
+        required: true,
+        locked: true,
+        span: 6,
+        help: "didebit Pengeluaran Biaya; tanpa Partner",
+      },
+      STATUS_FIELD,
+      NOTE_FIELD,
+    ],
+    columns: [
+      { field: "cost_type_label", label: "Label", isLabel: true, width: "170px", filter: "text" },
+      { field: "cost_type_name", label: "Nama Jenis Biaya", primary: true, filter: "text" },
+      { field: "expense_account_id", label: "Account Biaya", isRef: true, width: "280px" },
+      { field: "status", label: "Status", isStatus: true, width: "120px", filter: "enum" },
+    ],
+  },
+
   {
     // Jenis Biaya (R9): what a Tagihan Biaya line picks instead of an account.
     // The month-end close pools the net debit on the accounts these name (R10).
@@ -2041,6 +2166,9 @@ export function fieldApplies(
   if (field.visibleWhen === "itemIsGoods") {
     return values.item_type === "Barang";
   }
+  if (field.visibleWhen === "itemIsStocked" || field.visibleWhen === "itemIsMakloonFg") {
+    return itemMakloonApplies(field.visibleWhen, values);
+  }
   if (field.visibleWhen === "partnerIsCustomer") {
     return refLabelOf?.("category_id", values.category_id) === CUSTOMER_CATEGORY;
   }
@@ -2055,6 +2183,13 @@ export function fieldApplies(
   // Nothing chosen yet is not foreign: the field appears once the answer is
   // known, rather than flickering in on an empty picker.
   return label ? !isBaseCurrency(label) : false;
+}
+
+/** The Item's Makloon tab (M15): shared by the form and the Server Action. */
+export function itemMakloonApplies(rule: "itemIsStocked" | "itemIsMakloonFg", values: Record<string, unknown>): boolean {
+  const yes = (v: unknown) => v === true || v === "true";
+  const stocked = values.item_type === "Barang" && yes(values.track_stock);
+  return rule === "itemIsStocked" ? stocked : stocked && yes(values.is_makloon_fg);
 }
 
 /** The seeded Partner Category a sale is made to (prisma/seed.ts). */

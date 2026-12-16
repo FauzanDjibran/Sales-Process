@@ -23,6 +23,7 @@ export type PermissionModule =
   | "sales"
   | "purchasing"
   | "costing"
+  | "makloon"
   | "production"
   | "inventory"
   | "accounting"
@@ -351,6 +352,17 @@ export const PERMISSIONS = [
   { code: "PRODUCTION_COST_BILL_EDIT", name: "Ubah Tagihan Biaya", module: "costing", description: "Hanya selama masih Draft." },
   { code: "PRODUCTION_COST_BILL_POST", name: "Posting Tagihan Biaya", module: "costing", description: "Menjurnal biaya ke account Jenis Biaya dan Hutang Biaya Produksi." },
   { code: "PRODUCTION_COST_BILL_CANCEL", name: "Batalkan Tagihan Biaya", module: "costing", description: "Hanya Draft, dengan alasan." },
+  { code: "MENU_MAKLOON_ACCESS", name: "Akses menu Makloon", module: "makloon", description: "Bahan, hasil, biaya dan HPP produksi makloon." },
+  { code: "MAKLOON_HPP_GROUP_VIEW", name: "Lihat Kelompok HPP Makloon", module: "makloon" },
+  { code: "MAKLOON_HPP_GROUP_CREATE", name: "Tambah Kelompok HPP Makloon", module: "makloon" },
+  { code: "MAKLOON_HPP_GROUP_EDIT", name: "Ubah Kelompok HPP Makloon", module: "makloon" },
+  { code: "MAKLOON_HPP_GROUP_ACTIVATE", name: "Aktifkan Kelompok HPP Makloon", module: "makloon" },
+  { code: "MAKLOON_HPP_GROUP_DEACTIVATE", name: "Nonaktifkan Kelompok HPP Makloon", module: "makloon" },
+  { code: "MAKLOON_COST_TYPE_VIEW", name: "Lihat Jenis Biaya Makloon", module: "makloon" },
+  { code: "MAKLOON_COST_TYPE_CREATE", name: "Tambah Jenis Biaya Makloon", module: "makloon" },
+  { code: "MAKLOON_COST_TYPE_EDIT", name: "Ubah Jenis Biaya Makloon", module: "makloon" },
+  { code: "MAKLOON_COST_TYPE_ACTIVATE", name: "Aktifkan Jenis Biaya Makloon", module: "makloon" },
+  { code: "MAKLOON_COST_TYPE_DEACTIVATE", name: "Nonaktifkan Jenis Biaya Makloon", module: "makloon" },
   { code: "REPORT_WIP_BALANCE_VIEW", name: "Lihat Saldo Produksi", module: "production", description: "Barang di produksi per unit dan lot pada satu tanggal." },
   { code: "REPORT_PRODUCTION_CARD_VIEW", name: "Lihat Kartu Produksi", module: "production", description: "Mutasi jumlah per barang per unit, atau per No. Stok." },
   { code: "REPORT_PRODUCTION_TRACE_VIEW", name: "Lihat Telusur Produksi", module: "production", description: "Silsilah satu lot mundur sampai supplier dan maju sampai customer." },
@@ -575,6 +587,7 @@ export const MODULE_LABELS: Record<PermissionModule, string> = {
   sales: "Penjualan",
   purchasing: "Pembelian",
   costing: "Produksi",
+  makloon: "Makloon",
   production: "Produksi",
   inventory: "Persediaan",
   accounting: "Accounting",
@@ -590,6 +603,7 @@ export const MODULE_ORDER: PermissionModule[] = [
   "sales",
   "purchasing",
   "costing",
+  "makloon",
   "inventory",
   "finance",
   "tax",

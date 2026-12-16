@@ -6,7 +6,7 @@ import { formatQty } from "@/lib/format";
 import { BASE_CURRENCY_LABEL } from "./currency";
 import { nextDocumentNumber } from "./document-number";
 import { checkTransactionDate, holdPostingPeriod, PeriodShut } from "./fiscal";
-import { InventoryRefusal, increaseValue, issueStock, locationLabelsByIds, lockItemPools, lotTrackedItems, receiveStock, stockBuckets, trackingsByNo, warehouseLocationOptions } from "./inventory";
+import { InventoryRefusal, MAKLOON_GOODS_REFUSED, makloonGoods, increaseValue, issueStock, locationLabelsByIds, lockItemPools, lotTrackedItems, receiveStock, stockBuckets, trackingsByNo, warehouseLocationOptions } from "./inventory";
 import { accountsForItems } from "./item-account";
 import { PostingDryRun, describeJournalLines, journalNumbersByIds, postJournal, type JournalLineInput, type JournalPreviewResult } from "./journal";
 import { fallbackAccounts, isTransitWarehouse, notTransitWarehouse, TRANSIT_WAREHOUSE_REFUSED } from "./system-settings";
@@ -102,7 +102,7 @@ export async function stockAdjustmentOptions(mine: number[] | null, keep: number
       where: { AND: [await notTransitWarehouse(), { OR: [{ status: "Active", ...(mine ? { id: { in: mine } } : {}) }, ...(keep ? [{ id: keep }] : [])] }] },
       orderBy: { warehouse_label: "asc" },
     }),
-    db.mItem.findMany({ where: { item_type: "Barang", track_stock: true }, orderBy: { item_label: "asc" }, select: { id: true, item_label: true, item_name: true, status: true, base_uom: { select: { uom_label: true } } } }),
+    db.mItem.findMany({ where: { item_type: "Barang", track_stock: true, is_makloon_fg: false }, orderBy: { item_label: "asc" }, select: { id: true, item_label: true, item_name: true, status: true, base_uom: { select: { uom_label: true } } } }),
     db.sysStockStatus.findMany({ orderBy: { sort_order: "asc" } }),
   ]);
   return {
@@ -157,13 +157,14 @@ async function check(db: Db, header: StockAdjustmentHeaderInput, lines: StockAdj
   const raw = Array.isArray(lines) ? lines : [];
   if (!raw.length) errors._lines = "Pilih stok yang akan disesuaikan.";
   const itemIds = [...new Set(raw.flatMap((l) => (Number(l.item_id) ? [Number(l.item_id)] : [])))];
-  const [tracked, items, trackings, statuses, places, buckets] = await Promise.all([
+  const [tracked, items, trackings, statuses, places, buckets, makloon] = await Promise.all([
     lotTrackedItems(itemIds, db),
     db.mItem.findMany({ where: { id: { in: itemIds } }, select: { id: true, item_label: true } }),
     trackingsByNo(db, raw.map((l) => String(l.tracking_no ?? "").trim().toUpperCase())),
     db.sysStockStatus.findMany({ select: { id: true } }),
     warehouseId ? warehouseLocationOptions([warehouseId], db) : new Map(),
     warehouseId ? stockBuckets(warehouseId, db) : [],
+    makloonGoods(itemIds, db),
   ]);
   const itemLabels = new Map(items.map((i) => [i.id, i.item_label]));
   const locations: { id: number }[] = warehouseId ? (places.get(warehouseId) ?? []) : [];
@@ -174,6 +175,10 @@ async function check(db: Db, header: StockAdjustmentHeaderInput, lines: StockAdj
     const itemId = Number(l.item_id) || 0;
     if (!tracked.has(itemId)) {
       errors[lineKey(i, "item_id")] = "Pilih Barang dengan Kelola Stok.";
+      continue;
+    }
+    if (makloon.has(itemId)) {
+      errors[lineKey(i, "item_id")] = MAKLOON_GOODS_REFUSED;
       continue;
     }
     const no = String(l.tracking_no ?? "").trim().toUpperCase();

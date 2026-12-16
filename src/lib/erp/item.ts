@@ -211,6 +211,36 @@ export async function checkItemBjl(
   return (await itemUsedInProduction(itemId)) ? { is_bjl: "BJL tidak dapat diubah: item ini sudah dipakai di produksi." } : {};
 }
 
+/**
+ * The Makloon tab (M15): the mark changes only while the item has never moved
+ * in stock — its value would otherwise change under posted rows — and the
+ * Kelompok HPP must be active and in the item's base unit (M6).
+ */
+export async function checkItemMakloon(
+  values: Record<string, unknown>,
+  itemId: number | null
+): Promise<Record<string, string>> {
+  const errors: Record<string, string> = {};
+  const next = values.item_type === "Barang" && (values.track_stock === true || values.track_stock === "true") && (values.is_makloon_fg === true || values.is_makloon_fg === "true");
+  if (itemId) {
+    const current = await prisma.mItem.findUnique({ where: { id: itemId }, select: { is_makloon_fg: true } });
+    if (current && current.is_makloon_fg !== next && (await prisma.mItem.findFirst({ where: { id: itemId, stock_ledger: { some: {} } }, select: { id: true } }))) {
+      errors.is_makloon_fg = "Barang Jadi Makloon tidak dapat diubah: item ini sudah punya pergerakan stok.";
+    }
+  }
+  const groupId = next ? Number(values.mkl_hpp_group_id) || null : null;
+  if (groupId) {
+    const group = await prisma.mklHppGroup.findUnique({ where: { id: groupId }, select: { status: true, uom_id: true, hpp_group_label: true } });
+    if (!group) errors.mkl_hpp_group_id = "Kelompok HPP Makloon tidak ditemukan.";
+    else if (group.uom_id !== (Number(values.base_uom_id) || null)) errors.mkl_hpp_group_id = `Satuan kelompok ${group.hpp_group_label} berbeda dari Satuan Dasar item.`;
+    else if (group.status !== "Active") {
+      const was = itemId ? await prisma.mItem.findUnique({ where: { id: itemId }, select: { mkl_hpp_group_id: true } }) : null;
+      if (was?.mkl_hpp_group_id !== groupId) errors.mkl_hpp_group_id = "Kelompok HPP Makloon ini sudah nonaktif.";
+    }
+  }
+  return errors;
+}
+
 /** The Timbangan an Item form submits (P321): none, or one row on a Barang with Kelola Stok. */
 export function checkItemWeighting(values: Record<string, unknown>): { errors: Record<string, string>; clean: { item_weight: string; receiving_tolerance: string } | null } {
   const list = parseList<Partial<WeightingDraft>>(values[WEIGHTING_KEY]);

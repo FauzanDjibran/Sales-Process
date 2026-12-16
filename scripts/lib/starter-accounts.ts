@@ -82,6 +82,12 @@ export const STARTER_ACCOUNTS: AccountSpec[] = [
   { key: "costMaintenance", sub: "5.1.1", name: "Biaya Pemeliharaan Mesin", normal: "Debit", note: "Biaya produksi, dibebankan saat penutupan bulan" },
   { key: "costOverhead", sub: "5.1.1", name: "Biaya Overhead Pabrik Lain-lain", normal: "Debit", note: "Biaya produksi, dibebankan saat penutupan bulan" },
   { key: "costAbsorbed", sub: "5.1.1", name: "Biaya Produksi Dibebankan", normal: "Kredit", control: true, note: "Dikredit penutupan bulan sebesar biaya produksi yang dibebankan ke WIP, Persediaan dan HPP" },
+  // Makloon (P390): WIP and HPP per Kelompok HPP, BOP contra; seed-makloon adds the groups.
+  { key: "mklWip", sub: "1.1.5", name: "WIP Makloon", normal: "Debit", note: "Bahan kelompok Makloon yang dipakai; sisanya terbawa ke bulan berikutnya" },
+  { key: "nmkWip", sub: "1.1.5", name: "WIP Non Makloon", normal: "Debit", note: "Bahan kelompok Non Makloon yang dipakai; sisanya terbawa ke bulan berikutnya" },
+  { key: "mklHpp", sub: "5.1.1", name: "HPP Makloon", normal: "Debit" },
+  { key: "nmkHpp", sub: "5.1.1", name: "HPP Non Makloon", normal: "Debit" },
+  { key: "mklBopApplied", sub: "5.1.1", name: "BOP Makloon Dibebankan", normal: "Kredit", note: "Dikredit Penutupan HPP Makloon sebesar BOP yang masuk ke barang jadi" },
   { key: "stockDifference", sub: "5.1.9", name: "Selisih Persediaan", normal: "Debit", note: "Selisih hitungan Stock Adjustment, kurang di debit" },
   { key: "purchaseReturnDifference", sub: "5.1.9", name: "Selisih Retur Pembelian", normal: "Debit", note: "Selisih nilai stok keluar dan nilai terima pada retur ke supplier" },
   { key: "stockRevaluation", sub: "5.1.9", name: "Penyesuaian Nilai Persediaan", normal: "Debit", note: "Lawan Persediaan untuk Stock Revaluation, nilai turun di debit" },
@@ -129,6 +135,7 @@ export const STARTER_MAPPINGS: [setting: string, account: string][] = [
   ["production_scrap_account", "productionScrap"],
   ["production_absorbed_account", "costAbsorbed"],
   ["production_variance_account", "prodVariance"],
+  ["makloon_bop_applied_account", "mklBopApplied"],
 ];
 
 /**

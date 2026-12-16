@@ -6,7 +6,7 @@ import { BASE_CURRENCY_LABEL } from "./currency";
 import { nextDocumentNumber } from "./document-number";
 import { checkTransactionDate, holdPostingPeriod, PeriodShut } from "./fiscal";
 import { formatNumber } from "@/lib/format";
-import { InventoryRefusal, itemPools, lockItemPools, lotTrackedItems, revaluePool } from "./inventory";
+import { InventoryRefusal, makloonGoods, itemPools, lockItemPools, lotTrackedItems, revaluePool } from "./inventory";
 import { accountsForItems } from "./item-account";
 import { PostingDryRun, describeJournalLines, journalNumbersByIds, postJournal, type JournalLineInput, type JournalPreviewResult } from "./journal";
 import { fallbackAccounts } from "./system-settings";
@@ -73,7 +73,7 @@ export type StockRevaluationItem = { id: number; label: string; name: string; uo
 
 /** Every Barang kept in stock, with its pool as it stands now, for the form. */
 export async function stockRevaluationOptions(): Promise<{ items: StockRevaluationItem[] }> {
-  const items = await prisma.mItem.findMany({ where: { item_type: "Barang", track_stock: true }, orderBy: { item_label: "asc" }, select: { id: true, item_label: true, item_name: true, status: true, base_uom: { select: { uom_label: true } } } });
+  const items = await prisma.mItem.findMany({ where: { item_type: "Barang", track_stock: true, is_makloon_fg: false }, orderBy: { item_label: "asc" }, select: { id: true, item_label: true, item_name: true, status: true, base_uom: { select: { uom_label: true } } } });
   const pools = await itemPools(items.map((i) => i.id));
   return {
     items: items.map((i) => ({ id: i.id, label: i.item_label, name: i.item_name, uomLabel: i.base_uom.uom_label, active: i.status === "Active", qty: pools.get(i.id)?.qty ?? 0, value: pools.get(i.id)?.value ?? 0 })),
@@ -94,7 +94,7 @@ async function check(db: Db, header: StockRevaluationHeaderInput, lines: StockRe
   const raw = Array.isArray(lines) ? lines : [];
   if (!raw.length) errors._lines = "Tambahkan barang yang nilainya disesuaikan.";
   const itemIds = [...new Set(raw.flatMap((l) => (Number(l.item_id) ? [Number(l.item_id)] : [])))];
-  const [tracked, items, pools] = await Promise.all([lotTrackedItems(itemIds, db), db.mItem.findMany({ where: { id: { in: itemIds } }, select: { id: true, item_label: true } }), itemPools(itemIds, db)]);
+  const [tracked, items, pools, makloon] = await Promise.all([lotTrackedItems(itemIds, db), db.mItem.findMany({ where: { id: { in: itemIds } }, select: { id: true, item_label: true } }), itemPools(itemIds, db), makloonGoods(itemIds, db)]);
   const labelOf = new Map(items.map((i) => [i.id, i.item_label]));
   const seen = new Set<number>();
   const out: CheckedLine[] = [];
@@ -102,6 +102,10 @@ async function check(db: Db, header: StockRevaluationHeaderInput, lines: StockRe
     const itemId = Number(l.item_id) || 0;
     if (!tracked.has(itemId)) {
       errors[lineKey(i, "item_id")] = "Pilih Barang dengan Kelola Stok.";
+      continue;
+    }
+    if (makloon.has(itemId)) {
+      errors[lineKey(i, "item_id")] = "Nilai Barang Jadi Makloon hanya dibentuk oleh Penutupan HPP Makloon.";
       continue;
     }
     if (seen.has(itemId)) {
