@@ -9,6 +9,8 @@ import { Field } from "@/components/ui/form";
 import { useToast } from "@/components/ui/toast";
 import { previewInvoicePostingAction, transitionInvoiceAction } from "@/app/actions/ar-invoice";
 import { previewPermitInvoicePostingAction, transitionPermitInvoiceAction } from "@/app/actions/permit-invoice";
+import { previewChargePostingAction, transitionChargeAction } from "@/app/actions/charge";
+import { CHARGE_BASE, CHARGE_TRANSITIONS } from "@/lib/erp/charge-shape";
 import { headerButtonClass, orderForHeader, type ActionTone } from "@/lib/erp/header-actions";
 import {
   INVOICE_TRANSITIONS,
@@ -46,12 +48,13 @@ export function InvoiceActions({
   subject: string;
   status: InvoiceStatus;
   can: InvoiceAbilities;
-  /** Invoice Penjualan or Invoice Perizinan (P137). */
-  variant?: "sales" | "permit";
+  /** Invoice Penjualan, Invoice Perizinan (P137) or a Tagihan Lain-lain of either side. */
+  variant?: "sales" | "permit" | "sales_charge" | "purchase_charge";
 }) {
   const permit = variant === "permit";
-  const TRANSITIONS = permit ? PERMIT_INVOICE_TRANSITIONS : INVOICE_TRANSITIONS;
-  const base = permit ? "/finance/invoice/permit" : "/finance/invoice/sales";
+  const charge = variant === "sales_charge" ? "sales" : variant === "purchase_charge" ? "purchase" : null;
+  const TRANSITIONS = charge ? CHARGE_TRANSITIONS[charge] : permit ? PERMIT_INVOICE_TRANSITIONS : INVOICE_TRANSITIONS;
+  const base = charge ? CHARGE_BASE[charge] : permit ? "/finance/invoice/permit" : "/finance/invoice/sales";
   const toast = useToast();
   const [confirm, setConfirm] = useState<InvoiceAction | null>(useInitialAction<InvoiceAction>(availableInvoiceActions(status, can)));
   const [reason, setReason] = useState("");
@@ -65,7 +68,9 @@ export function InvoiceActions({
       return;
     }
     setBusy(true);
-    const result = await (permit ? transitionPermitInvoiceAction : transitionInvoiceAction)(id, action, reason);
+    const result = charge
+      ? await transitionChargeAction(charge, id, action, reason)
+      : await (permit ? transitionPermitInvoiceAction : transitionInvoiceAction)(id, action, reason);
     setBusy(false);
     if (!result.ok) {
       if (result.errors.reason) {
@@ -131,7 +136,7 @@ export function InvoiceActions({
         buttons.map((b) => b.node)
       ) : (
         <span className="lockchip">
-          <Icon name="lock" size={13} /> {LOCK_TEXT[status] ?? "Terkunci"}
+          <Icon name="lock" size={13} /> {charge ? (LOCK_TEXT[status] ?? "Terkunci").replace("Invoice", "Tagihan") : (LOCK_TEXT[status] ?? "Terkunci")}
         </span>
       )}
 
@@ -151,7 +156,7 @@ export function InvoiceActions({
           onConfirm={() => run(confirm)}
           onCancel={() => setConfirm(null)}
         >
-          {confirm === "post" && <JournalPreview load={() => (permit ? previewPermitInvoicePostingAction : previewInvoicePostingAction)(id)} onReady={setPostable} />}
+          {confirm === "post" && <JournalPreview load={() => (charge ? previewChargePostingAction(charge, id) : (permit ? previewPermitInvoicePostingAction : previewInvoicePostingAction)(id))} onReady={setPostable} />}
           {t.reason && (
             <Field label="Alasan" span={12} required error={reasonError}>
               <textarea

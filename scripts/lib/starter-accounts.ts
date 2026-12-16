@@ -67,6 +67,7 @@ export const STARTER_ACCOUNTS: AccountSpec[] = [
   { key: "otherIncome", sub: "4.9.1", name: "Pendapatan Lain-lain", normal: "Kredit" },
   { key: "stockOtherReceipt", sub: "4.9.1", name: "Penerimaan Persediaan Lain-lain", normal: "Kredit", note: "Lawan Persediaan untuk barang yang masuk gudang tanpa dokumen sumber" },
   { key: "fx", sub: "4.9.1", name: "Laba/Rugi Selisih Kurs", normal: "Kredit" },
+  { key: "freightIncome", sub: "4.9.1", name: "Pendapatan Ongkos Kirim", normal: "Kredit", note: "Ongkos kirim yang ditagih ke customer lewat Tagihan Lain-lain Penjualan" },
   // ---- costs and expenses
   { key: "cogs", sub: "5.1.1", name: "HPP Barang", normal: "Debit" },
   { key: "cogsTrade", sub: "5.1.1", name: "HPP Barang Dagangan", normal: "Debit" },
@@ -101,6 +102,8 @@ export const STARTER_ACCOUNTS: AccountSpec[] = [
   { key: "maintenance", sub: "5.3.1", name: "Beban Pemeliharaan", normal: "Debit" },
   { key: "consulting", sub: "5.3.1", name: "Beban Jasa Profesional", normal: "Debit" },
   { key: "otherServices", sub: "5.3.1", name: "Beban Jasa Lain-lain", normal: "Debit" },
+  { key: "rent", sub: "5.3.1", name: "Beban Sewa", normal: "Debit" },
+  { key: "utility", sub: "5.3.1", name: "Beban Listrik & Air", normal: "Debit" },
   { key: "invoiceDiff", sub: "5.9.1", name: "Selisih Tagihan Supplier", normal: "Debit", note: "Selisih dalam toleransi antara tagihan supplier dan Invoice Pembelian" },
 ];
 
@@ -150,6 +153,20 @@ export const STARTER_COST_TYPES: [label: string, name: string, expense: string][
   ["PENYUSUTAN-MESIN", "Penyusutan Mesin & Peralatan", "costDepreciation"],
   ["PEMELIHARAAN-MESIN", "Pemeliharaan Mesin", "costMaintenance"],
   ["OVERHEAD-LAIN", "Overhead Pabrik Lain-lain", "costOverhead"],
+];
+
+/** Starter Jenis Tagihan Lain-lain (Tagihan-Lain-lain-Plan.md §3): label, name, side and account. */
+export const STARTER_CHARGE_TYPES: [label: string, name: string, usage: "Sales" | "Purchase", account: string][] = [
+  ["ONGKIR", "Ongkos Kirim", "Sales", "freightIncome"],
+  ["DOK-EKSPOR", "Biaya Dokumen Ekspor", "Sales", "otherIncome"],
+  ["HANDLING", "Handling / THC", "Sales", "otherIncome"],
+  ["ASURANSI", "Asuransi Pengiriman", "Sales", "otherIncome"],
+  ["LAIN-JUAL", "Biaya Lain-lain", "Sales", "otherIncome"],
+  ["ONGKIR-BELI", "Ongkos Kirim Pembelian", "Purchase", "freight"],
+  ["EKSPEDISI", "Jasa Ekspedisi / EMKL", "Purchase", "freight"],
+  ["SEWA", "Sewa", "Purchase", "rent"],
+  ["LISTRIK", "Listrik & Air", "Purchase", "utility"],
+  ["LAIN-BELI", "Biaya Lain-lain", "Purchase", "admin"],
 ];
 
 /** Jenis PPh label → its account: PPh Dibayar Dimuka for sales, Hutang PPh for purchases (P122). */
@@ -309,6 +326,18 @@ export async function seedStarterAccounts(actor: number): Promise<StarterAccount
     });
     await prisma.auditLog.create({ data: { entity_key: "acc_cost_type", row_id: row.id, action: "TAMBAH", event: "create", by: actor } });
     tally("jenis biaya");
+  }
+
+  // ---- Jenis Tagihan Lain-lain — created only when none has its label.
+  const chargeEntity = ENTITIES.find((x) => x.key === "ref_charge_type");
+  if (!chargeEntity) throw new Error("Registry entity ref_charge_type not found");
+  for (const [label, name, usage, account] of STARTER_CHARGE_TYPES) {
+    if (await prisma.refChargeType.findFirst({ where: { charge_label: { equals: label, mode: "insensitive" } } })) continue;
+    const row = await prisma.refChargeType.create({
+      data: { charge_code: await nextCode(chargeEntity), charge_label: label, charge_name: name, usage, account_id: accountId.get(account)!, created_by: actor },
+    });
+    await prisma.auditLog.create({ data: { entity_key: "ref_charge_type", row_id: row.id, action: "TAMBAH", event: "create", by: actor } });
+    tally("jenis tagihan lain-lain");
   }
 
   return { accountId, made };

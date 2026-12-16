@@ -146,7 +146,7 @@ export async function createTaxDocsForReceipt(db: Db, receiptId: number, actorId
           ref_doc_id: l.docId,
           ref_no: l.docNo,
           ar_item_id: items.find((i) => i.sourceDocId === l.docId)?.id ?? null,
-          scope_doc_type_id: await docTypeId(db, l.scopeTable),
+          scope_doc_type_id: await docTypeId(db, l.scopeTable!),
           scope_doc_id: l.orderId,
           description,
           ppn_rate: rates.rate,

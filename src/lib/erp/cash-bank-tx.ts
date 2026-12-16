@@ -14,6 +14,7 @@ import { checkAccountIsLeaf } from "./records";
 import { lockSalesAdvances, salesAdvanceNumbersByIds, settlementAdvances, unpaidAdvanceIds } from "./ar-advance";
 import { lockPermitAdvances, permitAdvanceNumbersByIds, settlementPermitAdvances, unpaidPermitAdvanceIds } from "./permit-advance";
 import { lockPermitInvoices, permitInvoiceNumbersByIds, settlementPermitInvoices, unpaidPermitInvoiceIds } from "./permit-invoice";
+import { arChargeNumbersByIds, lockArCharges, settlementArCharges, unpaidArChargeIds } from "./ar-charge";
 import { invoiceNumbersByIds, lockSalesInvoices, settlementInvoices, unpaidSalesInvoiceIds } from "./ar-invoice";
 import { postedCreditsByInvoices } from "./ar-credit-note";
 import {
@@ -165,8 +166,8 @@ export type OpenBill = {
   /** The advance bill's or the Invoice's own status. */
   status: string;
   customerId: number;
-  /** The agreement it belongs to — a PO Customer or a Pengajuan Perizinan (P137). */
-  scopeTable: "sal_customer_order" | "sal_permit_request";
+  /** The agreement it belongs to — a PO Customer or a Pengajuan Perizinan (P137); none for a Tagihan Lain-lain. */
+  scopeTable: "sal_customer_order" | "sal_permit_request" | null;
   orderId: number;
   orderNo: string;
   /** What it asks for, PPN included. */
@@ -188,17 +189,18 @@ export type OpenBill = {
 
 async function openBills(
   db: Db,
-  filter: { advanceIds?: number[]; invoiceIds?: number[]; permitAdvanceIds?: number[]; permitInvoiceIds?: number[]; openOnly?: boolean }
+  filter: { advanceIds?: number[]; invoiceIds?: number[]; permitAdvanceIds?: number[]; permitInvoiceIds?: number[]; chargeIds?: number[]; openOnly?: boolean }
 ): Promise<OpenBill[]> {
   const wantAdvances = filter.openOnly || (filter.advanceIds?.length ?? 0) > 0;
   const wantInvoices = filter.openOnly || (filter.invoiceIds?.length ?? 0) > 0;
   const wantPermitAdvances = filter.openOnly || (filter.permitAdvanceIds?.length ?? 0) > 0;
   const wantPermitInvoices = filter.openOnly || (filter.permitInvoiceIds?.length ?? 0) > 0;
+  const wantCharges = filter.openOnly || (filter.chargeIds?.length ?? 0) > 0;
   // An Invoice is settled net of its posted Credit Notes (P293): the two
   // modules meet here, not in each other.
   const invoicesOf = async (ids: number[] | undefined) =>
     settlementInvoices({ ids }, db, await postedCreditsByInvoices(db, ids ?? []));
-  const [advances, invoices, permitAdvances, permitInvoices] = await Promise.all([
+  const [advances, invoices, permitAdvances, permitInvoices, charges] = await Promise.all([
     // Only bills not yet paid in full, found from totals and the receipt lines before any is read whole.
     wantAdvances
       ? filter.openOnly
@@ -222,6 +224,12 @@ async function openBills(
       ? filter.openOnly
         ? unpaidPermitInvoiceIds(db).then((ids) => settlementPermitInvoices({ ids }, db))
         : settlementPermitInvoices({ ids: filter.permitInvoiceIds }, db)
+      : Promise.resolve([]),
+    // Tagihan Lain-lain Penjualan: settled like an Invoice, against its AR item.
+    wantCharges
+      ? filter.openOnly
+        ? unpaidArChargeIds(db).then((ids) => settlementArCharges({ ids }, db))
+        : settlementArCharges({ ids: filter.chargeIds }, db)
       : Promise.resolve([]),
   ]);
   // A document's open amount is its total less what it records as paid
@@ -322,6 +330,29 @@ async function openBills(
       open: i.total - i.paid,
       currency: BASE_CURRENCY_LABEL,
     })),
+    ...charges.map((c) => ({
+      kind: "fin_ar_charge" as const,
+      key: billKey("fin_ar_charge", c.id),
+      id: c.id,
+      no: c.chargeNo,
+      date: c.chargeDate,
+      dueDate: c.dueDate,
+      status: c.status,
+      customerId: c.customerId,
+      scopeTable: null,
+      orderId: 0,
+      orderNo: c.types,
+      total: c.total,
+      dpp: c.dpp,
+      ppn: c.ppn,
+      rates: null,
+      withholdings: c.withholdings,
+      arItemId: c.arItemId,
+      paid: c.paid,
+      open: c.total - c.paid,
+      // Rupiah only for now.
+      currency: BASE_CURRENCY_LABEL,
+    })),
   ];
   // Oldest due first: the order the picker lists them and Bagikan Dana spends in.
   return out.sort((a, b) => (a.dueDate === b.dueDate ? (a.date === b.date ? a.id - b.id : a.date < b.date ? -1 : 1) : a.dueDate < b.dueDate ? -1 : 1));
@@ -379,6 +410,7 @@ export async function cashReceiptOptions(
           invoiceIds: missing.filter((d) => d.kind === "fin_ar_invoice").map((d) => d.id),
           permitAdvanceIds: missing.filter((d) => d.kind === "fin_ar_permit_advance").map((d) => d.id),
           permitInvoiceIds: missing.filter((d) => d.kind === "fin_ar_permit_invoice").map((d) => d.id),
+          chargeIds: missing.filter((d) => d.kind === "fin_ar_charge").map((d) => d.id),
         }
       )
     : [];
@@ -498,7 +530,7 @@ export async function checkCashReceipt(
   const lines: CheckedLine[] = [];
   if (!raw.length) errors._lines = "Pilih minimal satu tagihan yang dibayar.";
   const kindOf = (l: CashReceiptLineInput): SettledDocKind =>
-    l.doc_type === "fin_ar_invoice" || l.doc_type === "fin_ar_permit_advance" || l.doc_type === "fin_ar_permit_invoice" ? l.doc_type : "fin_ar_advance";
+    l.doc_type === "fin_ar_invoice" || l.doc_type === "fin_ar_permit_advance" || l.doc_type === "fin_ar_permit_invoice" || l.doc_type === "fin_ar_charge" ? l.doc_type : "fin_ar_advance";
   const idsOf = (kind: SettledDocKind) => raw.filter((l) => kindOf(l) === kind).map((l) => Number(l.doc_id)).filter(Boolean);
   const bills = new Map(
     (
@@ -507,6 +539,7 @@ export async function checkCashReceipt(
         invoiceIds: idsOf("fin_ar_invoice"),
         permitAdvanceIds: idsOf("fin_ar_permit_advance"),
         permitInvoiceIds: idsOf("fin_ar_permit_invoice"),
+        chargeIds: idsOf("fin_ar_charge"),
       })
     ).map((b) => [b.key, b])
   );
@@ -626,6 +659,7 @@ async function kindTypeIds(db: Db): Promise<Record<SettledDocKind, number>> {
     fin_ar_invoice: await docTypeId(db, "fin_ar_invoice"),
     fin_ar_permit_advance: await docTypeId(db, "fin_ar_permit_advance"),
     fin_ar_permit_invoice: await docTypeId(db, "fin_ar_permit_invoice"),
+    fin_ar_charge: await docTypeId(db, "fin_ar_charge"),
   };
 }
 
@@ -1028,6 +1062,11 @@ export async function transitionCashReceipt(
         await lockPermitInvoices(tx, permitInvoiceIds);
         await lockArItems(tx, (await settlementPermitInvoices({ ids: permitInvoiceIds }, tx)).flatMap((i) => (i.arItemId ? [i.arItemId] : [])));
       }
+      const chargeIds = stored.lines.filter((l) => l.doc_type === "fin_ar_charge").map((l) => Number(l.doc_id));
+      if (chargeIds.length) {
+        await lockArCharges(tx, chargeIds);
+        await lockArItems(tx, (await settlementArCharges({ ids: chargeIds }, tx)).flatMap((c) => (c.arItemId ? [c.arItemId] : [])));
+      }
       const invoiceIds = stored.lines.filter((l) => l.doc_type === "fin_ar_invoice").map((l) => Number(l.doc_id));
       if (invoiceIds.length) {
         await lockSalesInvoices(tx, invoiceIds);
@@ -1068,7 +1107,7 @@ export async function transitionCashReceipt(
           date,
           source: { docTypeId: typeIds[l.kind], docId: l.docId, no: l.bill.no },
           createdBy: { docTypeId: typeId, docId: id, no: t.tx_no },
-          scope: { docTypeId: await docTypeId(tx, SCOPE_OF_KIND[l.kind]), docId: l.bill.orderId },
+          scope: { docTypeId: await docTypeId(tx, SCOPE_OF_KIND[l.kind]!), docId: l.bill.orderId },
           amount: l.dppPart,
           base: (c100(bases.lines[i].tx) - c100(bases.lines[i].ppn)) / 100,
           note: `Uang muka ${l.bill.no} diterima`,
@@ -1204,17 +1243,19 @@ export async function listCashReceipts(query: RegisterQuery): Promise<Paged<Cash
     ...new Set(rows.flatMap((r) => r.lines.filter((l) => l.doc_type.doc_table === kind).map((l) => l.doc_id))),
   ];
   // Numbers only: the list shows which documents a receipt settled, not their standing.
-  const [advanceNos, invoiceNos, permitAdvanceNos, permitInvoiceNos] = await Promise.all([
+  const [advanceNos, invoiceNos, permitAdvanceNos, permitInvoiceNos, chargeNos] = await Promise.all([
     salesAdvanceNumbersByIds(idsOf("fin_ar_advance")),
     invoiceNumbersByIds(idsOf("fin_ar_invoice")),
     permitAdvanceNumbersByIds(idsOf("fin_ar_permit_advance")),
     permitInvoiceNumbersByIds(idsOf("fin_ar_permit_invoice")),
+    arChargeNumbersByIds(idsOf("fin_ar_charge")),
   ]);
   const bills = new Map([
     ...[...advanceNos].map(([id, no]) => [billKey("fin_ar_advance", id), no] as const),
     ...[...invoiceNos].map(([id, no]) => [billKey("fin_ar_invoice", id), no] as const),
     ...[...permitAdvanceNos].map(([id, no]) => [billKey("fin_ar_permit_advance", id), no] as const),
     ...[...permitInvoiceNos].map(([id, no]) => [billKey("fin_ar_permit_invoice", id), no] as const),
+    ...[...chargeNos].map(([id, no]) => [billKey("fin_ar_charge", id), no] as const),
   ]);
   return {
     ...page,
@@ -1329,8 +1370,8 @@ export type ReceiptTaxBasis = {
     docId: number;
     docNo: string;
     docTypeId: number;
-    /** The agreement: a PO Customer or a Pengajuan Perizinan (P137). */
-    scopeTable: "sal_customer_order" | "sal_permit_request";
+    /** The agreement: a PO Customer or a Pengajuan Perizinan (P137); none for a Tagihan Lain-lain. */
+    scopeTable: "sal_customer_order" | "sal_permit_request" | null;
     orderId: number;
     dppPart: number;
     ppnPart: number;
@@ -1362,6 +1403,7 @@ export async function receiptTaxBasis(db: Db, id: number): Promise<ReceiptTaxBas
       invoiceIds: idsOf("fin_ar_invoice"),
       permitAdvanceIds: idsOf("fin_ar_permit_advance"),
       permitInvoiceIds: idsOf("fin_ar_permit_invoice"),
+      chargeIds: idsOf("fin_ar_charge"),
     }),
   ]);
   const advanceByKey = new Map([

@@ -92,6 +92,13 @@ const ENTITY_PERMISSIONS: Record<string, EntityPermissions> = {
     activate: "WITHHOLDING_TAX_ACTIVATE",
     deactivate: "WITHHOLDING_TAX_DEACTIVATE",
   },
+  ref_charge_type: {
+    view: "CHARGE_TYPE_VIEW",
+    create: "CHARGE_TYPE_CREATE",
+    edit: "CHARGE_TYPE_EDIT",
+    activate: "CHARGE_TYPE_ACTIVATE",
+    deactivate: "CHARGE_TYPE_DEACTIVATE",
+  },
   ref_permit_type: {
     view: "PERMIT_TYPE_VIEW",
     create: "PERMIT_TYPE_CREATE",

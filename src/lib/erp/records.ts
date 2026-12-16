@@ -34,6 +34,7 @@ const DELEGATES = {
   ref_warehouse_location: (db: Client) => db.refWarehouseLocation,
   ref_withholding_tax: (db: Client) => db.refWithholdingTax,
   ref_permit_type: (db: Client) => db.refPermitType,
+  ref_charge_type: (db: Client) => db.refChargeType,
   ref_unit: (db: Client) => db.refUnit,
   ref_workstation: (db: Client) => db.refWorkstation,
   prd_line: (db: Client) => db.prdLine,

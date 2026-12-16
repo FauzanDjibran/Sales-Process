@@ -62,6 +62,7 @@ import { paymentTermDaysError, withholdingRateError } from "@/lib/erp/reference-
 import { categoriesUsingAccount } from "@/lib/erp/item-account";
 import { costTypesUsingAccount } from "@/lib/erp/production-cost";
 import { checkHppGroup, checkMakloonCostType, hppGroupDeactivateRefusal, makloonUsesOfAccount } from "@/lib/erp/makloon-master";
+import { checkChargeType, chargeTypesUsingAccount } from "@/lib/erp/charge-type";
 
 /**
  * Every action here is permission-gated before it touches anything, and every
@@ -404,6 +405,9 @@ async function validate(
   }
   if (entity.key === "mkl_hpp_group") {
     for (const [k, v] of Object.entries(await checkHppGroup(values))) errors[k] ??= v;
+  }
+  if (entity.key === "ref_charge_type") {
+    for (const [k, v] of Object.entries(await checkChargeType(values))) errors[k] ??= v;
   }
   if (entity.key === "mkl_cost_type") {
     for (const [k, v] of Object.entries(await checkMakloonCostType(values))) errors[k] ??= v;
@@ -843,6 +847,10 @@ export async function toggleStatus(
     const costTypes = await costTypesUsingAccount(id);
     if (costTypes.length) {
       return { ok: false, message: `Account ini dipakai Jenis Biaya (${costTypes.join(", ")}) dan tidak dapat dinonaktifkan.` };
+    }
+    const chargeTypes = await chargeTypesUsingAccount(id);
+    if (chargeTypes.length) {
+      return { ok: false, message: `Account ini dipakai Jenis Tagihan Lain-lain (${chargeTypes.join(", ")}) dan tidak dapat dinonaktifkan.` };
     }
     const makloon = await makloonUsesOfAccount(id);
     if (makloon.length) {

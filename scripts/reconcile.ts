@@ -675,6 +675,46 @@ export const CHECKS: Check[] = [
              OR (v.status = 'Posted' AND (v.ar_item_id IS NULL OR v.total_amount - COALESCE(i.paid_amount, 0) <> i.current_balance))`,
   },
   {
+    area: "charge",
+    name: "each Tagihan Lain-lain Penjualan's paid amount equals its posted receipt lines, and its total less it equals its item's balance",
+    sql: `SELECT v.charge_no, v.total_amount, COALESCE(i.paid_amount, 0), COALESCE(p.paid, 0) AS lines, i.current_balance
+          FROM fin_ar_charge v
+          LEFT JOIN fin_ar_item i ON i.id = v.ar_item_id
+          LEFT JOIN (SELECT l.doc_id, SUM(l.settled_amount) AS paid FROM fin_cash_bank_tx_line l
+                     JOIN fin_cash_bank_tx t ON t.id = l.tx_id AND t.status = 'Posted'
+                     WHERE l.doc_type_id = ${docType("fin_ar_charge")} GROUP BY l.doc_id) p ON p.doc_id = v.id
+          WHERE COALESCE(i.paid_amount, 0) <> COALESCE(p.paid, 0)
+             OR (v.status = 'Posted' AND (v.ar_item_id IS NULL OR v.journal_id IS NULL OR v.total_amount - COALESCE(i.paid_amount, 0) <> i.current_balance))`,
+  },
+  {
+    area: "charge",
+    name: "each Tagihan Lain-lain Pembelian's paid amount equals its posted payment lines, and Hutang less it equals its item's balance",
+    sql: `SELECT v.charge_no, v.payable_amount, COALESCE(i.paid_amount, 0), COALESCE(p.paid, 0) AS lines, i.current_balance
+          FROM fin_ap_charge v
+          LEFT JOIN fin_ap_item i ON i.id = v.ap_item_id
+          LEFT JOIN (SELECT l.doc_id, SUM(l.settled_amount) AS paid FROM fin_cash_bank_tx_line l
+                     JOIN fin_cash_bank_tx t ON t.id = l.tx_id AND t.status = 'Posted'
+                     WHERE l.doc_type_id = ${docType("fin_ap_charge")} GROUP BY l.doc_id) p ON p.doc_id = v.id
+          WHERE COALESCE(i.paid_amount, 0) <> COALESCE(p.paid, 0)
+             OR (v.status = 'Posted' AND (v.ap_item_id IS NULL OR v.journal_id IS NULL OR v.payable_amount - COALESCE(i.paid_amount, 0) <> i.current_balance))`,
+  },
+  {
+    area: "charge",
+    name: "a Tagihan Lain-lain's figures are its lines': amount and DPP add up, total = DPP + PPN, Hutang = total − PPh",
+    sql: `SELECT 'TLJ' AS side, v.charge_no FROM fin_ar_charge v JOIN fin_ar_charge_line l ON l.charge_id = v.id
+          GROUP BY v.id HAVING SUM(l.amount) <> v.amount OR SUM(l.dpp_amount) <> v.dpp_amount OR v.total_amount <> v.dpp_amount + v.ppn_amount
+          UNION ALL
+          SELECT 'TLB', v.charge_no FROM fin_ap_charge v JOIN fin_ap_charge_line l ON l.charge_id = v.id
+          GROUP BY v.id HAVING SUM(l.amount) <> v.amount OR SUM(l.dpp_amount) <> v.dpp_amount OR v.total_amount <> v.dpp_amount + v.ppn_amount
+             OR v.payable_amount <> v.total_amount - v.pph_amount`,
+  },
+  {
+    area: "charge",
+    name: "a supplier's number is held by at most one live Tagihan Lain-lain Pembelian",
+    sql: `SELECT supplier_id, LOWER(supplier_invoice_no), COUNT(*) FROM fin_ap_charge WHERE status <> 'Cancelled'
+          GROUP BY supplier_id, LOWER(supplier_invoice_no) HAVING COUNT(*) > 1`,
+  },
+  {
     area: "permit",
     name: "each Pengajuan's cost paid equals its posted Biaya Perizinan lines and never exceeds its realised DPP (P137)",
     sql: `SELECT r.request_no, r.realized_dpp, r.cost_paid_amount, COALESCE(p.paid, 0) AS lines

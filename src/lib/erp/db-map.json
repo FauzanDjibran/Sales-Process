@@ -136,6 +136,7 @@
   "ref_uom": "erp-master-referensi",
   "ref_payment_term": "erp-master-referensi",
   "ref_permit_type": "erp-master-referensi",
+  "ref_charge_type": "erp-master-referensi",
   "ref_withholding_tax": "erp-master-referensi",
   "ref_warehouse": "erp-master-referensi",
   "ref_warehouse_location": "erp-master-referensi",
@@ -179,6 +180,10 @@
   "fin_ar_permit_advance": "erp-finance",
   "fin_ar_permit_invoice": "erp-finance",
   "fin_ar_permit_invoice_advance_deduction": "erp-finance",
+  "fin_ar_charge": "erp-finance",
+  "fin_ar_charge_line": "erp-finance",
+  "fin_ap_charge": "erp-finance",
+  "fin_ap_charge_line": "erp-finance",
   "fin_ap_advance": "erp-finance",
   "fin_ap_invoice": "erp-finance",
   "fin_ap_invoice_line": "erp-finance",
@@ -1757,7 +1762,6 @@
     "fin_cash_bank_tx_line",
     "m_partner",
     "pur_order",
-    "pur_order_advance_plan",
     "pur_order_line",
     "ref_currency",
     "ref_payment_term",
@@ -1772,6 +1776,12 @@
     "acc_journal",
     "acc_journal_line",
     "audit_log",
+    "fin_ap_charge",
+    "fin_ap_charge_line",
+    "fin_ap_item",
+    "fin_ap_ledger",
+    "fin_ar_charge",
+    "fin_ar_charge_line",
     "fin_ar_invoice",
     "fin_ar_invoice_advance_deduction",
     "fin_ar_invoice_line",
@@ -1798,6 +1808,7 @@
     "m_item",
     "m_partner",
     "m_partner_address",
+    "ref_charge_type",
     "ref_currency",
     "ref_payment_term",
     "ref_uom",
@@ -1811,6 +1822,7 @@
     "sal_order",
     "sal_order_line",
     "sys_doc_type",
+    "sys_partner_category",
     "sys_region_city",
     "sys_region_district",
     "sys_region_province",
@@ -1904,48 +1916,18 @@
     "sys_setting"
    ]
   },
-  "fin_ap_credit_note": {
-   "main": "fin_ap_credit_note",
-   "w": [
-    "acc_journal",
-    "acc_journal_line",
-    "audit_log",
-    "fin_ap_credit_note",
-    "fin_ap_credit_note_line",
-    "fin_ap_item",
-    "fin_ap_ledger"
-   ],
-   "r": [
-    "acc_account",
-    "acc_fiscal_closing",
-    "acc_fiscal_period",
-    "acc_fiscal_period_lock",
-    "acc_fiscal_year",
-    "fin_ap_invoice",
-    "fin_ap_invoice_line",
-    "log_receipt_note",
-    "log_receipt_note_line",
-    "m_item",
-    "m_partner",
-    "pur_order",
-    "pur_order_line",
-    "pur_return_line",
-    "ref_currency",
-    "ref_payment_term",
-    "ref_uom",
-    "ref_warehouse",
-    "ref_warehouse_location",
-    "ref_withholding_tax",
-    "sys_doc_type",
-    "sys_setting"
-   ]
-  },
   "fin_ar_permit_invoice": {
    "main": "fin_ar_permit_invoice",
    "w": [
     "acc_journal",
     "acc_journal_line",
     "audit_log",
+    "fin_ap_charge",
+    "fin_ap_charge_line",
+    "fin_ap_item",
+    "fin_ap_ledger",
+    "fin_ar_charge",
+    "fin_ar_charge_line",
     "fin_ar_item",
     "fin_ar_ledger",
     "fin_ar_permit_invoice",
@@ -1969,6 +1951,7 @@
     "m_item",
     "m_partner",
     "m_partner_address",
+    "ref_charge_type",
     "ref_currency",
     "ref_payment_term",
     "ref_uom",
@@ -1979,12 +1962,46 @@
     "sal_delivery_order_line",
     "sal_permit_request_line",
     "sys_doc_type",
+    "sys_partner_category",
     "sys_region_city",
     "sys_region_district",
     "sys_region_province",
     "sys_region_village",
     "sys_setting",
     "tax_withholding_slip"
+   ]
+  },
+  "fin_ar_charge": {
+   "main": "fin_ar_charge",
+   "w": [
+    "acc_journal",
+    "acc_journal_line",
+    "audit_log",
+    "fin_ar_charge",
+    "fin_ar_charge_line",
+    "fin_ar_item",
+    "fin_ar_ledger"
+   ],
+   "r": [
+    "acc_account",
+    "acc_fiscal_closing",
+    "acc_fiscal_period",
+    "acc_fiscal_period_lock",
+    "acc_fiscal_year",
+    "m_cash_bank",
+    "m_partner",
+    "m_partner_address",
+    "ref_charge_type",
+    "ref_currency",
+    "ref_payment_term",
+    "ref_withholding_tax",
+    "sys_doc_type",
+    "sys_partner_category",
+    "sys_region_city",
+    "sys_region_district",
+    "sys_region_province",
+    "sys_region_village",
+    "sys_setting"
    ]
   },
   "fin_ap_invoice": {
@@ -2025,6 +2042,69 @@
     "sys_setting"
    ]
   },
+  "fin_ap_credit_note": {
+   "main": "fin_ap_credit_note",
+   "w": [
+    "acc_journal",
+    "acc_journal_line",
+    "audit_log",
+    "fin_ap_credit_note",
+    "fin_ap_credit_note_line",
+    "fin_ap_item",
+    "fin_ap_ledger"
+   ],
+   "r": [
+    "acc_account",
+    "acc_fiscal_closing",
+    "acc_fiscal_period",
+    "acc_fiscal_period_lock",
+    "acc_fiscal_year",
+    "fin_ap_invoice",
+    "fin_ap_invoice_line",
+    "log_receipt_note",
+    "log_receipt_note_line",
+    "m_item",
+    "m_partner",
+    "pur_order",
+    "pur_order_line",
+    "pur_return_line",
+    "ref_currency",
+    "ref_payment_term",
+    "ref_uom",
+    "ref_warehouse",
+    "ref_warehouse_location",
+    "ref_withholding_tax",
+    "sys_doc_type",
+    "sys_setting"
+   ]
+  },
+  "fin_ap_charge": {
+   "main": "fin_ap_charge",
+   "w": [
+    "acc_journal",
+    "acc_journal_line",
+    "audit_log",
+    "fin_ap_charge",
+    "fin_ap_charge_line",
+    "fin_ap_item",
+    "fin_ap_ledger"
+   ],
+   "r": [
+    "acc_account",
+    "acc_fiscal_closing",
+    "acc_fiscal_period",
+    "acc_fiscal_period_lock",
+    "acc_fiscal_year",
+    "m_partner",
+    "ref_charge_type",
+    "ref_currency",
+    "ref_payment_term",
+    "ref_withholding_tax",
+    "sys_doc_type",
+    "sys_partner_category",
+    "sys_setting"
+   ]
+  },
   "fin_cash_receipt": {
    "main": "fin_cash_bank_tx",
    "w": [
@@ -2050,6 +2130,8 @@
     "acc_fiscal_period_lock",
     "acc_fiscal_year",
     "fin_ar_advance",
+    "fin_ar_charge",
+    "fin_ar_charge_line",
     "fin_ar_credit_note",
     "fin_ar_credit_note_line",
     "fin_ar_invoice",
@@ -2060,6 +2142,7 @@
     "m_item",
     "m_partner",
     "m_partner_address",
+    "ref_charge_type",
     "ref_currency",
     "ref_payment_term",
     "ref_uom",
@@ -2105,6 +2188,7 @@
     "acc_fiscal_period_lock",
     "acc_fiscal_year",
     "fin_ap_advance",
+    "fin_ap_charge",
     "fin_ap_invoice",
     "fin_ar_credit_application",
     "fin_ar_credit_application_line",
@@ -2606,6 +2690,16 @@
     "ref_permit_type"
    ],
    "r": []
+  },
+  "ref_charge_type": {
+   "main": "ref_charge_type",
+   "w": [
+    "audit_log",
+    "ref_charge_type"
+   ],
+   "r": [
+    "acc_account"
+   ]
   },
   "sys_user": {
    "main": "sys_user",

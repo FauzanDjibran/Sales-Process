@@ -547,6 +547,8 @@ const BY_ENTITY: Record<string, Record<string, AuditEventLabel>> = {
   fin_ar_credit_application: CREDIT_APPLICATION_EVENTS,
   fin_ar_permit_invoice: INVOICE_EVENTS,
   fin_ap_invoice: PURCHASE_INVOICE_EVENTS,
+  fin_ar_charge: INVOICE_EVENTS,
+  fin_ap_charge: INVOICE_EVENTS,
   fin_ar_advance: SALES_ADVANCE_EVENTS,
   fin_ar_permit_advance: SALES_ADVANCE_EVENTS,
   fin_ap_advance: PURCHASE_ADVANCE_EVENTS,

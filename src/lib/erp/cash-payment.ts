@@ -11,6 +11,7 @@ import { PostingDryRun, describeJournalLines, postJournal, type JournalLineInput
 import { InsufficientFunds, recordCashBankEntry } from "./cash-bank";
 import { ApItemOverdrawn, lockApItems, payAdvance, settleApItem } from "./ap-item";
 import { lockPurchaseInvoices, purchaseInvoiceNumbersByIds, settlementPurchaseInvoices, unpaidPurchaseInvoiceIds } from "./ap-invoice";
+import { apChargeNumbersByIds, lockApCharges, settlementApCharges, unpaidApChargeIds } from "./ap-charge";
 import { cashBankTxPage } from "./cash-bank-tx";
 import { checkAccountIsLeaf } from "./records";
 import { lockPurchaseAdvances, purchaseAdvanceNumbersByIds, settlementAdvances, unpaidAdvanceIds } from "./ap-advance";
@@ -110,9 +111,9 @@ export type OpenPayable = {
 
 async function openPayables(
   db: Db,
-  filter: { advanceIds?: number[]; invoiceIds?: number[]; costIds?: number[]; billIds?: number[]; creditIds?: number[]; openOnly?: boolean }
+  filter: { advanceIds?: number[]; invoiceIds?: number[]; costIds?: number[]; billIds?: number[]; creditIds?: number[]; chargeIds?: number[]; openOnly?: boolean }
 ): Promise<OpenPayable[]> {
-  const [advances, invoices, costs, bills, credits] = await Promise.all([
+  const [advances, invoices, costs, bills, credits, charges] = await Promise.all([
     filter.openOnly
       ? unpaidAdvanceIds(db).then((ids) => settlementAdvances({ ids }, db))
       : filter.advanceIds?.length
@@ -137,6 +138,12 @@ async function openPayables(
       ? refundableCreditNotes({ openOnly: true }, db)
       : filter.creditIds?.length
         ? refundableCreditNotes({ ids: filter.creditIds }, db)
+        : Promise.resolve([]),
+    // Tagihan Lain-lain Pembelian: its PPh booked at the bill, paid in cash only (B27).
+    filter.openOnly
+      ? unpaidApChargeIds(db).then((ids) => settlementApCharges({ ids }, db))
+      : filter.chargeIds?.length
+        ? settlementApCharges({ ids: filter.chargeIds }, db)
         : Promise.resolve([]),
   ]);
   const held = credits.length ? await creditHeldByDraftApplications(db) : new Map<number, number>();
@@ -254,6 +261,27 @@ async function openPayables(
       open: Math.max(0, c100(n.total) - c100(n.paid) - c100(held.get(n.id) ?? 0)) / 100,
       currency: n.currency,
     })),
+    ...charges.map((c) => ({
+      kind: "fin_ap_charge" as const,
+      key: paidKey("fin_ap_charge", c.id),
+      id: c.id,
+      no: c.chargeNo,
+      date: c.chargeDate,
+      dueDate: c.dueDate,
+      status: c.status,
+      supplierId: c.supplierId,
+      orderId: 0,
+      orderNo: c.reference,
+      total: c.owed,
+      dpp: c.owed,
+      ppn: 0,
+      withholdings: [],
+      apItemId: c.apItemId,
+      paid: c.paid,
+      open: c.owed - c.paid,
+      // Rupiah only for now.
+      currency: BASE_CURRENCY_LABEL,
+    })),
   ];
   return out.sort((a, b) => (a.dueDate === b.dueDate ? a.id - b.id : a.dueDate < b.dueDate ? -1 : 1));
 }
@@ -305,6 +333,7 @@ export async function cashPaymentOptions(current: { id: number; docs: { kind: Pa
         costIds: missing.filter((d) => d.kind === "sal_permit_request").map((d) => d.id),
         billIds: missing.filter((d) => d.kind === "prd_cost_bill").map((d) => d.id),
         creditIds: missing.filter((d) => d.kind === "fin_ar_credit_note").map((d) => d.id),
+        chargeIds: missing.filter((d) => d.kind === "fin_ap_charge").map((d) => d.id),
       })
     : [];
   return {
@@ -395,7 +424,7 @@ export async function checkCashPayment(db: Db, input: CashPaymentInput): Promise
   const lines: CheckedLine[] = [];
   if (!raw.length) errors._lines = "Pilih minimal satu tagihan yang dibayar.";
   const kindOf = (l: CashPaymentLineInput): PaidDocKind =>
-    l.doc_type === "fin_ap_invoice" || l.doc_type === "sal_permit_request" || l.doc_type === "prd_cost_bill" || l.doc_type === "fin_ar_credit_note"
+    l.doc_type === "fin_ap_invoice" || l.doc_type === "sal_permit_request" || l.doc_type === "prd_cost_bill" || l.doc_type === "fin_ar_credit_note" || l.doc_type === "fin_ap_charge"
       ? l.doc_type
       : "fin_ap_advance";
   const bills = new Map(
@@ -408,6 +437,7 @@ export async function checkCashPayment(db: Db, input: CashPaymentInput): Promise
           costIds: raw.filter((l) => kindOf(l) === "sal_permit_request").map((l) => Number(l.doc_id)).filter(Boolean),
           billIds: raw.filter((l) => kindOf(l) === "prd_cost_bill").map((l) => Number(l.doc_id)).filter(Boolean),
           creditIds: raw.filter((l) => kindOf(l) === "fin_ar_credit_note").map((l) => Number(l.doc_id)).filter(Boolean),
+          chargeIds: raw.filter((l) => kindOf(l) === "fin_ap_charge").map((l) => Number(l.doc_id)).filter(Boolean),
         }
       )
     ).map((b) => [b.key, b])
@@ -453,7 +483,7 @@ export async function checkCashPayment(db: Db, input: CashPaymentInput): Promise
       errors[lineKey(i, "doc_id")] = `${bill.no} belum diposting.`;
       continue;
     }
-    if (kind === "fin_ap_invoice" && (bill.status !== "Posted" || !bill.apItemId)) {
+    if ((kind === "fin_ap_invoice" || kind === "fin_ap_charge") && (bill.status !== "Posted" || !bill.apItemId)) {
       errors[lineKey(i, "doc_id")] = `${bill.no} belum diposting.`;
       continue;
     }
@@ -666,7 +696,8 @@ async function buildPosting(
   b: PaymentBases
 ): Promise<{ ok: true; description: string; lines: JournalLineInput[] } | { ok: false; message: string }> {
   const advances = c.lines.filter((l) => l.kind === "fin_ap_advance");
-  const invoices = c.lines.filter((l) => l.kind === "fin_ap_invoice");
+  // A Tagihan Lain-lain clears Hutang Usaha like an Invoice.
+  const invoices = c.lines.filter((l) => l.kind === "fin_ap_invoice" || l.kind === "fin_ap_charge");
   const costs = c.lines.filter((l) => l.kind === "sal_permit_request");
   const productionBills = c.lines.filter((l) => l.kind === "prd_cost_bill");
   const refunds = c.lines.filter((l) => l.kind === "fin_ar_credit_note");
@@ -827,11 +858,14 @@ export async function transitionCashPayment(
       await lockPurchaseAdvances(tx, stored.lines.filter((l) => l.doc_type === "fin_ap_advance").map((l) => Number(l.doc_id)));
       const invoiceIds = stored.lines.filter((l) => l.doc_type === "fin_ap_invoice").map((l) => Number(l.doc_id));
       if (invoiceIds.length) await lockPurchaseInvoices(tx, invoiceIds);
+      const chargeIds = stored.lines.filter((l) => l.doc_type === "fin_ap_charge").map((l) => Number(l.doc_id));
+      if (chargeIds.length) await lockApCharges(tx, chargeIds);
       await lockPermitRequests(tx, stored.lines.filter((l) => l.doc_type === "sal_permit_request").map((l) => Number(l.doc_id)));
       await lockCostBills(tx, stored.lines.filter((l) => l.doc_type === "prd_cost_bill").map((l) => Number(l.doc_id)));
       const creditIds = stored.lines.filter((l) => l.doc_type === "fin_ar_credit_note").map((l) => Number(l.doc_id));
       if (creditIds.length) await lockArItems(tx, (await refundableCreditNotes({ ids: creditIds }, tx)).map((n) => n.arItemId));
       if (invoiceIds.length) await lockApItems(tx, (await settlementPurchaseInvoices({ ids: invoiceIds }, tx)).flatMap((i) => (i.apItemId ? [i.apItemId] : [])));
+      if (chargeIds.length) await lockApItems(tx, (await settlementApCharges({ ids: chargeIds }, tx)).flatMap((i) => (i.apItemId ? [i.apItemId] : [])));
       const r = await checkCashPayment(tx, stored);
       if (!r.ok) throw new Refused({ _form: `Belum bisa diposting: ${Object.values(r.errors)[0]}` });
       const done = await tx.finCashBankTx.updateMany({
@@ -889,7 +923,7 @@ export async function transitionCashPayment(
       }
       // Each Invoice paid lowers its AP item by all it settles (B27), at its own carrying rate (MC10).
       for (const [i, l] of r.c.lines.entries()) {
-        if (l.kind !== "fin_ap_invoice" || !l.bill.apItemId) continue;
+        if ((l.kind !== "fin_ap_invoice" && l.kind !== "fin_ap_charge") || !l.bill.apItemId) continue;
         bases.lines[i].settled = await settleApItem(tx, {
           itemId: l.bill.apItemId,
           event: "Payment",
@@ -963,12 +997,13 @@ export type CashPaymentListRow = {
 export async function listCashPayments(query: RegisterQuery): Promise<Paged<CashPaymentListRow>> {
   const { rows, ...page } = await cashBankTxPage("Out", query);
   const idsOf = (kind: PaidDocKind) => [...new Set(rows.flatMap((r) => r.lines.filter((l) => l.doc_type.doc_table === kind).map((l) => l.doc_id)))];
-  const [advanceNos, invoiceNos, costNos, billNos, creditNos] = await Promise.all([
+  const [advanceNos, invoiceNos, costNos, billNos, creditNos, chargeNos] = await Promise.all([
     purchaseAdvanceNumbersByIds(idsOf("fin_ap_advance")),
     purchaseInvoiceNumbersByIds(idsOf("fin_ap_invoice")),
     permitRequestNumbersByIds(idsOf("sal_permit_request")),
     costBillNumbersByIds(idsOf("prd_cost_bill")),
     creditNoteNumbersByIds(idsOf("fin_ar_credit_note")),
+    apChargeNumbersByIds(idsOf("fin_ap_charge")),
   ]);
   const numbersOf: Record<PaidDocKind, Map<number, string>> = {
     fin_ap_advance: advanceNos,
@@ -976,6 +1011,7 @@ export async function listCashPayments(query: RegisterQuery): Promise<Paged<Cash
     sal_permit_request: costNos,
     prd_cost_bill: billNos,
     fin_ar_credit_note: creditNos,
+    fin_ap_charge: chargeNos,
   };
   return {
     ...page,

@@ -1683,6 +1683,56 @@ export const ENTITIES: Entity[] = [
     ],
   },
 
+  {
+    // Tagihan-Lain-lain-Plan.md §3: one side and one account, as Jenis PPh (P122).
+    key: "ref_charge_type",
+    slug: "charge-type",
+    module: "master",
+    name: "Jenis Tagihan Lain-lain",
+    icon: "coin",
+    desc: "Ongkos kirim, handling, sewa dan tagihan lain di luar barang, beserta account pendapatan atau biayanya.",
+    codeField: "charge_code",
+    codePrefix: "chg",
+    labelField: "charge_label",
+    nameField: "charge_name",
+    statusModel: ACTIVE_STATUS,
+    fields: [
+      { name: "charge_label", label: "Label", type: "text", required: true, unique: true, ident: true, placeholder: "ONGKIR", help: identHelp },
+      { name: "charge_name", label: "Nama Jenis Tagihan", type: "text", required: true, placeholder: "Ongkos Kirim" },
+      {
+        name: "usage",
+        label: "Penggunaan",
+        type: "select",
+        required: true,
+        createOnly: true,
+        options: ["Sales", "Purchase"],
+        optionLabels: { Sales: "Penjualan", Purchase: "Pembelian" },
+        defaultValue: "Sales",
+      },
+      {
+        name: "account_id",
+        label: "Account",
+        type: "ref",
+        ref: "acc_account",
+        refFilter: "postableAccount",
+        required: true,
+        locked: true,
+        span: 8,
+        help: "Penjualan: pendapatan · Pembelian: biaya",
+      },
+      { name: "default_description", label: "Uraian Default", type: "textarea", full: true },
+      STATUS_FIELD,
+      NOTE_FIELD,
+    ],
+    columns: [
+      { field: "charge_label", label: "Label", isLabel: true, width: "130px", filter: "text" },
+      { field: "charge_name", label: "Nama Jenis Tagihan", primary: true, filter: "text" },
+      { field: "usage", label: "Penggunaan", isTag: true, width: "120px", filter: "enum" },
+      { field: "account_id", label: "Account", isRef: true, width: "260px" },
+      { field: "status", label: "Status", isStatus: true, width: "120px", filter: "enum" },
+    ],
+  },
+
   // ------------------------------------------------------ pengaturan
 
   // ------------------------------------------------------ makloon (P390)

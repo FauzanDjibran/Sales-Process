@@ -52,6 +52,8 @@ const ROUTES: Record<string, string> = {
   fin_ar_credit_application: "/finance/invoice/credit-application",
   fin_ar_permit_invoice: "/finance/invoice/permit",
   fin_ap_invoice: "/finance/invoice/purchase",
+  fin_ar_charge: "/finance/invoice/sales-charge",
+  fin_ap_charge: "/finance/invoice/purchase-charge",
   tax_faktur: "/tax/faktur",
   tax_withholding_slip: "/tax/withholding-slip",
 };

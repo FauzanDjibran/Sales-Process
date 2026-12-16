@@ -497,6 +497,34 @@ table ref_permit_type {
   updated_at                  timestamptz [not null, default: `now()`]
 }
 
+// Jenis Tagihan Lain-lain (Tagihan-Lain-lain-Plan.md): one side, one revenue or expense account; never stock, never a Partner account
+table ref_charge_type {
+  id                          int [pk, increment, not null]
+
+  charge_code                 varchar [not null, unique]
+
+  charge_label                varchar [not null]
+  charge_name                 varchar [not null]
+  usage                       enum('Sales', 'Purchase') [not null, default: 'Sales'] // fixed at creation
+  account_id                  int [not null, ref : > acc_account.id] // fixed once saved
+  default_description         varchar
+
+  note                        varchar
+
+  status                      enum('Active', 'Inactive') [not null, default: 'Active']
+
+  created_by                  int [not null]
+  updated_by                  int
+
+  created_at                  timestamptz [not null, default: `now()`]
+  updated_at                  timestamptz [not null, default: `now()`]
+
+  indexes {
+    account_id
+    usage
+  }
+}
+
 // Jenis PPh, user managed; PPH22, PPH23, PPH23-15 seeded for sales (P44), PPH23-BELI for purchases
 // one side each (P122): a sales one is withheld from the company (prepaid asset),
 // a purchase one by the company (payable)
@@ -1693,6 +1721,127 @@ table fin_ar_permit_invoice_advance_deduction {
   indexes {
     (invoice_id, ar_item_id) [unique]
     ar_item_id
+  }
+}
+
+// Tagihan Lain-lain Penjualan, TLJ/… or TLJ-NP/… (Tagihan-Lain-lain-Plan.md): a bill to a customer apart from the goods flow
+// PPN and one Jenis PPh on the header; Draft -> Posting; Dr Piutang / Cr each Jenis' account · PPN Keluaran; an Invoice AR item without scope
+table fin_ar_charge {
+  id                          int [pk, increment, not null]
+  charge_no                   varchar [not null, unique]
+  charge_date                 date [not null]
+  due_date                    date [not null] // charge_date + Termin
+  status                      enum('Draft', 'Posted', 'Cancelled') [not null, default: 'Draft']
+
+  customer_id                 int [not null, ref : > m_partner.id]
+  address_id                  int [not null, ref : > m_partner_address.id]
+  cash_bank_id                int [not null, ref : > m_cash_bank.id]
+  payment_term_id             int [not null, ref : > ref_payment_term.id]
+
+  price_mode                  enum('Exclude', 'Include') [not null]
+  is_taxable                  boolean [not null]
+  ppn_rate                    decimal(9,4)
+  ppn_dpp_other_numerator     int
+  ppn_dpp_other_denominator   int
+  withholding_tax_id          int [ref : > ref_withholding_tax.id] // withheld by the customer at the Penerimaan
+  withholding_rate            decimal(9,4)
+
+  amount                      decimal(18,2) [not null, default: 0] // Σ lines, in the price mode
+  dpp_amount                  decimal(18,2) [not null, default: 0]
+  dpp_other_amount            decimal(18,2) [not null, default: 0]
+  ppn_amount                  decimal(18,2) [not null, default: 0] // once on the total
+  total_amount                decimal(18,2) [not null, default: 0] // Piutang
+
+  journal_id                  int
+  ar_item_id                  int
+  note                        varchar
+  cancel_reason               varchar
+
+  created_by                  int [not null]
+  updated_by                  int
+  created_at                  timestamptz [not null, default: `now()`]
+  updated_at                  timestamptz [not null, default: `now()`]
+
+  indexes {
+    customer_id
+    (status, charge_date)
+  }
+}
+
+table fin_ar_charge_line {
+  id                          int [pk, increment, not null]
+  charge_id                   int [not null, ref : > fin_ar_charge.id]
+  line_no                     int [not null]
+  charge_type_id              int [not null, ref : > ref_charge_type.id]
+  amount                      decimal(18,2) [not null] // in the price mode
+  dpp_amount                  decimal(18,2) [not null, default: 0] // its share of the DPP, the largest absorbing rounding
+  description                 varchar
+
+  indexes {
+    (charge_id, line_no) [unique]
+    charge_type_id
+  }
+}
+
+// Tagihan Lain-lain Pembelian, TLB/… or TLB-NP/…: a supplier's bill outside any Purchase Order (kurir, sewa, listrik)
+// Dr each Jenis' account · PPN Masukan / Cr Hutang Usaha (total − PPh) · Hutang PPh; an Invoice AP item; paid in cash only
+table fin_ap_charge {
+  id                          int [pk, increment, not null]
+  charge_no                   varchar [not null, unique]
+  charge_date                 date [not null]
+  due_date                    date [not null] // supplier_invoice_date + Termin
+  status                      enum('Draft', 'Posted', 'Cancelled') [not null, default: 'Draft']
+
+  supplier_id                 int [not null, ref : > m_partner.id]
+  payment_term_id             int [not null, ref : > ref_payment_term.id]
+  supplier_invoice_no         varchar [not null] // one live bill per supplier and number
+  supplier_invoice_date       date [not null]
+  supplier_tax_invoice_no     varchar
+
+  price_mode                  enum('Exclude', 'Include') [not null]
+  is_taxable                  boolean [not null] // only for a PKP supplier
+  ppn_rate                    decimal(9,4)
+  ppn_dpp_other_numerator     int
+  ppn_dpp_other_denominator   int
+  withholding_tax_id          int [ref : > ref_withholding_tax.id]
+  withholding_rate            decimal(9,4) // doubled without an NPWP (B12)
+
+  amount                      decimal(18,2) [not null, default: 0]
+  dpp_amount                  decimal(18,2) [not null, default: 0]
+  dpp_other_amount            decimal(18,2) [not null, default: 0]
+  ppn_amount                  decimal(18,2) [not null, default: 0]
+  total_amount                decimal(18,2) [not null, default: 0]
+  pph_amount                  decimal(18,2) [not null, default: 0] // booked at the bill (B31)
+  payable_amount              decimal(18,2) [not null, default: 0] // Hutang Usaha = total − PPh
+
+  journal_id                  int
+  ap_item_id                  int
+  note                        varchar
+  cancel_reason               varchar
+
+  created_by                  int [not null]
+  updated_by                  int
+  created_at                  timestamptz [not null, default: `now()`]
+  updated_at                  timestamptz [not null, default: `now()`]
+
+  indexes {
+    (supplier_id, supplier_invoice_no)
+    (status, charge_date)
+  }
+}
+
+table fin_ap_charge_line {
+  id                          int [pk, increment, not null]
+  charge_id                   int [not null, ref : > fin_ap_charge.id]
+  line_no                     int [not null]
+  charge_type_id              int [not null, ref : > ref_charge_type.id]
+  amount                      decimal(18,2) [not null]
+  dpp_amount                  decimal(18,2) [not null, default: 0]
+  description                 varchar
+
+  indexes {
+    (charge_id, line_no) [unique]
+    charge_type_id
   }
 }
 

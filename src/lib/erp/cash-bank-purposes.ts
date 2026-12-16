@@ -21,29 +21,31 @@ export type CashBankDirection = "In" | "Out";
 export type CashBankPurposeKey = "customer_receipt" | "supplier_payment" | "permit_cost" | "production_cost_payment" | "customer_refund";
 
 /** The kinds of document a purpose settles, by `sys_doc_type.doc_table`. */
-export type SettledDocKind = "fin_ar_advance" | "fin_ar_invoice" | "fin_ar_permit_advance" | "fin_ar_permit_invoice";
+export type SettledDocKind = "fin_ar_advance" | "fin_ar_invoice" | "fin_ar_permit_advance" | "fin_ar_permit_invoice" | "fin_ar_charge";
 
 export const SETTLED_DOC_TEXT: Record<SettledDocKind, string> = {
   fin_ar_advance: "Uang Muka",
   fin_ar_invoice: "Invoice",
   fin_ar_permit_advance: "UM Perizinan",
   fin_ar_permit_invoice: "Inv. Perizinan",
+  fin_ar_charge: "Tagihan Lain",
 };
 
-/** An invoice of either flow — paid against its Invoice AR item (P98, P137). */
-export const isInvoiceKind = (k: SettledDocKind): k is "fin_ar_invoice" | "fin_ar_permit_invoice" =>
-  k === "fin_ar_invoice" || k === "fin_ar_permit_invoice";
+/** An invoice of any flow, a Tagihan Lain-lain included — paid against its Invoice AR item (P98, P137). */
+export const isInvoiceKind = (k: SettledDocKind): k is "fin_ar_invoice" | "fin_ar_permit_invoice" | "fin_ar_charge" =>
+  k === "fin_ar_invoice" || k === "fin_ar_permit_invoice" || k === "fin_ar_charge";
 
 /** An advance bill of either flow — paid into an Uang Muka item (P133, P137). */
 export const isAdvanceKind = (k: SettledDocKind): k is "fin_ar_advance" | "fin_ar_permit_advance" =>
   k === "fin_ar_advance" || k === "fin_ar_permit_advance";
 
-/** The agreement a settled document is scoped to, for its AR item (P137, Z20). */
-export const SCOPE_OF_KIND: Record<SettledDocKind, "sal_customer_order" | "sal_permit_request"> = {
+/** The agreement a settled document is scoped to, for its AR item (P137, Z20); a Tagihan Lain-lain has none. */
+export const SCOPE_OF_KIND: Record<SettledDocKind, "sal_customer_order" | "sal_permit_request" | null> = {
   fin_ar_advance: "sal_customer_order",
   fin_ar_invoice: "sal_customer_order",
   fin_ar_permit_advance: "sal_permit_request",
   fin_ar_permit_invoice: "sal_permit_request",
+  fin_ar_charge: null,
 };
 
 /** Where a settled document is read. */
@@ -52,10 +54,11 @@ export const SETTLED_DOC_ROUTE: Record<SettledDocKind, string> = {
   fin_ar_invoice: "/finance/invoice/sales",
   fin_ar_permit_advance: "/finance/advance/permit",
   fin_ar_permit_invoice: "/finance/invoice/permit",
+  fin_ar_charge: "/finance/invoice/sales-charge",
 };
 
 /** The kinds of document a payment to a supplier settles (P127). */
-export type PaidDocKind = "fin_ap_advance" | "fin_ap_invoice" | "sal_permit_request" | "prd_cost_bill" | "fin_ar_credit_note";
+export type PaidDocKind = "fin_ap_advance" | "fin_ap_invoice" | "sal_permit_request" | "prd_cost_bill" | "fin_ar_credit_note" | "fin_ap_charge";
 
 export const PAID_DOC_TEXT: Record<PaidDocKind, string> = {
   fin_ap_advance: "Uang Muka",
@@ -63,6 +66,7 @@ export const PAID_DOC_TEXT: Record<PaidDocKind, string> = {
   sal_permit_request: "Biaya Perizinan",
   prd_cost_bill: "Biaya Produksi",
   fin_ar_credit_note: "Kredit Retur",
+  fin_ap_charge: "Tagihan Lain",
 };
 
 /** Where a paid document is read. */
@@ -72,6 +76,7 @@ export const PAID_DOC_ROUTE: Record<PaidDocKind, string> = {
   sal_permit_request: "/sales/permit",
   prd_cost_bill: "/costing/cost-bill",
   fin_ar_credit_note: "/finance/invoice/credit-note",
+  fin_ap_charge: "/finance/invoice/purchase-charge",
 };
 
 /** One paid document's key, unique across both kinds. */
@@ -110,7 +115,7 @@ export const CASH_BANK_PURPOSES = [
       "Dana dari customer atas tagihan uang muka yang diterbitkan dan invoice penjualan yang " +
       "diposting. Uang muka mencatat kewajiban dan PPN Keluaran; invoice melunasi piutang.",
     partnerCategory: "Customer",
-    settles: ["fin_ar_advance", "fin_ar_invoice", "fin_ar_permit_advance", "fin_ar_permit_invoice"],
+    settles: ["fin_ar_advance", "fin_ar_invoice", "fin_ar_permit_advance", "fin_ar_permit_invoice", "fin_ar_charge"],
     docNoun: "Tagihan",
     withholding: true,
   },
@@ -125,7 +130,7 @@ export const CASH_BANK_PURPOSES = [
       "Pembayaran ke supplier atas tagihan uang muka yang dicatat dan invoice pembelian yang " +
       "diposting. Uang muka mencatat Uang Muka Pembelian dan PPN Masukan; invoice melunasi hutang.",
     partnerCategory: "Supplier",
-    settles: ["fin_ap_advance", "fin_ap_invoice"],
+    settles: ["fin_ap_advance", "fin_ap_invoice", "fin_ap_charge"],
     docNoun: "Tagihan",
     withholding: true,
   },

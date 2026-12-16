@@ -46,6 +46,8 @@ import { jobOrderNumbersByIds } from "./production-job-order";
 import { packingNumbersByIds } from "./production-packing";
 import { invoiceNumbersByIds } from "./ar-invoice";
 import { purchaseInvoiceNumbersByIds } from "./ap-invoice";
+import { arChargeNumbersByIds } from "./ar-charge";
+import { apChargeNumbersByIds } from "./ap-charge";
 import { fakturNumbersByIds, slipNumbersByIds } from "./tax-document";
 import { userLabels, roleLabels } from "./users";
 
@@ -140,6 +142,8 @@ const EXTRA_SUBJECTS: Record<string, Subject> = {
   fin_ar_credit_application: { label: "Penerapan Kredit", resolve: creditApplicationNumbersByIds },
   fin_ar_permit_invoice: { label: "Invoice Perizinan", resolve: permitInvoiceNumbersByIds },
   fin_ap_invoice: { label: "Invoice Pembelian", resolve: purchaseInvoiceNumbersByIds },
+  fin_ar_charge: { label: "Tagihan Lain-lain Penjualan", resolve: arChargeNumbersByIds },
+  fin_ap_charge: { label: "Tagihan Lain-lain Pembelian", resolve: apChargeNumbersByIds },
   // The stand-in inventory, dropped by P120; kept so its old trail still reads.
   acc_item_category_account: { label: "Account Kategori Item", resolve: null },
   tmp_item_cost: { label: "Harga Pokok (Sementara)", resolve: null },

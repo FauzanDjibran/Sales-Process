@@ -213,6 +213,9 @@ const NOT_OWN: Record<string, RegExp> = {
   fin_ar_permit_invoice: /^(fin_ar_invoice|fin_ar_credit_note|log_delivery_note|sal_customer_order|sal_order)/,
   fin_ar_advance: /^(fin_ar_permit_advance|sal_permit_request)/,
   fin_ar_permit_advance: /^(fin_ar_advance|sal_customer_order)/,
+  // The Tagihan Lain-lain screens share their header actions with the Invoices.
+  fin_ar_charge: /^(fin_ap_|fin_ar_invoice|fin_ar_permit|fin_ar_advance|sal_|log_|tax_|m_item|ref_uom|ref_warehouse|fin_cash_bank)/,
+  fin_ap_charge: /^(fin_ar_|fin_ap_advance|sal_|log_|tax_|m_item|ref_uom|ref_warehouse|m_partner_address|m_cash_bank|sys_region|fin_cash_bank)/,
 };
 
 const registry = new Set(ENTITIES.map((e) => e.key));

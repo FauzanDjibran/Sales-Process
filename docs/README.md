@@ -54,8 +54,8 @@ Dua draf yang belum di-commit juga sudah dipindah dan belum didaftar: `penjualan
 | [Receipt-Note-Purpose-Plan.md](persediaan/Receipt-Note-Purpose-Plan.md) | Satu form Receipt Note untuk pembelian dan retur, diatur katalog purpose (P373, belum dibangun) |
 | [Stock-Adjustment-Plan.md](persediaan/Stock-Adjustment-Plan.md) | Stock Adjustment sebagai koreksi kuantitas langsung, nilai hanya rata-rata (P357) |
 | [Stock-Transfer-Plan.md](persediaan/Stock-Transfer-Plan.md) | Transfer antar gudang |
-| [Warehouse-Location-Plan.md](persediaan/Warehouse-Location-Plan.md) | Lokasi gudang |
 | [QC-Inspection-Plan.md](persediaan/QC-Inspection-Plan.md) | QC Inspection: ubah status stok tanpa mengubah qty dan nilai (P391) |
+| [Warehouse-Location-Plan.md](persediaan/Warehouse-Location-Plan.md) | Lokasi gudang |
 | [Stock-Reports-Plan.md](persediaan/Stock-Reports-Plan.md) | Kartu Stok dan Saldo Stok |
 | [Stock-Report-UI-Plan.md](persediaan/Stock-Report-UI-Plan.md) | Tampilan laporan stok |
 | [Stock-Position-Report-Plan.md](persediaan/Stock-Position-Report-Plan.md) | Laporan stok gudang dan produksi dua tingkat |
@@ -66,6 +66,7 @@ Dua draf yang belum di-commit juga sudah dipindah dan belum didaftar: `penjualan
 | --- | --- |
 | [Cash-Bank-Transfer-Plan.md](keuangan/Cash-Bank-Transfer-Plan.md) | Transfer Kas & Bank |
 | [Jaminan-Customer-Plan.md](keuangan/Jaminan-Customer-Plan.md) | Jaminan customer atas bahan lebih karena MoQ (rencana) |
+| [Tagihan-Lain-lain-Plan.md](keuangan/Tagihan-Lain-lain-Plan.md) | Tagihan Lain-lain Penjualan & Pembelian dengan master Jenis Tagihan (P396, dibangun) |
 | [Multi-Currency-Plan.md](keuangan/Multi-Currency-Plan.md) | Dokumen mata uang asing |
 | [Multi-Currency-KMK-Plan.md](keuangan/Multi-Currency-KMK-Plan.md) | Kurs KMK per dokumen (Receipt Note, Invoice, Pembayaran), analisa |
 | [One-Doc-One-Item-Plan.md](keuangan/One-Doc-One-Item-Plan.md) | Satu dokumen satu item AR/AP |

@@ -768,6 +768,8 @@ model RefPaymentTerm {
   purchase_orders   PurOrder[]         @relation("PurOrderTerm")
   customer_orders   SalCustomerOrder[]
   permit_requests   SalPermitRequest[]
+  ar_charges        FinArCharge[]
+  ap_charges        FinApCharge[]
 
   @@map("ref_payment_term")
 }
@@ -879,6 +881,8 @@ model RefWithholdingTax {
   tax_slips            TaxWithholdingSlip[]
   purchase_order_lines PurOrderLine[]         @relation("PurOrderLineWht")
   permit_requests      SalPermitRequest[]
+  ar_charges           FinArCharge[]
+  ap_charges           FinApCharge[]
 
   @@index([account_id])
   @@index([usage])
@@ -919,6 +923,39 @@ model RefPermitType {
   lines SalPermitRequestLine[]
 
   @@map("ref_permit_type")
+}
+
+// ------------------------------------------------------ jenis tagihan lain-lain
+//
+// Tagihan Lain-lain (Tagihan-Lain-lain-Plan.md): ongkir, handling, sewa and
+// other charges billed apart from the goods flow. A Jenis serves one side and
+// names the one account its lines post to: revenue for sales, expense for
+// purchases. Never stock, never a Partner account.
+
+model RefChargeType {
+  id                  Int          @id @default(autoincrement())
+  charge_code         String       @unique
+  charge_label        String
+  charge_name         String
+  /// Fixed at creation (as Jenis PPh, P122).
+  usage               WhtUsage     @default(Sales)
+  account_id          Int
+  default_description String?
+  note                String?
+  status              ActiveStatus @default(Active)
+
+  created_by Int
+  updated_by Int?
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  account  AccAccount        @relation("ChargeTypeAccount", fields: [account_id], references: [id])
+  ar_lines FinArChargeLine[]
+  ap_lines FinApChargeLine[]
+
+  @@index([account_id])
+  @@index([usage])
+  @@map("ref_charge_type")
 }
 
 /// A Workstation (P225, W33) only groups Units — Cleaning, Moulding, WIP
@@ -1392,6 +1429,8 @@ model MPartner {
   permit_requests     SalPermitRequest[]
   permit_advances     FinArPermitAdvance[]     @relation("PermitAdvanceCustomer")
   permit_invoices     FinArPermitInvoice[]     @relation("PermitInvoiceCustomer")
+  ar_charges          FinArCharge[]            @relation("ArChargeCustomer")
+  ap_charges          FinApCharge[]            @relation("ApChargeSupplier")
   sales_orders        SalOrder[]
   sales_returns       SalReturn[]
   purchase_returns    PurReturn[]
@@ -1460,6 +1499,7 @@ model MPartnerAddress {
   invoices        FinArInvoice[]
   permit_requests SalPermitRequest[]
   permit_invoices FinArPermitInvoice[] @relation("PermitInvoiceAddress")
+  ar_charges      FinArCharge[]        @relation("ArChargeAddress")
 
   @@index([partner_id])
   @@index([village_id])
@@ -1585,6 +1625,7 @@ model MCashBank {
   sales_advances  FinArAdvance[]
   permit_advances FinArPermitAdvance[] @relation("PermitAdvanceBank")
   permit_invoices FinArPermitInvoice[] @relation("PermitInvoiceBank")
+  ar_charges      FinArCharge[]        @relation("ArChargeBank")
   sales_invoices  FinArInvoice[]
 
   @@map("m_cash_bank")
@@ -1834,6 +1875,7 @@ model AccAccount {
   mkl_hpp_group_wip  MklHppGroup[]            @relation("MklHppGroupWip")
   mkl_hpp_group_hpp  MklHppGroup[]            @relation("MklHppGroupHpp")
   mkl_cost_types     MklCostType[]            @relation("MklCostTypeExpense")
+  charge_types       RefChargeType[]          @relation("ChargeTypeAccount")
   cost_bills         PrdCostBill[]            @relation("CostBillPayable")
 
   @@unique([account_label])
@@ -3508,6 +3550,156 @@ model FinArPermitInvoiceAdvanceDeduction {
   @@unique([invoice_id, ar_item_id])
   @@index([ar_item_id])
   @@map("fin_ar_permit_invoice_advance_deduction")
+}
+
+// ------------------------------------------------------ tagihan lain-lain
+//
+// Tagihan Lain-lain Penjualan / Pembelian (Tagihan-Lain-lain-Plan.md): a bill
+// apart from the goods flow, naming no order, receipt or invoice. PPN and one
+// Jenis PPh sit on the header, as on Perizinan; a line is a Jenis Tagihan, an
+// amount in the price mode and a note. Rupiah only for now.
+
+model FinArCharge {
+  id          Int           @id @default(autoincrement())
+  /// `TLJ/YYYY/MM/NNNN`, `TLJ-NP/…` without PPN.
+  charge_no   String        @unique
+  charge_date DateTime      @db.Date
+  due_date    DateTime      @db.Date
+  status      InvoiceStatus @default(Draft)
+
+  customer_id     Int
+  address_id      Int
+  cash_bank_id    Int
+  payment_term_id Int
+
+  price_mode                PriceMode
+  is_taxable                Boolean
+  ppn_rate                  Decimal?  @db.Decimal(9, 4)
+  ppn_dpp_other_numerator   Int?
+  ppn_dpp_other_denominator Int?
+  /// The PPh the customer is expected to withhold at the Penerimaan.
+  withholding_tax_id        Int?
+  withholding_rate          Decimal?  @db.Decimal(9, 4)
+
+  /// Σ the lines, in the price mode.
+  amount           Decimal @default(0) @db.Decimal(18, 2)
+  dpp_amount       Decimal @default(0) @db.Decimal(18, 2)
+  dpp_other_amount Decimal @default(0) @db.Decimal(18, 2)
+  ppn_amount       Decimal @default(0) @db.Decimal(18, 2)
+  /// Piutang: DPP + PPN.
+  total_amount     Decimal @default(0) @db.Decimal(18, 2)
+
+  journal_id    Int?
+  ar_item_id    Int?
+  note          String?
+  cancel_reason String?
+
+  created_by Int
+  updated_by Int?
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  customer        MPartner           @relation("ArChargeCustomer", fields: [customer_id], references: [id])
+  address         MPartnerAddress    @relation("ArChargeAddress", fields: [address_id], references: [id])
+  cash_bank       MCashBank          @relation("ArChargeBank", fields: [cash_bank_id], references: [id])
+  payment_term    RefPaymentTerm     @relation(fields: [payment_term_id], references: [id])
+  withholding_tax RefWithholdingTax? @relation(fields: [withholding_tax_id], references: [id])
+  lines           FinArChargeLine[]
+
+  @@index([customer_id])
+  @@index([status, charge_date])
+  @@map("fin_ar_charge")
+}
+
+model FinArChargeLine {
+  id             Int     @id @default(autoincrement())
+  charge_id      Int
+  line_no        Int
+  charge_type_id Int
+  /// In the document's price mode.
+  amount         Decimal @db.Decimal(18, 2)
+  /// The line's share of the document's DPP (the largest absorbs rounding).
+  dpp_amount     Decimal @default(0) @db.Decimal(18, 2)
+  description    String?
+
+  charge      FinArCharge   @relation(fields: [charge_id], references: [id], onDelete: Cascade)
+  charge_type RefChargeType @relation(fields: [charge_type_id], references: [id])
+
+  @@unique([charge_id, line_no])
+  @@index([charge_type_id])
+  @@map("fin_ar_charge_line")
+}
+
+model FinApCharge {
+  id          Int           @id @default(autoincrement())
+  /// `TLB/YYYY/MM/NNNN`, `TLB-NP/…` without PPN.
+  charge_no   String        @unique
+  charge_date DateTime      @db.Date
+  due_date    DateTime      @db.Date
+  status      InvoiceStatus @default(Draft)
+
+  supplier_id             Int
+  payment_term_id         Int
+  /// One live bill per supplier and number (the duplicate guard, as P128).
+  supplier_invoice_no     String
+  /// The base of Jatuh Tempo.
+  supplier_invoice_date   DateTime @db.Date
+  supplier_tax_invoice_no String?
+
+  price_mode                PriceMode
+  is_taxable                Boolean
+  ppn_rate                  Decimal?  @db.Decimal(9, 4)
+  ppn_dpp_other_numerator   Int?
+  ppn_dpp_other_denominator Int?
+  withholding_tax_id        Int?
+  /// Doubled for a supplier without an NPWP / NIK (B12).
+  withholding_rate          Decimal?  @db.Decimal(9, 4)
+
+  amount           Decimal @default(0) @db.Decimal(18, 2)
+  dpp_amount       Decimal @default(0) @db.Decimal(18, 2)
+  dpp_other_amount Decimal @default(0) @db.Decimal(18, 2)
+  ppn_amount       Decimal @default(0) @db.Decimal(18, 2)
+  total_amount     Decimal @default(0) @db.Decimal(18, 2)
+  /// The company's PPh, booked at the bill (B31).
+  pph_amount       Decimal @default(0) @db.Decimal(18, 2)
+  /// Hutang Usaha: total − PPh.
+  payable_amount   Decimal @default(0) @db.Decimal(18, 2)
+
+  journal_id    Int?
+  ap_item_id    Int?
+  note          String?
+  cancel_reason String?
+
+  created_by Int
+  updated_by Int?
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  supplier        MPartner           @relation("ApChargeSupplier", fields: [supplier_id], references: [id])
+  payment_term    RefPaymentTerm     @relation(fields: [payment_term_id], references: [id])
+  withholding_tax RefWithholdingTax? @relation(fields: [withholding_tax_id], references: [id])
+  lines           FinApChargeLine[]
+
+  @@index([supplier_id, supplier_invoice_no])
+  @@index([status, charge_date])
+  @@map("fin_ap_charge")
+}
+
+model FinApChargeLine {
+  id             Int     @id @default(autoincrement())
+  charge_id      Int
+  line_no        Int
+  charge_type_id Int
+  amount         Decimal @db.Decimal(18, 2)
+  dpp_amount     Decimal @default(0) @db.Decimal(18, 2)
+  description    String?
+
+  charge      FinApCharge   @relation(fields: [charge_id], references: [id], onDelete: Cascade)
+  charge_type RefChargeType @relation(fields: [charge_type_id], references: [id])
+
+  @@unique([charge_id, line_no])
+  @@index([charge_type_id])
+  @@map("fin_ap_charge_line")
 }
 
 // ------------------------------------------------------ cash bank transaction
