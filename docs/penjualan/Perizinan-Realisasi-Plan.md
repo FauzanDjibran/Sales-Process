@@ -1,6 +1,6 @@
 # Perizinan — Realisasi sebagai Dokumen Sendiri (Plan Update)
 
-> Status: **usulan 16/12/2026, menunggu persetujuan user; belum dibangun.**
+> Status: **disetujui 16/12/2026 (P396), semua rekomendasi; QRZ3: tanpa retest.** Belum dibangun.
 > Mengubah alur `Perizinan-Concept.md` (Z1–Z23, P137–P144). Setiap aturan diberi
 > nomor **RZ1…**, pertanyaan terbuka **QRZ…**. Setelah disetujui, keputusan
 > masuk `Claude-ERP.md` §12 dan tiap langkah build dicatat saat selesai.
@@ -55,7 +55,7 @@ dihapus dari header (pindah ke Realisasi).
 **Ditutup**; *Batalkan* (Draft; Open hanya bila tidak ada Uang Muka Perizinan
 dan Realisasi hidup) dan *Tolak* final dengan alasan. Status `Realized` dan
 `Done` dihapus dari `PermitRequestStatus`, `Closed` ditambahkan.
-*(Asumsi dari rekomendasi #1 sebelumnya, belum dijawab eksplisit — QRZ1.)*
+
 
 **RZ4. Ditutup** — **sendiri** begitu setiap baris estimasinya sudah
 direalisasi oleh Realisasi Diterbitkan **dan** setiap Realisasi Diterbitkan
@@ -63,7 +63,7 @@ pada Pengajuan itu sudah ditagih oleh Invoice yang diposting (event
 *Ditutup — seluruhnya terealisasi dan tertagih*); atau **Tutup** manual
 (`PERMIT_REQUEST_CLOSE`, alasan) untuk uji yang batal dijalankan. Tutup
 manual ditolak selama ada Realisasi atau Invoice Perizinan Draft. Pengajuan
-Ditutup tidak menerima Uang Muka atau Realisasi baru. *(QRZ1.)*
+Ditutup tidak menerima Uang Muka atau Realisasi baru. 
 
 **RZ5.** Halaman Pengajuan menampilkan per baris **Estimasi · Realisasi
 (nomor RLZ) · Selisih**, ditambah baris Tambahan dari Realisasinya (estimasi
@@ -88,12 +88,11 @@ Realisasi (tidak sebelum Pengajuan), Catatan. **Tanpa partner pihak ketiga**
 **RZ8. Baris** — dua jenis:
 - **Dari estimasi**: dipilih di dialog *Pilih dari Pengajuan* (Jenis,
   Uraian, Estimasi, sudah/belum direalisasi). **Satu baris Pengajuan hanya
-  direalisasi oleh satu Realisasi hidup, utuh** (*asumsi rekomendasi #3 —
-  QRZ2*). Harga Realisasi > 0, boleh lebih tinggi atau lebih rendah dari
+  direalisasi oleh satu Realisasi hidup, utuh**. Harga Realisasi > 0, boleh lebih tinggi atau lebih rendah dari
   estimasi.
 - **Tambahan** (user 16/12/2026): Jenis Perizinan yang **tidak ada** di baris
   Pengajuan, **estimasi 0**, Harga Realisasi > 0. Satu Jenis Perizinan hanya
-  sekali per Pengajuan, baik sebagai baris estimasi maupun Tambahan (QRZ3).
+  sekali per Pengajuan, baik sebagai baris estimasi maupun Tambahan: **tidak ada retest**, dan Tambahan hanya untuk uji baru (QRZ3, user 16/12/2026).
 
 Baris menyimpan `request_line_id` (null untuk Tambahan), `permit_type_id`,
 `description`, `estimate_price` (disalin; 0 untuk Tambahan),
@@ -102,7 +101,7 @@ Baris menyimpan `request_line_id` (null untuk Tambahan), `permit_type_id`,
 **RZ9. Angka** — dalam Mode Harga Pengajuan, PPN sekali atas total Realisasi
 (Z5): `amount`, `dpp_amount`, `dpp_other_amount`, `ppn_amount`,
 `total_amount`. **DPP Realisasi adalah biaya yang dibayar** (Z9, ditagih at
-cost). *(Asumsi rekomendasi #8 — QRZ4.)*
+cost). 
 
 **RZ10. Lifecycle** — Draft → *Terbitkan* → **Diterbitkan**; *Batalkan*
 dengan alasan dari Draft, atau dari Diterbitkan selama belum ada Invoice
@@ -141,7 +140,7 @@ Invoice; **setiap Realisasi ditagih paling banyak oleh satu Invoice hidup**;
 **satu Pengajuan boleh punya beberapa Invoice** (aturan "satu Invoice per
 Pengajuan" Z15 dihapus). Dipilih di dialog *Pilih Realisasi*. Tabel baru
 `fin_ar_permit_invoice_realization` (invoice, `realization_id` lemah — modul
-lain — nomor, DPP dan amount yang ditagih). *(Asumsi rekomendasi #7 — QRZ5.)*
+lain — nomor, DPP dan amount yang ditagih). 
 
 **RZ16. Angka** — Invoice tetap header-only dengan satu baris Uraian (Z1),
 pre-fill *Jasa pengurusan perizinan — `<Produk>` · realisasi RLZ/…, RLZ/…*.
@@ -188,10 +187,10 @@ bisa Ditutup dengan sisa itu.
 
 `DBML/erp.dbml.md` diperbarui di commit yang sama; `npm run db:map` dijalankan.
 
-**Data yang ada** (QRZ6): usulan — dokumen Perizinan development di-reset
+**Data yang ada** (QRZ6, disetujui): dokumen Perizinan development di-reset
 (Pengajuan, Realisasi, Uang Muka, Invoice, Biaya Perizinan beserta jurnal,
 AR item dan faktur); migrasi menolak database yang masih memegangnya.
-Alternatif: tiap Pengajuan Terealisasi dijadikan satu Realisasi Diterbitkan.
+Reset Neon dijalankan dari mesin user (cloud session tidak menjangkau Neon, C33).
 
 ## 8. Langkah build (masing-masing di-commit dan diverifikasi)
 
@@ -235,9 +234,9 @@ Alternatif: tiap Pengajuan Terealisasi dijadikan satu Realisasi Diterbitkan.
 
 | # | Pertanyaan | Usulan |
 | --- | --- | --- |
-| QRZ1 | Persetujuan Ajukan → Setujui tetap; tutup sendiri + Tutup manual (RZ3, RZ4) | ya |
-| QRZ2 | Satu baris estimasi direalisasi sekali, utuh (RZ8) | ya |
-| QRZ3 | Uji yang diulang (retest) — boleh Jenis Perizinan yang sama dua kali? | tidak dulu; retest = Tambahan dengan Jenis lain atau Uraian di baris yang sama |
-| QRZ4 | Realisasi diisi dalam Mode Harga Pengajuan dan DPP-nya = biaya; Invoice DPP = Σ DPP Realisasi (RZ9, RZ16) | ya |
-| QRZ5 | Invoice boleh mengambil beberapa Realisasi, beberapa Invoice per Pengajuan (RZ15) | ya |
-| QRZ6 | Data Perizinan yang ada: reset atau konversi | reset |
+| QRZ1 | Persetujuan Ajukan → Setujui tetap; tutup sendiri + Tutup manual (RZ3, RZ4) | **disetujui** |
+| QRZ2 | Satu baris estimasi direalisasi sekali, utuh (RZ8) | **disetujui** |
+| QRZ3 | Uji yang diulang (retest) — boleh Jenis Perizinan yang sama dua kali? | **dijawab: tidak ada retest; Tambahan hanya untuk uji baru** |
+| QRZ4 | Realisasi diisi dalam Mode Harga Pengajuan dan DPP-nya = biaya; Invoice DPP = Σ DPP Realisasi (RZ9, RZ16) | **disetujui** |
+| QRZ5 | Invoice boleh mengambil beberapa Realisasi, beberapa Invoice per Pengajuan (RZ15) | **disetujui** |
+| QRZ6 | Data Perizinan yang ada: reset atau konversi | **disetujui: reset** |
