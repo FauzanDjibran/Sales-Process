@@ -290,9 +290,10 @@ export async function createPurchaseAdvance(input: PurchaseAdvanceInput, actorId
 
 /**
  * Setujui's step on the advance side (P388 UP5): each plan row of the order,
- * now Open, becomes one Draft bill through the same check as the form's, dated
- * the planned day or today when that has passed, due its days after. A row
- * that fails refuses Setujui with its message.
+ * now Open, becomes one bill through the same check as the form's and is
+ * issued at once (P395: no Draft waits for Finance), dated the planned day or
+ * today when that has passed, due its days after. A row that fails refuses
+ * Setujui with its message.
  */
 export async function createAdvancesFromPlans(tx: Prisma.TransactionClient, orderId: number, actorId: number): Promise<string | null> {
   const plans = await advancePlansToBill(tx, orderId);
@@ -312,11 +313,13 @@ export async function createAdvancesFromPlans(tx: Prisma.TransactionClient, orde
         ...r.c.data,
         ...figureData(r.c.figures),
         ...rateData(r.c.rates),
+        status: "Issued",
         advance_no: await nextAdvanceNo(tx, r.c.data.advance_date, r.c.data.is_taxable),
         created_by: actorId,
       },
     });
     await audit(tx, row.id, "TAMBAH", "create", actorId);
+    await audit(tx, row.id, "UPDATE", "issue", actorId);
     made.set(p.id, row.id);
   }
   await recordAdvancePlanBills(tx, made);

@@ -2,7 +2,6 @@ import "server-only";
 
 import type { QueueCell, QueueTileData } from "@/components/ui/queue-tile";
 import { formatDate, formatNumber, formatQty, todayIso } from "@/lib/format";
-import type { PurchaseAdvanceListRow } from "./ap-advance";
 import { purchaseInvoiceOptions } from "./ap-invoice";
 import { receivedByRequestLines, requestLinesOnRunningOrders, type OrderLineToReceive } from "./purchase-order";
 import { shippableReturns } from "./purchase-return";
@@ -408,39 +407,5 @@ export function purchaseReturnTile(lines: Awaited<ReturnType<typeof purchaseRetu
       ],
     })),
     empty: "Tidak ada retur yang menunggu dikirim.",
-  };
-}
-
-// ------------------------------------------------------------ Uang Muka Pembelian
-
-/** The Draft bills a Purchase Order's approval made (P388): purchasing hands them to Finance to issue. */
-export function plannedAdvanceTile(rows: PurchaseAdvanceListRow[], planned: Set<number>, today = todayIso()): QueueTileData {
-  const list = rows.filter((r) => r.status === "Draft" && planned.has(r.id)).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-  return {
-    key: "planned",
-    icon: "clip",
-    tone: "t-info",
-    label: "Dari PO, Menunggu Diterbitkan",
-    value: list.length,
-    unit: "tagihan",
-    detail: `${plural(count(list.map((r) => r.supplierLabel)), "supplier")}`,
-    title: "Uang Muka dari Purchase Order",
-    subtitle: "Tagihan Draft yang dibuat saat Purchase Order disetujui, menunggu diperiksa dan diterbitkan Finance",
-    columns: [
-      { label: "Uang Muka", width: 170 },
-      { label: "Purchase Order", width: 170 },
-      { label: "Supplier" },
-      { label: "Jatuh Tempo", width: 190 },
-    ],
-    rows: list.map((r) => ({
-      key: String(r.id),
-      cells: [
-        { text: r.advanceNo, href: `/finance/advance/purchase/${r.id}` },
-        { text: r.orderNo },
-        { text: r.supplierLabel, sub: r.supplierName },
-        { text: formatDate(r.dueDate), tag: dueTag(r.dueDate, today) },
-      ],
-    })),
-    empty: "Tidak ada uang muka dari Purchase Order yang menunggu.",
   };
 }

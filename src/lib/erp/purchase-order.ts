@@ -851,12 +851,6 @@ export async function recordAdvancePlanBills(tx: Prisma.TransactionClient, made:
 }
 
 /** Order numbers by id, for the audit panel. */
-/** The advance bills a Purchase Order's approval made from its plan (P388) — Finance's queue to issue. */
-export async function plannedAdvanceIds(): Promise<Set<number>> {
-  const rows = await prisma.purOrderAdvancePlan.findMany({ where: { advance_id: { not: null } }, select: { advance_id: true } });
-  return new Set(rows.map((r) => r.advance_id!));
-}
-
 export async function purchaseOrderNumbersByIds(ids: number[]): Promise<Map<number, string>> {
   const rows = await prisma.purOrder.findMany({ where: { id: { in: ids } }, select: { id: true, order_no: true } });
   return new Map(rows.map((r) => [r.id, r.order_no]));

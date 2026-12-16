@@ -342,7 +342,7 @@ describe("the advance plan (P388)", () => {
     assert.match(!over.ok ? over.errors.advance_plans : "", /Uang muka ke-1: Melebihi sisa nilai Purchase Order/);
   });
 
-  test("Setujui makes the planned advance a Draft bill and the row names it", async () => {
+  test("Setujui issues the planned advance at once (P395) and the row names it", async () => {
     const r = await planned([plan()]);
     assert.ok(r.ok, JSON.stringify(r));
     // Saving without the plan keeps it.
@@ -360,7 +360,7 @@ describe("the advance plan (P388)", () => {
     const first = "2026-10-06" < today ? today : "2026-10-06";
     assert.deepEqual(
       bills.map((b) => [b.status, b.advance_date.toISOString().slice(0, 10), b.due_date.toISOString().slice(0, 10), b.dpp_amount.toNumber(), b.ppn_amount.toNumber(), b.total_amount.toNumber()]),
-      [["Draft", first, addDays(first, 7), 3000, 330, 3330]]
+      [["Issued", first, addDays(first, 7), 3000, 330, 3330]]
     );
     assert.deepEqual((await getPurchaseOrder(r.id))!.advancePlans.map((p) => p.advanceId), bills.map((b) => b.id));
   });

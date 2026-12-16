@@ -17,7 +17,7 @@ import { formatDate, formatMoney, formatPct } from "@/lib/format";
  * The Purchase Order's *Uang Muka* tab (P388, PO-Advance-Tab-Plan.md): one
  * planned bill (more are made in the Uang Muka menu), changed in a dialog and written by the
  * order's own Simpan (P38). Each row previews its figures with `computeAdvance`,
- * as the bill will; Setujui makes each row a Draft Uang Muka Pembelian, which
+ * as the bill will; Setujui makes the row an issued Uang Muka Pembelian (P395), which
  * the row then links to.
  */
 
@@ -78,7 +78,7 @@ export function PurchaseOrderAdvanceTab({
         </span>
         <div className="ct">
           <h3>Rencana Uang Muka</h3>
-          <p>Satu uang muka: saat Purchase Order disetujui menjadi Uang Muka Pembelian berstatus Draft untuk diterbitkan Finance. Uang muka berikutnya dibuat di menu Uang Muka Pembelian.</p>
+          <p>Satu uang muka: saat Purchase Order disetujui langsung menjadi Uang Muka Pembelian yang Diterbitkan. Uang muka berikutnya dibuat di menu Uang Muka Pembelian.</p>
         </div>
         {editing && plans.length === 0 && addButton}
       </div>

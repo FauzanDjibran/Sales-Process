@@ -18,7 +18,6 @@ hulu dan dokumen hilir**:
 | Receipt Note Diposting, baris belum ditagih | Invoice Pembelian | Finance AP |
 | Invoice / Uang Muka Pembelian terbuka | Pengeluaran | Kasir |
 | PO Diajukan, PO Customer Diajukan, Sales Order Diajukan | Setujui / Tolak | Pemberi persetujuan |
-| PO disetujui → Uang Muka Pembelian Draft (P388) | Terbitkan | Finance AP |
 | Delivery Order Diterbitkan, sisa > 0 | Delivery Note | Gudang |
 | Delivery Note Diposting, belum ditagih | Invoice Penjualan | Finance AR |
 | Uang Muka / Invoice Penjualan terbuka | Penerimaan | Kasir |
@@ -81,7 +80,7 @@ Receipt) menjawab sebagian, tetapi hanya bagi yang sudah membuka menunya.
 | --- | --- | --- |
 | Pembelian | PR Belum di-PO · PO Menunggu Persetujuan | `PURCHASE_ORDER_CREATE` · `PURCHASE_ORDER_APPROVE` |
 | Persediaan | Barang Akan Datang (PO) · DO Siap Dikirim · Kiriman Produksi · Transfer Masuk · Retur Penjualan Menunggu Diterima | `RECEIPT_NOTE_CREATE` · `DELIVERY_NOTE_CREATE` · `STOCK_RECEIPT_CREATE` · `STOCK_TRANSFER_RECEIPT_CREATE` |
-| Finance AP | Receipt Note Belum Ditagih · Uang Muka Pembelian Draft dari PO · Hutang Jatuh Tempo | `PURCHASE_INVOICE_CREATE` · `PURCHASE_ADVANCE_ISSUE` · `CASH_PAYMENT_CREATE` |
+| Finance AP | Receipt Note Belum Ditagih · Hutang Jatuh Tempo | `PURCHASE_INVOICE_CREATE` · `CASH_PAYMENT_CREATE` |
 | Finance AR | Delivery Note Belum Ditagih · Piutang Jatuh Tempo | `SALES_INVOICE_CREATE` · `CASH_RECEIPT_CREATE` |
 | Penjualan | PO Customer / Sales Order Menunggu Persetujuan | `*_APPROVE` |
 
@@ -122,17 +121,13 @@ kolom, posting atau izin baru. Kode: `sales-overview.ts`, tambahan di `purchasin
 | **Purchase Return** | Menunggu Dikirim ke Supplier | pemenuhan | `shippableReturns` |
 | **Invoice Penjualan** | Delivery Note Belum Ditagih | masuk | `invoiceOptions` |
 | **Invoice Pembelian** | Receipt Note Belum Ditagih | masuk | `purchaseInvoiceOptions` |
-| **Uang Muka Pembelian** | Dari PO, Menunggu Diterbitkan | masuk | Draft yang dibuat Setujui PO (P388) |
 | Purchase Request, Purchase Order | (P369, tidak berubah) | | |
 | Penerimaan, Pengeluaran | Saldo Kas & Bank · Tagihan Menunggu (P389, tidak berubah) | | |
 
 Catatan:
 - Kartu *Belum Ditagih* menjadi kuning bila ada baris yang menunggu **lebih dari 7 hari**
   sejak diterima / dikirim.
-- *Dari PO, Menunggu Diterbitkan* menghitung Draft, yang biasanya dilarang (P369: tidak ada
-  kartu "Draft belum diposting"). Pengecualian ini karena Draft itu dibuat **bagian lain**
-  (Pembelian, lewat Setujui PO), jadi ini serah-terima, bukan pekerjaan Finance sendiri yang
-  tertunda. **Perlu konfirmasi user.**
+- **Tidak ada kartu yang menghitung Draft** (P395, user 16/12/2026: kartu hanya memuat yang pasti). Kartu *Dari PO, Menunggu Diterbitkan* dihapus; Setujui PO kini langsung menerbitkan uang mukanya.
 - Tidak dibangun: Uang Muka Penjualan (tidak ada dokumen hulu yang mewajibkannya), Credit Note
   (dibuat otomatis oleh Receipt Note retur, P381), Pengajuan Perizinan (Sales-Overview-Plan §4.5,
   di luar alur ini), dan bagian lain Sales-Overview-Plan (tanda per baris, kartu ringkasan

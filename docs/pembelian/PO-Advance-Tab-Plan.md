@@ -1,7 +1,7 @@
 # Tab Uang Muka di Purchase Order — rencana yang menjadi tagihan
 
 > **Status: disetujui user 15/12/2026 (P388), dibangun 15/12/2026.** PO menyimpan *rencana*; tagihan
-> Draft dibuat saat PO disetujui. Q1–Q4 dijawab (§5).
+> dibuat dan langsung diterbitkan saat PO disetujui (P395, mengganti Draft dari Q1). Q1–Q4 dijawab (§5).
 
 ## 0. Permintaan
 
@@ -47,7 +47,7 @@ pola yang sama: **syarat disimpan di PO, tagihannya dokumen sendiri yang lahir d
 - **UP4 — Rencana terkunci bersama PO** setelah Ajukan, sehingga yang disetujui adalah yang
   diajukan.
 - **UP5 — Setujui membuat tagihannya.** Dalam transaksi Setujui, baris rencana membuat satu
-  Uang Muka Pembelian berstatus **Draft**; Finance memeriksa dan menerbitkannya dari menu Uang Muka (Q1, user 15/12/2026). Isinya dari baris rencana: tanggal
+  Uang Muka Pembelian yang langsung **Diterbitkan** (P395, user 16/12/2026; semula Draft untuk diterbitkan Finance, Q1). Isinya dari baris rencana: tanggal
   (tanggal Setujui bila rencananya sudah lewat, Q2), jatuh tempo = tanggal tagihan + hari, nilai,
   uraian. Dari PO: supplier, mode harga, PPN dan mata uang. Snapshot PPN diambil saat
   itu. Seluruh pemeriksaan tagihan yang ada tetap berlaku (`checkPurchaseAdvance`). Bila satu tagihan
@@ -71,16 +71,16 @@ pola yang sama: **syarat disimpan di PO, tagihannya dokumen sendiri yang lahir d
 | --- | --- |
 | Skema | Tabel baru **`pur_order_advance_plan`**: `purchase_order_id`, `seq`, `amount_type`, `amount_value`, `planned_date`, `due_days`, `description`, `note`, `advance_id` (lemah, tanpa FK: dokumen Finance), authorship. DBML Bagian B, bagian Pembelian |
 | `purchase-order.ts` | Simpan / baca baris rencana; cek total ≤ nilai PO; kunci bersama PO; kolom `advance_id` diisi oleh hook |
-| `ap-advance.ts` | `createAdvancesFromPlan(tx, order, rows)`: membuat Draft memakai cek yang ada; mengembalikan id per baris |
+| `ap-advance.ts` | `createAdvancesFromPlan(tx, order, rows)`: membuat tagihan Diterbitkan memakai cek yang ada; mengembalikan id per baris |
 | Server Action PO | Setujui + hook dalam satu transaksi |
 | Form PO | Tab *Uang Muka* + dialog baris; konfirmasi Setujui menyebut tagihan yang akan dibuat; tampilan setelah Open |
-| Test | Rencana tersimpan; total > nilai PO ditolak; Setujui membuat N Draft dengan angka yang benar; Setujui ditolak bila tagihan gagal; Tolak tidak membuat apa pun; valas |
+| Test | Rencana tersimpan; total > nilai PO ditolak; Setujui membuat tagihan Diterbitkan dengan angka yang benar; Setujui ditolak bila tagihan gagal; Tolak tidak membuat apa pun; valas |
 | `db:reconcile` | `advance_id` rencana menunjuk tagihan PO yang sama |
 | Keputusan | P308 T1 diamandemen untuk PO → Uang Muka Pembelian |
 
 ## 5. Jawaban user (15/12/2026)
 
-- **Q1** *Dijawab 15/12/2026:* tagihan lahir sebagai **Draft**, Finance yang menerbitkan.
+- **Q1** *Dijawab 15/12/2026:* tagihan lahir sebagai **Draft**, Finance yang menerbitkan. *Diganti 16/12/2026 (P395):* tagihan langsung Diterbitkan; kartu yang menghitung Draft dihapus.
 - **Q2** *Dijawab:* rencana yang sudah lewat memakai **tanggal Setujui**.
 - **Q3** *Dijawab:* jatuh tempo diisi sebagai **jumlah hari** setelah tanggal tagihan.
 - **Q4** *Dijawab:* PO Customer **nanti**, setelah pembelian terbukti.
