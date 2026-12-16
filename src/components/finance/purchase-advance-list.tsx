@@ -28,8 +28,10 @@ export function PurchaseAdvanceList({
   rows,
   paid,
   can,
+  banner,
 }: {
   rows: PurchaseAdvanceListRow[];
+  banner?: React.ReactNode;
   /** Settled by posted payments, per bill id. */
   paid: Record<number, number>;
   can: AdvanceAbilities;
@@ -37,6 +39,7 @@ export function PurchaseAdvanceList({
   const today = todayIso();
   return (
     <DocumentRegister
+      banner={banner}
       module="Finance"
       icon="wallet"
       title="Uang Muka Pembelian"

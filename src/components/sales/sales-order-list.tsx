@@ -16,9 +16,10 @@ import { formatDate } from "@/lib/format";
 const STATUSES: SalesOrderStatus[] = ["Draft", "Submitted", "PreSO", "Open", "Closed", "Cancelled", "Rejected"];
 
 /** The Sales Order register (P79). */
-export function SalesOrderList({ orders, can }: { orders: SalesOrderListRow[]; can: SalesOrderAbilities }) {
+export function SalesOrderList({ orders, can, banner }: { orders: SalesOrderListRow[]; can: SalesOrderAbilities; banner?: React.ReactNode }) {
   return (
     <DocumentRegister
+      banner={banner}
       module="Penjualan"
       icon="cal"
       title="Sales Order"

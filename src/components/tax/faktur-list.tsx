@@ -92,7 +92,7 @@ export function FakturList({ rows: all, today }: { rows: FakturListRow[]; today:
         </p>
       </div>
 
-      <div className="kpis bud">
+      <div className="kpis bud line">
         {tile("", "tags", "t-info", "Faktur Tercatat", all.length, `PPN ${money(all.reduce((a, f) => a + f.ppn, 0))}`)}
         {tile("NoNsfp", "clock", "t-warn", "NSFP Belum Diisi", noNsfp.length, `PPN ${money(noNsfp.reduce((a, f) => a + f.ppn, 0))}`)}
         {tile("Late", "warn", "t-bad", "Lewat Tanggal 15", late.length, "belum ada NSFP setelah batas upload")}

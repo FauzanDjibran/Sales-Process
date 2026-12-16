@@ -19,9 +19,10 @@ import { formatMoney } from "@/lib/format";
 const STATUSES: InvoiceStatus[] = ["Draft", "Posted", "Cancelled"];
 
 /** The Invoice Pembelian register (P128). */
-export function PurchaseInvoiceList({ rows, can }: { rows: PurchaseInvoiceListRow[]; can: InvoiceAbilities }) {
+export function PurchaseInvoiceList({ rows, can, banner }: { rows: PurchaseInvoiceListRow[]; can: InvoiceAbilities; banner?: React.ReactNode }) {
   return (
     <DocumentRegister
+      banner={banner}
       module="Finance"
       icon="file"
       title="Invoice Pembelian"

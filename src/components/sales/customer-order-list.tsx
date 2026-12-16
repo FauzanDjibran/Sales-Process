@@ -16,9 +16,10 @@ import {
 const STATUSES: CustomerOrderStatus[] = ["Draft", "Submitted", "Open", "Closed", "Cancelled", "Rejected"];
 
 /** The PO Customer register. */
-export function CustomerOrderList({ orders, can }: { orders: CustomerOrderListRow[]; can: CustomerOrderAbilities }) {
+export function CustomerOrderList({ orders, can, banner }: { orders: CustomerOrderListRow[]; can: CustomerOrderAbilities; banner?: React.ReactNode }) {
   return (
     <DocumentRegister
+      banner={banner}
       module="Penjualan"
       icon="clip"
       title="PO Customer"

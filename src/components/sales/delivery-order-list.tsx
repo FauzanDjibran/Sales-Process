@@ -16,9 +16,10 @@ import { formatDate } from "@/lib/format";
 const STATUSES: DeliveryOrderStatus[] = ["Draft", "Issued", "Closed", "Cancelled"];
 
 /** The Delivery Order register (P93). */
-export function DeliveryOrderList({ orders, can }: { orders: DeliveryOrderListRow[]; can: DeliveryOrderAbilities }) {
+export function DeliveryOrderList({ orders, can, banner }: { orders: DeliveryOrderListRow[]; can: DeliveryOrderAbilities; banner?: React.ReactNode }) {
   return (
     <DocumentRegister
+      banner={banner}
       module="Penjualan"
       icon="truck"
       title="Delivery Order"

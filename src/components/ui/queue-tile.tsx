@@ -34,7 +34,7 @@ export type QueueTileData = {
 
 export function QueueTiles({ tiles }: { tiles: QueueTileData[] }) {
   return (
-    <div className="kpis bud">
+    <div className="kpis bud line">
       {tiles.map((t) => (
         <QueueTile key={t.key} tile={t} />
       ))}

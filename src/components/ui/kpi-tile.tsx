@@ -36,7 +36,7 @@ export function KpiTile({
         <span className={`i ${tone}`}>
           <Icon name={icon} size={14} />
         </span>
-        <span className="l">{label}</span>
+        <span className="l" title={label}>{label}</span>
         {more && (
           <span className="more">
             {more} <Icon name="chev" size={11} />
@@ -50,7 +50,11 @@ export function KpiTile({
       ) : (
         <div className="v">{value}</div>
       )}
-      {detail && <div className="d">{detail}</div>}
+      {detail && (
+        <div className="d" title={typeof detail === "string" ? detail : undefined}>
+          {detail}
+        </div>
+      )}
     </button>
   );
 }

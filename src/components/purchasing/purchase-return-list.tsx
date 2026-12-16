@@ -16,9 +16,10 @@ import {
 const STATUSES: PurchaseReturnStatus[] = ["Draft", "Submitted", "Open", "Closed", "Rejected", "Cancelled"];
 
 /** The Purchase Return register (P383). */
-export function PurchaseReturnList({ rows, can }: { rows: PurchaseReturnListRow[]; can: PurchaseReturnAbilities }) {
+export function PurchaseReturnList({ rows, can, banner }: { rows: PurchaseReturnListRow[]; can: PurchaseReturnAbilities; banner?: React.ReactNode }) {
   return (
     <DocumentRegister
+      banner={banner}
       module="Pembelian"
       icon="box"
       title="Purchase Return"

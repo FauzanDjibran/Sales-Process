@@ -2,7 +2,10 @@ import "server-only";
 
 import type { QueueCell, QueueTileData } from "@/components/ui/queue-tile";
 import { formatDate, formatNumber, formatQty, todayIso } from "@/lib/format";
+import type { PurchaseAdvanceListRow } from "./ap-advance";
+import { purchaseInvoiceOptions } from "./ap-invoice";
 import { receivedByRequestLines, requestLinesOnRunningOrders, type OrderLineToReceive } from "./purchase-order";
+import { shippableReturns } from "./purchase-return";
 import { PURCHASE_ORDER_KINDS } from "./purchase-order-workflow";
 import { purchaseOrderSourceLines } from "./purchase-request";
 import { PURCHASE_REQUEST_KINDS, kindOfItemType, type PurchaseRequestKind } from "./purchase-request-workflow";
@@ -18,7 +21,7 @@ import { PURCHASE_REQUEST_KINDS, kindOfItemType, type PurchaseRequestKind } from
 export const SOON_DAYS = 7;
 
 const DAY = 86_400_000;
-const addDays = (iso: string, n: number) => new Date(Date.parse(iso) + n * DAY).toISOString().slice(0, 10);
+export const addDays = (iso: string, n: number) => new Date(Date.parse(iso) + n * DAY).toISOString().slice(0, 10);
 
 /** The tag beside a date still to be met: late, today, or within the soon days. */
 export function dueTag(date: string, today: string): QueueCell["tag"] {
@@ -29,9 +32,9 @@ export function dueTag(date: string, today: string): QueueCell["tag"] {
   return undefined;
 }
 
-const qty = (n: number, uom: string): QueueCell => ({ text: `${formatQty(n)} ${uom}`, mono: true });
-const count = (keys: (string | number)[]) => new Set(keys).size;
-const plural = (n: number, noun: string) => `${formatNumber(n)} ${noun}`;
+export const qty = (n: number, uom: string): QueueCell => ({ text: `${formatQty(n)} ${uom}`, mono: true });
+export const count = (keys: (string | number)[]) => new Set(keys).size;
+export const plural = (n: number, noun: string) => `${formatNumber(n)} ${noun}`;
 
 // ------------------------------------------------------------ Purchase Request
 
@@ -280,4 +283,164 @@ export function receiptTiles(lines: OrderLineToReceive[], canSeeOrders: boolean,
     empty: "Tidak ada pesanan yang menunggu diterima.",
   };
   return [waiting, ...arrivalTiles(lines, today, true, canSeeOrders)];
+}
+
+/** Something still left: quantities carry four decimals (P359), so dust below that is none. */
+export const hasRest = (qty: number, done: number) => qty - done > 0.00005;
+
+// ------------------------------------------------------------ Invoice Pembelian
+
+/** A posted Receipt Note line no live Invoice Pembelian bills yet: Finance's queue (P128). */
+export type ReceiptLineToBill = {
+  lineId: number;
+  receiptNoteId: number;
+  rnNo: string;
+  rnDate: string;
+  orderId: number;
+  orderNo: string;
+  itemType: "Barang" | "Jasa";
+  supplierLabel: string;
+  supplierName: string;
+  itemLabel: string;
+  itemName: string;
+  uomLabel: string;
+  qty: number;
+};
+
+export async function receiptLinesToBill(): Promise<ReceiptLineToBill[]> {
+  const { orders } = await purchaseInvoiceOptions();
+  return orders
+    .flatMap((o) =>
+      o.receiptLines
+        .filter((l) => !l.billedBy)
+        .map((l) => ({
+          lineId: l.id,
+          receiptNoteId: l.receiptNoteId,
+          rnNo: l.rnNo,
+          rnDate: l.rnDate,
+          orderId: o.id,
+          orderNo: o.orderNo,
+          itemType: o.itemType,
+          supplierLabel: o.supplierLabel,
+          supplierName: o.supplierName,
+          itemLabel: l.itemLabel,
+          itemName: l.itemName,
+          uomLabel: l.uomLabel,
+          qty: l.qty,
+        }))
+    )
+    .sort((a, b) => a.rnDate.localeCompare(b.rnDate));
+}
+
+export function purchaseBillingTile(lines: ReceiptLineToBill[], today = todayIso()): QueueTileData {
+  const old = lines.filter((l) => l.rnDate < addDays(today, -SOON_DAYS)).length;
+  return {
+    key: "to-bill",
+    icon: "file",
+    tone: old ? "t-warn" : "t-info",
+    label: "Receipt Note Belum Ditagih",
+    value: count(lines.map((l) => l.receiptNoteId)),
+    unit: "RN",
+    detail: `${plural(count(lines.map((l) => l.supplierLabel)), "supplier")} · ${plural(lines.length, "baris")}${old ? ` · ${old} lewat ${SOON_DAYS} hari` : ""}`,
+    title: "Receipt Note Belum Ditagih",
+    subtitle: "Barang dan jasa yang sudah diterima tetapi belum masuk Invoice Pembelian, terlama lebih dulu",
+    columns: [
+      { label: "Receipt Note", width: 170 },
+      { label: "Tgl Terima", width: 110 },
+      { label: "Purchase Order", width: 170 },
+      { label: "Supplier", width: 170 },
+      { label: "Barang / Jasa" },
+      { label: "Qty", num: true, width: 110 },
+    ],
+    rows: lines.map((l) => ({
+      key: String(l.lineId),
+      cells: [
+        { text: l.rnNo, href: `/inventory/receipt-note/${l.receiptNoteId}` },
+        { text: formatDate(l.rnDate) },
+        { text: l.orderNo, href: `${PURCHASE_ORDER_KINDS[kindOfItemType(l.itemType)].path}/${l.orderId}` },
+        { text: l.supplierLabel, sub: l.supplierName },
+        { text: l.itemLabel, sub: l.itemName },
+        qty(l.qty, l.uomLabel),
+      ],
+    })),
+    empty: "Semua yang diterima sudah ditagih.",
+  };
+}
+
+// ------------------------------------------------------------ Purchase Return
+
+/** Open Purchase Return lines not all sent back yet (P384). */
+export async function purchaseReturnsToShip() {
+  const returns = await shippableReturns({ openOnly: true });
+  return returns.flatMap((r) => r.lines.filter((l) => hasRest(l.baseQty, l.shippedBaseQty)).map((l) => ({ ...l, ret: r })));
+}
+
+export function purchaseReturnTile(lines: Awaited<ReturnType<typeof purchaseReturnsToShip>>, label: string): QueueTileData {
+  return {
+    key: "return-to-ship",
+    icon: "truck",
+    tone: "t-vio",
+    label,
+    value: count(lines.map((l) => l.ret.id)),
+    unit: "retur",
+    detail: `${plural(count(lines.map((l) => l.ret.supplierLabel)), "supplier")} · ${plural(lines.length, "baris")}`,
+    title: label,
+    subtitle: "Purchase Return Open yang barangnya belum dikirim seluruhnya ke supplier",
+    columns: [
+      { label: "Purchase Return", width: 170 },
+      { label: "Tanggal", width: 110 },
+      { label: "Purchase Order", width: 170 },
+      { label: "Supplier", width: 170 },
+      { label: "Barang" },
+      { label: "Diretur", num: true, width: 100 },
+      { label: "Dikirim", num: true, width: 100 },
+    ],
+    rows: lines.map((l) => ({
+      key: String(l.id),
+      cells: [
+        { text: l.ret.returnNo, href: `/purchasing/return/${l.ret.id}` },
+        { text: formatDate(l.ret.returnDate) },
+        { text: l.ret.orderNo, href: `${PURCHASE_ORDER_KINDS.goods.path}/${l.ret.orderId}` },
+        { text: l.ret.supplierLabel, sub: l.ret.supplierName },
+        { text: l.itemLabel, sub: l.itemName },
+        qty(l.baseQty, l.baseUomLabel),
+        qty(l.shippedBaseQty, l.baseUomLabel),
+      ],
+    })),
+    empty: "Tidak ada retur yang menunggu dikirim.",
+  };
+}
+
+// ------------------------------------------------------------ Uang Muka Pembelian
+
+/** The Draft bills a Purchase Order's approval made (P388): purchasing hands them to Finance to issue. */
+export function plannedAdvanceTile(rows: PurchaseAdvanceListRow[], planned: Set<number>, today = todayIso()): QueueTileData {
+  const list = rows.filter((r) => r.status === "Draft" && planned.has(r.id)).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  return {
+    key: "planned",
+    icon: "clip",
+    tone: "t-info",
+    label: "Dari PO, Menunggu Diterbitkan",
+    value: list.length,
+    unit: "tagihan",
+    detail: `${plural(count(list.map((r) => r.supplierLabel)), "supplier")}`,
+    title: "Uang Muka dari Purchase Order",
+    subtitle: "Tagihan Draft yang dibuat saat Purchase Order disetujui, menunggu diperiksa dan diterbitkan Finance",
+    columns: [
+      { label: "Uang Muka", width: 170 },
+      { label: "Purchase Order", width: 170 },
+      { label: "Supplier" },
+      { label: "Jatuh Tempo", width: 190 },
+    ],
+    rows: list.map((r) => ({
+      key: String(r.id),
+      cells: [
+        { text: r.advanceNo, href: `/finance/advance/purchase/${r.id}` },
+        { text: r.orderNo },
+        { text: r.supplierLabel, sub: r.supplierName },
+        { text: formatDate(r.dueDate), tag: dueTag(r.dueDate, today) },
+      ],
+    })),
+    empty: "Tidak ada uang muka dari Purchase Order yang menunggu.",
+  };
 }

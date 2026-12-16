@@ -16,9 +16,10 @@ import {
 const STATUSES: SalesReturnStatus[] = ["Draft", "Submitted", "Open", "Closed", "Rejected", "Cancelled"];
 
 /** The Sales Return register (P288). */
-export function SalesReturnList({ rows, can }: { rows: SalesReturnListRow[]; can: SalesReturnAbilities }) {
+export function SalesReturnList({ rows, can, banner }: { rows: SalesReturnListRow[]; can: SalesReturnAbilities; banner?: React.ReactNode }) {
   return (
     <DocumentRegister
+      banner={banner}
       module="Penjualan"
       icon="box"
       title="Sales Return"

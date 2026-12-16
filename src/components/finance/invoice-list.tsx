@@ -19,9 +19,10 @@ import { formatMoney } from "@/lib/format";
 const STATUSES: InvoiceStatus[] = ["Draft", "Posted", "Cancelled"];
 
 /** The Invoice Penjualan register (§9). The value is the net Piutang, after the Uang Muka used. */
-export function InvoiceList({ rows, can }: { rows: InvoiceListRow[]; can: InvoiceAbilities }) {
+export function InvoiceList({ rows, can, banner }: { rows: InvoiceListRow[]; can: InvoiceAbilities; banner?: React.ReactNode }) {
   return (
     <DocumentRegister
+      banner={banner}
       module="Finance"
       icon="file"
       title="Invoice Penjualan"

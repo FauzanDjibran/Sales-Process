@@ -44,7 +44,7 @@ export function CashPaymentList({ paged, can, cash, bills }: { paged: Paged<Cash
       empty="Catat dana yang dibayarkan ke supplier atas tagihannya."
       banner={
         <>
-          <div className="kpis bud">
+          <div className="kpis bud line">
             <CashBalanceTile cash={cash} />
           </div>
           <OpenBillsCard rows={bills} verb="dibayar" />

@@ -1664,3 +1664,12 @@ table.grid.aging th,table.grid.aging td:first-child,table.grid.aging td:first-ch
 .wgh-f > span{flex:1 1 auto}
 .wgh-f .mny{font-weight:700}
 .wgh-f .wait{color:var(--muted-2);font-weight:400}
+
+/* ---------- work tiles above a list: one row ----------
+   However many tiles a register has, they share one row (the user,
+   16/12/2026): each takes an equal share and a label too long for it is cut
+   with an ellipsis, its full text in the tooltip. */
+.kpis.line{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
+.kpis.line .kpi{min-width:0}
+.kpis.line .kpi .l,.kpis.line .kpi .d{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kpis.line .kpi .v{white-space:nowrap}

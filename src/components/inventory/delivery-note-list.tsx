@@ -16,9 +16,10 @@ import {
 const STATUSES: DeliveryNoteStatus[] = ["Draft", "Posted", "Cancelled"];
 
 /** The Delivery Note register (C28). The HPP is what a posted note recognised. */
-export function DeliveryNoteList({ orders, can }: { orders: DeliveryNoteListRow[]; can: DeliveryNoteAbilities }) {
+export function DeliveryNoteList({ orders, can, banner }: { orders: DeliveryNoteListRow[]; can: DeliveryNoteAbilities; banner?: React.ReactNode }) {
   return (
     <DocumentRegister
+      banner={banner}
       module="Persediaan"
       icon="truck"
       title="Delivery Note"

@@ -43,7 +43,7 @@ export function CashTransferList({ rows, can, cash }: { rows: CashTransferView[]
       valueLabel="Jumlah"
       empty="Catat pemindahan dana antar Kas & Bank, pencairan valas, atau pembelian valas."
       banner={
-        <div className="kpis bud">
+        <div className="kpis bud line">
           <CashBalanceTile cash={cash} />
         </div>
       }

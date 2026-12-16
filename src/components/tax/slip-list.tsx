@@ -89,7 +89,7 @@ export function SlipList({ rows: all, today }: { rows: SlipListRow[]; today: str
         </p>
       </div>
 
-      <div className="kpis bud">
+      <div className="kpis bud line">
         {tile("Awaiting", "clock", "t-warn", "Menunggu Bukti Potong", awaiting.length, `PPh ${money(awaiting.reduce((a, s) => a + s.amount, 0))}`)}
         {tile("Late", "warn", "t-bad", "Perlu Ditagih", late.length, "lewat tanggal 20 bulan berikutnya")}
         {tile("Received", "check", "t-ok", "Diterima", received.length, "BPPU sudah dicatat")}

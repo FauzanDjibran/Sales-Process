@@ -44,7 +44,7 @@ export function CashReceiptList({ paged, can, cash, bills }: { paged: Paged<Cash
       empty="Catat dana yang masuk dari customer atas tagihannya."
       banner={
         <>
-          <div className="kpis bud">
+          <div className="kpis bud line">
             <CashBalanceTile cash={cash} />
           </div>
           <OpenBillsCard rows={bills} verb="diterima" />
