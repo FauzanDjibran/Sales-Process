@@ -8,7 +8,7 @@
 | Form | `ReceiptNoteForm` (satu form untuk semua purpose, P373), dialog lot `ReturnLotDialog` |
 | Perilaku per purpose | `src/lib/erp/receipt-note-purposes.ts` |
 
-Aturan: P289, P290, P114, P268, P381, SR7, SR19–SR22. Angka contoh diuji `tests/sales-return.test.ts`.
+Aturan: P289, P290, P114, P268, P402, P404, SR7, SR23. Angka contoh diuji `tests/sales-return.test.ts`.
 
 ## 1. Yang perlu dipahami
 
@@ -47,24 +47,18 @@ Dr  Persediaan (Kategori Item, else Account Mapping)   nilai kembali
 Persis kebalikan jurnal Delivery Note. Tanpa partner. Konfirmasi Posting menampilkan jurnal ini
 lewat dry run (P103).
 
-## 3a. Barang yang sudah ditagih: Credit Note ikut terbit (P381)
+## 3a. Barang yang sudah ditagih: tidak ada Credit Note (P402)
 
-Bila barang yang kembali **sudah ditagih** Invoice yang diposting, posting Receipt Note ini juga
-membuat dan memposting **Credit Note Penjualan dalam transaksi yang sama** (SR19), satu per Invoice,
-untuk seluruh yang kembali sesudah ditagih dan belum dipegang Credit Note lain.
+Sampai 17/12/2026 posting Receipt Note ini juga memposting Credit Note untuk barang yang sudah ditagih
+(P381). Itu dicabut (SR23): ada kesepakatan dengan customer bahwa barang yang kembali bisa dikerjakan
+ulang lalu dikirim lagi, sehingga saat diterima belum diketahui apakah penjualannya perlu dibalik.
 
 | Hal | Aturan |
 | --- | --- |
-| Tanggal | Tanggal Terima, atau tanggal Invoice bila Invoice lebih baru (SR20) |
-| No. Nota Retur customer, catatan | dari Sales Return; catatan menyebut Sales Return dan Receipt Note |
-| Kredit | terbuka, tidak memotong Invoice (P330, SR21) |
-| Barang belum ditagih | tidak ada Credit Note; Invoice berikutnya menagih qty bersih (script 03) |
-| Konfirmasi Posting | dry run dua jurnal: Persediaan / HPP, lalu Retur Penjualan · PPN Keluaran / Piutang (SR22) |
-| Credit Note gagal dibuat (mapping kosong, periode terkunci) | Receipt Note ikut ditolak dengan pesannya |
-
-Modul Receipt Note tidak mengenal dokumen Finance: Server Action mengoper `creditReturnedGoods`
-(`ar-credit-note.ts`) sebagai hook `creditReturn`, pola yang sama dengan hook pajak. **Skrip atau test yang
-memposting tanpa hook itu tidak membuat Credit Note.**
+| Posting Receipt Note retur | hanya stok: Dr Persediaan / Cr HPP; penjualan, PPN dan piutang tetap |
+| Ganti uang | Credit Note Penjualan dibuat dengan tangan (script 04) |
+| Ganti barang | tidak ada Credit Note; dikirim ulang lewat Pengajuan Pengiriman Kembali (belum dibangun, P402) |
+| Konfirmasi Posting | dry run satu jurnal: Persediaan / HPP |
 
 ## 4. Contoh
 

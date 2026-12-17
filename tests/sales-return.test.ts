@@ -19,7 +19,7 @@ import {
   updateCreditApplication,
 } from "../src/lib/erp/ar-credit-application";
 import { foldAging } from "../src/lib/erp/ar-aging";
-import { createCreditNote, creditNoteOptions, creditNotePreview, creditReturnedGoods, transitionCreditNote, updateCreditNote } from "../src/lib/erp/ar-credit-note";
+import { createCreditNote, creditNoteOptions, creditNotePreview, transitionCreditNote, updateCreditNote } from "../src/lib/erp/ar-credit-note";
 import {
   checkSalesReturn,
   createSalesReturn,
@@ -664,7 +664,7 @@ describe("customer credit left on a Credit Note is refunded or used by the next 
     assert.deepEqual([item.current_balance.toNumber(), item.paid_amount.toNumber()], [3_550, 2_000]);
   });
 
-  test("receiving goods already billed posts their Credit Note at once, left open (P381)", async () => {
+  test("receiving goods already billed posts no Credit Note; it is made by hand and left open (P402)", async () => {
     // Ten more leave on a new Delivery Note, billed by a new Invoice: DPP 10.000, PPN 1.100. Five come back.
     const doLine = await prisma.salDeliveryOrderLine.findFirstOrThrow({ where: { delivery_order_id: ids.do[0] } });
     const dn = await createDeliveryNote(
@@ -693,22 +693,26 @@ describe("customer credit left on a Credit Note is refunded or used by the next 
     );
     assert.ok(rn.ok, JSON.stringify(rn));
     ids.rn.push(rn.id);
-    // The confirmation shows both journals: HPP reversed, and the credit.
-    const preview = await receiptNotePreview(rn.id, actor, creditReturnedGoods);
+    // The confirmation shows the stock journal only: HPP reversed, nothing on Penjualan or Piutang (SR23).
+    const preview = await receiptNotePreview(rn.id, actor);
     assert.ok(preview.ok, JSON.stringify(preview));
-    assert.equal(preview.lines.length, 5, "Persediaan / HPP, then Retur Penjualan · PPN Keluaran / Piutang");
-    assert.equal(await prisma.finArCreditNote.count({ where: { invoice_id: inv.id } }), 0, "the preview writes nothing");
-    const posted = await transitionReceiptNote(rn.id, "post", actor, undefined, { creditReturn: creditReturnedGoods });
+    assert.equal(preview.lines.length, 2, "Persediaan / HPP only");
+    const posted = await transitionReceiptNote(rn.id, "post", actor);
     assert.ok(posted.ok, JSON.stringify(posted));
+    assert.equal(await prisma.finArCreditNote.count({ where: { invoice_id: inv.id } }), 0, "receiving credits nothing");
+    const invoiceItem = await prisma.finArItem.findFirstOrThrow({ where: { item_type: "Invoice", source_doc_id: inv.id } });
+    assert.equal(invoiceItem.current_balance.toNumber(), 11_100, "Piutang is untouched by the receipt");
 
-    const n = await prisma.finArCreditNote.findFirstOrThrow({ where: { invoice_id: inv.id } });
-    ids.cn.push(n.id);
-    assert.deepEqual(posted.credited, [n.credit_no]);
-    assert.deepEqual([n.status, n.customer_return_no, n.total_amount.toNumber(), n.dpp_amount.toNumber()], ["Posted", "NR-0380", 5_550, 5_000]);
-    assert.ok(n.journal_id, "its journal is posted with the receipt");
+    // Money back: the Credit Note is made by hand for what came back.
     const invLine = (await prisma.finArInvoiceLine.findFirstOrThrow({ where: { invoice_id: inv.id } })).id;
+    const made = await createCreditNote({ invoice_id: inv.id, credit_date: today, customer_return_no: "NR-0380", note: "" }, [{ invoice_line_id: invLine, qty: 5 }], actor);
+    assert.ok(made.ok, JSON.stringify(made));
+    ids.cn.push(made.id);
+    assert.ok((await transitionCreditNote(made.id, "post", actor)).ok);
+    const n = await prisma.finArCreditNote.findUniqueOrThrow({ where: { id: made.id } });
+    assert.deepEqual([n.status, n.customer_return_no, n.total_amount.toNumber(), n.dpp_amount.toNumber()], ["Posted", "NR-0380", 5_550, 5_000]);
     const again = await createCreditNote({ invoice_id: inv.id, credit_date: today, customer_return_no: "", note: "" }, [{ invoice_line_id: invLine, qty: 1 }], actor);
-    assert.ok(!again.ok, "nothing is left to credit by hand");
+    assert.ok(!again.ok, "nothing more came back to credit");
     assert.equal((await prisma.finArItem.findUniqueOrThrow({ where: { id: n.ar_item_id! } })).current_balance.toNumber(), 5_550, "the whole credit is open");
     // The receipt still asks for the whole Invoice; its DPP and PPh base fell with the credit (SR16).
     const bill = (await cashReceiptOptions()).bills.find((b) => b.kind === "fin_ar_invoice" && b.id === inv.id)!;

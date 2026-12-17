@@ -558,9 +558,9 @@ function asInput(n: StoredNote): { header: ReceiptNoteHeaderInput; lines: Receip
 // --------------------------------------------------------------- posting
 
 /** The journal Posting would write now — Posting run as a dry run and rolled back (P103). */
-export async function receiptNotePreview(id: number, actorId: number, creditReturn?: ReturnCreditHook): Promise<JournalPreviewResult> {
+export async function receiptNotePreview(id: number, actorId: number): Promise<JournalPreviewResult> {
   try {
-    const r = await transitionReceiptNote(id, "post", actorId, undefined, { dryRun: true, creditReturn });
+    const r = await transitionReceiptNote(id, "post", actorId, undefined, { dryRun: true });
     if (!r.ok) return r;
     return { ok: true, lines: await describeJournalLines(r.journal ?? []) };
   } catch (e) {
@@ -569,20 +569,10 @@ export async function receiptNotePreview(id: number, actorId: number, creditRetu
   }
 }
 
-/**
- * What a return receipt hands the Credit Note module inside its posting (P381):
- * the Delivery Note lines that came back, so goods already billed are credited
- * in the same transaction. Filled by the Server Action, so this module never
- * names a Finance document (§3.1).
- */
-export type ReturnCreditHook = (
-  tx: Prisma.TransactionClient,
-  input: { deliveryNoteLineIds: number[]; date: string; customerReturnNo: string | null; note: string; actorId: number }
-) => Promise<{ journal: JournalLineInput[]; creditNos: string[] }>;
-export type ReceiptPostOptions = { dryRun?: boolean; creditReturn?: ReturnCreditHook };
+export type ReceiptPostOptions = { dryRun?: boolean };
 
 export type ReceiptNoteTransitionResult =
-  | { ok: true; closed?: string[]; credited?: string[]; journal?: JournalLineInput[] }
+  | { ok: true; closed?: string[]; journal?: JournalLineInput[] }
   | { ok: false; errors: Record<string, string> };
 
 /**
@@ -1013,7 +1003,8 @@ export async function checkReturnReceipt(
  * reversed exactly; Dr Persediaan / Cr HPP per item's category (Account
  * Mapping's where none), dated Tanggal Terima; then the Sales Return and the
  * Delivery Note are told what came back. No price, no PPN and no Piutang: those
- * are the Credit Note's.
+ * are the Credit Note's, made by hand from this receipt when the customer is
+ * refunded rather than sent goods again (P402, SR23).
  */
 async function postReturnReceipt(note: StoredNote, actorId: number, options: ReceiptPostOptions): Promise<ReceiptNoteTransitionResult> {
   const fallback = await fallbackAccounts(["inventory_account", "cogs_account"] as const);
@@ -1034,7 +1025,7 @@ async function postReturnReceipt(note: StoredNote, actorId: number, options: Rec
   const id = note.id;
 
   return refusable(async () => {
-    const { closed, credited } = await prisma.$transaction(async (tx) => {
+    const closed = await prisma.$transaction(async (tx) => {
       await holdPostingPeriod(tx, isoDay(note.rn_date));
       await lockSalesReturn(tx, note.source_doc_id);
       const input = asInput(note);
@@ -1113,20 +1104,10 @@ async function postReturnReceipt(note: StoredNote, actorId: number, options: Rec
       await audit(tx, id, "UPDATE", "post", actorId);
       await recordDeliveryNoteReturned(tx, backDn);
       const closed = await recordSalesReturnReceived(tx, backSr, actorId);
-      // Goods already billed are credited at once (P381).
-      const credit = options.creditReturn
-        ? await options.creditReturn(tx, {
-            deliveryNoteLineIds: [...backDn.keys()],
-            date: isoDay(r.c.data.rn_date),
-            customerReturnNo: r.c.source.customerReturnNo,
-            note: `Retur ${r.c.source.returnNo} diterima di ${note.rn_no}`,
-            actorId,
-          })
-        : { journal: [], creditNos: [] };
-      if (options.dryRun) throw new PostingDryRun([...journalLines, ...credit.journal]);
-      return { closed, credited: credit.creditNos };
+      if (options.dryRun) throw new PostingDryRun(journalLines);
+      return closed;
     });
-    return { ok: true as const, closed, credited };
+    return { ok: true as const, closed };
   });
 }
 

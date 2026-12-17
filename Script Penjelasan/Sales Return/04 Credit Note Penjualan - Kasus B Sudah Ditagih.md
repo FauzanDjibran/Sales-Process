@@ -8,15 +8,14 @@
 | Penerimaan membaca Invoice bersih | `postedCreditsByInvoices` (`ar-credit-note.ts`), `arReturnAppliedByDocument` (`ar-item.ts`) |
 | Form | `src/components/finance/credit-note-form.tsx` |
 
-Aturan: P292, P293, P329, P330, P335, P381, SR2, SR8, SR9, SR11, SR12, SR16. Angka contoh diuji
+Aturan: P292, P293, P329, P330, P335, P402, P404, SR2, SR8, SR9, SR11, SR12, SR16. Angka contoh diuji
 `tests/sales-return.test.ts`.
 
 ## 1. Yang perlu dipahami
 
-0. **Credit Note terbit sendiri saat barang yang sudah ditagih diterima kembali** (P381, SR19). Posting
-   Receipt Note retur membuat dan memposting Credit Note dalam transaksi yang sama, satu per Invoice, untuk
-   semua yang kembali sesudah ditagih. Credit Note itulah nota returnya. Menu Credit Note manual tetap ada,
-   tetapi ruangnya biasanya sudah habis (terpakai bila Receipt Note diposting lewat skrip tanpa hook).
+0. **Credit Note dibuat dengan tangan, hanya bila customer diganti uang** (P402, SR23, SR24). Receipt Note
+   retur tidak lagi membuatnya. Credit Note itulah nota returnya. Bila customer diganti barang, tidak ada
+   Credit Note.
 1. **Satu Credit Note untuk satu Invoice Penjualan yang sudah diposting** (SR9). Nama *Credit Note*,
    bukan *Nota Retur*: di Indonesia Nota Retur adalah dokumen pajak buatan pembeli (SR8).
 2. **Barisnya baris Invoice**, bukan baris Receipt Note. Ruangnya hanya barang yang kembali
@@ -83,18 +82,18 @@ Sesudah posting: item Invoice **tetap 33.300**, dua item Retur terbuka 2.220 dan
 Kedua kredit lalu dipotongkan ke Invoice ini (script 05): item Invoice 33.300 − 5.550 = **27.750**,
 kedua item Retur 0.
 
-### Contoh otomatis (P381)
+### Contoh: barang diterima dulu, Credit Note menyusul (P402)
 
 Delivery Note kedua 10 PCS, Invoice kedua: DPP 10.000, PPN 1.100, total 11.100. Lima PCS kembali
-(Sales Return dengan No. Nota Retur `NR-0380`). Konfirmasi Posting Receipt Note menampilkan **lima baris
-jurnal** (Persediaan / HPP, lalu Retur Penjualan · PPN Keluaran / Piutang); preview tidak menulis apa pun.
-Setelah Posting:
+(Sales Return dengan No. Nota Retur `NR-0380`). Konfirmasi Posting Receipt Note menampilkan **dua baris
+jurnal** (Persediaan / HPP). Setelah Posting tidak ada Credit Note dan item Invoice tetap 11.100. Lalu
+Credit Note 5 PCS dibuat dan diposting dengan tangan:
 
 | Hasil | Nilai |
 | --- | ---: |
 | Credit Note | diposting, No. Nota Retur `NR-0380`, DPP 5.000, total **5.550** |
 | Item Retur | 5.550, terbuka utuh |
-| Credit Note manual atas Invoice itu | ditolak, ruang sudah habis |
+| Credit Note berikutnya atas Invoice itu | ditolak, tidak ada lagi yang kembali |
 | Penerimaan untuk Invoice kedua | total 11.100 (tidak turun), DPP / basis PPh 5.000 (SR16) |
 
 ## 6. Dampak ke Penerimaan dan PPh

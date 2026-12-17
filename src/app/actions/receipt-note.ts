@@ -15,7 +15,6 @@ import {
 } from "@/lib/erp/receipt-note";
 import { RECEIPT_NOTE_TRANSITIONS, type ReceiptNoteAction } from "@/lib/erp/receipt-note-workflow";
 import type { JournalPreviewResult } from "@/lib/erp/journal";
-import { creditReturnedGoods } from "@/lib/erp/ar-credit-note";
 
 /**
  * The Receipt Note's write path. The permission is checked here; every rule
@@ -45,8 +44,6 @@ function revalidate(id?: number) {
   // A return's posting records what came back on the Sales Return and the Delivery Note.
   revalidatePath("/sales/return", "layout");
   revalidatePath("/inventory/delivery-note", "layout");
-  // …and credits what was already billed (P381).
-  revalidatePath("/finance/invoice", "layout");
 }
 
 export async function createReceiptNoteAction(
@@ -80,11 +77,11 @@ export async function updateReceiptNoteAction(
 export async function previewReceiptNotePostingAction(id: number): Promise<JournalPreviewResult> {
   const g = await authorize(RECEIPT_NOTE_TRANSITIONS.post.permission);
   if (!g.ok) return g.denial;
-  return receiptNotePreview(id, g.actor.user.id, creditReturnedGoods);
+  return receiptNotePreview(id, g.actor.user.id);
 }
 
 export type ReceiptNoteTransitionActionResult =
-  | { ok: true; message: string; closed: string[]; credited: string[] }
+  | { ok: true; message: string; closed: string[] }
   | { ok: false; errors: Record<string, string> };
 
 export async function transitionReceiptNoteAction(
@@ -97,16 +94,14 @@ export async function transitionReceiptNoteAction(
   const g = await authorize(transition.permission);
   if (!g.ok) return g.denial;
   let closed: string[] = [];
-  let credited: string[] = [];
   try {
-    const result = await transitionReceiptNote(id, action, g.actor.user.id, reason, { creditReturn: creditReturnedGoods });
+    const result = await transitionReceiptNote(id, action, g.actor.user.id, reason);
     if (!result.ok) return result;
     closed = result.closed ?? [];
-    credited = result.credited ?? [];
   } catch (error) {
     return { ok: false, errors: { _form: error instanceof Error ? error.message : "Gagal diproses." } };
   }
   revalidate(id);
   // A posting that completed a Purchase Order says so.
-  return { ok: true, message: transition.done, closed, credited };
+  return { ok: true, message: transition.done, closed };
 }

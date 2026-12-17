@@ -7,7 +7,7 @@
 | Delivery Note | rata-rata bergerak saat keluar, disimpan per lot | Dr HPP / Cr Persediaan |
 | Receipt Note retur | bagian kumulatif biaya keluar lot itu | Dr Persediaan / Cr HPP |
 | Invoice (Kasus A) | harga PO Customer untuk qty kirim − retur | Dr Piutang / Cr Penjualan · PPN Keluaran |
-| Credit Note (Kasus B), terbit bersama Receipt Note (P381) | bagian kumulatif baris Invoice | Dr Retur Penjualan · PPN Keluaran / Cr Piutang |
+| Credit Note (Kasus B), dibuat dengan tangan bila ganti uang (P402) | bagian kumulatif baris Invoice | Dr Retur Penjualan · PPN Keluaran / Cr Piutang |
 | Penerapan Kredit | nilai yang dipotong | rupiah: tanpa jurnal |
 | Pengembalian Dana | nilai yang dikembalikan | Dr Piutang / Cr Kas & Bank |
 
@@ -79,7 +79,7 @@ WHERE c.credit_no = 'CNS/2026/11/0001';
 Pengembalian dananya ada di `fin_cash_bank_tx_line` dengan `doc_type` `fin_ar_credit_note`.
 Halaman Credit Note menampilkan keduanya di tab *Penggunaan Kredit*.
 
-## 6a. Credit Note yang terbit dari Receipt Note (P381)
+## 6a. Credit Note dan Receipt Note retur yang sama (P402)
 
 Keduanya tidak saling menyimpan id; pertemuannya *No. Nota Retur customer* dari Sales Return.
 

@@ -466,54 +466,6 @@ async function postStoredCreditNote(tx: Prisma.TransactionClient, n: Stored, act
   return journalLines;
 }
 
-/**
- * The Credit Note a return receipt raises by itself (P381): for each posted
- * Invoice that billed goods of these Delivery Note lines, a Credit Note of
- * everything that came back after billing and no live Credit Note holds yet,
- * created and posted in the receipt's own transaction. It is dated the receipt,
- * or the Invoice when that is later, and carries the Sales Return's Nota Retur
- * number. Returns its journal lines (all notes) and numbers.
- */
-export async function creditReturnedGoods(
-  tx: Prisma.TransactionClient,
-  input: { deliveryNoteLineIds: number[]; date: string; customerReturnNo: string | null; note: string; actorId: number }
-): Promise<{ journal: JournalLineInput[]; creditNos: string[] }> {
-  const journal: JournalLineInput[] = [];
-  const creditNos: string[] = [];
-  if (!input.deliveryNoteLineIds.length) return { journal, creditNos };
-  const invoices = await creditSourceInvoices({ deliveryNoteLineIds: input.deliveryNoteLineIds }, tx);
-  for (const inv of await sourceOptions(tx, { ids: invoices.map((i) => i.id) }, null)) {
-    if (inv.status !== "Posted") continue;
-    const lines = inv.lines.filter((l) => roomOf(l) > 0).map((l) => ({ invoice_line_id: l.id, qty: roomOf(l) }));
-    if (!lines.length) continue;
-    const header: CreditNoteHeaderInput = {
-      invoice_id: inv.id,
-      credit_date: input.date > inv.invoiceDate ? input.date : inv.invoiceDate,
-      customer_return_no: input.customerReturnNo ?? "",
-      note: input.note,
-    };
-    const r = await checkCreditNote(tx, header, lines, null);
-    if (!r.ok) {
-      const first = Object.entries(r.errors).find(([k]) => !k.startsWith("_"))?.[1] ?? Object.values(r.errors)[0];
-      throw new Error(`Credit Note atas ${inv.invoiceNo} tidak dapat dibuat: ${first}`);
-    }
-    const row = await tx.finArCreditNote.create({
-      data: { ...r.c.data, credit_no: await nextCreditNo(tx, r.c.data.credit_date, r.c.data.is_taxable), created_by: input.actorId, lines: { create: r.c.lines } },
-      include: { lines: true },
-    });
-    await audit(tx, row.id, "TAMBAH", "create", input.actorId);
-    try {
-      journal.push(...(await postStoredCreditNote(tx, row, input.actorId)));
-    } catch (e) {
-      // The receipt reports the refusal as its own message.
-      if (e instanceof Refused) throw new Error(`Credit Note atas ${inv.invoiceNo}: ${Object.values(e.errors)[0]}`);
-      throw e;
-    }
-    creditNos.push(row.credit_no);
-  }
-  return { journal, creditNos };
-}
-
 // ------------------------------------------------------------------- reads
 
 export type CreditNoteListRow = {

@@ -1,7 +1,7 @@
 # Sales Return — Plan & Outline Implementasi
 
 > Status: **disetujui 19/11/2026 (P287), semua rekomendasi SR1–SR10.** Langkah 1–7 dibangun
-> (P288–P295); revisi §12 (P298): langkah 8 dan 9 dibangun (P329–P331).
+> (P288–P295); revisi §12 (P298): langkah 8 dan 9 dibangun (P329–P331). §14 (P402, retur setelah Invoice) disepakati 17/12/2026; langkah 11 dibangun (P404).
 > Setiap titik keputusan diberi nomor **SR1…** dan pertanyaan terbuka **QR1…**.
 > Setelah disetujui, keputusan masuk `Claude-ERP.md` §12 sebagai P2xx dan
 > langkah build dicatat satu per satu saat selesai.
@@ -523,3 +523,111 @@ bersama modul Pajak.
 langsung. Server Action mengisi hook `creditReturn` dengan `creditReturnedGoods`
 dari `ar-credit-note.ts`, sama seperti hook pajak (P100). Receipt Note yang
 diposting lewat script tanpa hook tidak membuat Credit Note.
+
+## 14. Retur setelah Invoice: ganti uang atau ganti barang (P402)
+
+> **Disepakati 17/12/2026 (user), belum dibangun.** Membalik §13 (SR19–SR22, P381)
+> dan mengubah cara Credit Note dibuat (P292). Retur **sebelum** Invoice tidak berubah:
+> Invoice tetap menagih qty kirim − retur (P291), tanpa Credit Note.
+
+**Masalahnya.** Ada kesepakatan dengan customer bahwa barang yang kembali tidak selalu
+dianggap retur: barang itu dikerjakan ulang lalu dikirim lagi. Credit Note otomatis
+(P381) membalik penjualan dan PPN untuk barang yang nanti dikirim ulang.
+
+### 14.1 Alur
+
+```
+Sales Return ──► Receipt Note sales_return        (alur retur selesai di sini)
+                         │
+         ┌───────────────┴────────────────┐
+   ganti uang                        ganti barang
+   Credit Note Penjualan             (proses ulang — di luar sistem)
+   dari Receipt Note retur           Pengajuan Pengiriman Kembali  ── dokumen sendiri,
+   │                                 │                                hanya menyebut retur
+   ├─ Penerapan Kredit (potong Inv.) └─ Delivery Note purpose return_redelivery
+   └─ Pengembalian Dana Customer
+```
+
+### 14.2 Keputusan
+
+| # | Keputusan |
+| --- | --- |
+| SR23 | **Receipt Note `sales_return` tidak lagi membuat Credit Note.** Hook `creditReturn` dilepas dari posting Receipt Note retur; posting hanya memasukkan stok (Dr Persediaan / Cr HPP, §5). Menggantikan SR19–SR22. **Sales Return tetap Ditutup saat barangnya sudah diterima seluruhnya** (P289, tidak berubah). |
+| SR24 | **Ganti uang = Credit Note Penjualan yang mengambil dari Receipt Note retur.** User memilih satu Receipt Note `sales_return` yang diposting, lalu memilih baris dan **qty** yang dikredit. Satu baris Receipt Note dapat dikredit beberapa kali, totalnya tidak melebihi qty yang diterima. Hanya bagian yang kembali **setelah ditagih** yang boleh dikredit (aturan ruang P292 tetap di tingkat baris Delivery Note). Harga, DPP, PPN dan PPh tetap bagian kumulatif baris Invoice yang menagih baris Delivery Note itu (P112). Credit Note manual yang memilih baris Invoice langsung diganti cara ini. |
+| SR25 | **Satu Credit Note = satu Receipt Note retur dan satu Invoice** (SR9 tetap). Bila barang di satu Receipt Note ditagih dua Invoice, dibuat dua Credit Note. Penggunaan kreditnya tidak berubah: Penerapan Kredit atau Pengembalian Dana Customer (SR11–SR17). |
+| SR26 | **Ganti barang tidak membuat Credit Note.** Penjualan, PPN dan piutang Invoice asal tetap. Proses ulang barang tidak dimodelkan. |
+| SR27 | **Pengajuan Pengiriman Kembali** (`sal_return_redelivery(_line)`, `PPK/YYYY/MM/NNNN`, Penjualan › Sales Return): dokumen Penjualan **dengan siklus sendiri**, **tidak merujuk Receipt Note atau Sales Return**. Retur hanya **disebut** di kolom teks *Referensi Retur*, tanpa pemeriksaan. Header: customer, alamat kirim, Tanggal Kirim, Referensi Retur, Catatan. Baris: Barang (Kelola Stok) dan qty di satuan dasar; **tanpa harga dan pajak**. |
+| SR28 | **Pengajuan pakai persetujuan:** Draft → *Ajukan* → Diajukan → *Setujui* → Open → Ditutup (otomatis saat terkirim seluruhnya, atau *Tutup* dengan alasan); *Batalkan* (Draft) dan *Tolak* (Diajukan) final dengan alasan. Tidak memposting apa pun. Izin `SALES_REDELIVERY_VIEW / _CREATE / _EDIT / _SUBMIT / _APPROVE / _CANCEL / _CLOSE`. |
+| SR29 | **Delivery Note purpose `return_redelivery`** (*Pengiriman Kembali Retur*, seri `SJ/…`): sumber satu Pengajuan Open, langsung tanpa Delivery Order. Gudang dipilih di Delivery Note; lot apa pun yang Tersedia di gudang itu (FEFO, P95). Posting mengeluarkan stok dan **diperlakukan sama dengan Delivery Note `sales_delivery`** (SR31): untuk barang jadi tidak ada jurnal, HPP-nya dibentuk di closing. Tidak ada Invoice dan tidak ada faktur. Menulis `delivered_qty` ke baris Pengajuan. |
+| SR30 | **Penutupan HPP membaca `return_redelivery` sebagai barang keluar ke customer** (direvisi 17/12/2026; menggantikan "tidak dibaca closing"). Qty terjual bersih = Delivery Note `sales_delivery` + `return_redelivery` − Receipt Note `sales_return` yang diposting. Tanpa ini, barang yang kembali lalu diganti mengurangi HPP secara permanen padahal barangnya tetap keluar ke customer. |
+| SR31 | **Tidak ada barang makloon dan non-makloon, yang ada barang jadi** (user 17/12/2026, menegaskan P399). Makloon dan non-makloon hanya kategori. Semua barang jadi yang keluar lewat Delivery Note penjualan, kembali lewat Receipt Note retur, atau dikirim ulang lewat `return_redelivery` mendapat perlakuan yang sama: hanya qty yang bergerak, tanpa jurnal stok, dan HPP dibentuk di closing dari qty terjual bersih. |
+| SR32 | **Piutang dipotong oleh Credit Note, bukan saat barang diterima**, sesuai pola mainstream (SAP Returns / Advanced Returns Management, Business Central, NetSuite, Odoo, D365: penerimaan retur hanya menyentuh stok, dokumen kredit terpisah memotong piutang). Credit Note selalu menulis jurnal **dan** AR item *Retur* sekaligus; AR item adalah rincian akun Piutang Usaha, bukan catatan terpisah dari neraca. |
+
+### 14.2a Jurnal per langkah (barang jadi)
+
+Contoh: barang ditagih Rp 1.000.000 + PPN 110.000.
+
+| Langkah | Jurnal | AR item |
+| --- | --- | --- |
+| Receipt Note `sales_return` | **Tidak ada**; hanya qty stok bertambah | Tidak ada |
+| Credit Note (ganti uang) | Dr Retur Penjualan 1.000.000 · Dr PPN Keluaran 110.000 / Cr Piutang Usaha 1.110.000 | Item *Retur* 1.110.000, kredit terbuka |
+| Penerapan Kredit / refund | Rupiah: tanpa jurnal / Dr Piutang · Cr Kas & Bank | *Retur Dipakai Invoice* / *Pembayaran* |
+| Delivery Note `return_redelivery` (ganti barang) | **Tidak ada**; hanya qty stok berkurang | Tidak ada |
+| Closing HPP | HPP dari qty terjual bersih (SR30) | — |
+
+> Sampai P399 dibangun, kode yang berlaku baru memperlakukan Barang Jadi Makloon seperti ini (P390, P398); barang jadi lain masih menulis Persediaan / HPP di Delivery Note dan Receipt Note. Langkah 14 mengikuti aturan yang berlaku saat dibangun.
+
+### 14.3 Efek yang perlu diketahui
+
+| Hal | Efek |
+| --- | --- |
+| Laba kotor | Penerimaan retur tidak menulis jurnal, jadi tidak ada celah di buku sampai closing. Celah hanya muncul bila closing jatuh di antara penerimaan dan keputusan ganti uang / ganti barang: qty retur sudah mengurangi HPP, Credit Note atau pengiriman ulangnya belum. Sama dengan mainstream, dan diterima. |
+| Retur yang belum diputuskan | Karena Pengajuan tidak merujuk penerimaan, sistem **tidak tahu** barang retur mana yang sudah diganti. Yang bisa dilacak hanya bagian yang belum dikredit; ubin *Retur Belum Dikredit* hanya informasi, bukan tugas. |
+| Barang yang dikirim ulang | Tidak menyentuh `delivered_qty` Customer Order, Sales Order atau Delivery Order, dan tidak ditagih. |
+| Pajak | Ganti barang: tidak ada nota retur, tidak ada faktur baru. Ganti uang: Credit Note tetap diperlakukan sebagai nota retur sampai modul Pajak dibuka (QR5). |
+
+### 14.4 Langkah build
+
+Empat commit, masing-masing berhenti untuk review di Neon. Urutan 11 → 12 → 13 → 14:
+11 dan 12 menyelesaikan cabang ganti uang dan dapat dipakai sendiri; 13 dan 14 cabang
+ganti barang. Retur pembelian tidak disentuh: Delivery Note `purchase_return` tetap
+menerbitkan Credit Note Pembelian sendiri (P393), lihat QR7.
+
+**Langkah 11 ✓ P404 — Lepas Credit Note otomatis (SR23).** Tanpa migrasi.
+- `src/app/actions/receipt-note.ts`: Posting dan preview tidak lagi mengirim `creditReturn`.
+- `receipt-note.ts`: hapus `ReturnCreditHook`, opsi `creditReturn` dan cabang dry run gandanya (sekitar baris 1117); konfirmasi Posting kembali satu journal.
+- `ar-credit-note.ts`: hapus `creditReturnedGoods`.
+- `tests/sales-return.test.ts`: kasus P381 diganti dengan "barang sudah ditagih diterima, tidak ada Credit Note, Piutang tetap".
+- *Selesai bila:* Receipt Note retur hanya memposting stok; `npm test`, lint, build, `db:reconcile` hijau.
+
+**Langkah 12 — Credit Note dari Receipt Note retur (SR24, SR25, SR32).**
+- Migrasi: `fin_ar_credit_note.receipt_note_id` dan `fin_ar_credit_note_line.receipt_note_line_id`, keduanya `Int?` tanpa FK (modul lain, §3.1); Credit Note lama tetap kosong. `invoice_line_id` tetap, diturunkan dari baris Delivery Note → baris Invoice. DBML diperbarui.
+- `receipt-note.ts`: `creditableReturnLines(filter)` — baris Receipt Note `sales_return` yang diposting: qty diterima, baris Delivery Note sumber, item, No. Stok, customer.
+- `ar-credit-note.ts`: sumber form = Receipt Note retur yang masih punya ruang. Ruang satu baris = diterima − Credit Note hidup pada baris itu, dibatasi aturan P292 (hanya yang kembali setelah ditagih, per baris Delivery Note). Satu Credit Note = satu Receipt Note + satu Invoice; angka tetap bagian kumulatif baris Invoice (P112). Pilih baris Invoice langsung dihapus.
+- Form: pilih Receipt Note retur → bila barangnya ditagih lebih dari satu Invoice, pilih Invoice → baris terisi sisa, qty bisa diturunkan. No. Nota Retur dari Sales Return.
+- Register Credit Note: ubin *Retur Diterima, Belum Dikredit* (P369, informasi).
+- Halaman Receipt Note retur: kolom *Dikredit* per baris (disusun halaman dari modul Credit Note).
+- `db:reconcile`: Σ qty Credit Note hidup per baris Receipt Note ≤ diterima. Test: kredit sebagian dua kali, ditolak bila melebihi, barang yang belum ditagih tidak bisa dikredit.
+- *Selesai bila:* ganti uang jalan dari layar sampai Penerapan Kredit dan refund.
+
+**Langkah 13 — Pengajuan Pengiriman Kembali (SR27, SR28).**
+- Migrasi: `sal_return_redelivery` (`redelivery_no` `PPK/YYYY/MM/NNNN` satu seri, tanggal, Tanggal Kirim, customer, alamat, `return_ref` teks, status dengan enum sendiri, `status_reason`, catatan) dan `_line` (item, satuan dasar, `base_qty`, `delivered_qty`, CHECK terkirim ≤ qty). Izin `SALES_REDELIVERY_VIEW / _CREATE / _EDIT / _SUBMIT / _APPROVE / _CANCEL / _CLOSE`, diberikan ke pemegang `SALES_RETURN_*` sepadan. Tipe dokumen di akhir seed.
+- Modul `sales-redelivery.ts` + workflow (salinan pola Sales Return: Draft → Ajukan → Setujui → Open → Tutup / otomatis Ditutup; Batalkan, Tolak). Baris: Barang Kelola Stok, Dapat Dijual.
+- Layar: Penjualan › Sales Return › *Pengajuan Pengiriman Kembali*, register `DocumentRegister`, form header → tab Barang → Riwayat. Alamat yang dipakai dilindungi (P53).
+- *Selesai bila:* Draft → Open lewat Setujui; tidak memposting apa pun.
+
+**Langkah 14 — Delivery Note `return_redelivery` (SR29, SR30, SR31).**
+- `delivery-note-purposes.ts`: purpose `return_redelivery` (*Pengiriman Kembali Retur*), sumber `sal_return_redelivery`, partner Customer, status Tersedia. Gudang dipilih di Delivery Note (tidak ada Delivery Order).
+- `delivery-note.ts`: `PURPOSE_POSTING` sendiri. Mengeluarkan stok seperti `sales_delivery` dan **memakai perlakuan barang jadi yang sama**: hari ini Barang Jadi Makloon bernilai 0 tanpa jurnal, barang lain Dr HPP / Cr Persediaan sampai P399. Menulis `delivered_qty` lewat fungsi modul Pengajuan; Pengajuan Ditutup sendiri saat terkirim penuh; Tutup Pengajuan ditolak selama ada Delivery Note Draft.
+- Closing: `deliveredQtyByItems`, `salesDeliveriesOfItems` dan pengecek Draft di `makloon-close.ts` membaca `sales_delivery` **dan** `return_redelivery` (SR30). Laporan closing menyebut pengiriman kembali sebagai dokumennya.
+- Form Delivery Note: *Buat Pengiriman Kembali* di register, `?purpose=return_redelivery&source=`.
+- `db:reconcile`: terkirim = Delivery Note posted per baris Pengajuan. Test: retur diterima, Pengajuan, kirim ulang, qty terjual bersih di closing tidak turun.
+- *Selesai bila:* barang dikirim ulang, ikut qty terjual di closing, Pengajuan Ditutup.
+
+**Setiap langkah juga:** DBML bila ada migrasi, `docs/Claude-ERP.md` (§12 baris P baru, §1.5), centang langkah di sini, `Script Penjelasan/Sales Return/`, migrasi dan seed Neon setelah push.
+
+### 14.5 Pertanyaan terbuka
+
+- **QR5** — Konsultan pajak: pengiriman barang pengganti atas barang yang sudah difaktur, tanpa nota retur dan tanpa faktur baru.
+- **QR6** — Pengajuan tidak merujuk retur; apakah customer pada Pengajuan bebas, atau harus customer yang punya Sales Return? Rekomendasi: bebas, sesuai "siklus sendiri".
+- **QR7** — Retur pembelian (P393) tetap menerbitkan Credit Note Pembelian otomatis saat barang dikirim ke supplier. Apakah perlu diseragamkan dengan SR23? Rekomendasi: biarkan, karena di sisi pembelian tidak ada jalur ganti barang.

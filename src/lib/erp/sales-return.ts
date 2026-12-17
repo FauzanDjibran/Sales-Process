@@ -588,7 +588,7 @@ export type ReturnReceiptSource = {
   returnDate: string;
   status: SalesReturnStatus;
   customerOrderNo: string;
-  /** The customer's Nota Retur, carried onto the Credit Note it raises (P381). */
+  /** The customer's Nota Retur, offered to the Credit Note made from its receipt (P402). */
   customerReturnNo: string | null;
   isTaxable: boolean;
   customerId: number;
