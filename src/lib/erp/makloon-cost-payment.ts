@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { recordCashBankEntry } from "./cash-bank";
 import { BASE_CURRENCY_LABEL } from "./currency";
 import { nextDocumentNumber } from "./document-number";
+import { makloonClosedRefusal } from "./period-lock";
 import { checkTransactionDate, holdPostingPeriod } from "./fiscal";
 import { PostingDryRun, describeJournalLines, journalNumbersByIds, postJournal, type JournalLineInput, type JournalPreviewResult } from "./journal";
 import { fallbackAccounts } from "./system-settings";
@@ -228,6 +229,8 @@ export async function transitionMakloonCostPayment(
   return refusable(async () => {
     await prisma.$transaction(async (tx) => {
       await holdPostingPeriod(tx, header.payment_date);
+      const shut = await makloonClosedRefusal(header.payment_date, tx);
+      if (shut) throw new Refused({ _form: shut });
       const r = await check(tx, header, lines);
       if (!r.ok) throw new Refused({ _form: firstError(r.errors) });
       const { data, cashBank } = r.c;

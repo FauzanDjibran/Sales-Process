@@ -2,6 +2,7 @@ import "server-only";
 
 import { prisma } from "@/lib/prisma";
 import { nextDocumentNumber } from "./document-number";
+import { makloonClosedRefusal } from "./period-lock";
 import { checkTransactionDate, holdPostingPeriod } from "./fiscal";
 import { AVAILABLE_STATUS, assertNewTrackingNo, receiveStock, trackingsByNo, warehouseLocationOptions } from "./inventory";
 import { isTransitWarehouse, notTransitWarehouse, TRANSIT_WAREHOUSE_REFUSED } from "./system-settings";
@@ -263,6 +264,8 @@ export async function transitionMakloonReceipt(id: number, action: MakloonDocAct
   return refusable(async () => {
     await prisma.$transaction(async (tx) => {
       await holdPostingPeriod(tx, header.receipt_date);
+      const shut = await makloonClosedRefusal(header.receipt_date, tx);
+      if (shut) throw new Refused({ _form: shut });
       const r = await check(tx, header, lines);
       if (!r.ok) throw new Refused({ _form: firstError(r.errors) });
       const done = await tx.mklReceipt.updateMany({ where: { id, status: "Draft" }, data: { status: "Received", received_at: new Date(), received_by: actorId, updated_by: actorId } });

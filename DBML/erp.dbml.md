@@ -1069,6 +1069,8 @@ table acc_fiscal_period {
 
   production_costed_at        timestamptz // set by the Penutupan Biaya Produksi (R15)
   production_costed_by        int
+  makloon_closed_at           timestamptz // Penutupan HPP Makloon closed it (step 5)
+  makloon_closed_by           int
 
   created_by                  int [not null]
   updated_by                  int
@@ -4337,6 +4339,75 @@ table mkl_cost_payment_line {
     cost_type_id
   }
 }
+table mkl_close {
+  id                          int [pk, increment, not null]
+
+  close_no                    varchar [not null, unique] // MKH/YYYY/MM/NNNN
+  fiscal_period_id            int [not null, unique, ref : - acc_fiscal_period.id] // one close per period
+  close_date                  date [not null] // the period's last day, the journal's date
+  bop_amount                  decimal(18,2) [not null, default: 0] // >= 0 (CHECK)
+  note                        varchar [not null] // what the typed WIP Akhir rests on
+  journal_id                  int // weak, the close's journal
+
+  closed_at                   timestamptz [not null, default: `now()`]
+  closed_by                   int [not null]
+}
+
+table mkl_close_line {
+  id                          int [pk, increment, not null]
+
+  close_id                    int [not null, ref : > mkl_close.id] // cascade
+  hpp_group_id                int [not null, ref : > mkl_hpp_group.id]
+  uom_id                      int [not null, ref : > ref_uom.id]
+  base_wip_open_amount        decimal(18,2) [not null]
+  base_issued_amount          decimal(18,2) [not null]
+  base_wip_end_amount         decimal(18,2) [not null] // typed; 0..open + issued (CHECK)
+  base_material_amount        decimal(18,2) [not null] // material used
+  base_bop_amount             decimal(18,2) [not null]
+  base_cost_amount            decimal(18,2) [not null] // material used + BOP
+  produced_qty                decimal(18,6) [not null]
+  opening_qty                 decimal(18,6) [not null]
+  base_opening_amount         decimal(18,2) [not null]
+  sold_qty                    decimal(18,6) [not null] // delivered less returned
+  base_hpp_amount             decimal(18,2) [not null]
+
+  indexes {
+    (close_id, hpp_group_id) [unique]
+  }
+}
+
+table mkl_close_cost {
+  id                          int [pk, increment, not null]
+
+  close_id                    int [not null, ref : > mkl_close.id] // cascade
+  cost_type_id                int [not null, ref : > mkl_cost_type.id]
+  base_amount                 decimal(18,2) [not null]
+
+  indexes {
+    (close_id, cost_type_id) [unique]
+  }
+}
+
+table mkl_close_item {
+  id                          int [pk, increment, not null]
+
+  close_id                    int [not null, ref : > mkl_close.id] // cascade
+  item_id                     int [not null, ref : > m_item.id]
+  hpp_group_id                int [not null, ref : > mkl_hpp_group.id]
+  opening_qty                 decimal(18,6) [not null]
+  base_opening_amount         decimal(18,2) [not null]
+  produced_qty                decimal(18,6) [not null]
+  base_cost_amount            decimal(18,2) [not null]
+  sold_qty                    decimal(18,6) [not null] // may be negative (P398)
+  base_hpp_amount             decimal(18,2) [not null]
+  end_qty                     decimal(18,6) [not null]
+  base_end_amount             decimal(18,2) [not null]
+
+  indexes {
+    (close_id, item_id) [unique]
+  }
+}
+
 
 //////////////////////////////////////////////////////////////////
 //

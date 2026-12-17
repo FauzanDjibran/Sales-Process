@@ -275,6 +275,10 @@
   "mkl_issue_tracking": "erp-makloon",
   "mkl_cost_payment": "erp-makloon",
   "mkl_cost_payment_line": "erp-makloon",
+  "mkl_close": "erp-makloon",
+  "mkl_close_line": "erp-makloon",
+  "mkl_close_cost": "erp-makloon",
+  "mkl_close_item": "erp-makloon",
   "connect_ref_uom": "production-konektor-dari-erp",
   "connect_m_item": "production-konektor-dari-erp",
   "connect_ref_warehouse": "production-konektor-dari-erp",
@@ -333,6 +337,7 @@
    "main": "sal_customer_order",
    "w": [
     "audit_log",
+    "mkl_close",
     "sal_customer_order",
     "sal_customer_order_line",
     "sys_role_permission"
@@ -373,6 +378,7 @@
    "main": "sal_order",
    "w": [
     "audit_log",
+    "mkl_close",
     "sal_order",
     "sal_order_line",
     "sys_role_permission"
@@ -401,6 +407,7 @@
    "main": "sal_delivery_order",
    "w": [
     "audit_log",
+    "mkl_close",
     "sal_delivery_order",
     "sal_delivery_order_line",
     "sys_role_permission"
@@ -432,6 +439,7 @@
    "main": "sal_return",
    "w": [
     "audit_log",
+    "mkl_close",
     "sal_return",
     "sal_return_line",
     "sys_role_permission"
@@ -464,6 +472,7 @@
    "main": "sal_permit_request",
    "w": [
     "audit_log",
+    "mkl_close",
     "sal_permit_request",
     "sal_permit_request_line",
     "sys_role_permission"
@@ -491,6 +500,7 @@
    "main": "sal_permit_realization",
    "w": [
     "audit_log",
+    "mkl_close",
     "sal_permit_realization",
     "sal_permit_realization_line",
     "sys_role_permission"
@@ -516,6 +526,7 @@
    "main": "pur_request",
    "w": [
     "audit_log",
+    "mkl_close",
     "pur_request",
     "pur_request_line",
     "sys_role_permission"
@@ -535,6 +546,7 @@
    "main": "pur_request",
    "w": [
     "audit_log",
+    "mkl_close",
     "pur_request",
     "pur_request_line",
     "sys_role_permission"
@@ -555,6 +567,7 @@
    "w": [
     "audit_log",
     "fin_ap_advance",
+    "mkl_close",
     "pur_order",
     "pur_order_advance_plan",
     "pur_order_line",
@@ -584,6 +597,7 @@
    "w": [
     "audit_log",
     "fin_ap_advance",
+    "mkl_close",
     "pur_order",
     "pur_order_advance_plan",
     "pur_order_line",
@@ -612,6 +626,7 @@
    "main": "pur_return",
    "w": [
     "audit_log",
+    "mkl_close",
     "pur_return",
     "pur_return_line",
     "sys_role_permission"
@@ -637,6 +652,7 @@
     "acc_journal",
     "acc_journal_line",
     "audit_log",
+    "mkl_close",
     "prd_cost_bill",
     "prd_cost_bill_line",
     "sys_role_permission"
@@ -692,6 +708,7 @@
     "log_stock_tracking",
     "log_stock_valuation_balance",
     "log_stock_valuation_ledger",
+    "mkl_close",
     "mkl_cost_payment",
     "mkl_cost_payment_line",
     "mkl_issue",
@@ -738,6 +755,7 @@
     "log_stock_tracking",
     "log_stock_valuation_balance",
     "log_stock_valuation_ledger",
+    "mkl_close",
     "mkl_cost_payment",
     "mkl_cost_payment_line",
     "mkl_issue",
@@ -784,6 +802,7 @@
     "log_stock_tracking",
     "log_stock_valuation_balance",
     "log_stock_valuation_ledger",
+    "mkl_close",
     "mkl_cost_payment",
     "mkl_cost_payment_line",
     "mkl_issue",
@@ -813,6 +832,49 @@
     "sys_item_category",
     "sys_setting",
     "sys_stock_status"
+   ]
+  },
+  "mkl_close": {
+   "main": "mkl_close",
+   "w": [
+    "acc_fiscal_period",
+    "acc_fiscal_period_lock",
+    "acc_journal",
+    "acc_journal_line",
+    "audit_log",
+    "log_stock_valuation_balance",
+    "log_stock_valuation_ledger",
+    "mkl_close",
+    "mkl_close_cost",
+    "mkl_close_item",
+    "mkl_close_line",
+    "sys_role_permission"
+   ],
+   "r": [
+    "acc_account",
+    "acc_fiscal_closing",
+    "acc_fiscal_year",
+    "acc_item_category_account",
+    "log_delivery_note",
+    "log_delivery_note_line",
+    "log_receipt_note",
+    "log_receipt_note_line",
+    "m_item",
+    "m_partner",
+    "mkl_cost_payment",
+    "mkl_cost_payment_line",
+    "mkl_cost_type",
+    "mkl_hpp_group",
+    "mkl_issue",
+    "mkl_receipt",
+    "mkl_receipt_line",
+    "ref_currency",
+    "ref_uom",
+    "ref_warehouse",
+    "ref_warehouse_location",
+    "sys_doc_type",
+    "sys_item_category",
+    "sys_setting"
    ]
   },
   "mkl_hpp_group": {
@@ -907,6 +969,7 @@
     "connect_prd_posting_cost",
     "connect_prd_posting_move",
     "connect_prd_usage",
+    "mkl_close",
     "prd_aux_use",
     "prd_balance",
     "prd_grading",
@@ -961,6 +1024,7 @@
     "connect_prd_posting_cost",
     "connect_prd_posting_move",
     "connect_prd_usage",
+    "mkl_close",
     "prd_aux_use",
     "prd_balance",
     "prd_ledger",
@@ -1013,6 +1077,7 @@
     "connect_prd_posting_cost",
     "connect_prd_posting_move",
     "connect_prd_usage",
+    "mkl_close",
     "prd_assign",
     "prd_assign_line",
     "prd_aux_use",
@@ -1062,6 +1127,7 @@
     "connect_prd_posting_cost",
     "connect_prd_posting_move",
     "connect_prd_usage",
+    "mkl_close",
     "prd_balance",
     "prd_job",
     "prd_job_order",
@@ -1111,6 +1177,7 @@
     "connect_prd_posting_cost",
     "connect_prd_posting_move",
     "connect_prd_usage",
+    "mkl_close",
     "prd_aux_use",
     "prd_balance",
     "prd_ledger",
@@ -1155,6 +1222,7 @@
    "main": "prd_cleaning",
    "w": [
     "audit_log",
+    "mkl_close",
     "prd_cleaning",
     "prd_cleaning_line",
     "sys_role_permission"
@@ -1179,6 +1247,7 @@
    "w": [
     "audit_log",
     "connect_prd_usage",
+    "mkl_close",
     "prd_balance",
     "prd_ledger",
     "prd_qc_check",
@@ -1207,6 +1276,7 @@
     "connect_prd_receipt",
     "connect_prd_usage",
     "log_stock_issue",
+    "mkl_close",
     "prd_balance",
     "prd_issue",
     "prd_job",
@@ -1239,6 +1309,7 @@
    "w": [
     "audit_log",
     "connect_prd_usage",
+    "mkl_close",
     "prd_balance",
     "prd_job",
     "prd_ledger",
@@ -1274,6 +1345,7 @@
     "connect_prd_receipt",
     "connect_prd_usage",
     "log_stock_issue",
+    "mkl_close",
     "prd_balance",
     "prd_issue",
     "prd_issue_line",
@@ -1459,6 +1531,7 @@
     "log_stock_tracking",
     "log_stock_valuation_balance",
     "log_stock_valuation_ledger",
+    "mkl_close",
     "pur_order",
     "pur_order_line",
     "sal_return",
@@ -1525,6 +1598,7 @@
     "log_stock_ledger",
     "log_stock_valuation_balance",
     "log_stock_valuation_ledger",
+    "mkl_close",
     "prd_balance",
     "prd_issue",
     "prd_ledger",
@@ -1585,6 +1659,7 @@
     "log_stock_tracking",
     "log_stock_valuation_balance",
     "log_stock_valuation_ledger",
+    "mkl_close",
     "prd_balance",
     "prd_issue",
     "prd_ledger",
@@ -1635,6 +1710,7 @@
     "log_stock_transfer_tracking",
     "log_stock_valuation_balance",
     "log_stock_valuation_ledger",
+    "mkl_close",
     "sys_role_permission"
    ],
    "r": [
@@ -1668,6 +1744,7 @@
     "log_stock_transfer_tracking",
     "log_stock_valuation_balance",
     "log_stock_valuation_ledger",
+    "mkl_close",
     "sys_role_permission"
    ],
    "r": [
@@ -1696,6 +1773,7 @@
     "log_stock_tracking",
     "log_stock_valuation_balance",
     "log_stock_valuation_ledger",
+    "mkl_close",
     "sys_role_permission"
    ],
    "r": [
@@ -1729,6 +1807,7 @@
     "log_stock_tracking",
     "log_stock_valuation_balance",
     "log_stock_valuation_ledger",
+    "mkl_close",
     "sys_role_permission"
    ],
    "r": [
@@ -1755,6 +1834,7 @@
     "log_stock_revaluation_line",
     "log_stock_valuation_balance",
     "log_stock_valuation_ledger",
+    "mkl_close",
     "sys_role_permission"
    ],
    "r": [
@@ -1792,6 +1872,7 @@
     "log_stock_ledger",
     "log_stock_valuation_balance",
     "log_stock_valuation_ledger",
+    "mkl_close",
     "pur_return",
     "pur_return_line",
     "sal_customer_order",
@@ -1908,6 +1989,7 @@
    "w": [
     "audit_log",
     "fin_ar_advance",
+    "mkl_close",
     "sys_role_permission"
    ],
    "r": [
@@ -1935,6 +2017,7 @@
    "w": [
     "audit_log",
     "fin_ar_permit_advance",
+    "mkl_close",
     "sys_role_permission"
    ],
    "r": [
@@ -1962,6 +2045,7 @@
    "w": [
     "audit_log",
     "fin_ap_advance",
+    "mkl_close",
     "sys_role_permission"
    ],
    "r": [
@@ -1995,6 +2079,7 @@
     "fin_ar_invoice_line",
     "fin_ar_item",
     "fin_ar_ledger",
+    "mkl_close",
     "sys_role_permission",
     "tax_faktur",
     "tax_faktur_line",
@@ -2053,6 +2138,7 @@
     "fin_ar_credit_note_line",
     "fin_ar_item",
     "fin_ar_ledger",
+    "mkl_close",
     "sys_role_permission"
    ],
    "r": [
@@ -2103,6 +2189,7 @@
     "fin_ar_credit_application_line",
     "fin_ar_item",
     "fin_ar_ledger",
+    "mkl_close",
     "sys_role_permission"
    ],
    "r": [
@@ -2147,6 +2234,7 @@
     "fin_ar_permit_invoice",
     "fin_ar_permit_invoice_advance_deduction",
     "fin_ar_permit_invoice_realization",
+    "mkl_close",
     "sal_permit_request",
     "sys_role_permission",
     "tax_faktur",
@@ -2200,6 +2288,7 @@
     "fin_ar_charge_line",
     "fin_ar_item",
     "fin_ar_ledger",
+    "mkl_close",
     "sys_role_permission"
    ],
    "r": [
@@ -2236,6 +2325,7 @@
     "fin_ap_invoice_line",
     "fin_ap_item",
     "fin_ap_ledger",
+    "mkl_close",
     "sys_role_permission"
    ],
    "r": [
@@ -2274,6 +2364,7 @@
     "fin_ap_credit_note_line",
     "fin_ap_item",
     "fin_ap_ledger",
+    "mkl_close",
     "sys_role_permission"
    ],
    "r": [
@@ -2311,6 +2402,7 @@
     "fin_ap_charge_line",
     "fin_ap_item",
     "fin_ap_ledger",
+    "mkl_close",
     "sys_role_permission"
    ],
    "r": [
@@ -2344,6 +2436,7 @@
     "fin_cash_bank_tx",
     "fin_cash_bank_tx_line",
     "fin_cash_bank_tx_line_wht",
+    "mkl_close",
     "sys_role_permission",
     "tax_faktur",
     "tax_faktur_line",
@@ -2404,6 +2497,7 @@
     "fin_cash_bank_tx",
     "fin_cash_bank_tx_line",
     "fin_cash_bank_tx_line_wht",
+    "mkl_close",
     "prd_cost_bill",
     "sal_permit_realization",
     "sys_role_permission"
@@ -2449,6 +2543,7 @@
     "cash_bank_period",
     "fin_cash_bank_transfer",
     "fin_cash_bank_transfer_line",
+    "mkl_close",
     "sys_role_permission"
    ],
    "r": [
@@ -2589,6 +2684,7 @@
    "w": [
     "audit_log",
     "fin_ar_invoice",
+    "mkl_close",
     "sys_role_permission",
     "tax_faktur"
    ],
@@ -2605,6 +2701,7 @@
    "main": "tax_withholding_slip",
    "w": [
     "audit_log",
+    "mkl_close",
     "sys_role_permission",
     "tax_withholding_slip"
    ],
@@ -2629,6 +2726,7 @@
     "acc_journal",
     "acc_journal_line",
     "audit_log",
+    "mkl_close",
     "sys_role_permission"
    ],
    "r": [
@@ -2728,7 +2826,13 @@
     "acc_cost_type",
     "acc_fiscal_period_lock",
     "connect_prd_usage",
+    "log_delivery_note",
+    "log_delivery_note_line",
+    "m_item",
     "m_partner",
+    "mkl_cost_payment",
+    "mkl_issue",
+    "mkl_receipt",
     "ref_currency",
     "ref_warehouse",
     "ref_warehouse_location",
@@ -2740,6 +2844,7 @@
   "acc_opening_balance": {
    "main": "acc_opening_balance",
    "w": [
+    "mkl_close",
     "sys_role_permission"
    ],
    "r": [
@@ -2942,6 +3047,7 @@
    "w": [
     "audit_log",
     "log_user_warehouse",
+    "mkl_close",
     "prd_user_unit",
     "sys_role_permission",
     "sys_user",
@@ -2959,6 +3065,7 @@
    "main": "sys_role",
    "w": [
     "audit_log",
+    "mkl_close",
     "sys_role",
     "sys_role_permission"
    ],

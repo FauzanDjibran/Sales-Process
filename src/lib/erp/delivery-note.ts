@@ -1357,6 +1357,28 @@ export async function deliveredQtyByItems(itemIds: number[], from: Date, to: Dat
   return new Map(rows.map((r) => [r.item_id, r._sum.base_qty?.toNumber() ?? 0]));
 }
 
+/** Posted sales Delivery Notes of these items in [from, to], with what each took of them (Penutupan HPP Makloon's documents). */
+export async function salesDeliveriesOfItems(itemIds: number[], from: Date, to: Date, db: Db = prisma) {
+  if (!itemIds.length) return [];
+  const rows = await db.logDeliveryNote.findMany({
+    where: { purpose: SALES_DELIVERY, status: "Posted", dn_date: { gte: from, lte: to }, lines: { some: { item_id: { in: itemIds } } } },
+    select: { id: true, dn_no: true, dn_date: true, partner: { select: { partner_label: true, partner_name: true } }, lines: { where: { item_id: { in: itemIds } }, select: { item_id: true, base_qty: true } } },
+    orderBy: [{ dn_date: "asc" }, { dn_no: "asc" }],
+  });
+  return rows.map((r) => ({ id: r.id, no: r.dn_no, date: r.dn_date, partner: r.partner?.partner_name ?? "", lines: r.lines.map((l) => ({ itemId: l.item_id, qty: l.base_qty.toNumber() })) }));
+}
+
+/** The days sales Delivery Notes, Draft or Posted, moved any of these items in [from, to] (Penutupan HPP Makloon's activity). */
+export async function deliveryDaysOfItems(itemIds: number[], from: Date, to: Date, db: Db = prisma): Promise<Date[]> {
+  if (!itemIds.length) return [];
+  const rows = await db.logDeliveryNote.findMany({
+    where: { purpose: SALES_DELIVERY, status: { in: ["Draft", "Posted"] }, dn_date: { gte: from, lte: to }, lines: { some: { item_id: { in: itemIds } } } },
+    select: { dn_date: true },
+    distinct: ["dn_date"],
+  });
+  return rows.map((r) => r.dn_date);
+}
+
 /** Drafts of sales Delivery Notes holding any of these items, dated up to a day (Penutupan HPP Makloon's checklist). */
 export async function draftDeliveryNotesOfItems(itemIds: number[], to: Date, db: Db = prisma): Promise<string[]> {
   if (!itemIds.length) return [];

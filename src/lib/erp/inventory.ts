@@ -3,7 +3,7 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@/generated/prisma/client";
 import { nextDocumentNumber } from "./document-number";
-import { costedPeriodRefusal } from "./period-lock";
+import { costedPeriodRefusal, makloonClosedRefusal } from "./period-lock";
 import { locationDisplayLabel, lotKey } from "./warehouse-location";
 
 /**
@@ -259,6 +259,12 @@ export async function makloonGoods(itemIds: number[], db: Db = prisma): Promise<
 /** Said on a document that may not move a Barang Jadi Makloon (M19). */
 export const MAKLOON_GOODS_REFUSED = "Barang Jadi Makloon hanya keluar lewat penjualan; dokumen ini tidak dapat memakainya.";
 
+/** A Barang Jadi Makloon takes no movement in a period Penutupan HPP Makloon closed (step 5). */
+async function refuseMakloonClosed(tx: Tx, date: Date): Promise<void> {
+  const shut = await makloonClosedRefusal(date, tx);
+  if (shut) throw new InventoryRefusal(shut);
+}
+
 /** A Barang Jadi Makloon's value is formed only by Penutupan HPP Makloon (M16, M18). */
 function makloonValueRefusal(label: string): string {
   return `${label} adalah Barang Jadi Makloon: nilainya hanya dibentuk oleh Penutupan HPP Makloon, jadi masuk dan keluar dengan nilai 0.`;
@@ -471,6 +477,7 @@ export async function receiveStock(tx: Tx, r: StockReceipt): Promise<{ trackingI
   if (qty.decimalPlaces() > 6) throw new InventoryRefusal("Jumlah paling banyak 6 angka desimal.");
   const item = await stockItem(tx, r.itemId);
   if (item.is_makloon_fg && !value.isZero()) throw new InventoryRefusal(makloonValueRefusal(item.item_label));
+  if (item.is_makloon_fg) await refuseMakloonClosed(tx, r.date);
   const lotNo = String(r.lotNo ?? "").trim().toUpperCase();
   if (!lotNo) throw new InventoryRefusal(`${item.item_label} dikelola per lot: isi Lot.`);
   const expiryIso = r.expiry ? r.expiry.toISOString().slice(0, 10) : null;
@@ -554,6 +561,7 @@ export async function issueStock(tx: Tx, issue: StockIssue): Promise<{ unitCost:
   const qty = new D(issue.baseQty);
   if (!qty.gt(0)) throw new InventoryRefusal("Jumlah yang dikeluarkan harus lebih dari 0.");
   const item = await stockItem(tx, issue.itemId);
+  if (item.is_makloon_fg) await refuseMakloonClosed(tx, issue.date);
   if (!issue.lotId) throw new InventoryRefusal(`${item.item_label} dikelola per lot: pilih lotnya.`);
   const tracking = await tx.logStockTracking.findFirst({ where: { id: issue.lotId, item_id: issue.itemId } });
   if (!tracking) throw new InventoryRefusal(`Lot ${item.item_label} tidak ditemukan. Pilih ulang lotnya.`);
@@ -728,6 +736,7 @@ export async function revaluePool(
   if (item.is_makloon_fg !== Boolean(r.makloonClose)) {
     throw new InventoryRefusal(item.is_makloon_fg ? makloonValueRefusal(item.item_label) : `${item.item_label} bukan Barang Jadi Makloon.`);
   }
+  await refuseMakloonClosed(tx, r.date);
   const pool = await lockPool(tx, r.itemId, item.base_uom_id, r.actorId);
   // A makloon pool may be empty and still hold the value of goods sold this month (P398):
   // the close may move it, and `assertMakloonPoolsEmptied` holds it to end at 0.

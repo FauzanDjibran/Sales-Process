@@ -37,6 +37,7 @@ import { qcInspectionNumbersByIds } from "./qc-inspection";
 import { makloonReceiptNumbersByIds } from "./makloon-receipt";
 import { makloonIssueNumbersByIds } from "./makloon-issue";
 import { makloonCostPaymentNumbersByIds } from "./makloon-cost-payment";
+import { makloonCloseNumbersByIds } from "./makloon-close";
 import { stockRevaluationNumbersByIds } from "./stock-revaluation";
 import { stockTransferNumbersByIds } from "./stock-transfer";
 import { transferReceiptNumbersByIds } from "./stock-transfer-receipt";
@@ -131,6 +132,7 @@ const EXTRA_SUBJECTS: Record<string, Subject> = {
   mkl_receipt: { label: "Penerimaan Barang Jadi", resolve: makloonReceiptNumbersByIds },
   mkl_issue: { label: "Pemakaian Bahan", resolve: makloonIssueNumbersByIds },
   mkl_cost_payment: { label: "Pengeluaran Biaya Makloon", resolve: makloonCostPaymentNumbersByIds },
+  mkl_close: { label: "Penutupan HPP Makloon", resolve: makloonCloseNumbersByIds },
   log_stock_revaluation: { label: "Stock Revaluation", resolve: stockRevaluationNumbersByIds },
   log_stock_transfer: { label: "Transfer Kirim", resolve: stockTransferNumbersByIds },
   log_stock_transfer_receipt: { label: "Transfer Terima", resolve: transferReceiptNumbersByIds },

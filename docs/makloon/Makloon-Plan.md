@@ -5,7 +5,8 @@
 > layar, dibangun 1:1). Direvisi 15/12/2026: **Tagihan Biaya Makloon ditunda
 > (M23)** — BOP hanya dari **Pengeluaran Biaya** yang dibayar langsung; WIP
 > Akhir diisi di Penutupan (M22). **Langkah 0–1 dibangun 16/12/2026 (P390),
-> langkah 2–4 dibangun 17/12/2026 (P400); langkah 5–7 belum.** Setiap langkah ditandai
+> langkah 2–4 dibangun 17/12/2026 (P400), langkah 5 dibangun 17/12/2026 (P403);
+> langkah 6–7 belum.** Setiap langkah ditandai
 > di sini saat selesai, seperti rencana lain (P287, P300, P339), dan mendapat
 > nomor P3xx di `Claude-ERP.md` §12 di commit yang sama.
 
@@ -338,6 +339,31 @@ Total BOP 61.220.000, Modal 99.926.800, Biaya per satuan MKL 8.281,19, Nilai
 HPP 68.790.870); WIP setelah penutupan = WIP Akhir yang diisi; Nilai
 Persediaan barang jadi = Persediaan di General Ledger; dokumen di period
 tertutup ditolak; Tutup Buku menolak period Makloon yang belum ditutup.
+
+**Dibangun 17/12/2026 (P403), dengan penyimpangan ini:**
+
+- **WIP awal dibaca dari dokumen, bukan saldo GL:** Σ Pemakaian Bahan
+  diposting sebelum period − Σ bahan terpakai penutupan sebelumnya, per
+  kelompok. Sama dengan saldo akun WIP selama tidak ada journal lain ke akun
+  itu, dan tetap benar bila dua kelompok berbagi satu akun WIP.
+- **Persediaan awal per item** = akhir penutupan terakhir sebelum period
+  (bukan pool di akhir bulan sebelumnya). Period di antaranya yang belum
+  ditutup tidak dihitung ulang; checklist menolak menutup melewatinya.
+- **Terjual = Delivery Note dikurangi Receipt Note `sales_return`** dalam
+  period (P398), boleh negatif.
+- Checklist menambah **"Fiscal period masih Open"** (journal penutupan tidak
+  bisa diposting ke period Terkunci) dan menghitung Draft Receipt Note retur
+  barang jadi.
+- **Kunci akun** memakai tabel `acc_fiscal_period_lock` yang sama dengan
+  Penutupan Biaya Produksi: akun beban semua Jenis Biaya Makloon, akun WIP
+  kelompok, dan BOP Makloon Dibebankan. Akun yang dipakai bersama modul lain
+  ikut terkunci untuk period itu.
+- Tab dokumen tanpa *Tagihan Biaya* (ditunda, M23); *Reset Simulasi* dan
+  *Kosongkan Bulan* artifact tidak dibangun (alat simulasi). Journal
+  penutupan ditampilkan sebagai tautan, bukan tabel barisnya.
+- Halaman per fiscal period di `/makloon/close/<id period>`; journal
+  menautkan penutupan lewat `/makloon/close/doc/<id>`.
+- Belum dicocokkan dengan angka Oktober artifact: butuh data demo langkah 6.
 
 ### Langkah 6 — Laporan dan data demo
 

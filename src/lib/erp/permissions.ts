@@ -388,6 +388,8 @@ export const PERMISSIONS = [
   { code: "MAKLOON_COST_PAYMENT_EDIT", name: "Ubah Pengeluaran Biaya Makloon", module: "makloon", description: "Hanya selama masih Draft." },
   { code: "MAKLOON_COST_PAYMENT_POST", name: "Posting Pengeluaran Biaya Makloon", module: "makloon", description: "Mengeluarkan dana dari Kas & Bank dan menjurnal beban per Jenis Biaya." },
   { code: "MAKLOON_COST_PAYMENT_CANCEL", name: "Batalkan Pengeluaran Biaya Makloon", module: "makloon", description: "Hanya Draft, dengan alasan." },
+  { code: "MAKLOON_CLOSE_VIEW", name: "Lihat Penutupan HPP Makloon", module: "makloon" },
+  { code: "MAKLOON_CLOSE_RUN", name: "Jalankan Penutupan HPP Makloon", module: "makloon", description: "Menutup fiscal period untuk Makloon; tidak dapat dibatalkan." },
   { code: "REPORT_WIP_BALANCE_VIEW", name: "Lihat Saldo Produksi", module: "production", description: "Barang di produksi per unit dan lot pada satu tanggal." },
   { code: "REPORT_PRODUCTION_CARD_VIEW", name: "Lihat Kartu Produksi", module: "production", description: "Mutasi jumlah per barang per unit, atau per No. Stok." },
   { code: "REPORT_PRODUCTION_TRACE_VIEW", name: "Lihat Telusur Produksi", module: "production", description: "Silsilah satu lot mundur sampai supplier dan maju sampai customer." },

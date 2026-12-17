@@ -36,6 +36,8 @@ const ROUTES: Record<string, string> = {
   mkl_receipt: "/makloon/receipt",
   mkl_issue: "/makloon/issue",
   mkl_cost_payment: "/makloon/cost-payment",
+  // A close is read on its period's page; this route finds it from the close's id.
+  mkl_close: "/makloon/close/doc",
   log_stock_revaluation: "/inventory/stock-revaluation",
   log_stock_transfer: "/inventory/stock-transfer",
   log_stock_transfer_receipt: "/inventory/stock-transfer-receipt",

@@ -582,6 +582,8 @@ model RefUom {
   mkl_receipt_lines MklReceiptLine[]
   mkl_issue_lines   MklIssueLine[]
 
+  mkl_close_lines MklCloseLine[]
+
   @@map("ref_uom")
 }
 
@@ -724,6 +726,8 @@ model MItem {
 
   mkl_receipt_lines MklReceiptLine[]
   mkl_issue_lines   MklIssueLine[]
+
+  mkl_close_items MklCloseItem[]
 
   @@index([category_id])
   @@index([base_uom_id])
@@ -1942,6 +1946,10 @@ model AccFiscalPeriod {
   /// or production posting, and no journal line on an account in its locks.
   production_costed_at DateTime?          @db.Timestamptz(6)
   production_costed_by Int?
+  /// Set by Penutupan HPP Makloon (step 5): the period then takes no Makloon
+  /// document, no Barang Jadi Makloon movement, and no journal line on an account in its locks.
+  makloon_closed_at    DateTime?          @db.Timestamptz(6)
+  makloon_closed_by    Int?
 
   created_by Int
   updated_by Int?
@@ -1950,6 +1958,7 @@ model AccFiscalPeriod {
 
   fiscal_year AccFiscalYear         @relation(fields: [fiscal_year_id], references: [id])
   locks       AccFiscalPeriodLock[]
+  mkl_close   MklClose?
 
   @@index([fiscal_year_id])
   @@map("acc_fiscal_period")
@@ -7107,6 +7116,9 @@ model MklHppGroup {
   receipt_lines MklReceiptLine[]
   issues        MklIssue[]
 
+  close_lines MklCloseLine[]
+  close_items MklCloseItem[]
+
   @@index([wip_account_id])
   @@index([hpp_account_id])
   @@map("mkl_hpp_group")
@@ -7130,6 +7142,8 @@ model MklCostType {
   expense_account AccAccount @relation("MklCostTypeExpense", fields: [expense_account_id], references: [id])
 
   payment_lines MklCostPaymentLine[]
+
+  close_costs MklCloseCost[]
 
   @@index([expense_account_id])
   @@map("mkl_cost_type")
@@ -7303,6 +7317,94 @@ model MklCostPaymentLine {
   @@unique([cost_payment_id, line_no])
   @@index([cost_type_id])
   @@map("mkl_cost_payment_line")
+}
+
+/// Penutupan HPP Makloon (Makloon-Plan.md step 5): one per fiscal period, final.
+/// It turns the period's material used and BOP into the value of the Barang Jadi
+/// Makloon received, and what was sold into HPP; the figures it closed are kept.
+model MklClose {
+  id               Int      @id @default(autoincrement())
+  close_no         String   @unique
+  fiscal_period_id Int      @unique
+  close_date       DateTime @db.Date
+  bop_amount       Decimal  @default(0) @db.Decimal(18, 2)
+  /// What the typed WIP Akhir rests on, e.g. a physical count (M22).
+  note             String
+  journal_id       Int?
+  closed_at        DateTime @default(now()) @db.Timestamptz(6)
+  closed_by        Int
+
+  period AccFiscalPeriod @relation(fields: [fiscal_period_id], references: [id])
+  lines  MklCloseLine[]
+  costs  MklCloseCost[]
+  items  MklCloseItem[]
+
+  @@map("mkl_close")
+}
+
+/// One Kelompok HPP of a close: material, BOP, production cost and HPP.
+model MklCloseLine {
+  id                   Int     @id @default(autoincrement())
+  close_id             Int
+  hpp_group_id         Int
+  uom_id               Int
+  base_wip_open_amount Decimal @db.Decimal(18, 2)
+  base_issued_amount   Decimal @db.Decimal(18, 2)
+  /// Typed at the close: material still in process, carried to the next period.
+  base_wip_end_amount  Decimal @db.Decimal(18, 2)
+  base_material_amount Decimal @db.Decimal(18, 2)
+  base_bop_amount      Decimal @db.Decimal(18, 2)
+  base_cost_amount     Decimal @db.Decimal(18, 2)
+  produced_qty         Decimal @db.Decimal(18, 6)
+  opening_qty          Decimal @db.Decimal(18, 6)
+  base_opening_amount  Decimal @db.Decimal(18, 2)
+  sold_qty             Decimal @db.Decimal(18, 6)
+  base_hpp_amount      Decimal @db.Decimal(18, 2)
+
+  close     MklClose    @relation(fields: [close_id], references: [id], onDelete: Cascade)
+  hpp_group MklHppGroup @relation(fields: [hpp_group_id], references: [id])
+  uom       RefUom      @relation(fields: [uom_id], references: [id])
+
+  @@unique([close_id, hpp_group_id])
+  @@map("mkl_close_line")
+}
+
+/// The BOP of a close per Jenis Biaya Makloon.
+model MklCloseCost {
+  id           Int     @id @default(autoincrement())
+  close_id     Int
+  cost_type_id Int
+  base_amount  Decimal @db.Decimal(18, 2)
+
+  close     MklClose    @relation(fields: [close_id], references: [id], onDelete: Cascade)
+  cost_type MklCostType @relation(fields: [cost_type_id], references: [id])
+
+  @@unique([close_id, cost_type_id])
+  @@map("mkl_close_cost")
+}
+
+/// One Barang Jadi Makloon of a close: its pool from opening to end (M16, M17).
+model MklCloseItem {
+  id                  Int     @id @default(autoincrement())
+  close_id            Int
+  item_id             Int
+  hpp_group_id        Int
+  opening_qty         Decimal @db.Decimal(18, 6)
+  base_opening_amount Decimal @db.Decimal(18, 2)
+  produced_qty        Decimal @db.Decimal(18, 6)
+  base_cost_amount    Decimal @db.Decimal(18, 2)
+  /// Delivered less returned in the period (P398); may be negative.
+  sold_qty            Decimal @db.Decimal(18, 6)
+  base_hpp_amount     Decimal @db.Decimal(18, 2)
+  end_qty             Decimal @db.Decimal(18, 6)
+  base_end_amount     Decimal @db.Decimal(18, 2)
+
+  close     MklClose    @relation(fields: [close_id], references: [id], onDelete: Cascade)
+  item      MItem       @relation(fields: [item_id], references: [id])
+  hpp_group MklHppGroup @relation(fields: [hpp_group_id], references: [id])
+
+  @@unique([close_id, item_id])
+  @@map("mkl_close_item")
 }
 
 enum MklReceiptStatus {

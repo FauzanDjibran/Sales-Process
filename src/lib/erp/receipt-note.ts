@@ -1479,3 +1479,25 @@ export async function returnReceiptDetails(lineIds: number[], db: Db = prisma): 
     )
   );
 }
+
+/** What posted Receipt Notes `sales_return` brought back of each item, in its base unit, dated in [from, to] (Penutupan HPP Makloon's net sold, P398). */
+export async function returnedQtyByItems(itemIds: number[], from: Date, to: Date, db: Db = prisma): Promise<Map<number, number>> {
+  if (!itemIds.length) return new Map();
+  const rows = await db.logReceiptNoteLine.groupBy({
+    by: ["item_id"],
+    where: { item_id: { in: itemIds }, receipt_note: { purpose: SALES_RETURN, status: "Posted", rn_date: { gte: from, lte: to } } },
+    _sum: { base_qty: true },
+  });
+  return new Map(rows.map((r) => [r.item_id, r._sum.base_qty?.toNumber() ?? 0]));
+}
+
+/** Drafts of return Receipt Notes holding any of these items, dated up to a day (Penutupan HPP Makloon's checklist). */
+export async function draftReturnReceiptsOfItems(itemIds: number[], to: Date, db: Db = prisma): Promise<string[]> {
+  if (!itemIds.length) return [];
+  const rows = await db.logReceiptNote.findMany({
+    where: { purpose: SALES_RETURN, status: "Draft", rn_date: { lte: to }, lines: { some: { item_id: { in: itemIds } } } },
+    select: { rn_no: true },
+    orderBy: { rn_no: "asc" },
+  });
+  return rows.map((r) => r.rn_no);
+}

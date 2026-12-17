@@ -197,6 +197,7 @@ const DOC_TYPES: [label: string, table: string][] = [
   ["Penerimaan Barang Jadi", "mkl_receipt"],
   ["Pemakaian Bahan", "mkl_issue"],
   ["Pengeluaran Biaya Makloon", "mkl_cost_payment"],
+  ["Penutupan HPP Makloon", "mkl_close"],
 ];
 
 /**

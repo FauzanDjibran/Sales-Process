@@ -3,6 +3,7 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { formatQty } from "@/lib/format";
 import { nextDocumentNumber } from "./document-number";
+import { makloonClosedRefusal } from "./period-lock";
 import { checkTransactionDate, holdPostingPeriod } from "./fiscal";
 import { AVAILABLE_STATUS, issueStock, locationLabelsByIds, lockItemPools, lotTrackedItems, stockBuckets, trackingsByNo, warehouseLocationOptions } from "./inventory";
 import { accountsForItems } from "./item-account";
@@ -286,6 +287,8 @@ export async function transitionMakloonIssue(
   return refusable(async () => {
     await prisma.$transaction(async (tx) => {
       await holdPostingPeriod(tx, header.issue_date);
+      const shut = await makloonClosedRefusal(header.issue_date, tx);
+      if (shut) throw new Refused({ _form: shut });
       await lockItemPools(tx, a.lines.map((l) => l.item_id), actorId);
       // The pools are locked, so the buckets the check reads stand still until the picks leave.
       const r = await check(tx, header, rows);
