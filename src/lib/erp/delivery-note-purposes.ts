@@ -13,7 +13,7 @@
  * Client-safe on purpose — no `server-only`, no database import.
  */
 
-export type DeliveryNotePurposeKey = "sales_delivery" | "purchase_return";
+export type DeliveryNotePurposeKey = "sales_delivery" | "purchase_return" | "return_redelivery";
 
 export type DeliveryNotePurpose = {
   key: DeliveryNotePurposeKey;
@@ -67,7 +67,28 @@ export const DELIVERY_NOTE_PURPOSES: readonly DeliveryNotePurpose[] = [
     statusLabels: ["TERSEDIA", "KARANTINA", "DIBLOKIR"],
     billed: false,
   },
+  {
+    key: "return_redelivery",
+    name: "Pengiriman Kembali Retur",
+    desc:
+      "Barang dikirim lagi ke customer sebagai pengganti barang retur, berdasarkan Pengajuan Pengiriman Kembali " +
+      "yang disetujui. Gudang dipilih di sini; tidak ada Invoice. Posting sama dengan pengiriman penjualan.",
+    sourceTable: "sal_return_redelivery",
+    sourceNoun: "Pengajuan Pengiriman Kembali",
+    partnerCategory: "Customer",
+    sourceLineNoun: "Pengajuan",
+    remainingLabel: "Sisa Pengajuan",
+    statusLabels: ["TERSEDIA"],
+    billed: false,
+  },
 ];
+
+/**
+ * The purposes whose goods count as sold to a customer: what Penutupan HPP
+ * reads as quantity sold (P402 SR30). A redelivery replaces goods that came
+ * back, so it counts like the sale it replaces.
+ */
+export const SOLD_PURPOSES: DeliveryNotePurposeKey[] = ["sales_delivery", "return_redelivery"];
 
 /** The purpose a new note starts on — the only one so far. */
 export const DEFAULT_DELIVERY_NOTE_PURPOSE: DeliveryNotePurposeKey = "sales_delivery";

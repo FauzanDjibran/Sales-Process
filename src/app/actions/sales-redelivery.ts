@@ -12,6 +12,7 @@ import {
   type RedeliveryLineInput,
   type RedeliveryResult,
 } from "@/lib/erp/sales-redelivery";
+import { liveRedeliveryNoteRefusal } from "@/lib/erp/delivery-note";
 import { REDELIVERY_TRANSITIONS, type RedeliveryAction } from "@/lib/erp/sales-redelivery-workflow";
 
 /**
@@ -61,7 +62,9 @@ export async function transitionRedeliveryAction(id: number, action: RedeliveryA
   const g = await authorize(transition.permission);
   if (!g.ok) return g.denial;
   try {
-    const result = await transitionRedelivery(id, action, g.actor.user.id, reason);
+    // A Delivery Note still Draft on it would send what Tutup gives up.
+    const guard = action === "close" ? liveRedeliveryNoteRefusal : undefined;
+    const result = await transitionRedelivery(id, action, g.actor.user.id, reason, guard);
     if (!result.ok) return result;
   } catch (error) {
     return { ok: false, errors: { _form: error instanceof Error ? error.message : "Gagal diproses." } };

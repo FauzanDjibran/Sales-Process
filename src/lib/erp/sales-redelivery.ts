@@ -349,3 +349,84 @@ export async function redeliveryNumbersByIds(ids: number[]): Promise<Map<number,
   const rows = await prisma.salRedelivery.findMany({ where: { id: { in: ids } }, select: { id: true, redelivery_no: true } });
   return new Map(rows.map((r) => [r.id, r.redelivery_no]));
 }
+
+// ------------------------------------------------- the Delivery Note (P402 step 14)
+
+export type ShippableRedelivery = {
+  id: number;
+  redeliveryNo: string;
+  redeliveryDate: string;
+  shipDate: string;
+  status: RedeliveryStatus;
+  returnRef: string | null;
+  customerId: number;
+  customerLabel: string;
+  customerName: string;
+  addressId: number;
+  addressText: string;
+  lines: { id: number; itemId: number; itemLabel: string; itemName: string; baseUomLabel: string; baseQty: number; delivered: number }[];
+};
+
+/**
+ * Pengajuan a Delivery Note `return_redelivery` may draw on: Open ones, or the
+ * named ones whatever their status (a saved note reads its own source).
+ * shortcut: `openOnly` reads every Open Pengajuan; page it if they pile up.
+ */
+export async function shippableRedeliveries(filter: { ids?: number[]; openOnly?: boolean }, db: Db = prisma): Promise<ShippableRedelivery[]> {
+  const rows = await db.salRedelivery.findMany({
+    where: { ...(filter.ids ? { id: { in: filter.ids } } : {}), ...(filter.openOnly ? { status: "Open" } : {}) },
+    orderBy: [{ ship_date: "asc" }, { id: "asc" }],
+    include: { customer: true, lines: { orderBy: { line_no: "asc" }, include: { item: true, uom: true } } },
+  });
+  const addresses = await addressesOf(db, [...new Set(rows.map((r) => r.customer_id))]);
+  return rows.map((r) => ({
+    id: r.id,
+    redeliveryNo: r.redelivery_no,
+    redeliveryDate: isoDay(r.redelivery_date),
+    shipDate: isoDay(r.ship_date),
+    status: r.status as RedeliveryStatus,
+    returnRef: r.return_ref,
+    customerId: r.customer_id,
+    customerLabel: r.customer.partner_label,
+    customerName: r.customer.partner_name,
+    addressId: r.address_id,
+    addressText: addresses.get(r.customer_id)?.find((a) => a.id === r.address_id)?.text ?? "",
+    lines: r.lines.map((l) => ({
+      id: l.id,
+      itemId: l.item_id,
+      itemLabel: l.item.item_label,
+      itemName: l.item.item_name,
+      baseUomLabel: l.uom.uom_label,
+      baseQty: l.base_qty.toNumber(),
+      delivered: l.delivered_qty.toNumber(),
+    })),
+  }));
+}
+
+/** The lock every Delivery Note on a Pengajuan takes, so two notes never send its rest twice. */
+export async function lockRedelivery(tx: Prisma.TransactionClient, id: number): Promise<void> {
+  await tx.$queryRaw`SELECT id FROM sal_return_redelivery WHERE id = ${id} FOR UPDATE`;
+}
+
+/**
+ * What a posted Delivery Note sent of these lines, inside its posting. A
+ * Pengajuan whose every line has left closes itself; returns the numbers closed.
+ */
+export async function recordRedeliveryDelivered(tx: Prisma.TransactionClient, sent: Map<number, number>, actorId: number): Promise<string[]> {
+  const ids = new Set<number>();
+  for (const [lineId, qty] of sent) {
+    const l = await tx.salRedeliveryLine.update({ where: { id: lineId }, data: { delivered_qty: { increment: qty } }, select: { redelivery_id: true } });
+    ids.add(l.redelivery_id);
+  }
+  const closed: string[] = [];
+  for (const id of ids) {
+    const r = await tx.salRedelivery.findUniqueOrThrow({ where: { id }, include: { lines: true } });
+    if (r.status !== "Open" || !r.lines.every((l) => units(l.delivered_qty.toNumber()) >= units(l.base_qty.toNumber()))) continue;
+    const done = await tx.salRedelivery.updateMany({ where: { id, status: "Open" }, data: { status: "Closed", status_reason: null, updated_by: actorId } });
+    if (done.count === 1) {
+      await audit(tx, id, "UPDATE", "fulfil", actorId);
+      closed.push(r.redelivery_no);
+    }
+  }
+  return closed;
+}

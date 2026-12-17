@@ -50,10 +50,8 @@ export const DELIVERY_NOTE_TRANSITIONS: Record<DeliveryNoteAction, DeliveryNoteT
     tone: "primary",
     title: "Posting Delivery Note",
     body:
-      "Barang dicatat keluar dari gudang pada Tanggal Kirim dan harga pokoknya diakui " +
-      "dengan journal di bawah ini. Piutang belum diakui — itu terjadi saat Invoice " +
-      "Penjualan diposting. Delivery Note yang sudah diposting tidak dapat diubah " +
-      "atau dibatalkan.",
+      "Barang dicatat keluar dari gudang pada Tanggal Kirim dan journal di bawah ini " +
+      "ditulis. Delivery Note yang sudah diposting tidak dapat diubah atau dibatalkan.",
     confirmLabel: "Ya, Posting",
     done: "Delivery Note diposting",
   },

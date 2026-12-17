@@ -17,12 +17,13 @@ import {
   type DeliveryNoteSource,
   type DeliveryNoteSourceLine,
 } from "./delivery-order";
-import { DEFAULT_DELIVERY_NOTE_PURPOSE, deliveryNotePurpose } from "./delivery-note-purposes";
+import { DEFAULT_DELIVERY_NOTE_PURPOSE, SOLD_PURPOSES, deliveryNotePurpose } from "./delivery-note-purposes";
+import { lockRedelivery, recordRedeliveryDelivered, shippableRedeliveries, type ShippableRedelivery } from "./sales-redelivery";
 import { lockReturnOrder, recordPurchaseReturnShipped, shippableReturns, type ShippableReturn } from "./purchase-return";
 import { addressesOf } from "./sales-order";
 import { returnReceiptDetails, type ReturnReceiptDetail } from "./receipt-note";
 import { InventoryRefusal, issueStock, locationLabelsByIds, lotOptions, lotTrackedItems, type LotOption } from "./inventory";
-import { fallbackAccounts } from "./system-settings";
+import { fallbackAccounts, transitWarehouseId } from "./system-settings";
 import { accountsForItems } from "./item-account";
 import {
   DELIVERY_NOTE_HOLDS_QTY,
@@ -68,6 +69,7 @@ type Db = Prisma.TransactionClient | typeof prisma;
 
 const SALES_DELIVERY = "sales_delivery";
 const PURCHASE_RETURN = "purchase_return";
+const RETURN_REDELIVERY = "return_redelivery";
 
 // ------------------------------------------------------------------ input
 
@@ -76,6 +78,8 @@ export type DeliveryNoteHeaderInput = {
   purpose?: string;
   /** The source document: for `sales_delivery` a Delivery Order. */
   source_doc_id: number | null;
+  /** Chosen on the note only by a purpose whose source names no warehouse (`return_redelivery`). */
+  warehouse_id?: number | null;
   dn_date: string;
   vehicle_no: string;
   driver_name: string;
@@ -253,6 +257,7 @@ type Checked = {
   /** A sale's Delivery Order; absent on a purchase return, which carries `ret`. */
   source?: DnSourceOption;
   ret?: ReturnContext;
+  redelivery?: ShippableRedelivery;
   data: {
     purpose: string;
     source_doc_type_id: number;
@@ -287,6 +292,7 @@ export async function checkDeliveryNote(
   // The only purpose so far; a second one brings its own source reader here.
   const purpose = deliveryNotePurpose(header.purpose ?? DEFAULT_DELIVERY_NOTE_PURPOSE);
   if (purpose?.key === PURCHASE_RETURN) return checkReturnNote(db, header, lines, selfId, forPosting);
+  if (purpose?.key === RETURN_REDELIVERY) return checkRedeliveryNote(db, header, lines, selfId, forPosting);
   if (purpose?.key !== SALES_DELIVERY) return { ok: false, errors: { purpose: "Tujuan Delivery Note tidak dikenal." } };
 
   const doId = Number(header.source_doc_id) || null;
@@ -556,6 +562,124 @@ async function checkReturnNote(
   };
 }
 
+// ---------------------------------------------- return redelivery (P402 step 14)
+
+/** A Pengajuan as the note's form reads it: each line with what other notes hold of it. */
+export type RedeliveryNoteSource = Omit<ShippableRedelivery, "lines"> & {
+  lines: (ShippableRedelivery["lines"][number] & { held: number })[];
+};
+
+export type RedeliveryNoteOptions = {
+  redeliveries: RedeliveryNoteSource[];
+  warehouses: { id: number; label: string; name: string }[];
+  /** Warehouse → item → the Tersedia buckets it holds. */
+  lots: Record<number, Record<number, LotOption[]>>;
+};
+
+/**
+ * Open Pengajuan with something left to send (or the note's own), the warehouses
+ * goods may leave from, and the lots each holds of their items.
+ * shortcut: reads lots of every warehouse at once; load them per warehouse when there are many.
+ */
+export async function redeliveryNoteOptions(current: { id: number; sourceId: number } | null = null): Promise<RedeliveryNoteOptions> {
+  const list = await shippableRedeliveries(current ? { ids: [current.sourceId] } : { openOnly: true });
+  const held = await heldByLines(prisma, RETURN_REDELIVERY, list.flatMap((r) => r.lines.map((l) => l.id)), current?.id ?? null);
+  const redeliveries = list
+    .map((r) => ({ ...r, lines: r.lines.map((l) => ({ ...l, held: held.get(l.id) ?? 0 })) }))
+    .filter((r) => current || r.lines.some((l) => units(l.baseQty) > units(l.held)));
+  const transit = await transitWarehouseId();
+  const whs = await prisma.refWarehouse.findMany({
+    where: { status: "Active", ...(transit ? { id: { not: transit } } : {}) },
+    orderBy: { warehouse_label: "asc" },
+    select: { id: true, warehouse_label: true, warehouse_name: true },
+  });
+  const itemIds = [...new Set(redeliveries.flatMap((r) => r.lines.map((l) => l.itemId)))];
+  const byWh = await lotOptions(itemIds, whs.map((w) => w.id), prisma, [], deliveryNotePurpose(RETURN_REDELIVERY)!.statusLabels);
+  const lots: RedeliveryNoteOptions["lots"] = {};
+  for (const [wh, items] of byWh) lots[wh] = Object.fromEntries(items);
+  return { redeliveries, warehouses: whs.map((w) => ({ id: w.id, label: w.warehouse_label, name: w.warehouse_name })), lots };
+}
+
+async function checkRedeliveryNote(
+  db: Db,
+  header: DeliveryNoteHeaderInput,
+  lines: DeliveryNoteLineInput[],
+  selfId: number | null,
+  forPosting: boolean
+): Promise<{ ok: true; c: Checked } | { ok: false; errors: Record<string, string> }> {
+  const errors: Record<string, string> = {};
+  const srcId = Number(header.source_doc_id) || null;
+  const [src] = srcId ? await shippableRedeliveries({ ids: [srcId] }, db) : [];
+  if (!srcId) errors.source_doc_id = "Pilih Pengajuan Pengiriman Kembali.";
+  else if (!src) errors.source_doc_id = "Pengajuan tidak ditemukan.";
+  else if (src.status !== "Open") errors.source_doc_id = "Pengajuan harus berstatus Open.";
+
+  const warehouseId = Number(header.warehouse_id) || null;
+  const transit = await transitWarehouseId(db);
+  const wh = warehouseId ? await db.refWarehouse.findUnique({ where: { id: warehouseId }, select: { status: true } }) : null;
+  if (!warehouseId) errors.warehouse_id = "Pilih gudang.";
+  else if (!wh || wh.status !== "Active") errors.warehouse_id = "Gudang tidak ditemukan atau sudah nonaktif.";
+  else if (warehouseId === transit) errors.warehouse_id = "Gudang Transit tidak dapat dipakai di dokumen ini.";
+
+  const dnDate = String(header.dn_date ?? "").trim();
+  if (!DAY.test(dnDate)) errors.dn_date = "Tanggal kirim wajib diisi.";
+  else if (src && dnDate < src.redeliveryDate) errors.dn_date = "Tidak boleh sebelum tanggal Pengajuan.";
+
+  const held = src ? await heldByLines(db, RETURN_REDELIVERY, src.lines.map((l) => l.id), selfId) : new Map<number, number>();
+  const lotsBy = src && warehouseId && !errors.warehouse_id ? await lotOptions(src.lines.map((l) => l.itemId), [warehouseId], db, [], deliveryNotePurpose(RETURN_REDELIVERY)!.statusLabels) : new Map();
+
+  const raw = Array.isArray(lines) ? lines : [];
+  const out: CheckedLine[] = [];
+  if (!raw.length) errors._lines = "Tambahkan minimal satu barang.";
+  const byId = new Map((src?.lines ?? []).map((l) => [l.id, l]));
+  const seen = new Set<number>();
+  for (const [i, l] of raw.entries()) {
+    const lineId = Number(l.source_doc_line_id) || null;
+    const rl = lineId ? byId.get(lineId) : undefined;
+    if (!lineId) { errors[lineKey(i, "source_doc_line_id")] = "Pilih barang."; continue; }
+    if (!rl) { if (src) errors[lineKey(i, "source_doc_line_id")] = "Barang bukan bagian Pengajuan ini."; continue; }
+    if (seen.has(lineId)) { errors[lineKey(i, "source_doc_line_id")] = `${rl.itemLabel} dipilih lebih dari sekali.`; continue; }
+    seen.add(lineId);
+    // What a Pengajuan line still has to send: other notes, Draft or Posted, hold their part.
+    const left = fromUnits(units(rl.baseQty) - units(held.get(lineId) ?? 0));
+    const qty = Number(String(l.qty ?? "").replace(",", "."));
+    if (!Number.isFinite(qty) || !(qty > 0)) errors[lineKey(i, "qty")] = "Isi jumlah lebih dari 0.";
+    else if (Math.abs(qty * QTY_SCALE - units(qty)) > 1e-6) errors[lineKey(i, "qty")] = "Paling banyak 4 angka desimal.";
+    else if (units(qty) > units(left)) errors[lineKey(i, "qty")] = `Melebihi sisa Pengajuan (${qtyText(left)} ${rl.baseUomLabel}).`;
+    else if (!warehouseId) continue;
+    else {
+      const baseQty = fromUnits(units(qty));
+      const lots = ((lotsBy.get(warehouseId)?.get(rl.itemId) ?? []) as LotOption[]);
+      const picks = checkPicks(l.picks, { itemLabel: rl.itemLabel, lotTracked: true, baseUomLabel: rl.baseUomLabel } as DnSourceLine, lots, baseQty, forPosting);
+      if (!picks.ok) { errors[lineKey(i, "picks")] = picks.error; continue; }
+      const uom = await db.mItem.findUniqueOrThrow({ where: { id: rl.itemId }, select: { base_uom_id: true } });
+      out.push({ line_no: out.length + 1, source_doc_line_id: lineId, item_id: rl.itemId, uom_id: uom.base_uom_id, uom_factor: 1, qty: baseQty, base_qty: baseQty, note: text(l.note), picks: picks.picks });
+    }
+  }
+  if (!errors._lines && Object.keys(errors).some((k) => k.startsWith("lines."))) errors._lines = "Ada baris yang perlu diperbaiki.";
+  if (Object.keys(errors).length || !src || !warehouseId) return { ok: false, errors };
+  return {
+    ok: true,
+    c: {
+      redelivery: src,
+      data: {
+        purpose: RETURN_REDELIVERY,
+        source_doc_type_id: await docTypeId(db, "sal_return_redelivery"),
+        source_doc_id: src.id,
+        source_no: src.redeliveryNo,
+        partner_id: src.customerId,
+        warehouse_id: warehouseId,
+        address_id: src.addressId,
+        dn_date: asDate(dnDate),
+        vehicle_no: text(header.vehicle_no),
+        driver_name: text(header.driver_name),
+        note: text(header.note),
+      },
+      lines: out,
+    },
+  };
+}
+
 // ------------------------------------------------------------------ writes
 
 async function nextDnNo(db: Db, date: Date, isTaxable: boolean): Promise<string> {
@@ -608,7 +732,8 @@ export async function createDeliveryNote(
         data: {
           ...r.c.data,
           // A sale's note follows its PO Customer's series (P109).
-          dn_no: await nextDnNo(tx, r.c.data.dn_date, (r.c.source?.isTaxable ?? r.c.ret?.ret.isTaxable)!),
+          // A redelivery carries no tax, so it takes the plain series.
+          dn_no: await nextDnNo(tx, r.c.data.dn_date, (r.c.source?.isTaxable ?? r.c.ret?.ret.isTaxable ?? Boolean(r.c.redelivery))!),
           created_by: actorId,
           lines: { create: r.c.lines.map(({ picks, ...l }) => ({ ...l, trackings: { create: picks } })) },
         },
@@ -670,6 +795,7 @@ function asInput(n: StoredNote): {
     header: {
       purpose: n.purpose,
       source_doc_id: n.source_doc_id,
+      warehouse_id: n.warehouse_id,
       dn_date: isoDay(n.dn_date),
       vehicle_no: n.vehicle_no ?? "",
       driver_name: n.driver_name ?? "",
@@ -977,11 +1103,44 @@ const PURCHASE_RETURN_POSTING: PurposePosting = {
     recordPurchaseReturnShipped(tx, new Map(issued.map(({ line }) => [line.source_doc_line_id, line.base_qty])), actorId),
 };
 
-const PURPOSE_POSTING: Record<string, PurposePosting> = { [SALES_DELIVERY]: SALES_DELIVERY_POSTING, [PURCHASE_RETURN]: PURCHASE_RETURN_POSTING };
+/**
+ * Goods sent again in place of returned ones (P402 SR29): booked as the sale it
+ * replaces — Dr HPP / Cr Persediaan at what the stock released, nothing for
+ * goods carried at no value — and told to its Pengajuan, which may close.
+ */
+const REDELIVERY_POSTING: PurposePosting = {
+  prepare: (itemIds) => SALES_DELIVERY_POSTING.prepare(itemIds),
+  lock: (tx, sourceId) => lockRedelivery(tx, sourceId),
+  journal({ checked, issued, dnNo, accounts }) {
+    const r = checked.redelivery!;
+    const byId = new Map(r.lines.map((l) => [l.id, l]));
+    const currencyId = baseCurrencyId!;
+    const lines = issued.flatMap(({ line, cost }) => {
+      if (cost <= 0) return [];
+      const d = byId.get(line.source_doc_line_id)!;
+      const a = accounts.get(line.item_id)!;
+      const what = `${d.itemLabel} · ${qtyText(line.qty)} ${d.baseUomLabel}`;
+      return [
+        { accountId: a.debit, currencyId, rate: 1, debit: cost, credit: 0, description: `HPP pengiriman kembali ${what}` },
+        { accountId: a.credit, currencyId, rate: 1, debit: 0, credit: cost, description: `Keluar ${what}` },
+      ];
+    });
+    return { description: `${dnNo} · Pengiriman Kembali ${r.redeliveryNo} — ${r.customerName}`, lines };
+  },
+  writeBack: (tx, { issued, actorId }) => recordRedeliveryDelivered(tx, new Map(issued.map(({ line }) => [line.source_doc_line_id, line.base_qty])), actorId),
+};
+
+const PURPOSE_POSTING: Record<string, PurposePosting> = {
+  [SALES_DELIVERY]: SALES_DELIVERY_POSTING,
+  [PURCHASE_RETURN]: PURCHASE_RETURN_POSTING,
+  [RETURN_REDELIVERY]: REDELIVERY_POSTING,
+};
 
 /** The lock every document on a purpose's source takes. */
 function lockSource(tx: Prisma.TransactionClient, purpose: string | undefined, sourceId: number): Promise<void> {
-  return purpose === PURCHASE_RETURN ? lockReturnOrder(tx, sourceId) : lockDeliveryOrderScope(tx, sourceId);
+  if (purpose === PURCHASE_RETURN) return lockReturnOrder(tx, sourceId);
+  if (purpose === RETURN_REDELIVERY) return lockRedelivery(tx, sourceId);
+  return lockDeliveryOrderScope(tx, sourceId);
 }
 
 /** A cumulative share of `total` for the quantity after `before` — rounded once each side (P112). */
@@ -1010,6 +1169,14 @@ export async function liveDeliveryNoteRefusal(tx: Prisma.TransactionClient, deli
 /** Why a Purchase Return may not be closed yet, or null: a Delivery Note on it is still Draft. Handed to its Tutup by the action. */
 export async function liveReturnNoteRefusal(tx: Prisma.TransactionClient, returnId: number): Promise<string | null> {
   const live = await tx.logDeliveryNote.findMany({ where: { purpose: PURCHASE_RETURN, source_doc_id: returnId, status: "Draft" }, orderBy: { id: "asc" }, select: { dn_no: true } });
+  if (!live.length) return null;
+  const names = live.map((n) => n.dn_no);
+  return `Masih ada Delivery Note Draft: ${names.slice(0, 3).join(", ")}${names.length > 3 ? ` dan ${names.length - 3} lainnya` : ""}. Posting atau batalkan dulu.`;
+}
+
+/** Why a Pengajuan Pengiriman Kembali may not be closed yet, or null: a Delivery Note on it is still Draft. Handed to its Tutup by the action. */
+export async function liveRedeliveryNoteRefusal(tx: Prisma.TransactionClient, redeliveryId: number): Promise<string | null> {
+  const live = await tx.logDeliveryNote.findMany({ where: { purpose: RETURN_REDELIVERY, source_doc_id: redeliveryId, status: "Draft" }, orderBy: { id: "asc" }, select: { dn_no: true } });
   if (!live.length) return null;
   const names = live.map((n) => n.dn_no);
   return `Masih ada Delivery Note Draft: ${names.slice(0, 3).join(", ")}${names.length > 3 ? ` dan ${names.length - 3} lainnya` : ""}. Posting atau batalkan dulu.`;
@@ -1351,7 +1518,7 @@ export async function deliveredQtyByItems(itemIds: number[], from: Date, to: Dat
   if (!itemIds.length) return new Map();
   const rows = await db.logDeliveryNoteLine.groupBy({
     by: ["item_id"],
-    where: { item_id: { in: itemIds }, delivery_note: { purpose: SALES_DELIVERY, status: "Posted", dn_date: { gte: from, lte: to } } },
+    where: { item_id: { in: itemIds }, delivery_note: { purpose: { in: SOLD_PURPOSES }, status: "Posted", dn_date: { gte: from, lte: to } } },
     _sum: { base_qty: true },
   });
   return new Map(rows.map((r) => [r.item_id, r._sum.base_qty?.toNumber() ?? 0]));
@@ -1361,7 +1528,7 @@ export async function deliveredQtyByItems(itemIds: number[], from: Date, to: Dat
 export async function salesDeliveriesOfItems(itemIds: number[], from: Date, to: Date, db: Db = prisma) {
   if (!itemIds.length) return [];
   const rows = await db.logDeliveryNote.findMany({
-    where: { purpose: SALES_DELIVERY, status: "Posted", dn_date: { gte: from, lte: to }, lines: { some: { item_id: { in: itemIds } } } },
+    where: { purpose: { in: SOLD_PURPOSES }, status: "Posted", dn_date: { gte: from, lte: to }, lines: { some: { item_id: { in: itemIds } } } },
     select: { id: true, dn_no: true, dn_date: true, partner: { select: { partner_label: true, partner_name: true } }, lines: { where: { item_id: { in: itemIds } }, select: { item_id: true, base_qty: true } } },
     orderBy: [{ dn_date: "asc" }, { dn_no: "asc" }],
   });
@@ -1372,7 +1539,7 @@ export async function salesDeliveriesOfItems(itemIds: number[], from: Date, to: 
 export async function deliveryDaysOfItems(itemIds: number[], from: Date, to: Date, db: Db = prisma): Promise<Date[]> {
   if (!itemIds.length) return [];
   const rows = await db.logDeliveryNote.findMany({
-    where: { purpose: SALES_DELIVERY, status: { in: ["Draft", "Posted"] }, dn_date: { gte: from, lte: to }, lines: { some: { item_id: { in: itemIds } } } },
+    where: { purpose: { in: SOLD_PURPOSES }, status: { in: ["Draft", "Posted"] }, dn_date: { gte: from, lte: to }, lines: { some: { item_id: { in: itemIds } } } },
     select: { dn_date: true },
     distinct: ["dn_date"],
   });

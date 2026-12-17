@@ -480,6 +480,7 @@
     "sys_role_permission"
    ],
    "r": [
+    "log_delivery_note",
     "m_item",
     "m_partner",
     "m_partner_address",
@@ -1887,6 +1888,8 @@
     "sal_delivery_order_line",
     "sal_order",
     "sal_order_line",
+    "sal_return_redelivery",
+    "sal_return_redelivery_line",
     "sys_role_permission"
    ],
    "r": [

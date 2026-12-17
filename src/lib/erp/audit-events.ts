@@ -31,6 +31,7 @@ import { PERMIT_REALIZATION_TRANSITIONS } from "./permit-realization-workflow";
 import { SALES_ORDER_TRANSITIONS } from "./sales-order-workflow";
 import { DELIVERY_ORDER_TRANSITIONS } from "./delivery-order-workflow";
 import { SALES_RETURN_TRANSITIONS } from "./sales-return-workflow";
+import { REDELIVERY_TRANSITIONS } from "./sales-redelivery-workflow";
 import { PURCHASE_RETURN_TRANSITIONS } from "./purchase-return-workflow";
 import { CREDIT_NOTE_TRANSITIONS } from "./ar-credit-note-workflow";
 import { PURCHASE_CREDIT_NOTE_TRANSITIONS } from "./ap-credit-note-workflow";
@@ -185,6 +186,18 @@ const SALES_RETURN_EVENTS: Record<string, AuditEventLabel> = {
   cancel: fromTransition(SALES_RETURN_TRANSITIONS.cancel, "Dibatalkan"),
   close: fromTransition(SALES_RETURN_TRANSITIONS.close, "Ditutup"),
   fulfil: { label: "Ditutup — seluruhnya diterima", icon: "box", tone: "primary", systemDriven: true },
+};
+
+/** Pengajuan Pengiriman Kembali: the Sales Return's lifecycle, closed by its Delivery Notes (P402). */
+const REDELIVERY_EVENTS: Record<string, AuditEventLabel> = {
+  ...COMMON,
+  create: { label: "Pengajuan dibuat", icon: "truck", tone: "neutral" },
+  submit: fromTransition(REDELIVERY_TRANSITIONS.submit, "Diajukan"),
+  approve: fromTransition(REDELIVERY_TRANSITIONS.approve, "Disetujui — Open"),
+  reject: fromTransition(REDELIVERY_TRANSITIONS.reject, "Ditolak"),
+  cancel: fromTransition(REDELIVERY_TRANSITIONS.cancel, "Dibatalkan"),
+  close: fromTransition(REDELIVERY_TRANSITIONS.close, "Ditutup"),
+  fulfil: { label: "Ditutup — seluruhnya terkirim", icon: "truck", tone: "primary", systemDriven: true },
 };
 
 /** Purchase Return: the same lifecycle as the Sales Return's (P383). */
@@ -538,6 +551,7 @@ const BY_ENTITY: Record<string, Record<string, AuditEventLabel>> = {
   sal_order: SALES_ORDER_EVENTS,
   sal_delivery_order: DELIVERY_ORDER_EVENTS,
   sal_return: SALES_RETURN_EVENTS,
+  sal_return_redelivery: REDELIVERY_EVENTS,
   pur_return: PURCHASE_RETURN_EVENTS,
   log_delivery_note: DELIVERY_NOTE_EVENTS,
   log_receipt_note: RECEIPT_NOTE_EVENTS,

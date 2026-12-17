@@ -3,7 +3,8 @@ import { DeliveryNoteForm } from "@/components/inventory/delivery-note-form";
 import { RecordHistoryCard } from "@/components/ui/record-history-card";
 import { requirePermission } from "@/lib/erp/auth";
 import { ReturnNoteForm } from "@/components/inventory/return-note-form";
-import { deliveryNoteOptions, getDeliveryNote, returnNoteOptions } from "@/lib/erp/delivery-note";
+import { RedeliveryNoteForm } from "@/components/inventory/redelivery-note-form";
+import { deliveryNoteOptions, getDeliveryNote, redeliveryNoteOptions, returnNoteOptions } from "@/lib/erp/delivery-note";
 import { deliveryNoteAbilities } from "@/lib/erp/delivery-note-workflow";
 import { deliveryNoteBilling } from "@/lib/erp/ar-invoice";
 
@@ -17,6 +18,15 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const can = deliveryNoteAbilities(actor.permissions);
   // The journal Posting would write is not read here: the Posting dialog asks
   // for it as a dry run when it opens (P103).
+  if (note.header.purpose === "return_redelivery") {
+    const options = await redeliveryNoteOptions({ id: note.id, sourceId: Number(note.header.source_doc_id) });
+    return (
+      <>
+        <RedeliveryNoteForm mode="view" note={note} options={options} can={can} />
+        <RecordHistoryCard entityKey="log_delivery_note" rowId={note.id} />
+      </>
+    );
+  }
   if (note.header.purpose === "purchase_return") {
     const options = await returnNoteOptions({ id: note.id, sourceId: Number(note.header.source_doc_id) });
     return (

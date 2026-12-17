@@ -21,6 +21,7 @@ export type DnSourceView = {
   href: string;
   /** The agreement behind it: a PO Customer or a Purchase Order. */
   referenceNo: string;
+  /** Empty when the reference is only text (a redelivery's return, P402). */
   referenceHref: string;
   partnerLabel: string;
   partnerName: string;
@@ -40,6 +41,7 @@ export function DeliveryNoteHeaderCard({
   onPickSource,
   note,
   fnote,
+  warehousePicker,
 }: {
   mode: "new" | "edit" | "view";
   purpose: DeliveryNotePurpose;
@@ -52,6 +54,8 @@ export function DeliveryNoteHeaderCard({
   onPickSource: (id: number | null) => void;
   note: { journalId: number | null; journalNo: string | null } | null;
   fnote: React.ReactNode;
+  /** A purpose whose source names no warehouse picks it here (`return_redelivery`). */
+  warehousePicker?: React.ReactNode;
 }) {
   const router = useRouter();
   const editing = mode !== "view";
@@ -95,7 +99,7 @@ export function DeliveryNoteHeaderCard({
               )}
             </Field>
             <Field label="No. Referensi" span={4}>
-              {source ? ro(<Link className="drl" href={source.referenceHref}><span className="mono">{source.referenceNo}</span></Link>) : nil(wait)}
+              {source ? (source.referenceHref ? ro(<Link className="drl" href={source.referenceHref}><span className="mono">{source.referenceNo}</span></Link>) : source.referenceNo ? ro(<span className="mono">{source.referenceNo}</span>) : nil()) : nil(wait)}
             </Field>
             <Field label="Partner" span={12}>
               {source ? ro(<><span className="lab">{source.partnerLabel}</span><span>{source.partnerName}</span></>) : nil(wait)}
@@ -107,8 +111,8 @@ export function DeliveryNoteHeaderCard({
             <Field label="Tanggal Kirim" span={3} required={editing} help={editing ? "hari barang keluar" : undefined} error={errors.dn_date}>
               {editing ? <DateInput value={header.dn_date} invalid={Boolean(errors.dn_date)} onChange={(v) => set("dn_date", v)} /> : ro(formatDate(header.dn_date))}
             </Field>
-            <Field label="Gudang" span={3} help={editing ? `dari ${purpose.sourceNoun}` : undefined}>
-              {source?.warehouseLabel ? ro(<><span className="lab">{source.warehouseLabel}</span>{source.warehouseName && <span>{source.warehouseName}</span>}</>) : nil(wait)}
+            <Field label="Gudang" span={3} required={Boolean(warehousePicker) && editing} help={editing && !warehousePicker ? `dari ${purpose.sourceNoun}` : undefined} error={errors.warehouse_id}>
+              {warehousePicker && editing ? warehousePicker : source?.warehouseLabel ? ro(<><span className="lab">{source.warehouseLabel}</span>{source.warehouseName && <span>{source.warehouseName}</span>}</>) : nil(wait)}
             </Field>
             <Field label="No. Kendaraan" span={3}>
               {editing ? <input className="inp" value={header.vehicle_no} placeholder="B 1234 XYZ" onChange={(e) => set("vehicle_no", e.target.value)} /> : header.vehicle_no ? ro(<span className="mono">{header.vehicle_no}</span>) : nil()}

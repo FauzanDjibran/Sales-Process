@@ -29,6 +29,21 @@ Batalkan (Draft) dan Tolak (Diajukan) final, dengan alasan.
 
 Ajukan memeriksa ulang semua aturan (customer atau barang bisa saja dinonaktifkan sejak Draft). **Tidak ada langkah yang memposting**: tidak ada jurnal, stok atau AR item.
 
-## 4. Sesudahnya (langkah 14, belum dibuat)
+## 4. Pengiriman: Delivery Note `return_redelivery` (P407)
 
-Gudang mengirim pengajuan Open dengan **Delivery Note purpose `return_redelivery`**, tanpa Delivery Order dan tanpa Invoice. Delivery Note menulis `delivered_qty` per baris; pengajuan Ditutup sendiri saat terkirim penuh. Penutupan HPP membaca pengiriman ini sebagai qty terjual (SR30), supaya barang yang diretur lalu dikirim lagi tidak menurunkan HPP.
+Gudang membuka **Persediaan › Delivery Note › Buat Delivery Note**, memilih Tujuan *Pengiriman Kembali Retur*, lalu Pengajuan yang Open (`/inventory/delivery-note/new?purpose=return_redelivery&source=<id>`).
+
+| Langkah | Isi |
+| --- | --- |
+| Gudang | **Dipilih di Delivery Note** (tidak ada Delivery Order); Gudang Transit tidak bisa dipilih |
+| Baris | Terisi sisa tiap baris Pengajuan; boleh dikurangi, tidak melebihi sisa (Delivery Note lain, Draft atau Diposting, ikut memegang) |
+| Lot | Lot berstatus Tersedia di gudang itu, lewat *Pilih Lot* / *Isi FEFO*; mengganti gudang mengosongkan lot |
+| Nomor | Seri biasa `SJ/YYYY/MM/NNNN`, karena tidak ada pajak |
+
+**Posting** sama dengan pengiriman penjualan: stok keluar di rata-rata bergerak, jurnal **Dr HPP / Cr Persediaan** (Kategori Item, lalu Account Mapping). Barang yang dibawa bernilai 0 (Barang Jadi Makloon) keluar tanpa jurnal. Tidak ada Invoice.
+
+Posting menambah **Terkirim** di baris Pengajuan. Saat semua baris terkirim, Pengajuan **Ditutup sendiri** (Riwayat: *Ditutup — seluruhnya terkirim*). Tutup manual ditolak selama masih ada Delivery Note Draft atasnya.
+
+**Penutupan HPP** membaca qty terjual bersih = Delivery Note `sales_delivery` + `return_redelivery` − Receipt Note `sales_return` (SR30). Barang yang diretur lalu dikirim lagi tidak menurunkan HPP.
+
+`db:reconcile` memeriksa Terkirim tiap baris = Delivery Note yang diposting, dan Pengajuan Open yang sudah terkirim penuh harus Ditutup.

@@ -616,7 +616,7 @@ menerbitkan Credit Note Pembelian sendiri (P393), lihat QR7.
 - Layar: Penjualan › Sales Return › *Pengajuan Pengiriman Kembali*, register `DocumentRegister`, form header → tab Barang → Riwayat. Alamat yang dipakai dilindungi (P53).
 - *Selesai bila:* Draft → Open lewat Setujui; tidak memposting apa pun.
 
-**Langkah 14 — Delivery Note `return_redelivery` (SR29, SR30, SR31).**
+**Langkah 14 ✓ P407 — Delivery Note `return_redelivery` (SR29, SR30, SR31).** Tidak ada tombol terpisah di register: Tujuan *Pengiriman Kembali Retur* dipilih di form Delivery Note baru.
 - `delivery-note-purposes.ts`: purpose `return_redelivery` (*Pengiriman Kembali Retur*), sumber `sal_return_redelivery`, partner Customer, status Tersedia. Gudang dipilih di Delivery Note (tidak ada Delivery Order).
 - `delivery-note.ts`: `PURPOSE_POSTING` sendiri. Mengeluarkan stok seperti `sales_delivery` dan **memakai perlakuan barang jadi yang sama**: hari ini Barang Jadi Makloon bernilai 0 tanpa jurnal, barang lain Dr HPP / Cr Persediaan sampai P399. Menulis `delivered_qty` lewat fungsi modul Pengajuan; Pengajuan Ditutup sendiri saat terkirim penuh; Tutup Pengajuan ditolak selama ada Delivery Note Draft.
 - Closing: `deliveredQtyByItems`, `salesDeliveriesOfItems` dan pengecek Draft di `makloon-close.ts` membaca `sales_delivery` **dan** `return_redelivery` (SR30). Laporan closing menyebut pengiriman kembali sebagai dokumennya.

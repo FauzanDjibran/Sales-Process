@@ -406,6 +406,17 @@ export const CHECKS: Check[] = [
   },
   {
     area: "goods",
+    name: "a Pengajuan Pengiriman Kembali line delivered = its posted Delivery Notes return_redelivery; one Open with everything sent is closed (P402)",
+    sql: `SELECT r.redelivery_no, l.line_no, l.delivered_qty, COALESCE(s.q, 0) AS posted, r.status
+          FROM sal_return_redelivery_line l JOIN sal_return_redelivery r ON r.id = l.redelivery_id
+          LEFT JOIN (SELECT nl.source_doc_line_id, SUM(nl.base_qty) AS q FROM log_delivery_note_line nl
+                     JOIN log_delivery_note n ON n.id = nl.delivery_note_id AND n.purpose = 'return_redelivery' AND n.status = 'Posted'
+                     GROUP BY nl.source_doc_line_id) s ON s.source_doc_line_id = l.id
+          WHERE l.delivered_qty <> COALESCE(s.q, 0)
+             OR (r.status = 'Open' AND NOT EXISTS (SELECT 1 FROM sal_return_redelivery_line x WHERE x.redelivery_id = r.id AND x.delivered_qty < x.base_qty))`,
+  },
+  {
+    area: "goods",
     name: "each posted return receipt is worth its lots, and its journal reverses HPP by exactly that (P289)",
     sql: `SELECT r.rn_no, r.base_cost_amount, lots.v AS lots, COALESCE(j.dr, 0) AS debit, COALESCE(j.cr, 0) AS credit
           FROM log_receipt_note r
