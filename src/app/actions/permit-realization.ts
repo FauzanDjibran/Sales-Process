@@ -12,13 +12,13 @@ import {
   type PermitRealizationResult,
 } from "@/lib/erp/permit-realization";
 import { PERMIT_REALIZATION_TRANSITIONS, type PermitRealizationAction } from "@/lib/erp/permit-realization-workflow";
+import { paidPermitCostRefusal } from "@/lib/erp/cash-payment";
 
 /**
  * The Realisasi Perizinan's write path (P397). The permission is checked here;
  * every rule is in `lib/erp/permit-realization.ts`. Batalkan of an issued one
- * will be refused while an Invoice Perizinan or a posted Biaya Perizinan names
- * it; those modules learn the Realisasi in steps 4 and 5, so no guard is
- * composed yet.
+ * is refused once a posted Biaya Perizinan paid it (RZ10); the guard is
+ * composed here. The Invoice Perizinan joins it with P397 step 5.
  */
 
 type Guard =
@@ -70,7 +70,7 @@ export async function transitionPermitRealizationAction(
   const g = await authorize(transition.permission);
   if (!g.ok) return g.denial;
   try {
-    const result = await transitionPermitRealization(id, action, g.actor.user.id, reason);
+    const result = await transitionPermitRealization(id, action, g.actor.user.id, reason, action === "cancel" ? paidPermitCostRefusal : undefined);
     if (!result.ok) return result;
   } catch (error) {
     return { ok: false, errors: { _form: error instanceof Error ? error.message : "Gagal diproses." } };

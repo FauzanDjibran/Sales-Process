@@ -18,12 +18,13 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const [request, options] = await Promise.all([getPermitRequest(Number(id)), permitRequestOptions()]);
   if (!request) notFound();
   // The flow's other documents belong to other modules; this page composes them.
-  const [advances, realizations, costs, invoice] = await Promise.all([
+  const [advances, realizations, invoice] = await Promise.all([
     permitAdvancesOfRequest(request.id),
     realizationsOfRequest(request.id),
-    permitCostPayments(request.id),
     permitInvoiceOfRequest(request.id),
   ]);
+  // Biaya Perizinan pays its Realisasi (P397 RZ13), so the payments are read through them.
+  const costs = await permitCostPayments(realizations.map((r) => r.id));
   const links: PermitLink[] = [
     ...advances.map((a) => ({ kind: "advance" as const, id: a.id, no: a.advanceNo, status: a.status, amount: a.total, paid: a.paid })),
     ...realizations.map((r) => ({ kind: "realization" as const, id: r.id, no: r.realizationNo, date: r.date, status: r.status, amount: r.total })),

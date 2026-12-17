@@ -18,7 +18,7 @@ import { lockPurchaseAdvances, purchaseAdvanceNumbersByIds, settlementAdvances, 
 import { settleBill, settledProblem, taxScale, type SettlementLine } from "./sales-tax";
 import { postingAccounts } from "./system-settings";
 import { CASH_BANK_PREFIX, cashBankPurpose, paidKey, purposesFor, type CashBankPurpose, type PaidDocKind } from "./cash-bank-purposes";
-import { lockPermitRequests, permitCostDocs, permitRequestNumbersByIds, recordPermitCostPaid } from "./permit-request";
+import { lockPermitRealizations, permitCostDocs, permitRealizationNumbersByIds, recordPermitCostPaid } from "./permit-realization";
 import { costBillNumbersByIds, lockCostBills, payableCostBills, recordCostBillPaid } from "./production-cost-bill";
 import { creditNoteNumbersByIds, refundableCreditNotes } from "./ar-credit-note";
 import { creditHeldByDraftApplications } from "./ar-credit-application";
@@ -90,7 +90,8 @@ export type OpenPayable = {
   date: string;
   dueDate: string;
   status: string;
-  supplierId: number;
+  /** Null for a document paid without a partner (Biaya Perizinan, P397 RZ13). */
+  supplierId: number | null;
   orderId: number;
   orderNo: string;
   total: number;
@@ -125,7 +126,7 @@ async function openPayables(
       : filter.invoiceIds?.length
         ? settlementPurchaseInvoices({ ids: filter.invoiceIds }, db)
         : Promise.resolve([]),
-    // A realised Pengajuan's permit costs (P137): its realised DPP, no tax.
+    // An issued Realisasi's permit costs (P397 RZ13): its DPP, no tax, no partner.
     filter.openOnly
       ? permitCostDocs({ openOnly: true }, db)
       : filter.costIds?.length
@@ -198,15 +199,15 @@ async function openPayables(
       };
     }),
     ...costs.map((d) => ({
-      kind: "sal_permit_request" as const,
-      key: paidKey("sal_permit_request", d.id),
+      kind: "sal_permit_realization" as const,
+      key: paidKey("sal_permit_realization", d.id),
       id: d.id,
       no: d.realizationNo,
       date: d.realizationDate,
       dueDate: d.realizationDate,
       status: d.status,
-      supplierId: d.customerId,
-      orderId: d.id,
+      supplierId: null,
+      orderId: d.requestId,
       orderNo: d.requestNo,
       total: d.cost,
       dpp: d.cost,
@@ -316,7 +317,7 @@ export async function cashPaymentOptions(current: { id: number; docs: { kind: Pa
   const purposes = [...purposesFor("Out")];
   const [partners, cashBanks, taxes] = await Promise.all([
     prisma.mPartner.findMany({
-      where: { category: { category_label: { in: [...new Set(purposes.map((p) => p.partnerCategory))] } } },
+      where: { category: { category_label: { in: [...new Set(purposes.flatMap((p) => (p.partnerCategory ? [p.partnerCategory] : [])))] } } },
       include: { category: true },
       orderBy: { partner_label: "asc" },
     }),
@@ -330,7 +331,7 @@ export async function cashPaymentOptions(current: { id: number; docs: { kind: Pa
     ? await openPayables(prisma, {
         advanceIds: missing.filter((d) => d.kind === "fin_ap_advance").map((d) => d.id),
         invoiceIds: missing.filter((d) => d.kind === "fin_ap_invoice").map((d) => d.id),
-        costIds: missing.filter((d) => d.kind === "sal_permit_request").map((d) => d.id),
+        costIds: missing.filter((d) => d.kind === "sal_permit_realization").map((d) => d.id),
         billIds: missing.filter((d) => d.kind === "prd_cost_bill").map((d) => d.id),
         creditIds: missing.filter((d) => d.kind === "fin_ar_credit_note").map((d) => d.id),
         chargeIds: missing.filter((d) => d.kind === "fin_ap_charge").map((d) => d.id),
@@ -364,7 +365,7 @@ type Checked = {
     direction: "Out";
     purpose: string;
     tx_date: Date;
-    partner_id: number;
+    partner_id: number | null;
     cash_bank_id: number;
     currency_id: number;
     bank_ref: string | null;
@@ -387,8 +388,11 @@ export async function checkCashPayment(db: Db, input: CashPaymentInput): Promise
   const date = String(input.tx_date ?? "").trim();
   if (!DAY.test(date)) errors.tx_date = "Tanggal bayar wajib diisi.";
 
-  const partnerId = Number(input.partner_id) || null;
-  if (!partnerId) errors.partner_id = "Pilih partner.";
+  // A purpose without a partner category names none (P397 RZ14).
+  const partnerId = purpose && !purpose.partnerCategory ? null : Number(input.partner_id) || null;
+  if (purpose && !purpose.partnerCategory) {
+    // nothing to check
+  } else if (!partnerId) errors.partner_id = "Pilih partner.";
   else if (purpose) {
     const p = await db.mPartner.findUnique({ where: { id: partnerId }, include: { category: true } });
     if (!p) errors.partner_id = "Partner tidak ditemukan.";
@@ -424,7 +428,7 @@ export async function checkCashPayment(db: Db, input: CashPaymentInput): Promise
   const lines: CheckedLine[] = [];
   if (!raw.length) errors._lines = "Pilih minimal satu tagihan yang dibayar.";
   const kindOf = (l: CashPaymentLineInput): PaidDocKind =>
-    l.doc_type === "fin_ap_invoice" || l.doc_type === "sal_permit_request" || l.doc_type === "prd_cost_bill" || l.doc_type === "fin_ar_credit_note" || l.doc_type === "fin_ap_charge"
+    l.doc_type === "fin_ap_invoice" || l.doc_type === "sal_permit_realization" || l.doc_type === "prd_cost_bill" || l.doc_type === "fin_ar_credit_note" || l.doc_type === "fin_ap_charge"
       ? l.doc_type
       : "fin_ap_advance";
   const bills = new Map(
@@ -434,7 +438,7 @@ export async function checkCashPayment(db: Db, input: CashPaymentInput): Promise
         {
           advanceIds: raw.filter((l) => kindOf(l) === "fin_ap_advance").map((l) => Number(l.doc_id)).filter(Boolean),
           invoiceIds: raw.filter((l) => kindOf(l) === "fin_ap_invoice").map((l) => Number(l.doc_id)).filter(Boolean),
-          costIds: raw.filter((l) => kindOf(l) === "sal_permit_request").map((l) => Number(l.doc_id)).filter(Boolean),
+          costIds: raw.filter((l) => kindOf(l) === "sal_permit_realization").map((l) => Number(l.doc_id)).filter(Boolean),
           billIds: raw.filter((l) => kindOf(l) === "prd_cost_bill").map((l) => Number(l.doc_id)).filter(Boolean),
           creditIds: raw.filter((l) => kindOf(l) === "fin_ar_credit_note").map((l) => Number(l.doc_id)).filter(Boolean),
           chargeIds: raw.filter((l) => kindOf(l) === "fin_ap_charge").map((l) => Number(l.doc_id)).filter(Boolean),
@@ -471,9 +475,8 @@ export async function checkCashPayment(db: Db, input: CashPaymentInput): Promise
       errors[lineKey(i, "doc_id")] = `${bill.no} belum dicatat.`;
       continue;
     }
-    // shortcut: a Pengajuan has no cost to pay since P397 step 2; step 4 pays its Realisasi.
-    if (kind === "sal_permit_request") {
-      errors[lineKey(i, "doc_id")] = `${bill.no}: Biaya Perizinan dibayar atas Realisasi Perizinan.`;
+    if (kind === "sal_permit_realization" && bill.status !== "Issued") {
+      errors[lineKey(i, "doc_id")] = `${bill.no} belum diterbitkan.`;
       continue;
     }
     if (kind === "prd_cost_bill" && bill.status !== "Posted") {
@@ -522,7 +525,7 @@ export async function checkCashPayment(db: Db, input: CashPaymentInput): Promise
         direction: "Out",
         purpose: purpose.key,
         tx_date: asDate(date),
-        partner_id: partnerId!,
+        partner_id: partnerId,
         cash_bank_id: cashBankId!,
         currency_id: currencyId,
         bank_ref: String(input.bank_ref ?? "").trim() || null,
@@ -699,7 +702,7 @@ async function buildPosting(
   const advances = c.lines.filter((l) => l.kind === "fin_ap_advance");
   // A Tagihan Lain-lain clears Hutang Usaha like an Invoice.
   const invoices = c.lines.filter((l) => l.kind === "fin_ap_invoice" || l.kind === "fin_ap_charge");
-  const costs = c.lines.filter((l) => l.kind === "sal_permit_request");
+  const costs = c.lines.filter((l) => l.kind === "sal_permit_realization");
   const productionBills = c.lines.filter((l) => l.kind === "prd_cost_bill");
   const refunds = c.lines.filter((l) => l.kind === "fin_ar_credit_note");
   const baseOf = new Map(c.lines.map((l, i) => [l, b.lines[i]]));
@@ -761,9 +764,9 @@ async function buildPosting(
   for (const l of invoices) {
     out.push(line(ids.payable_account!, l.settled, 0, baseOf.get(l)!.settled, `Pelunasan ${l.bill.no}${l.settled < l.bill.open ? " (sebagian)" : ""} (${l.bill.orderNo})`, c.data.partner_id));
   }
-  // Biaya Perizinan: the realised cost, expensed without tax (Z13).
+  // Biaya Perizinan: the Realisasi's cost, expensed without tax (Z13, P397 RZ13).
   for (const l of costs) {
-    out.push(line(ids.permit_cost_account!, l.settled, 0, baseOf.get(l)!.tx, `Biaya perizinan realisasi ${l.bill.no} (${l.bill.orderNo})${l.settled < l.bill.open ? " — sebagian" : ""}`));
+    out.push(line(ids.permit_cost_account!, l.settled, 0, baseOf.get(l)!.tx, `Biaya perizinan ${l.bill.no} (${l.bill.orderNo})${l.settled < l.bill.open ? " — sebagian" : ""}`));
   }
   // Tagihan Biaya: the cost is already recorded; only the payable clears.
   for (const l of productionBills) {
@@ -775,7 +778,7 @@ async function buildPosting(
   }
   if (c.data.bank_charge > 0) out.push(line(ids.bank_charge_account!, c.data.bank_charge, 0, b.charge, "Biaya transfer bank"));
   const ref = c.data.bank_ref ? ` · ref ${c.data.bank_ref}` : "";
-  out.push(line(c.cashBankAccountId, 0, c.data.cash_amount, b.bank, `Dana dibayar ke ${partnerName}${ref}`));
+  out.push(line(c.cashBankAccountId, 0, c.data.cash_amount, b.bank, c.data.partner_id ? `Dana dibayar ke ${partnerName}${ref}` : `Dana dibayar${ref}`));
   const pphByType = new Map<number, { amount: number; base: number }>();
   for (const l of c.lines) {
     for (const [j, w] of l.withholdings.entries()) {
@@ -861,7 +864,7 @@ export async function transitionCashPayment(
       if (invoiceIds.length) await lockPurchaseInvoices(tx, invoiceIds);
       const chargeIds = stored.lines.filter((l) => l.doc_type === "fin_ap_charge").map((l) => Number(l.doc_id));
       if (chargeIds.length) await lockApCharges(tx, chargeIds);
-      await lockPermitRequests(tx, stored.lines.filter((l) => l.doc_type === "sal_permit_request").map((l) => Number(l.doc_id)));
+      await lockPermitRealizations(tx, stored.lines.filter((l) => l.doc_type === "sal_permit_realization").map((l) => Number(l.doc_id)));
       await lockCostBills(tx, stored.lines.filter((l) => l.doc_type === "prd_cost_bill").map((l) => Number(l.doc_id)));
       const creditIds = stored.lines.filter((l) => l.doc_type === "fin_ar_credit_note").map((l) => Number(l.doc_id));
       if (creditIds.length) await lockArItems(tx, (await refundableCreditNotes({ ids: creditIds }, tx)).map((n) => n.arItemId));
@@ -897,7 +900,7 @@ export async function transitionCashPayment(
       // paid on themselves (P132); an advance bill and an Invoice have it held
       // by their AP item, below (P214).
       for (const l of r.c.lines) {
-        if (l.kind === "sal_permit_request") await recordPermitCostPaid();
+        if (l.kind === "sal_permit_realization") await recordPermitCostPaid(tx, l.docId, l.settled);
         else if (l.kind === "prd_cost_bill") await recordCostBillPaid(tx, l.docId, l.settled);
       }
       // Each advance bill paid is an Uang Muka the company now holds with the
@@ -1001,7 +1004,7 @@ export async function listCashPayments(query: RegisterQuery): Promise<Paged<Cash
   const [advanceNos, invoiceNos, costNos, billNos, creditNos, chargeNos] = await Promise.all([
     purchaseAdvanceNumbersByIds(idsOf("fin_ap_advance")),
     purchaseInvoiceNumbersByIds(idsOf("fin_ap_invoice")),
-    permitRequestNumbersByIds(idsOf("sal_permit_request")),
+    permitRealizationNumbersByIds(idsOf("sal_permit_realization")),
     costBillNumbersByIds(idsOf("prd_cost_bill")),
     creditNoteNumbersByIds(idsOf("fin_ar_credit_note")),
     apChargeNumbersByIds(idsOf("fin_ap_charge")),
@@ -1009,7 +1012,7 @@ export async function listCashPayments(query: RegisterQuery): Promise<Paged<Cash
   const numbersOf: Record<PaidDocKind, Map<number, string>> = {
     fin_ap_advance: advanceNos,
     fin_ap_invoice: invoiceNos,
-    sal_permit_request: costNos,
+    sal_permit_realization: costNos,
     prd_cost_bill: billNos,
     fin_ar_credit_note: creditNos,
     fin_ap_charge: chargeNos,
@@ -1088,21 +1091,28 @@ export async function getCashPayment(id: number): Promise<CashPaymentView | null
 // --------------------------------------------------------- for the Pengajuan
 
 /**
- * The live Biaya Perizinan payments (Draft or Posted) naming a Pengajuan —
- * while any exists its realisation is not changed (Z8). The Pengajuan's
- * action and page ask here rather than reading this module's tables.
+ * The live Biaya Perizinan payments (Draft or Posted) naming any of these
+ * Realisasi. The Realisasi's action and the Pengajuan's page ask here rather
+ * than reading this module's tables.
  */
 export async function permitCostPayments(
-  requestId: number,
+  realizationIds: number[],
   db: Db = prisma
-): Promise<{ id: number; txNo: string; date: string; status: string; settled: number }[]> {
-  const typeId = await docTypeId(db, "sal_permit_request");
+): Promise<{ id: number; txNo: string; date: string; status: string; settled: number; realizationId: number }[]> {
+  if (!realizationIds.length) return [];
+  const typeId = await docTypeId(db, "sal_permit_realization");
   const rows = await db.finCashBankTxLine.findMany({
-    where: { doc_type_id: typeId, doc_id: requestId, tx: { status: { not: "Cancelled" } } },
+    where: { doc_type_id: typeId, doc_id: { in: realizationIds }, tx: { status: { not: "Cancelled" } } },
     include: { tx: true },
     orderBy: { tx: { tx_date: "asc" } },
   });
-  return rows.map((r) => ({ id: r.tx.id, txNo: r.tx.tx_no, date: isoDay(r.tx.tx_date), status: r.tx.status, settled: r.settled_amount.toNumber() }));
+  return rows.map((r) => ({ id: r.tx.id, txNo: r.tx.tx_no, date: isoDay(r.tx.tx_date), status: r.tx.status, settled: r.settled_amount.toNumber(), realizationId: r.doc_id }));
+}
+
+/** Why an issued Realisasi may not be cancelled once a posted Biaya Perizinan paid it (P397 RZ10), or null. */
+export async function paidPermitCostRefusal(tx: Prisma.TransactionClient, realizationId: number): Promise<string | null> {
+  const paid = (await permitCostPayments([realizationId], tx)).filter((p) => p.status === "Posted");
+  return paid.length ? `Biaya perizinannya sudah dibayar (${paid.map((p) => p.txNo).join(", ")}).` : null;
 }
 
 // ------------------------------------------- for the Tagihan Biaya

@@ -132,9 +132,11 @@ export function CashPaymentForm({
   const money = (n: number) => formatMoney(n, currency);
   // ---- what may be settled: the purpose's documents, owed by the partner
   // Already oldest due first (the server sorts), advance bills and Invoices together.
+  // A purpose without a partner (Biaya Perizinan, P397 RZ13) pays any of its open documents.
+  const noPartner = Boolean(purpose && !purpose.partnerCategory);
   const partnerBills =
-    purpose && h.partner_id
-      ? options.bills.filter((b) => b.supplierId === h.partner_id && purpose.settles.includes(b.kind) && b.currency === currency)
+    purpose && (noPartner || h.partner_id)
+      ? options.bills.filter((b) => (noPartner || b.supplierId === h.partner_id) && purpose.settles.includes(b.kind) && b.currency === currency)
       : [];
   const billByKey = useMemo(() => new Map(options.bills.map((b) => [b.key, b])), [options.bills]);
   const canWithhold = Boolean(purpose?.withholding);
@@ -261,11 +263,13 @@ export function CashPaymentForm({
             <Field
               label={purpose?.partnerCategory ?? "Partner"}
               span={4}
-              required={editing}
-              help={editing && purpose ? "hanya tagihan milik partner ini" : undefined}
+              required={editing && !noPartner}
+              help={editing && purpose && !noPartner ? "hanya tagihan milik partner ini" : undefined}
               error={errors.partner_id}
             >
-              {editing ? (
+              {noPartner ? (
+                <div className="ro nil">Tanpa partner</div>
+              ) : editing ? (
                 <Combobox
                   value={h.partner_id}
                   options={partners}
@@ -367,7 +371,7 @@ export function CashPaymentForm({
   );
 
   // ======================================================== lines card
-  const waiting = !purpose ? "Pilih Tujuan dulu…" : !h.partner_id ? `Pilih ${purpose.partnerCategory} dulu…` : null;
+  const waiting = !purpose ? "Pilih Tujuan dulu…" : !noPartner && !h.partner_id ? `Pilih ${purpose.partnerCategory} dulu…` : null;
   const noun = purpose?.docNoun ?? "Tagihan";
 
   const linesCard = (
@@ -419,7 +423,7 @@ export function CashPaymentForm({
             <>
               <h4>Belum ada {noun.toLowerCase()} dipilih</h4>
               <p>
-                {partner?.name ?? "Partner ini"} memiliki {partnerBills.length} {noun.toLowerCase()} terbuka. Tekan <b>Pilih {noun}</b>{" "}
+                {noPartner ? "Ada" : (partner?.name ?? "Partner ini") + " memiliki"} {partnerBills.length} {noun.toLowerCase()} terbuka. Tekan <b>Pilih {noun}</b>{" "}
                 untuk memilih yang dibayar.
               </p>
             </>
@@ -427,7 +431,7 @@ export function CashPaymentForm({
             <>
               <h4>Tidak ada {noun.toLowerCase()} terbuka</h4>
               <p>
-                {partner?.name ?? "Partner ini"} tidak memiliki {noun.toLowerCase()} yang diterbitkan dan belum lunas.
+                {noPartner ? "Tidak ada" : (partner?.name ?? "Partner ini") + " tidak memiliki"} {noun.toLowerCase()} yang diterbitkan dan belum lunas.
               </p>
             </>
           )}
@@ -666,7 +670,7 @@ export function CashPaymentForm({
           currency={currency}
           current={picked}
           noun={noun}
-          partnerName={partner?.name ?? ""}
+          partnerName={noPartner ? "Tanpa partner" : (partner?.name ?? "")}
           withhold={canWithhold}
           onApply={applyPicked}
           onClose={() => setPickerOpen(false)}

@@ -493,3 +493,68 @@ export async function requestsAwaitingRealization() {
     .map((s) => ({ ...s, waiting: s.lines.filter((l) => !done.has(l.id)) }))
     .filter((s) => s.waiting.length > 0);
 }
+
+// ------------------------------------------------------- for the cost payment
+
+/**
+ * An issued Realisasi as *Biaya Perizinan* pays it (P397 RZ11, RZ13): its DPP
+ * is the cost, paid in one or more parts with no tax and no partner; what
+ * posted payments paid is kept here as `cost_paid_amount` (P132, outside P214:
+ * a permit cost is no debt, so it has no AP item). The payment module takes
+ * this rather than reading `sal_permit_realization` itself.
+ */
+export type PermitCostDoc = {
+  id: number;
+  realizationNo: string;
+  realizationDate: string;
+  status: PermitRealizationStatus;
+  requestId: number;
+  requestNo: string;
+  /** For information only: the payment names no partner. */
+  customerLabel: string;
+  customerName: string;
+  cost: number;
+  paid: number;
+};
+
+export async function permitCostDocs(filter: { ids?: number[]; openOnly?: boolean }, db: Db = prisma): Promise<PermitCostDoc[]> {
+  if (!filter.openOnly && !filter.ids?.length) return [];
+  const rows = await db.salPermitRealization.findMany({
+    where: { ...(filter.ids ? { id: { in: filter.ids } } : {}), ...(filter.openOnly ? { status: "Issued" } : {}) },
+    orderBy: [{ realization_date: "asc" }, { id: "asc" }],
+  });
+  const sources = new Map((await permitRealizationSources({ ids: [...new Set(rows.map((r) => r.permit_request_id))] }, db)).map((s) => [s.id, s]));
+  return rows
+    .map((o) => {
+      const s = sources.get(o.permit_request_id);
+      return {
+        id: o.id,
+        realizationNo: o.realization_no,
+        realizationDate: isoDay(o.realization_date),
+        status: o.status as PermitRealizationStatus,
+        requestId: o.permit_request_id,
+        requestNo: s?.requestNo ?? "",
+        customerLabel: s?.customerLabel ?? "",
+        customerName: s?.customerName ?? "",
+        cost: o.dpp_amount.toNumber(),
+        paid: o.cost_paid_amount.toNumber(),
+      };
+    })
+    .filter((d) => !filter.openOnly || d.paid < d.cost);
+}
+
+/** Locks Realisasi rows in id order, so two cost payments cannot both pay the last of one. */
+export async function lockPermitRealizations(tx: Prisma.TransactionClient, ids: number[]): Promise<void> {
+  for (const id of [...new Set(ids)].sort((a, b) => a - b)) {
+    await tx.$queryRaw`SELECT id FROM sal_permit_realization WHERE id = ${id} FOR UPDATE`;
+  }
+}
+
+/** Adds what one posted cost payment paid (P132), refused beyond the DPP or on a Realisasi not issued. */
+export async function recordPermitCostPaid(tx: Prisma.TransactionClient, id: number, amount: number): Promise<void> {
+  const o = await tx.salPermitRealization.findUnique({ where: { id }, select: { realization_no: true, status: true, dpp_amount: true, cost_paid_amount: true } });
+  if (!o || o.status !== "Issued") throw new Error("Realisasi Perizinan belum diterbitkan.");
+  const paid = o.cost_paid_amount.toNumber() + amount;
+  if (amount <= 0 || paid > o.dpp_amount.toNumber()) throw new Error(`Pembayaran melebihi sisa biaya ${o.realization_no}.`);
+  await tx.salPermitRealization.update({ where: { id }, data: { cost_paid_amount: paid } });
+}

@@ -1300,7 +1300,7 @@ table fin_cash_bank_tx {
   tx_date                     date [not null]
   status                      enum('Draft', 'Posted', 'Cancelled') [not null, default: 'Draft']
 
-  partner_id                  int [ref : > m_partner.id] // empty only for Biaya Perizinan, CHECK (P397)
+  partner_id                  int [ref : > m_partner.id] // empty only for Biaya Perizinan, which pays a Realisasi (CHECK, P397)
   cash_bank_id                int [not null, ref : > m_cash_bank.id]
 
   bank_ref                    varchar
@@ -2476,8 +2476,6 @@ table sal_permit_request {
   estimate_ppn                decimal(18,2) [not null, default: 0]
   estimate_total              decimal(18,2) [not null, default: 0]
 
-  cost_paid_amount            decimal(18,2) [not null, default: 0] // posted Biaya Perizinan; moves to the Realisasi at P397 step 4
-
   status_reason               varchar
 
   created_by                  int [not null]
@@ -2516,7 +2514,7 @@ table sal_permit_realization {
   dpp_other_amount            decimal(18,2) [not null, default: 0]
   ppn_amount                  decimal(18,2) [not null, default: 0]
   total_amount                decimal(18,2) [not null, default: 0]
-  cost_paid_amount            decimal(18,2) [not null, default: 0] // posted Biaya Perizinan
+  cost_paid_amount            decimal(18,2) [not null, default: 0] // posted Biaya Perizinan, ≤ DPP (P397 RZ11)
 
   status_reason               varchar
 

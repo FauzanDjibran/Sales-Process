@@ -716,13 +716,19 @@ export const CHECKS: Check[] = [
   },
   {
     area: "permit",
-    name: "each Pengajuan's cost paid equals its posted Biaya Perizinan lines (P137; moves to the Realisasi, P397 step 4)",
-    sql: `SELECT r.request_no, r.cost_paid_amount, COALESCE(p.paid, 0) AS lines
-          FROM sal_permit_request r
+    name: "each Realisasi's cost paid equals its posted Biaya Perizinan lines, and only an issued one is paid (P397 RZ11)",
+    sql: `SELECT r.realization_no, r.status::text, r.cost_paid_amount, COALESCE(p.paid, 0) AS lines
+          FROM sal_permit_realization r
           LEFT JOIN (SELECT l.doc_id, SUM(l.settled_amount) AS paid FROM fin_cash_bank_tx_line l
                      JOIN fin_cash_bank_tx t ON t.id = l.tx_id AND t.status = 'Posted'
-                     WHERE l.doc_type_id = ${docType("sal_permit_request")} GROUP BY l.doc_id) p ON p.doc_id = r.id
-          WHERE r.cost_paid_amount <> COALESCE(p.paid, 0)`,
+                     WHERE l.doc_type_id = ${docType("sal_permit_realization")} GROUP BY l.doc_id) p ON p.doc_id = r.id
+          WHERE r.cost_paid_amount <> COALESCE(p.paid, 0) OR (r.cost_paid_amount > 0 AND r.status <> 'Issued')`,
+  },
+  {
+    area: "permit",
+    name: "a Biaya Perizinan names no partner, and only it may (P397 RZ14)",
+    sql: `SELECT tx_no, purpose, partner_id FROM fin_cash_bank_tx
+          WHERE (purpose = 'permit_cost' AND partner_id IS NOT NULL) OR (purpose <> 'permit_cost' AND partner_id IS NULL)`,
   },
   {
     area: "tax",

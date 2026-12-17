@@ -22,11 +22,11 @@ export type OpenBillRow = {
   dueDate: string | null;
 };
 
-type Doc = { key: string; id: number; no: string; date: string; dueDate: string; open: number; currency: string; partnerId: number };
+type Doc = { key: string; id: number; no: string; date: string; dueDate: string; open: number; currency: string; partnerId: number | null };
 
 async function rows<K extends string>(docs: (Doc & { kind: K })[], order: K[], text: Record<K, string>, route: Record<K, string>): Promise<OpenBillRow[]> {
   const partners = new Map(
-    (await prisma.mPartner.findMany({ where: { id: { in: [...new Set(docs.map((d) => d.partnerId))] } }, select: { id: true, partner_name: true } })).map((p) => [
+    (await prisma.mPartner.findMany({ where: { id: { in: [...new Set(docs.flatMap((d) => (d.partnerId ? [d.partnerId] : [])))] } }, select: { id: true, partner_name: true } })).map((p) => [
       p.id,
       p.partner_name,
     ])
@@ -40,7 +40,7 @@ async function rows<K extends string>(docs: (Doc & { kind: K })[], order: K[], t
         kind: ({ "UM Perizinan": "Uang Muka Perizinan", "Inv. Perizinan": "Invoice Perizinan" } as Record<string, string>)[text[kind]] ?? text[kind],
         no: d.no,
         href: `${route[kind]}/${d.id}`,
-        partner: partners.get(d.partnerId) ?? "—",
+        partner: d.partnerId ? (partners.get(d.partnerId) ?? "—") : "Tanpa partner",
         open: d.open,
         currency: d.currency,
         // A document whose "due date" is only its own date has none to show.
@@ -57,6 +57,6 @@ export async function openReceivableRows(): Promise<OpenBillRow[]> {
 
 export async function openPayableRows(): Promise<OpenBillRow[]> {
   const docs = (await openPayablesNow()).map((b) => ({ ...b, partnerId: b.supplierId }));
-  const order: PaidDocKind[] = ["fin_ap_invoice", "fin_ap_advance", "fin_ap_charge", "prd_cost_bill", "sal_permit_request", "fin_ar_credit_note"];
+  const order: PaidDocKind[] = ["fin_ap_invoice", "fin_ap_advance", "fin_ap_charge", "prd_cost_bill", "sal_permit_realization", "fin_ar_credit_note"];
   return rows(docs, order, PAID_DOC_TEXT, PAID_DOC_ROUTE);
 }

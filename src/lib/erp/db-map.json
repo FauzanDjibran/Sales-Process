@@ -482,6 +482,8 @@
     "sal_permit_realization_line"
    ],
    "r": [
+    "fin_cash_bank_tx",
+    "fin_cash_bank_tx_line",
     "m_partner",
     "m_partner_address",
     "ref_payment_term",
@@ -489,6 +491,7 @@
     "ref_withholding_tax",
     "sal_permit_request",
     "sal_permit_request_line",
+    "sys_doc_type",
     "sys_partner_category",
     "sys_setting"
    ]
@@ -2202,7 +2205,8 @@
     "fin_cash_bank_tx",
     "fin_cash_bank_tx_line",
     "fin_cash_bank_tx_line_wht",
-    "prd_cost_bill"
+    "prd_cost_bill",
+    "sal_permit_realization"
    ],
    "r": [
     "acc_account",
@@ -2223,10 +2227,12 @@
     "pur_order_line",
     "ref_currency",
     "ref_payment_term",
+    "ref_permit_type",
     "ref_warehouse",
     "ref_warehouse_location",
     "ref_withholding_tax",
     "sal_permit_request",
+    "sal_permit_request_line",
     "sys_doc_type",
     "sys_partner_category",
     "sys_setting"

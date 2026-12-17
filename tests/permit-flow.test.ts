@@ -2,6 +2,8 @@ import test, { after, before, describe } from "node:test";
 import assert from "node:assert/strict";
 
 import { createCashReceipt, transitionCashReceipt, type CashReceiptInput } from "../src/lib/erp/cash-bank-tx";
+import { createCashPayment, paidPermitCostRefusal, transitionCashPayment } from "../src/lib/erp/cash-payment";
+import { createPermitRealization, getPermitRealization, transitionPermitRealization } from "../src/lib/erp/permit-realization";
 import {
   createPermitRequest,
   transitionPermitRequest,
@@ -34,6 +36,7 @@ const requests: number[] = [];
 const advances: number[] = [];
 const receipts: number[] = [];
 const invoices: number[] = [];
+const realizations: number[] = [];
 const savedSettings = new Map<string, string | null>();
 const stamp = String(Date.now() % 100000);
 const key = (s: string) => `${FIXTURE_PREFIX}${s}${stamp}`;
@@ -155,6 +158,8 @@ after(async () => {
   await prisma.auditLog.deleteMany({ where: { entity_key: "fin_cash_bank_tx", row_id: { in: receipts } } });
   await prisma.finArPermitAdvance.deleteMany({ where: { id: { in: advances } } });
   await prisma.auditLog.deleteMany({ where: { entity_key: "fin_ar_permit_advance", row_id: { in: advances } } });
+  await prisma.salPermitRealization.deleteMany({ where: { id: { in: realizations } } });
+  await prisma.auditLog.deleteMany({ where: { entity_key: "sal_permit_realization", row_id: { in: realizations } } });
   await prisma.salPermitRequestLine.deleteMany({ where: { request_id: { in: requests } } });
   await prisma.salPermitRequest.deleteMany({ where: { id: { in: requests } } });
   await prisma.auditLog.deleteMany({ where: { entity_key: "sal_permit_request", row_id: { in: requests } } });
@@ -222,8 +227,56 @@ describe("Uang Muka Perizinan", () => {
     assert.equal(faktur.lines[0].item_label, null, "one description line, no item (Z1)");
   });
 
-  // Biaya Perizinan and Invoice Perizinan pay and bill a Realisasi Perizinan
-  // from P397 steps 4 and 5; their scenarios are written there (step 6).
+  test("Biaya Perizinan pays an issued Realisasi's DPP without a partner, no tax, and fixes it (P397 RZ10–RZ14)", async () => {
+    const id = await approvedRequest();
+    const lines = await prisma.salPermitRequestLine.findMany({ where: { request_id: id }, orderBy: { line_no: "asc" } });
+    const r = await createPermitRealization(
+      {
+        permit_request_id: id,
+        realization_date: today,
+        note: "",
+        lines: [
+          { request_line_id: lines[0].id, permit_type_id: null, description: "", realized_price: 400_000 },
+          { request_line_id: lines[1].id, permit_type_id: null, description: "", realized_price: 100_000 },
+          { request_line_id: null, permit_type_id: f.micro, description: "", realized_price: 200_000 },
+        ],
+      },
+      actor
+    );
+    assert.ok(r.ok, JSON.stringify(r));
+    realizations.push(r.id);
+    const pay = (settled: number, partner: number | null = null) =>
+      createCashPayment(
+        { purpose: "permit_cost", tx_date: today, partner_id: partner, cash_bank_id: f.bank, bank_ref: "LAB", note: "", bank_charge: 0, lines: [{ doc_type: "sal_permit_realization", doc_id: r.id, settled }] },
+        actor
+      );
+    assert.ok(!(await pay(100_000)).ok, "a Draft Realisasi is not paid");
+    assert.ok((await transitionPermitRealization(r.id, "issue", actor)).ok);
+    assert.ok(!(await pay(700_001)).ok, "never beyond the DPP");
+
+    const p = await pay(300_000, f.customer);
+    assert.ok(p.ok, JSON.stringify(p));
+    receipts.push(p.id);
+    assert.deepEqual(await transitionCashPayment(p.id, "post", actor), { ok: true });
+    const tx = await prisma.finCashBankTx.findUniqueOrThrow({ where: { id: p.id }, include: { journal: { include: { lines: true } } } });
+    assert.equal(tx.partner_id, null, "the purpose names no partner, whatever the form sent");
+    const lineOf = (acc: number) => tx.journal!.lines.find((l) => l.account_id === acc)!;
+    assert.equal(lineOf(f.costAcc).debit_amount.toNumber(), 300_000, "Dr Biaya Perizinan");
+    assert.equal(lineOf(f.bankAcc).kredit_amount.toNumber(), 300_000, "Cr Kas & Bank");
+    assert.equal(tx.journal!.lines.length, 2, "no tax");
+    assert.ok(tx.journal!.lines.every((l) => l.partner_id === null));
+    const stored = await prisma.salPermitRealization.findUniqueOrThrow({ where: { id: r.id } });
+    assert.equal(stored.cost_paid_amount.toNumber(), 300_000);
+    assert.ok(!(await pay(400_001)).ok, "never beyond what is left");
+
+    // Paid in part: Batalkan is refused (RZ10).
+    assert.match((await prisma.$transaction((t) => paidPermitCostRefusal(t, r.id))) ?? "", /sudah dibayar/);
+    const refused = await transitionPermitRealization(r.id, "cancel", actor, "salah", paidPermitCostRefusal);
+    assert.ok(!refused.ok);
+    assert.equal((await getPermitRealization(r.id))!.status, "Issued");
+  });
+
+  // Invoice Perizinan bills a Realisasi from P397 step 5; its scenarios are written there (step 6).
 
   test("an Open Pengajuan takes an advance; a closed one does not (P397 RZ4)", async () => {
     const id = await approvedRequest();

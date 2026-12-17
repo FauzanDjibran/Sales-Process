@@ -247,6 +247,16 @@ Reset Neon dijalankan dari mesin user (cloud session tidak menjangkau Neon, C33)
 4. **Biaya Perizinan tanpa partner** — `partner_id` nullable di modul kas &
    bank, katalog purpose, form dan register Pengeluaran, *Pilih Tagihan*
    membaca Realisasi, `cost_paid_amount` di Realisasi.
+
+   *Langkah 4 dibangun 17/12/2026* (migrasi `permit_cost_on_realization`):
+   purpose `permit_cost` tanpa partner (`partnerCategory: null`, partner yang
+   dikirim form diabaikan), membayar `sal_permit_realization` Diterbitkan
+   sebesar DPP-nya, boleh bertahap; `cost_paid_amount` di Realisasi dengan
+   CHECK 0 ≤ dibayar ≤ DPP, kolom Pengajuan dibuang. Jurnal Dr Biaya Perizinan /
+   Cr Kas & Bank tanpa partner. Form Pengeluaran menampilkan *Tanpa partner*,
+   kartu tagihan terbuka menulis *Tanpa partner*. Batalkan Realisasi Diterbitkan
+   ditolak setelah Biaya Perizinan diposting membayarnya. `db:reconcile`: dibayar
+   = baris Biaya diposting, dan hanya Biaya Perizinan yang tanpa partner.
 5. **Invoice Perizinan** — *Pilih Realisasi*, beberapa Invoice per
    Pengajuan, Uang Muka bertahap, pemicu tutup Pengajuan, ubin *Realisasi
    Belum Ditagih*.

@@ -58,12 +58,12 @@ export const SETTLED_DOC_ROUTE: Record<SettledDocKind, string> = {
 };
 
 /** The kinds of document a payment to a supplier settles (P127). */
-export type PaidDocKind = "fin_ap_advance" | "fin_ap_invoice" | "sal_permit_request" | "prd_cost_bill" | "fin_ar_credit_note" | "fin_ap_charge";
+export type PaidDocKind = "fin_ap_advance" | "fin_ap_invoice" | "sal_permit_realization" | "prd_cost_bill" | "fin_ar_credit_note" | "fin_ap_charge";
 
 export const PAID_DOC_TEXT: Record<PaidDocKind, string> = {
   fin_ap_advance: "Uang Muka",
   fin_ap_invoice: "Invoice",
-  sal_permit_request: "Biaya Perizinan",
+  sal_permit_realization: "Biaya Perizinan",
   prd_cost_bill: "Biaya Produksi",
   fin_ar_credit_note: "Kredit Retur",
   fin_ap_charge: "Tagihan Lain",
@@ -73,7 +73,7 @@ export const PAID_DOC_TEXT: Record<PaidDocKind, string> = {
 export const PAID_DOC_ROUTE: Record<PaidDocKind, string> = {
   fin_ap_advance: "/finance/advance/purchase",
   fin_ap_invoice: "/finance/invoice/purchase",
-  sal_permit_request: "/sales/permit",
+  sal_permit_realization: "/sales/permit-realization",
   prd_cost_bill: "/costing/cost-bill",
   fin_ar_credit_note: "/finance/invoice/credit-note",
   fin_ap_charge: "/finance/invoice/purchase-charge",
@@ -93,8 +93,8 @@ export type CashBankPurpose = {
   /** Shorter, for a tag. */
   short: string;
   desc: string;
-  /** The partner category the partner is drawn from (P30). */
-  partnerCategory: "Customer" | "Supplier";
+  /** The partner category the partner is drawn from (P30); null for a purpose that names none (P397 RZ14). */
+  partnerCategory: "Customer" | "Supplier" | null;
   /** The `sys_doc_type.doc_table`s of what it settles. */
   settles: readonly (SettledDocKind | PaidDocKind)[];
   /** What one settled document is called on the form. */
@@ -134,19 +134,19 @@ export const CASH_BANK_PURPOSES = [
     docNoun: "Tagihan",
     withholding: true,
   },
-  // The permit costs of a realised Pengajuan Perizinan (P137, Z12–Z14), paid
-  // as one lump — possibly in parts — and expensed without tax. The partner is
-  // the customer whose permits they are; the real payee goes in the reference.
+  // The permit costs of an issued Realisasi Perizinan (P397 RZ13), paid in one
+  // or more parts and expensed without tax. It names no partner: the customer
+  // is not the payee, and the real payee goes in the reference.
   {
     key: "permit_cost",
     direction: "Out",
     name: "Biaya Perizinan",
     short: "Biaya Perizinan",
     desc:
-      "Biaya pengurusan perizinan sebesar realisasinya, dibayar sebagai satu kesatuan — boleh " +
-      "bertahap. Dibebankan langsung ke Biaya Perizinan, tanpa pajak.",
-    partnerCategory: "Customer",
-    settles: ["sal_permit_request"],
+      "Biaya pengurusan perizinan sebesar DPP Realisasi Perizinan, boleh bertahap, tanpa " +
+      "partner. Dibebankan langsung ke Biaya Perizinan, tanpa pajak.",
+    partnerCategory: null,
+    settles: ["sal_permit_realization"],
     docNoun: "Realisasi",
     withholding: false,
   },

@@ -2423,9 +2423,6 @@ model SalPermitRequest {
   estimate_ppn       Decimal @default(0) @db.Decimal(18, 2)
   estimate_total     Decimal @default(0) @db.Decimal(18, 2)
 
-  /// What posted Biaya Perizinan payments paid (Z14, P132); moves to the Realisasi at P397 step 4.
-  cost_paid_amount Decimal @default(0) @db.Decimal(18, 2)
-
   status_reason String?
 
   created_by Int

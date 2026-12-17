@@ -389,7 +389,7 @@ export async function cashReceiptOptions(
   const purposes = [...purposesFor("In")];
   const [partners, cashBanks, taxes] = await Promise.all([
     prisma.mPartner.findMany({
-      where: { category: { category_label: { in: [...new Set(purposes.map((p) => p.partnerCategory))] } } },
+      where: { category: { category_label: { in: [...new Set(purposes.flatMap((p) => (p.partnerCategory ? [p.partnerCategory] : [])))] } } },
       include: { category: true },
       orderBy: { partner_label: "asc" },
     }),
