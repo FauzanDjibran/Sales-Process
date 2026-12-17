@@ -6,7 +6,8 @@
 > (M23)** — BOP hanya dari **Pengeluaran Biaya** yang dibayar langsung; WIP
 > Akhir diisi di Penutupan (M22). **Langkah 0–1 dibangun 16/12/2026 (P390),
 > langkah 2–4 dibangun 17/12/2026 (P400), langkah 5 dibangun 17/12/2026 (P403),
-> langkah 6 dibangun 18/12/2026 (P408); langkah 7 belum.** Setiap langkah ditandai
+> langkah 6 dibangun 18/12/2026 (P408), langkah 7 dibangun 18/12/2026
+> (P409); Script Penjelasan belum.** Setiap langkah ditandai
 > di sini saat selesai, seperti rencana lain (P287, P300, P339), dan mendapat
 > nomor P3xx di `Claude-ERP.md` §12 di commit yang sama.
 
@@ -427,6 +428,21 @@ tertutup ditolak; Stock Issue barang jadi makloon ditolak.
 **Script Penjelasan:** `Script Penjelasan/Makloon/`, satu skrip per menu.
 
 **Selesai bila:** `npm test` dan `db:reconcile` lulus, lokal dan di Neon.
+
+**Dibangun 18/12/2026 (P409), dengan penyimpangan ini:**
+
+- Sembilan cek area `makloon`; cek 2 dipecah (Penerimaan, Delivery Note), cek
+  5 dipecah (baris dan item; BOP, nilai dan journal; WIP Akhir = GL).
+- Journal Penutupan dicek per akun: Persediaan +modal tidak dicek terpisah,
+  karena akunnya ikut Kategori Item; WIP −terpakai, BOP Dibebankan −BOP dan
+  HPP +HPP dicek, ditambah baris nilai persediaan = modal − HPP.
+- "Tidak ada dokumen di period tertutup" berarti tidak ada yang **diposting
+  sesudah** penutupannya (waktu baris stok, `received_at`, waktu journal).
+- Penjualan di test memakai Pengajuan Pengiriman Kembali + Delivery Note
+  `return_redelivery` (dihitung terjual, SR30), bukan rantai PO Customer.
+- Ditemukan: Stock Issue menolak barang jadi makloon dengan pesan "Hanya Barang
+  dengan Kelola Stok"; ceknya kini sebelum cek barang, pesannya benar.
+- **Script Penjelasan belum dibuat.**
 
 ---
 

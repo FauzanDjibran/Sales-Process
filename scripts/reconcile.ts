@@ -1219,13 +1219,132 @@ export const CHECKS: Check[] = [
              OR (status = 'Posted' AND (-qty_out <> lines OR -value_out <> cost))
              OR (status <> 'Posted' AND rows > 0)`,
   },
+  // Makloon (Makloon-Plan.md step 7): each document and the close agree with
+  // the stock books, the Kas & Bank and the journal.
   {
-    area: "stock",
-    // shortcut: Penutupan HPP Makloon does not exist yet, so no value-only row of such an item is allowed; it becomes the one exception at step 5.
-    name: "a Barang Jadi Makloon moves in and out of stock at value 0; its value moves only by Penutupan HPP Makloon (P390, M16, M18)",
+    area: "makloon",
+    name: "a posted Pemakaian Bahan = its lines = its picks = what stock released = its journal's debit on the group's WIP; one not posted moved nothing (step 3)",
+    sql: `WITH d AS (SELECT i.id, i.issue_no, i.status, i.base_cost_amount AS cost, i.journal_id,
+                        COALESCE((SELECT SUM(l.base_cost_amount) FROM mkl_issue_line l WHERE l.issue_id = i.id), 0) AS lines,
+                        COALESCE((SELECT SUM(t.base_cost_amount) FROM mkl_issue_tracking t JOIN mkl_issue_line l ON l.id = t.issue_line_id WHERE l.issue_id = i.id), 0) AS picks,
+                        COALESCE((SELECT SUM(t.base_qty) FROM mkl_issue_tracking t JOIN mkl_issue_line l ON l.id = t.issue_line_id WHERE l.issue_id = i.id), 0) AS pick_qty,
+                        COALESCE((SELECT -SUM(x.qty_change) FROM log_stock_ledger x WHERE x.source_doc_type_id = ${docType("mkl_issue")} AND x.source_doc_id = i.id), 0) AS stock_qty,
+                        COALESCE((SELECT -SUM(v.value_change) FROM log_stock_valuation_ledger v WHERE v.source_doc_type_id = ${docType("mkl_issue")} AND v.source_doc_id = i.id), 0) AS stock_value,
+                        (SELECT COUNT(*) FROM log_stock_ledger x WHERE x.source_doc_type_id = ${docType("mkl_issue")} AND x.source_doc_id = i.id) AS rows,
+                        (SELECT COUNT(*) FROM acc_journal j WHERE j.source_doc_type_id = ${docType("mkl_issue")} AND j.source_doc_id = i.id) AS journals,
+                        COALESCE((SELECT SUM(j.debit_amount) FROM acc_journal_line j WHERE j.journal_id = i.journal_id AND j.account_id = g.wip_account_id), 0) AS wip_debit,
+                        COALESCE((SELECT SUM(j.debit_amount) FROM acc_journal_line j WHERE j.journal_id = i.journal_id), 0) AS debit
+                 FROM mkl_issue i JOIN mkl_hpp_group g ON g.id = i.hpp_group_id)
+          SELECT * FROM d
+          WHERE (status = 'Posted' AND (lines <> cost OR picks <> cost OR pick_qty <> stock_qty OR stock_value <> cost OR wip_debit <> cost OR debit <> cost))
+             OR (status <> 'Posted' AND (rows > 0 OR journals > 0))`,
+  },
+  {
+    area: "makloon",
+    name: "a received Penerimaan Barang Jadi brought its quantity into stock at value 0 with no journal; one not received moved nothing (step 2, M18)",
+    sql: `WITH d AS (SELECT r.id, r.receipt_no, r.status,
+                        COALESCE((SELECT SUM(l.base_qty) FROM mkl_receipt_line l WHERE l.receipt_id = r.id), 0) AS lines,
+                        COALESCE((SELECT SUM(x.qty_change) FROM log_stock_ledger x WHERE x.source_doc_type_id = ${docType("mkl_receipt")} AND x.source_doc_id = r.id), 0) AS stock_qty,
+                        COALESCE((SELECT SUM(ABS(v.value_change)) FROM log_stock_valuation_ledger v WHERE v.source_doc_type_id = ${docType("mkl_receipt")} AND v.source_doc_id = r.id), 0) AS value,
+                        (SELECT COUNT(*) FROM log_stock_ledger x WHERE x.source_doc_type_id = ${docType("mkl_receipt")} AND x.source_doc_id = r.id) AS rows,
+                        (SELECT COUNT(*) FROM acc_journal j WHERE j.source_doc_type_id = ${docType("mkl_receipt")} AND j.source_doc_id = r.id) AS journals
+                 FROM mkl_receipt r)
+          SELECT * FROM d
+          WHERE value <> 0 OR journals > 0 OR (status = 'Received' AND lines <> stock_qty) OR (status <> 'Received' AND rows > 0)`,
+  },
+  {
+    area: "makloon",
+    name: "a Barang Jadi Makloon leaves on a Delivery Note at value 0 (M18)",
+    sql: `SELECT t.id, n.dn_no, i.item_label, t.base_cost_amount
+          FROM log_delivery_note_tracking t
+          JOIN log_delivery_note_line l ON l.id = t.delivery_note_line_id
+          JOIN log_delivery_note n ON n.id = l.delivery_note_id
+          JOIN m_item i ON i.id = l.item_id
+          WHERE i.is_makloon_fg AND t.base_cost_amount <> 0`,
+  },
+  {
+    area: "makloon",
+    name: "a Barang Jadi Makloon's value moves only by Penutupan HPP Makloon (P390, M16, M18)",
     sql: `SELECT v.id, i.item_label, v.source_no, v.qty_change, v.value_change
           FROM log_stock_valuation_ledger v JOIN m_item i ON i.id = v.item_id
-          WHERE i.is_makloon_fg AND v.value_change <> 0`,
+          WHERE i.is_makloon_fg AND v.value_change <> 0 AND v.source_doc_type_id <> ${docType("mkl_close")}`,
+  },
+  {
+    area: "makloon",
+    name: "a posted Pengeluaran Biaya = its lines; its journal debits lines + bank charge; its Kas & Bank Out = total + charge; one not posted moved nothing (step 4)",
+    sql: `WITH d AS (SELECT c.id, c.payment_no, c.status, c.total_amount AS total, c.fee_amount AS fee,
+                        COALESCE((SELECT SUM(l.amount) FROM mkl_cost_payment_line l WHERE l.cost_payment_id = c.id), 0) AS lines,
+                        COALESCE((SELECT SUM(j.debit_amount) FROM acc_journal_line j WHERE j.journal_id = c.journal_id), 0) AS debit,
+                        COALESCE((SELECT -SUM(b.movement) FROM cash_bank_ledger b WHERE b.source_doc_type_id = ${docType("mkl_cost_payment")} AND b.source_doc_id = c.id), 0) AS cash_out,
+                        (SELECT COUNT(*) FROM cash_bank_ledger b WHERE b.source_doc_type_id = ${docType("mkl_cost_payment")} AND b.source_doc_id = c.id) AS cash_rows,
+                        (SELECT COUNT(*) FROM acc_journal j WHERE j.source_doc_type_id = ${docType("mkl_cost_payment")} AND j.source_doc_id = c.id) AS journals
+                 FROM mkl_cost_payment c)
+          SELECT * FROM d
+          WHERE (status = 'Posted' AND (lines <> total OR debit <> total + fee OR cash_out <> total + fee))
+             OR (status <> 'Posted' AND (cash_rows > 0 OR journals > 0))`,
+  },
+  {
+    area: "makloon",
+    name: "a Penutupan HPP Makloon line used = WIP awal + issued − WIP akhir and its cost = used + BOP; its items add up to it, each awal + hasil − terjual = akhir (step 5)",
+    sql: `SELECT c.close_no, l.hpp_group_id, l.base_material_amount, l.base_cost_amount, l.base_hpp_amount, x.cost, x.hpp, x.prod, x.sold, x.bad_items
+          FROM mkl_close c JOIN mkl_close_line l ON l.close_id = c.id
+          LEFT JOIN LATERAL (SELECT COALESCE(SUM(i.base_cost_amount), 0) AS cost, COALESCE(SUM(i.base_hpp_amount), 0) AS hpp,
+                                    COALESCE(SUM(i.produced_qty), 0) AS prod, COALESCE(SUM(i.sold_qty), 0) AS sold,
+                                    COUNT(*) FILTER (WHERE i.opening_qty + i.produced_qty - i.sold_qty <> i.end_qty
+                                                        OR i.base_opening_amount + i.base_cost_amount - i.base_hpp_amount <> i.base_end_amount) AS bad_items
+                             FROM mkl_close_item i WHERE i.close_id = c.id AND i.hpp_group_id = l.hpp_group_id) x ON true
+          WHERE l.base_material_amount <> l.base_wip_open_amount + l.base_issued_amount - l.base_wip_end_amount
+             OR l.base_cost_amount <> l.base_material_amount + l.base_bop_amount
+             OR x.cost <> l.base_cost_amount OR x.hpp <> l.base_hpp_amount OR x.prod <> l.produced_qty OR x.sold <> l.sold_qty OR x.bad_items > 0`,
+  },
+  {
+    area: "makloon",
+    name: "a Penutupan HPP Makloon's BOP = its lines' = its costs per Jenis Biaya = the posted Pengeluaran Biaya of its period; its value rows = cost − HPP; its journal: Persediaan +cost, WIP −used, BOP Dibebankan −BOP, HPP +HPP (step 5)",
+    sql: `WITH c AS (SELECT c.id, c.close_no, c.bop_amount AS bop, c.journal_id, p.start_date, p.end_date,
+                        (SELECT SUM(l.base_bop_amount) FROM mkl_close_line l WHERE l.close_id = c.id) AS line_bop,
+                        (SELECT SUM(l.base_cost_amount) FROM mkl_close_line l WHERE l.close_id = c.id) AS cost,
+                        (SELECT SUM(l.base_hpp_amount) FROM mkl_close_line l WHERE l.close_id = c.id) AS hpp,
+                        (SELECT SUM(l.base_material_amount) FROM mkl_close_line l WHERE l.close_id = c.id) AS used,
+                        COALESCE((SELECT SUM(k.base_amount) FROM mkl_close_cost k WHERE k.close_id = c.id), 0) AS costs,
+                        COALESCE((SELECT SUM(pl.amount) FROM mkl_cost_payment_line pl JOIN mkl_cost_payment pp ON pp.id = pl.cost_payment_id
+                                  WHERE pp.status = 'Posted' AND pp.payment_date BETWEEN p.start_date AND p.end_date), 0) AS paid,
+                        COALESCE((SELECT SUM(v.value_change) FROM log_stock_valuation_ledger v WHERE v.source_doc_type_id = ${docType("mkl_close")} AND v.source_doc_id = c.id), 0) AS valued,
+                        COALESCE((SELECT SUM(j.debit_amount - j.kredit_amount) FROM acc_journal_line j
+                                  WHERE j.journal_id = c.journal_id AND j.account_id IN (SELECT g.wip_account_id FROM mkl_close_line l JOIN mkl_hpp_group g ON g.id = l.hpp_group_id WHERE l.close_id = c.id)), 0) AS wip,
+                        COALESCE((SELECT SUM(j.debit_amount - j.kredit_amount) FROM acc_journal_line j
+                                  WHERE j.journal_id = c.journal_id AND j.account_id IN (SELECT g.hpp_account_id FROM mkl_close_line l JOIN mkl_hpp_group g ON g.id = l.hpp_group_id WHERE l.close_id = c.id)), 0) AS hpp_gl,
+                        COALESCE((SELECT SUM(j.debit_amount - j.kredit_amount) FROM acc_journal_line j WHERE j.journal_id = c.journal_id AND j.account_id = ${acc("makloon_bop_applied_account")}), 0) AS bop_gl
+                 FROM mkl_close c JOIN acc_fiscal_period p ON p.id = c.fiscal_period_id)
+          SELECT * FROM c
+          WHERE line_bop <> bop OR costs <> bop OR paid <> bop OR valued <> cost - hpp
+             OR wip <> -used OR hpp_gl <> hpp OR bop_gl <> -bop`,
+  },
+  {
+    area: "makloon",
+    name: "WIP Akhir of a Penutupan HPP Makloon = the GL balance of its groups' WIP accounts at the period's end (step 5)",
+    sql: `SELECT c.close_no, g.wip_account_id, SUM(l.base_wip_end_amount) AS wip_end,
+                 COALESCE((SELECT SUM(j.debit_amount - j.kredit_amount) FROM acc_journal_line j JOIN acc_journal h ON h.id = j.journal_id AND h.status = 'Posted'
+                           WHERE j.account_id = g.wip_account_id AND h.posting_date <= c.close_date), 0) AS gl
+          FROM mkl_close c JOIN mkl_close_line l ON l.close_id = c.id JOIN mkl_hpp_group g ON g.id = l.hpp_group_id
+          GROUP BY c.id, c.close_no, c.close_date, g.wip_account_id
+          HAVING SUM(l.base_wip_end_amount) <> COALESCE((SELECT SUM(j.debit_amount - j.kredit_amount) FROM acc_journal_line j JOIN acc_journal h ON h.id = j.journal_id AND h.status = 'Posted'
+                                                         WHERE j.account_id = g.wip_account_id AND h.posting_date <= c.close_date), 0)`,
+  },
+  {
+    area: "makloon",
+    name: "no Makloon document was posted in a fiscal period after its Penutupan HPP Makloon (step 5)",
+    sql: `SELECT 'mkl_issue' AS doc, i.issue_no AS no, p.period_name FROM mkl_issue i
+            JOIN acc_fiscal_period p ON i.issue_date BETWEEN p.start_date AND p.end_date AND p.makloon_closed_at IS NOT NULL
+            WHERE i.status = 'Posted' AND EXISTS (SELECT 1 FROM log_stock_ledger x WHERE x.source_doc_type_id = ${docType("mkl_issue")} AND x.source_doc_id = i.id AND x.created_at > p.makloon_closed_at)
+          UNION ALL
+          SELECT 'mkl_receipt', r.receipt_no, p.period_name FROM mkl_receipt r
+            JOIN acc_fiscal_period p ON r.receipt_date BETWEEN p.start_date AND p.end_date AND p.makloon_closed_at IS NOT NULL
+            WHERE r.status = 'Received' AND r.received_at > p.makloon_closed_at
+          UNION ALL
+          SELECT 'mkl_cost_payment', c.payment_no, p.period_name FROM mkl_cost_payment c
+            JOIN acc_fiscal_period p ON c.payment_date BETWEEN p.start_date AND p.end_date AND p.makloon_closed_at IS NOT NULL
+            JOIN acc_journal j ON j.id = c.journal_id
+            WHERE c.status = 'Posted' AND j.created_at > p.makloon_closed_at`,
   },
   {
     area: "stock",

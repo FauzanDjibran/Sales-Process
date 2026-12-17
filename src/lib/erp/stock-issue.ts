@@ -269,12 +269,13 @@ export async function checkStockIssue(
       errors[lineKey(i, "item_id")] = "Pilih barang.";
       continue;
     }
-    if (!item || !tracked.has(item.id)) {
-      errors[lineKey(i, "item_id")] = "Hanya Barang dengan Kelola Stok yang dapat dikeluarkan.";
+    // Before the pickable check: the options leave makloon goods out, so they would read as untracked.
+    if (makloon.has(itemId)) {
+      errors[lineKey(i, "item_id")] = MAKLOON_GOODS_REFUSED;
       continue;
     }
-    if (makloon.has(item.id)) {
-      errors[lineKey(i, "item_id")] = MAKLOON_GOODS_REFUSED;
+    if (!item || !tracked.has(item.id)) {
+      errors[lineKey(i, "item_id")] = "Hanya Barang dengan Kelola Stok yang dapat dikeluarkan.";
       continue;
     }
     if (!item.active && forPosting) {
