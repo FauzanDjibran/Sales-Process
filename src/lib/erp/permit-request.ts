@@ -529,6 +529,17 @@ export async function transitionPermitRequest(
   return { ok: true };
 }
 
+/**
+ * Closes an Open Pengajuan by itself once every estimate line is realised and
+ * every issued Realisasi is billed by a posted Invoice (P397 RZ4). The invoice
+ * posting decides that, composing the realisation and invoice modules, and
+ * calls this inside its own transaction with the Pengajuan locked.
+ */
+export async function closePermitRequestFulfilled(tx: Prisma.TransactionClient, id: number, actorId: number): Promise<void> {
+  const done = await tx.salPermitRequest.updateMany({ where: { id, status: "Open" }, data: { status: "Closed", status_reason: null, updated_by: actorId } });
+  if (done.count === 1) await audit(tx, id, "UPDATE", "fulfil", actorId);
+}
+
 // ------------------------------------------------------------------ rates
 
 const ratesOf = (o: { ppn_rate: Prisma.Decimal | null; ppn_dpp_other_numerator: number | null; ppn_dpp_other_denominator: number | null }) =>

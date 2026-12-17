@@ -731,6 +731,22 @@ export const CHECKS: Check[] = [
           WHERE (purpose = 'permit_cost' AND partner_id IS NOT NULL) OR (purpose <> 'permit_cost' AND partner_id IS NULL)`,
   },
   {
+    area: "permit",
+    name: "a Realisasi is billed by at most one live Invoice Perizinan, of its own Pengajuan, and only while issued (P397 RZ15)",
+    sql: `SELECT r.realization_no, COUNT(*) AS live, BOOL_OR(v.permit_request_id <> r.permit_request_id) AS other_request, r.status::text
+          FROM fin_ar_permit_invoice_realization x
+          JOIN fin_ar_permit_invoice v ON v.id = x.invoice_id AND v.status IN ('Draft', 'Posted')
+          JOIN sal_permit_realization r ON r.id = x.realization_id
+          GROUP BY r.id HAVING COUNT(*) > 1 OR BOOL_OR(v.permit_request_id <> r.permit_request_id) OR r.status <> 'Issued'`,
+  },
+  {
+    area: "permit",
+    name: "a posted Invoice Perizinan's DPP is the sum of the Realisasi DPP it bills (P397 RZ16)",
+    sql: `SELECT v.invoice_no, v.dpp_amount, COALESCE(SUM(x.dpp_amount), 0) AS billed
+          FROM fin_ar_permit_invoice v LEFT JOIN fin_ar_permit_invoice_realization x ON x.invoice_id = v.id
+          WHERE v.status = 'Posted' GROUP BY v.id HAVING v.dpp_amount <> COALESCE(SUM(x.dpp_amount), 0)`,
+  },
+  {
     area: "tax",
     name: "no Faktur Uang Muka is deducted beyond its DPP, and the deductions are taken oldest first (P133)",
     // Oldest first: a faktur is drawn on only once every older faktur of the

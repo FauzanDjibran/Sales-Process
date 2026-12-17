@@ -16,6 +16,7 @@ import { createPermitInvoiceAction, updatePermitInvoiceAction } from "@/app/acti
 import { advancePpnUsed, computeInvoice, type PriceMode } from "@/lib/erp/sales-tax";
 import { INVOICE_STATUS_BADGE, INVOICE_STATUS_TEXT, type InvoiceAbilities } from "@/lib/erp/ar-invoice-workflow";
 import type { PermitInvoiceOptions, PermitInvoiceView } from "@/lib/erp/permit-invoice";
+import { PermitRealizationPicker } from "@/components/finance/permit-realization-picker";
 import { formatDate, formatMoney, formatPct, todayIso } from "@/lib/format";
 import { DocumentHeader } from "@/components/ui/document-header";
 import { JournalReference } from "@/components/ui/journal-reference";
@@ -24,9 +25,9 @@ import { SaveButtons, firstStep, withStep } from "@/components/ui/save-buttons";
 import { PERMIT_INVOICE_TRANSITIONS, availableInvoiceActions } from "@/lib/erp/ar-invoice-workflow";
 
 /**
- * Invoice Perizinan (P137, Perizinan-Concept.md §9), in three modes. One
- * realised Pengajuan, billed as **one line** — the Uraian the customer sees —
- * at its realisation; the permits stay on the Pengajuan, linked (Z1). The
+ * Invoice Perizinan (P137, P397 step 5), in three modes. Issued Realisasi of
+ * one Pengajuan, picked in *Pilih Realisasi* and billed as **one line** — the
+ * Uraian the customer sees — at the sum of their DPP (RZ16). The
  * Pengajuan's own Uang Muka is picked with the DPP used, its PPN recalculated
  * (P118); every figure is `computeInvoice` over that one line, the function
  * Posting stores from.
@@ -38,7 +39,7 @@ type Ded = { ar_item_id: number; dpp_used: string };
 
 const MODE_TEXT: Record<PriceMode, string> = { Exclude: "Exclude PPN", Include: "Include PPN" };
 const money = (n: number) => formatMoney(n, "IDR");
-const describe = (productName: string) => `Jasa pengurusan perizinan — ${productName}`;
+const describe = (productName: string, nos: string[]) => `Jasa pengurusan perizinan — ${productName}${nos.length ? ` · realisasi ${nos.join(", ")}` : ""}`;
 
 function addDays(iso: string, days: number): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return "";
@@ -69,6 +70,7 @@ export function PermitInvoiceForm({
       ? { ...invoice.input, permit_request_id: Number(invoice.input.permit_request_id) }
       : {
           permit_request_id: null as number | null,
+          realization_ids: [] as number[],
           invoice_date: todayIso(),
           address_id: null as number | null,
           cash_bank_id: options.banks.filter((b) => b.active).length === 1 ? options.banks.find((b) => b.active)!.id : (null as number | null),
@@ -80,6 +82,7 @@ export function PermitInvoiceForm({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [picking, setPicking] = useState(false);
 
   const source = options.sources.find((s) => s.id === h.permit_request_id) ?? null;
   const touch = (...names: string[]) => {
@@ -91,16 +94,21 @@ export function PermitInvoiceForm({
     });
   };
 
-  /** Choosing the Pengajuan fills the billing address, the Uraian and its Uang Muka as far as they reach (Z16). */
+  /** DPP of the Realisasi billed (RZ16). */
+  const dppOf = (s: PermitInvoiceOptions["sources"][number] | null, ids: number[]) => (s?.realizations ?? []).filter((r) => ids.includes(r.id)).reduce((a, r) => a + r.dpp, 0);
+
+  /** Choosing the Pengajuan takes all its unbilled Realisasi; see `bill`. */
   const pick = (id: number | null) => {
     const s = options.sources.find((x) => x.id === id) ?? null;
-    setH((x) => ({
-      ...x,
-      permit_request_id: id,
-      address_id: s ? (s.addresses.find((a) => a.isBilling)?.id ?? s.addressId) : null,
-      description: s ? describe(s.productName) : "",
-    }));
-    let room = s ? computeInvoice({ lines: [line(s)], mode: s.basis.mode, taxable: s.basis.taxable, rates: s.rates, advanceUsed: 0 }).dpp : 0;
+    bill(s, s ? s.realizations.map((r) => r.id) : [], { permit_request_id: id, address_id: s ? (s.addresses.find((a) => a.isBilling)?.id ?? s.addressId) : null });
+    touch("permit_request_id", "address_id");
+  };
+
+  /** The Realisasi billed fill the Uraian and the Uang Muka as far as they reach (Z16). */
+  const bill = (s: PermitInvoiceOptions["sources"][number] | null, ids: number[], extra: Partial<typeof h> = {}) => {
+    const nos = (s?.realizations ?? []).filter((r) => ids.includes(r.id)).map((r) => r.realizationNo);
+    setH((x) => ({ ...x, ...extra, realization_ids: ids, description: s ? describe(s.productName, nos) : "" }));
+    let room = s ? computeInvoice({ lines: [line(s, dppOf(s, ids))], mode: "Exclude", taxable: s.basis.taxable, rates: s.rates, advanceUsed: 0 }).dpp : 0;
     const next: Ded[] = [];
     for (const a of s?.advances ?? []) {
       const take = Math.min(Math.max(0, a.balance - a.reserved), room);
@@ -110,7 +118,7 @@ export function PermitInvoiceForm({
       }
     }
     setDeds(next);
-    touch("permit_request_id", "address_id", "description", "_deductions");
+    touch("realization_ids", "description", "_deductions");
   };
 
   const rates = source?.rates ?? null;
@@ -120,7 +128,7 @@ export function PermitInvoiceForm({
     return a + (item && source?.basis.taxable ? advancePpnUsed({ rates, usedBefore: item.original - item.balance, used: Number(d.dpp_used) || 0 }) : 0);
   }, 0);
   const figures = source
-    ? computeInvoice({ lines: [line(source)], mode: source.basis.mode, taxable: source.basis.taxable, rates: source.rates, advanceUsed, advancePpn })
+    ? computeInvoice({ lines: [line(source, dppOf(source, h.realization_ids))], mode: "Exclude", taxable: source.basis.taxable, rates: source.rates, advanceUsed, advancePpn })
     : null;
   const shown = mode === "view" && invoice ? invoice.figures : null;
 
@@ -321,6 +329,11 @@ export function PermitInvoiceForm({
     </div>
   );
 
+  // The Realisasi billed: picked from the source while editing, as stored once read.
+  const billed: { id: number; realizationNo: string; date: string; dpp: number }[] = editing
+    ? (source?.realizations ?? []).filter((r) => h.realization_ids.includes(r.id))
+    : (invoice?.realizations ?? []).map((r) => ({ ...r, date: source?.realizations.find((x) => x.id === r.id)?.date ?? "" }));
+
   const v = shown ?? (figures ? { amount: figures.amount, dpp: figures.dpp, advanceDpp: figures.advanceUsed, advancePpn: figures.advancePpn, netDpp: figures.netDpp, dppOther: figures.dppOther, fullPpn: figures.fullPpn, ppn: figures.ppn, total: figures.total } : null);
 
   const lineCard = (
@@ -330,10 +343,23 @@ export function PermitInvoiceForm({
           <Icon name="clip" size={15} />
         </span>
         <div className="ct">
-          <h3>Perizinan Ditagih</h3>
-          <p>Satu baris sebesar realisasi — rincian per perizinan ada di Pengajuannya.</p>
+          <h3>Realisasi Ditagih</h3>
+          <p>Satu baris sebesar DPP realisasi yang ditagih — rincian per perizinan ada di realisasinya.</p>
         </div>
+        {editing && source && (
+          <button className="btn sm" onClick={() => setPicking(true)}>
+            <Icon name="plus" size={14} /> Pilih Realisasi
+          </button>
+        )}
       </div>
+      {errors.realization_ids && (
+        <div className="nbox bad slim">
+          <Icon name="warn" size={15} className="ni" />
+          <div>
+            <b>{errors.realization_ids}</b>
+          </div>
+        </div>
+      )}
       {!source || !v ? (
         <div className="empty sm">
           <div className="ic">
@@ -372,7 +398,7 @@ export function PermitInvoiceForm({
                       <span className="d1">{h.description}</span>
                     )}
                     <span className="d2">
-                      {source.orderNo} · {source.lineCount} perizinan
+                      {source.orderNo} · {billed.length} realisasi
                     </span>
                   </span>
                   {errors.description && <span className="overtag">{errors.description}</span>}
@@ -386,7 +412,45 @@ export function PermitInvoiceForm({
               </tr>
             </tbody>
           </table>
+          {billed.length > 0 && (
+            <table className="grid ltab" style={{ minWidth: 550, marginTop: 10 }}>
+              <thead>
+                <tr>
+                  <th>Realisasi</th>
+                  <th style={{ width: 130 }}>Tanggal</th>
+                  <th className="num" style={{ width: 150 }}>DPP</th>
+                </tr>
+              </thead>
+              <tbody>
+                {billed.map((r) => (
+                  <tr key={r.id}>
+                    <td>
+                      <Link className="drl" href={`/sales/permit-realization/${r.id}`}>
+                        <span className="mono">{r.realizationNo}</span>
+                      </Link>
+                    </td>
+                    <td>{r.date ? formatDate(r.date) : <span className="dash">—</span>}</td>
+                    <td className="num">
+                      <span className="mny">{money(r.dpp)}</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </div>
+      )}
+      {picking && source && (
+        <PermitRealizationPicker
+          realizations={source.realizations}
+          current={h.realization_ids}
+          orderNo={source.orderNo}
+          onClose={() => setPicking(false)}
+          onApply={(ids) => {
+            setPicking(false);
+            bill(source, ids);
+          }}
+        />
       )}
     </div>
   );
@@ -551,7 +615,7 @@ export function PermitInvoiceForm({
           {header}
           <FormTabs
             tabs={[
-              { key: "lines", label: "Perizinan Ditagih", icon: "clip", bad: tabHasError(errors, "description"), content: lineCard },
+              { key: "lines", label: "Realisasi", icon: "clip", count: billed.length, bad: tabHasError(errors, "description", "realization_ids"), content: lineCard },
               advanceCard && { key: "advances", label: "Uang Muka", icon: "wallet", count: deds.length, bad: tabHasError(errors, "_deductions", "deductions."), content: advanceCard },
             ]}
             foot={figuresBox}
@@ -562,10 +626,8 @@ export function PermitInvoiceForm({
   );
 }
 
-/** The invoice's one line, as `computeInvoice` reads a line. shortcut: 0 until P397 step 5 bills its Realisasi. */
-function line(s: PermitInvoiceOptions["sources"][number]) {
-  void s;
-  const amount = 0;
+/** The invoice's one line, as `computeInvoice` reads a line: the DPP of the Realisasi billed, priced Exclude (RZ16). */
+function line(s: PermitInvoiceOptions["sources"][number], amount: number) {
   return {
     qty: 1,
     orderQty: 1,

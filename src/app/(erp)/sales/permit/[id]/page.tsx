@@ -7,7 +7,7 @@ import { getPermitRequest, permitRequestOptions } from "@/lib/erp/permit-request
 import { permitRequestAbilities } from "@/lib/erp/permit-request-workflow";
 import { permitAdvancesOfRequest } from "@/lib/erp/permit-advance";
 import { permitCostPayments } from "@/lib/erp/cash-payment";
-import { permitInvoiceOfRequest } from "@/lib/erp/permit-invoice";
+import { permitInvoicesOfRequest } from "@/lib/erp/permit-invoice";
 import { realizationsOfRequest } from "@/lib/erp/permit-realization";
 
 export const dynamic = "force-dynamic";
@@ -18,10 +18,10 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const [request, options] = await Promise.all([getPermitRequest(Number(id)), permitRequestOptions()]);
   if (!request) notFound();
   // The flow's other documents belong to other modules; this page composes them.
-  const [advances, realizations, invoice] = await Promise.all([
+  const [advances, realizations, invoices] = await Promise.all([
     permitAdvancesOfRequest(request.id),
     realizationsOfRequest(request.id),
-    permitInvoiceOfRequest(request.id),
+    permitInvoicesOfRequest(request.id),
   ]);
   // Biaya Perizinan pays its Realisasi (P397 RZ13), so the payments are read through them.
   const costs = await permitCostPayments(realizations.map((r) => r.id));
@@ -29,7 +29,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
     ...advances.map((a) => ({ kind: "advance" as const, id: a.id, no: a.advanceNo, status: a.status, amount: a.total, paid: a.paid })),
     ...realizations.map((r) => ({ kind: "realization" as const, id: r.id, no: r.realizationNo, date: r.date, status: r.status, amount: r.total })),
     ...costs.map((p) => ({ kind: "cost" as const, id: p.id, no: p.txNo, date: p.date, status: p.status, amount: p.settled })),
-    ...(invoice ? [{ kind: "invoice" as const, id: invoice.id, no: invoice.invoiceNo, date: invoice.date, status: invoice.status, amount: invoice.total, paid: invoice.paid }] : []),
+    ...invoices.map((v) => ({ kind: "invoice" as const, id: v.id, no: v.invoiceNo, date: v.date, status: v.status, amount: v.total, paid: v.paid })),
   ];
   return (
     <>

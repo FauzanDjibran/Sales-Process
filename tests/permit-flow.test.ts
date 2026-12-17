@@ -10,6 +10,7 @@ import {
 } from "../src/lib/erp/permit-request";
 import { createPermitAdvance, liveAdvanceRefusal, transitionPermitAdvance } from "../src/lib/erp/permit-advance";
 import { createTaxDocsForReceipt } from "../src/lib/erp/tax-document";
+import { createPermitInvoice, liveInvoiceOfRealizationRefusal, transitionPermitInvoice } from "../src/lib/erp/permit-invoice";
 import { CASH_BANK_SUBCATEGORY } from "../src/lib/erp/records";
 import {
   FIXTURE_PREFIX,
@@ -276,7 +277,71 @@ describe("Uang Muka Perizinan", () => {
     assert.equal((await getPermitRealization(r.id))!.status, "Issued");
   });
 
-  // Invoice Perizinan bills a Realisasi from P397 step 5; its scenarios are written there (step 6).
+  test("two Realisasi billed by two invoices, the Uang Muka used in stages, the Pengajuan closing itself (P397 RZ4, RZ15, RZ16)", async () => {
+    const id = await approvedRequest();
+    const lines = await prisma.salPermitRequestLine.findMany({ where: { request_id: id }, orderBy: { line_no: "asc" } });
+    // Uang Muka 100 % of the estimate, paid: an 800.000 Uang Muka item.
+    const a = await createPermitAdvance(
+      { order_id: id, advance_date: today, due_date: today, cash_bank_id: f.bank, description: "UM", note: "", amount_type: "Percent", amount_value: 100 },
+      actor
+    );
+    assert.ok(a.ok, JSON.stringify(a));
+    advances.push(a.id);
+    assert.ok((await transitionPermitAdvance(a.id, "issue", actor)).ok);
+    const rc = await createCashReceipt(
+      { purpose: "customer_receipt", tx_date: today, partner_id: f.customer, cash_bank_id: f.bank, bank_ref: "", note: "", bank_charge: 0, lines: [{ doc_type: "fin_ar_permit_advance", doc_id: a.id, settled: 888_000 }] },
+      actor
+    );
+    assert.ok(rc.ok, JSON.stringify(rc));
+    receipts.push(rc.id);
+    assert.deepEqual(await transitionCashReceipt(rc.id, "post", actor, undefined, (tx) => createTaxDocsForReceipt(tx, rc.id, actor)), { ok: true });
+    const item = await prisma.finArItem.findFirstOrThrow({ where: { source_doc_type: { doc_table: "fin_ar_permit_advance" }, source_doc_id: a.id } });
+
+    const realize = async (rows: { request_line_id: number; realized_price: number }[]) => {
+      const r = await createPermitRealization({ permit_request_id: id, realization_date: today, note: "", lines: rows.map((x) => ({ ...x, permit_type_id: null, description: "" })) }, actor);
+      assert.ok(r.ok, JSON.stringify(r));
+      realizations.push(r.id);
+      assert.ok((await transitionPermitRealization(r.id, "issue", actor)).ok);
+      return r.id;
+    };
+    const ra = await realize([
+      { request_line_id: lines[0].id, realized_price: 500_000 },
+      { request_line_id: lines[1].id, realized_price: 100_000 },
+    ]);
+    const rb = await realize([{ request_line_id: lines[2].id, realized_price: 200_000 }]);
+
+    const invoice = async (ids: number[], used: number) =>
+      createPermitInvoice(
+        { permit_request_id: id, realization_ids: ids, invoice_date: today, address_id: f.address, cash_bank_id: f.bank, description: "Jasa", note: "" },
+        [{ ar_item_id: item.id, dpp_used: used }],
+        actor
+      );
+    assert.ok(!(await invoice([], 1)).ok, "at least one Realisasi");
+    const i1 = await invoice([ra], 300_000);
+    assert.ok(i1.ok, JSON.stringify(i1));
+    invoices.push(i1.id);
+    const stored = await prisma.finArPermitInvoice.findUniqueOrThrow({ where: { id: i1.id }, include: { realizations: true } });
+    // DPP 600.000 (RZ16); PPN 66.000 less the advance's 33.000; total = 300.000 + 33.000.
+    assert.deepEqual([stored.dpp_amount.toNumber(), stored.full_ppn_amount.toNumber(), stored.ppn_amount.toNumber(), stored.total_amount.toNumber()], [600_000, 66_000, 33_000, 333_000]);
+    assert.deepEqual(stored.realizations.map((r) => r.realization_id), [ra]);
+
+    const twice = await invoice([ra], 1);
+    assert.ok(!twice.ok && /sudah ditagih/.test(twice.errors.realization_ids ?? ""), "a Realisasi is billed by one live invoice");
+    assert.match((await prisma.$transaction((t) => liveInvoiceOfRealizationRefusal(t, ra))) ?? "", /ditagih/);
+
+    assert.deepEqual(await transitionPermitInvoice(i1.id, "post", actor), { ok: true });
+    assert.equal((await prisma.salPermitRequest.findUniqueOrThrow({ where: { id } })).status, "Open", "Realisasi B is not billed yet");
+
+    const i2 = await invoice([rb], 500_000);
+    assert.ok(!i2.ok, "DPP used never beyond the invoice's DPP");
+    const i3 = await invoice([rb], 200_000);
+    assert.ok(i3.ok, JSON.stringify(i3));
+    invoices.push(i3.id);
+    assert.deepEqual(await transitionPermitInvoice(i3.id, "post", actor), { ok: true });
+    const closed = await prisma.salPermitRequest.findUniqueOrThrow({ where: { id } });
+    assert.deepEqual([closed.status, closed.status_reason], ["Closed", null], "realised and billed whole, it closes itself");
+    assert.equal((await prisma.finArItem.findUniqueOrThrow({ where: { id: item.id } })).current_balance.toNumber(), 300_000, "the Uang Muka used in stages");
+  });
 
   test("an Open Pengajuan takes an advance; a closed one does not (P397 RZ4)", async () => {
     const id = await approvedRequest();

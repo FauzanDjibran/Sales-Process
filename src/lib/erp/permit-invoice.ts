@@ -9,7 +9,8 @@ import { checkTransactionDate, holdPostingPeriod, PeriodShut } from "./fiscal";
 import { PostingDryRun, describeJournalLines, journalNumbersByIds, postJournal, type JournalLineInput, type JournalPreviewResult } from "./journal";
 import { checkAccountIsLeaf } from "./records";
 import { ArItemOverdrawn, advanceItemsForInvoice, arPaidByDocument, createArItem, settleArItem, type AdvanceItemForInvoice } from "./ar-item";
-import { lockPermitRequest, permitAdvanceSources, type PermitAdvanceSource } from "./permit-request";
+import { closePermitRequestFulfilled, lockPermitRequest, permitAdvanceSources, type PermitAdvanceSource } from "./permit-request";
+import { billableRealizations, realizationCoverage, type BillableRealization } from "./permit-realization";
 import { permitAdvanceRatesByIds } from "./permit-advance";
 import { advancePpnUsed, computeInvoice, withholdingsOf, type InvoiceFigures } from "./sales-tax";
 import { postingAccounts } from "./system-settings";
@@ -26,19 +27,23 @@ import {
  * `fin_ar_permit_invoice` and `fin_ar_permit_invoice_advance_deduction`, and
  * nothing else names them.
  *
- * It bills one realised Pengajuan Perizinan, at most one live Invoice each,
- * **header-only**: the customer sees one line, its Uraian (Z1); the permits stay
- * on the Pengajuan. Its figures are `computeInvoice` over that one line held in
- * memory, so the goods Invoice's arithmetic — full PPN less the advances'
- * (P113), the advance's PPN recalculated (P118), PPh on the net DPP (P119) —
- * applies unchanged. Posting mirrors the goods Invoice (P117) with Pendapatan
- * Perizinan and Uang Muka Perizinan, and marks the Pengajuan Selesai.
+ * It bills issued Realisasi Perizinan of one Open Pengajuan (P397 RZ15), listed
+ * in `fin_ar_permit_invoice_realization`, each Realisasi billed by at most one
+ * live invoice; a Pengajuan may have several invoices, so its Uang Muka is used
+ * in stages. It is **header-only**: the customer sees one line, its Uraian (Z1).
+ * Its DPP is the sum of the Realisasi DPP (RZ16), worked by `computeInvoice`
+ * over that one line in Exclude mode so the DPP stays exact; the goods
+ * Invoice's arithmetic — full PPN less the advances' (P113), the advance's PPN
+ * recalculated (P118), PPh on the net DPP (P119) — applies unchanged. Posting
+ * mirrors the goods Invoice (P117) with Pendapatan Perizinan and Uang Muka
+ * Perizinan, and closes the Pengajuan once everything is realised and billed (RZ4).
  */
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
 export type PermitInvoiceInput = {
   permit_request_id: number | null;
+  realization_ids: number[];
   invoice_date: string;
   address_id: number | null;
   cash_bank_id: number | null;
@@ -68,8 +73,8 @@ async function docTypeId(db: Db, table: string): Promise<number> {
   return row.id;
 }
 
-export const permitInvoiceDescription = (s: { productName: string; realizationNo?: string | null }) =>
-  `Jasa pengurusan perizinan — ${s.productName}${s.realizationNo ? ` · realisasi ${s.realizationNo}` : ""}`;
+export const permitInvoiceDescription = (s: { productName: string; realizationNos: string[] }) =>
+  `Jasa pengurusan perizinan — ${s.productName}${s.realizationNos.length ? ` · realisasi ${s.realizationNos.join(", ")}` : ""}`;
 
 // ---------------------------------------------------------------- options
 
@@ -81,6 +86,8 @@ export type PermitInvoiceAdvance = AdvanceItemForInvoice & {
 export type PermitInvoiceSource = PermitAdvanceSource & {
   addresses: { id: number; text: string; isBilling: boolean }[];
   advances: PermitInvoiceAdvance[];
+  /** Issued Realisasi no other live invoice bills, oldest first. */
+  realizations: BillableRealization[];
 };
 
 export type PermitInvoiceOptions = {
@@ -88,12 +95,14 @@ export type PermitInvoiceOptions = {
   banks: { id: number; label: string; name: string; active: boolean }[];
 };
 
-/** Live invoices of each Pengajuan other than `selfId`. */
-async function liveInvoices(db: Db, requestIds: number[], selfId: number | null) {
-  return db.finArPermitInvoice.findMany({
-    where: { permit_request_id: { in: requestIds }, status: { in: LIVE }, ...(selfId ? { id: { not: selfId } } : {}) },
-    select: { id: true, invoice_no: true, permit_request_id: true },
+/** The live invoice other than `selfId` billing each of these Realisasi. */
+async function billedElsewhere(db: Db, realizationIds: number[], selfId: number | null): Promise<Map<number, string>> {
+  if (!realizationIds.length) return new Map();
+  const rows = await db.finArPermitInvoiceRealization.findMany({
+    where: { realization_id: { in: realizationIds }, invoice: { status: { in: LIVE }, ...(selfId ? { id: { not: selfId } } : {}) } },
+    select: { realization_id: true, invoice: { select: { invoice_no: true } } },
   });
+  return new Map(rows.map((r) => [r.realization_id, r.invoice.invoice_no]));
 }
 
 /** What Draft invoices other than `selfId` reserve of each Uang Muka item. */
@@ -110,14 +119,16 @@ async function reservedByDrafts(db: Db, itemIds: number[], selfId: number | null
 
 async function sourcesFor(db: Db, list: PermitAdvanceSource[], selfId: number | null, keepItemIds: number[] = []): Promise<PermitInvoiceSource[]> {
   if (!list.length) return [];
-  const [addresses, items] = await Promise.all([
+  const [addresses, items, realizations] = await Promise.all([
     db.mPartnerAddress.findMany({
       where: { partner_id: { in: [...new Set(list.map((s) => s.customerId))] } },
       orderBy: [{ sort_order: "asc" }, { id: "asc" }],
       include: { village: { include: { district: { include: { city: { include: { province: true } } } } } } },
     }),
     advanceItemsForInvoice({ scope: { table: "sal_permit_request", ids: list.map((s) => s.id) } }, db),
+    billableRealizations({ requestIds: list.map((s) => s.id) }, db),
   ]);
+  const elsewhere = await billedElsewhere(db, realizations.map((r) => r.id), selfId);
   const kept = keepItemIds.length ? await advanceItemsForInvoice({ ids: keepItemIds }, db) : [];
   const allItems = [...items, ...kept.filter((k) => !items.some((i) => i.id === k.id))];
   const reserved = await reservedByDrafts(db, allItems.map((i) => i.id), selfId);
@@ -129,22 +140,19 @@ async function sourcesFor(db: Db, list: PermitAdvanceSource[], selfId: number | 
     ...s,
     addresses: addresses.filter((a) => a.partner_id === s.customerId).map((a) => ({ id: a.id, text: text(a), isBilling: a.is_billing })),
     advances: allItems.filter((i) => i.scopeTable === "sal_permit_request" && i.scopeId === s.id).map((i) => ({ ...i, reserved: reserved.get(i.id) ?? 0 })),
+    realizations: realizations.filter((r) => r.requestId === s.id && !elsewhere.has(r.id)),
   }));
 }
 
-/**
- * What a new invoice may bill — or, when editing, the invoice's own Pengajuan.
- * shortcut: nothing is billable between steps 2 and 5 of P397; step 5 bills Realisasi Perizinan.
- */
+/** What a new invoice may bill — Open Pengajuan with an unbilled issued Realisasi — or, when editing, the invoice's own Pengajuan. */
 export async function permitInvoiceOptions(current: { id: number; requestId: number; itemIds: number[] } | null = null): Promise<PermitInvoiceOptions> {
   const [list, banks] = await Promise.all([
-    current ? permitAdvanceSources({ ids: [current.requestId] }) : Promise.resolve([]),
+    permitAdvanceSources(current ? { ids: [current.requestId] } : { openOnly: true }),
     prisma.mCashBank.findMany({ where: { cash_bank_type: "Bank", currency: { currency_label: BASE_CURRENCY_LABEL } }, orderBy: { cash_bank_label: "asc" } }),
   ]);
-  const billed = new Set((await liveInvoices(prisma, list.map((s) => s.id), current?.id ?? null)).map((v) => v.permit_request_id));
-  const open = current ? list : list.filter((s) => !billed.has(s.id));
+  const sources = await sourcesFor(prisma, list, current?.id ?? null, current?.itemIds ?? []);
   return {
-    sources: await sourcesFor(prisma, open, current?.id ?? null, current?.itemIds ?? []),
+    sources: current ? sources : sources.filter((s) => s.realizations.length),
     banks: banks.map((b) => ({ id: b.id, label: b.cash_bank_label, name: b.cash_bank_name, active: b.status === "Active" })),
   };
 }
@@ -184,11 +192,11 @@ export type CheckedPermitInvoice = {
     note: string | null;
   };
   deductions: CheckedDeduction[];
+  realizations: { realization_id: number; realization_no: string; dpp_amount: number; amount: number }[];
 };
 
-/** The invoice's one line, as `computeInvoice` reads a line. shortcut: 0 until step 5 bills its Realisasi. */
-function oneLine(s: PermitAdvanceSource) {
-  const amount = 0;
+/** The invoice's one line, as `computeInvoice` reads a line: the DPP of the Realisasi billed (RZ16), priced Exclude. */
+function oneLine(s: PermitAdvanceSource, amount: number) {
   return {
     qty: 1,
     orderQty: 1,
@@ -221,10 +229,31 @@ export async function checkPermitInvoice(
   if (!requestId) errors.permit_request_id = "Pilih Pengajuan Perizinan.";
   else if (!source) errors.permit_request_id = "Pengajuan Perizinan tidak ditemukan.";
   else if (!source.customerActive) errors.permit_request_id = "Customer pada Pengajuan ini sudah nonaktif.";
-  else errors.permit_request_id = "Invoice Perizinan menagih Realisasi Perizinan, yang belum tersedia.";
+  else if (source.status !== "Open") errors.permit_request_id = "Hanya Pengajuan berstatus Open yang dapat ditagih.";
 
   const date = String(input.invoice_date ?? "").trim();
   if (!DAY.test(date)) errors.invoice_date = "Tanggal invoice wajib diisi.";
+
+  // ---- Realisasi billed: issued, of this Pengajuan, billed by no other live invoice
+  const ids = [...new Set((Array.isArray(input.realization_ids) ? input.realization_ids : []).map(Number).filter((n) => n > 0))];
+  const billable = new Map((source?.realizations ?? []).map((r) => [r.id, r]));
+  const picked: BillableRealization[] = [];
+  if (source && !ids.length) errors.realization_ids = "Pilih minimal satu Realisasi Perizinan.";
+  else if (source) {
+    const named = await billableRealizations({ ids }, db);
+    const elsewhere = await billedElsewhere(db, ids, selfId);
+    for (const id of ids) {
+      const r = billable.get(id);
+      const n = named.find((x) => x.id === id);
+      if (r) picked.push(r);
+      else if (!n || n.requestId !== source.id) errors.realization_ids = "Ada Realisasi yang bukan milik Pengajuan ini.";
+      else if (elsewhere.has(id)) errors.realization_ids = `${n.realizationNo} sudah ditagih ${elsewhere.get(id)}.`;
+      else errors.realization_ids = `${n.realizationNo} belum diterbitkan atau sudah dibatalkan.`;
+    }
+    const latest = picked.reduce((a, r) => (r.date > a ? r.date : a), "");
+    if (!errors.invoice_date && latest && date < latest) errors.invoice_date = `Tanggal invoice tidak boleh sebelum tanggal realisasi terakhir (${latest.split("-").reverse().join("/")}).`;
+  }
+  const billedDpp = picked.reduce((a, r) => a + r.dpp, 0);
 
   const addressId = Number(input.address_id) || null;
   if (!addressId) errors.address_id = "Pilih alamat penagihan.";
@@ -242,8 +271,8 @@ export async function checkPermitInvoice(
   if (!description) errors.description = "Uraian wajib diisi — satu baris yang tercetak pada invoice.";
 
   // ---- Uang Muka used: the Pengajuan's own items, each up to what is free of it
-  const line = source ? [oneLine(source)] : [];
-  const before = source ? computeInvoice({ lines: line, mode: source.basis.mode, taxable: source.basis.taxable, rates: source.rates, advanceUsed: 0 }) : null;
+  const line = source ? [oneLine(source, billedDpp)] : [];
+  const before = source ? computeInvoice({ lines: line, mode: "Exclude", taxable: source.basis.taxable, rates: source.rates, advanceUsed: 0 }) : null;
   const itemById = new Map((source?.advances ?? []).map((a) => [a.id, a]));
   const checked: CheckedDeduction[] = [];
   const index: number[] = [];
@@ -292,7 +321,7 @@ export async function checkPermitInvoice(
 
   const figures = computeInvoice({
     lines: line,
-    mode: source.basis.mode,
+    mode: "Exclude",
     taxable: source.basis.taxable,
     rates: source.rates,
     advanceUsed: used,
@@ -332,6 +361,7 @@ export async function checkPermitInvoice(
         note: String(input.note ?? "").trim() || null,
       },
       deductions: checked,
+      realizations: picked.map((r) => ({ realization_id: r.id, realization_no: r.realizationNo, dpp_amount: r.dpp, amount: r.amount })),
     },
   };
 }
@@ -370,6 +400,8 @@ async function refusable<T>(run: () => Promise<T>): Promise<T | { ok: false; err
 async function writeDeductions(tx: Prisma.TransactionClient, id: number, c: CheckedPermitInvoice) {
   await tx.finArPermitInvoiceAdvanceDeduction.deleteMany({ where: { invoice_id: id } });
   for (const d of c.deductions) await tx.finArPermitInvoiceAdvanceDeduction.create({ data: { ...d, invoice_id: id } });
+  await tx.finArPermitInvoiceRealization.deleteMany({ where: { invoice_id: id } });
+  await tx.finArPermitInvoiceRealization.createMany({ data: c.realizations.map((r) => ({ ...r, invoice_id: id })) });
 }
 
 export async function createPermitInvoice(
@@ -420,12 +452,13 @@ export async function updatePermitInvoice(
   });
 }
 
-type Stored = Prisma.FinArPermitInvoiceGetPayload<{ include: { deductions: true } }>;
+type Stored = Prisma.FinArPermitInvoiceGetPayload<{ include: { deductions: true; realizations: true } }>;
 
 function asInput(n: Stored) {
   return {
     input: {
       permit_request_id: n.permit_request_id,
+      realization_ids: n.realizations.map((r) => r.realization_id),
       invoice_date: isoDay(n.invoice_date),
       address_id: n.address_id,
       cash_bank_id: n.cash_bank_id,
@@ -523,7 +556,7 @@ export async function transitionPermitInvoice(
   afterPost?: (tx: Prisma.TransactionClient) => Promise<void>,
   options: { dryRun?: boolean } = {}
 ): Promise<PermitInvoiceTransitionResult> {
-  const n = await prisma.finArPermitInvoice.findUnique({ where: { id }, include: { deductions: true } });
+  const n = await prisma.finArPermitInvoice.findUnique({ where: { id }, include: { deductions: true, realizations: true } });
   if (!n) return { ok: false, errors: { _form: "Invoice Perizinan tidak ditemukan." } };
   const t = PERMIT_INVOICE_TRANSITIONS[action];
   if (!invoiceTransitionAllowed(action, n.status as InvoiceStatus)) {
@@ -603,6 +636,16 @@ export async function transitionPermitInvoice(
       }
       await tx.finArPermitInvoice.update({ where: { id }, data: { journal_id: journal.id, ar_item_id: itemId } });
       await audit(tx, id, "UPDATE", "post", actorId);
+      // RZ4: every estimate line realised and every issued Realisasi billed by a posted invoice.
+      const coverage = await realizationCoverage(tx, r.c.source.id);
+      if (coverage.allLinesRealized) {
+        const billed = await tx.finArPermitInvoiceRealization.findMany({
+          where: { realization_id: { in: coverage.issuedIds }, invoice: { status: "Posted" } },
+          select: { realization_id: true },
+        });
+        const billedIds = new Set(billed.map((b) => b.realization_id));
+        if (coverage.issuedIds.every((x) => billedIds.has(x))) await closePermitRequestFulfilled(tx, r.c.source.id, actorId);
+      }
       if (afterPost) await afterPost(tx);
       if (options.dryRun) throw new PostingDryRun(journalLines);
     });
@@ -653,6 +696,7 @@ export type PermitInvoiceView = {
   status: InvoiceStatus;
   input: PermitInvoiceInput;
   deductions: { ar_item_id: number; ar_item_no: string; dpp_used: number; ppn_used: number }[];
+  realizations: { id: number; realizationNo: string; dpp: number; amount: number }[];
   dueDate: string;
   taxDate: string;
   bankLabel: string;
@@ -665,7 +709,7 @@ export type PermitInvoiceView = {
 };
 
 export async function getPermitInvoice(id: number): Promise<PermitInvoiceView | null> {
-  const n = await prisma.finArPermitInvoice.findUnique({ where: { id }, include: { deductions: { orderBy: { id: "asc" } }, cash_bank: true } });
+  const n = await prisma.finArPermitInvoice.findUnique({ where: { id }, include: { deductions: { orderBy: { id: "asc" } }, realizations: { orderBy: { id: "asc" } }, cash_bank: true } });
   if (!n) return null;
   return {
     id: n.id,
@@ -673,6 +717,7 @@ export async function getPermitInvoice(id: number): Promise<PermitInvoiceView | 
     status: n.status as InvoiceStatus,
     input: asInput(n).input,
     deductions: n.deductions.map((d) => ({ ar_item_id: d.ar_item_id, ar_item_no: d.ar_item_no, dpp_used: d.dpp_used.toNumber(), ppn_used: d.ppn_used.toNumber() })),
+    realizations: n.realizations.map((r) => ({ id: r.realization_id, realizationNo: r.realization_no, dpp: r.dpp_amount.toNumber(), amount: r.amount.toNumber() })),
     dueDate: isoDay(n.due_date),
     taxDate: isoDay(n.tax_date),
     bankLabel: n.cash_bank.cash_bank_label,
@@ -700,15 +745,44 @@ export async function permitInvoiceNumbersByIds(ids: number[]): Promise<Map<numb
   return new Map(rows.map((r) => [r.id, r.invoice_no]));
 }
 
-/** The live invoice of one Pengajuan, for its page and its realisation lock (Z8). */
-export async function permitInvoiceOfRequest(
+/** The live invoices of one Pengajuan, oldest first, for its page. */
+export async function permitInvoicesOfRequest(
   requestId: number,
   db: Db = prisma
-): Promise<{ id: number; invoiceNo: string; date: string; status: InvoiceStatus; total: number; paid: number } | null> {
-  const r = await db.finArPermitInvoice.findFirst({ where: { permit_request_id: requestId, status: { in: LIVE } }, orderBy: { id: "desc" } });
-  return r
-    ? { id: r.id, invoiceNo: r.invoice_no, date: isoDay(r.invoice_date), status: r.status as InvoiceStatus, total: r.total_amount.toNumber(), paid: (await arPaidByDocument(db, "fin_ar_permit_invoice", [r.id])).get(r.id) ?? 0 }
-    : null;
+): Promise<{ id: number; invoiceNo: string; date: string; status: InvoiceStatus; total: number; paid: number; realizationIds: number[] }[]> {
+  const rows = await db.finArPermitInvoice.findMany({
+    where: { permit_request_id: requestId, status: { in: LIVE } },
+    orderBy: [{ invoice_date: "asc" }, { id: "asc" }],
+    include: { realizations: { select: { realization_id: true } } },
+  });
+  const paidOf = await arPaidByDocument(db, "fin_ar_permit_invoice", rows.map((r) => r.id));
+  return rows.map((r) => ({
+    id: r.id,
+    invoiceNo: r.invoice_no,
+    date: isoDay(r.invoice_date),
+    status: r.status as InvoiceStatus,
+    total: r.total_amount.toNumber(),
+    paid: paidOf.get(r.id) ?? 0,
+    realizationIds: r.realizations.map((x) => x.realization_id),
+  }));
+}
+
+/** Why a Realisasi may not be cancelled while a live Invoice Perizinan bills it (RZ10), or null. */
+export async function liveInvoiceOfRealizationRefusal(tx: Prisma.TransactionClient, realizationId: number): Promise<string | null> {
+  const no = (await billedElsewhere(tx, [realizationId], null)).get(realizationId);
+  return no ? `Realisasi ini ditagih ${no}. Batalkan invoice itu dulu.` : null;
+}
+
+/** Issued Realisasi no live invoice bills yet, for the work tile *Realisasi Belum Ditagih*. */
+export async function unbilledRealizations(db: Db = prisma): Promise<(BillableRealization & { requestNo: string; customerLabel: string; customerName: string; productName: string })[]> {
+  const open = await permitAdvanceSources({ openOnly: true }, db);
+  const all = await billableRealizations({ requestIds: open.map((s) => s.id) }, db);
+  const billed = await billedElsewhere(db, all.map((r) => r.id), null);
+  const byId = new Map(open.map((s) => [s.id, s]));
+  return all.filter((r) => !billed.has(r.id)).map((r) => {
+    const s = byId.get(r.requestId);
+    return { ...r, requestNo: s?.orderNo ?? "", customerLabel: s?.customerLabel ?? "", customerName: s?.customerName ?? "", productName: s?.productName ?? "" };
+  });
 }
 
 /** Why a Pengajuan may not be closed by hand while an Invoice Perizinan on it is Draft (P397 RZ4), or null. */

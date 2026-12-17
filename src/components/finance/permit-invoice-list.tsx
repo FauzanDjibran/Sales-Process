@@ -20,12 +20,13 @@ import { todayIso } from "@/lib/format";
 const STATUSES: InvoiceStatus[] = ["Draft", "Posted", "Cancelled"];
 
 /** The Invoice Perizinan register (P137). */
-export function PermitInvoiceList({ rows, can }: { rows: PermitInvoiceListRow[]; can: InvoiceAbilities }) {
+export function PermitInvoiceList({ rows, can, banner }: { rows: PermitInvoiceListRow[]; can: InvoiceAbilities; banner?: React.ReactNode }) {
   const today = todayIso();
   return (
     <DocumentRegister
       module="Finance"
       icon="file"
+      banner={banner}
       title="Invoice Perizinan"
       sub="Tagihan atas realisasi Pengajuan Perizinan."
       base="/finance/invoice/permit"

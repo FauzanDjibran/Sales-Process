@@ -558,3 +558,52 @@ export async function recordPermitCostPaid(tx: Prisma.TransactionClient, id: num
   if (amount <= 0 || paid > o.dpp_amount.toNumber()) throw new Error(`Pembayaran melebihi sisa biaya ${o.realization_no}.`);
   await tx.salPermitRealization.update({ where: { id }, data: { cost_paid_amount: paid } });
 }
+
+// ------------------------------------------------------- for the invoice
+
+/** An issued Realisasi as an Invoice Perizinan bills it (P397 RZ15, RZ16). */
+export type BillableRealization = {
+  id: number;
+  realizationNo: string;
+  date: string;
+  requestId: number;
+  status: PermitRealizationStatus;
+  /** In the Pengajuan's price mode; DPP is what the invoice bills (RZ16). */
+  amount: number;
+  dpp: number;
+  total: number;
+};
+
+/** The Realisasi of these Pengajuan (issued only unless `ids` names others), oldest first. */
+export async function billableRealizations(filter: { requestIds?: number[]; ids?: number[] }, db: Db = prisma): Promise<BillableRealization[]> {
+  if (!filter.requestIds?.length && !filter.ids?.length) return [];
+  const rows = await db.salPermitRealization.findMany({
+    where: filter.ids ? { id: { in: filter.ids } } : { permit_request_id: { in: filter.requestIds }, status: "Issued" },
+    orderBy: [{ realization_date: "asc" }, { id: "asc" }],
+  });
+  return rows.map((r) => ({
+    id: r.id,
+    realizationNo: r.realization_no,
+    date: isoDay(r.realization_date),
+    requestId: r.permit_request_id,
+    status: r.status as PermitRealizationStatus,
+    amount: r.amount.toNumber(),
+    dpp: r.dpp_amount.toNumber(),
+    total: r.total_amount.toNumber(),
+  }));
+}
+
+/**
+ * How far a Pengajuan is realised (RZ4): whether every estimate line is
+ * realised by an issued Realisasi, and which Realisasi are issued. The invoice
+ * module adds whether each is billed, then asks the Pengajuan to close.
+ */
+export async function realizationCoverage(tx: Prisma.TransactionClient, requestId: number): Promise<{ allLinesRealized: boolean; issuedIds: number[] }> {
+  const [source] = await permitRealizationSources({ ids: [requestId] }, tx);
+  const issued = await tx.salPermitRealization.findMany({
+    where: { permit_request_id: requestId, status: "Issued" },
+    select: { id: true, lines: { select: { request_line_id: true } } },
+  });
+  const realized = new Set(issued.flatMap((r) => r.lines.map((l) => l.request_line_id)));
+  return { allLinesRealized: Boolean(source) && source.lines.every((l) => realized.has(l.id)), issuedIds: issued.map((r) => r.id) };
+}

@@ -13,13 +13,19 @@ import {
 } from "@/lib/erp/permit-realization";
 import { PERMIT_REALIZATION_TRANSITIONS, type PermitRealizationAction } from "@/lib/erp/permit-realization-workflow";
 import { paidPermitCostRefusal } from "@/lib/erp/cash-payment";
+import { liveInvoiceOfRealizationRefusal } from "@/lib/erp/permit-invoice";
+import type { Prisma } from "@/generated/prisma/client";
 
 /**
  * The Realisasi Perizinan's write path (P397). The permission is checked here;
  * every rule is in `lib/erp/permit-realization.ts`. Batalkan of an issued one
  * is refused once a posted Biaya Perizinan paid it (RZ10); the guard is
- * composed here. The Invoice Perizinan joins it with P397 step 5.
+ * composed here, as is a live Invoice Perizinan billing it (P397 step 5).
  */
+
+/** Paid by Biaya Perizinan, or billed by a live Invoice Perizinan: either refuses Batalkan. */
+const cancelGuard = async (tx: Prisma.TransactionClient, id: number) =>
+  (await paidPermitCostRefusal(tx, id)) ?? (await liveInvoiceOfRealizationRefusal(tx, id));
 
 type Guard =
   | { ok: true; actor: Actor }
@@ -70,7 +76,7 @@ export async function transitionPermitRealizationAction(
   const g = await authorize(transition.permission);
   if (!g.ok) return g.denial;
   try {
-    const result = await transitionPermitRealization(id, action, g.actor.user.id, reason, action === "cancel" ? paidPermitCostRefusal : undefined);
+    const result = await transitionPermitRealization(id, action, g.actor.user.id, reason, action === "cancel" ? cancelGuard : undefined);
     if (!result.ok) return result;
   } catch (error) {
     return { ok: false, errors: { _form: error instanceof Error ? error.message : "Gagal diproses." } };

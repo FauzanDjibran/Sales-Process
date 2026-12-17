@@ -140,6 +140,7 @@ const PERMIT_REQUEST_EVENTS: Record<string, AuditEventLabel> = {
   realization: { label: "Realisasi dicatat", icon: "pen", tone: "neutral" },
   realize: { label: "Direalisasi", icon: "check", tone: "primary" },
   invoiced: { label: "Selesai — realisasi ditagih", icon: "file", tone: "primary", systemDriven: true },
+  fulfil: { label: "Ditutup — seluruhnya terealisasi dan tertagih", icon: "lock", tone: "primary", systemDriven: true },
 };
 
 /** Realisasi Perizinan: Draft → Diterbitkan, or Dibatalkan (P397). */

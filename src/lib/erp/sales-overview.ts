@@ -8,6 +8,7 @@ import { SOON_DAYS, addDays, count, dueTag, hasRest, plural, qty } from "./purch
 import { salesOrderOptions } from "./sales-order";
 import { returnReceiptSources } from "./sales-return";
 import type { requestsAwaitingRealization } from "./permit-realization";
+import type { unbilledRealizations } from "./permit-invoice";
 
 /**
  * The work tiles above the sales registers and the documents that follow them —
@@ -340,5 +341,43 @@ export function realizationTile(requests: Awaited<ReturnType<typeof requestsAwai
       ],
     })),
     empty: "Semua Pengajuan Open sudah direalisasi.",
+  };
+}
+
+// ------------------------------------------------------------ Realisasi → Invoice Perizinan
+
+/** Issued Realisasi no live Invoice Perizinan bills yet (P397 step 5); Drafts of a Realisasi do not count (P395). */
+export function permitBillingTile(rows: Awaited<ReturnType<typeof unbilledRealizations>>, label: string, today = todayIso()): QueueTileData {
+  const old = rows.filter((r) => r.date < addDays(today, -SOON_DAYS)).length;
+  return {
+    key: "permit-to-bill",
+    icon: "file",
+    tone: old ? "t-warn" : "t-info",
+    label,
+    value: rows.length,
+    unit: "realisasi",
+    detail: `${plural(count(rows.map((r) => r.requestId)), "pengajuan")} · ${formatMoney(rows.reduce((a, r) => a + r.dpp, 0), "IDR")}${old ? ` · ${old} lewat ${SOON_DAYS} hari` : ""}`,
+    title: label,
+    subtitle: "Realisasi Perizinan yang diterbitkan tetapi belum masuk Invoice Perizinan, terlama lebih dulu",
+    columns: [
+      { label: "Realisasi", width: 170 },
+      { label: "Tanggal", width: 110 },
+      { label: "Pengajuan", width: 170 },
+      { label: "Customer", width: 190 },
+      { label: "Produk" },
+      { label: "DPP", num: true, width: 140 },
+    ],
+    rows: rows.map((r) => ({
+      key: String(r.id),
+      cells: [
+        { text: r.realizationNo, href: `/sales/permit-realization/${r.id}` },
+        { text: formatDate(r.date) },
+        { text: r.requestNo, href: `/sales/permit/${r.requestId}` },
+        custCell(r.customerLabel, r.customerName),
+        { text: r.productName },
+        { text: formatMoney(r.dpp, "IDR"), mono: true },
+      ],
+    })),
+    empty: "Semua realisasi sudah ditagih.",
   };
 }

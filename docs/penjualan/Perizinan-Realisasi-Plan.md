@@ -260,6 +260,23 @@ Reset Neon dijalankan dari mesin user (cloud session tidak menjangkau Neon, C33)
 5. **Invoice Perizinan** — *Pilih Realisasi*, beberapa Invoice per
    Pengajuan, Uang Muka bertahap, pemicu tutup Pengajuan, ubin *Realisasi
    Belum Ditagih*.
+
+   *Langkah 5 dibangun 17/12/2026* (tanpa migrasi; tabel
+   `fin_ar_permit_invoice_realization` dari langkah 1): Invoice Perizinan
+   menagih satu atau lebih Realisasi **Diterbitkan** dari satu Pengajuan
+   **Open**, dipilih di dialog *Pilih Realisasi* (Pengajuan baru mengambil
+   semua yang belum ditagih); satu Realisasi hanya di satu invoice hidup,
+   tanggal invoice tidak sebelum realisasi terakhir. DPP = Σ DPP Realisasi,
+   dihitung `computeInvoice` mode Exclude atas satu baris (RZ16), mode harga
+   tetap dicatat dari Pengajuan. Uraian terisi *… · realisasi RLZ/…, RLZ/…*.
+   Beberapa invoice per Pengajuan, Uang Muka dipakai bertahap. Saat Posting,
+   bila semua baris estimasi sudah direalisasi Realisasi Diterbitkan dan
+   setiap Realisasi Diterbitkan ditagih invoice Diposting, Pengajuan **Ditutup
+   sendiri** (event *fulfil*, RZ4). Batalkan Realisasi ditolak selama invoice
+   hidup menagihnya. Halaman Pengajuan mendaftar semua invoicenya; register
+   Invoice Perizinan punya ubin *Realisasi Belum Ditagih*. `db:reconcile`:
+   satu Realisasi paling banyak satu invoice hidup, dari Pengajuannya, hanya
+   selama Diterbitkan; DPP invoice diposting = Σ DPP Realisasi yang ditagih.
 6. **Laporan, cek, tes, dokumen** — `db:reconcile` (lihat §9),
    `tests/permit-flow.test.ts` ditulis ulang untuk empat skenario (sama,
    lebih tinggi + Tambahan, lebih rendah dengan sisa uang muka, dua
