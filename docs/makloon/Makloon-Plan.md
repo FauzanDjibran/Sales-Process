@@ -30,8 +30,8 @@ non-kas (§8.1 analisa, M13) dan akrual.
 
 **Tidak disentuh:** aplikasi Produksi, `prd_*`, `connect_*`, Costing Walet.
 Perubahan di kode bersama hanya berlaku untuk Item Barang Jadi Makloon:
-penjaga nilai di `inventory.ts`, penolakan di Stock Issue, Stock Adjustment
-dan Sales Return, serta kunci period dan qty terjual di Delivery Note
+penjaga nilai di `inventory.ts`, penolakan di Stock Issue dan Stock
+Adjustment (retur penjualan dibuka bernilai 0, P398), serta kunci period dan qty terjual di Delivery Note
 (langkah 1).
 
 **Pola yang ditiru, bukan diimpor:**
@@ -164,6 +164,15 @@ Item. Retur ditolak di **Sales Return** (sebelum barang sempat diterima),
 bukan di Receipt Note. Pemilih barang Stock Issue, Stock Adjustment dan Stock
 Revaluation tidak menawarkan Item Makloon. Cek `db:reconcile` menerima semua
 baris nilai Item Makloon bernilai 0; baris Penutupan diizinkan di langkah 5.
+
+**Diubah 17/12/2026 (P398).** Sales Return tidak lagi menolak barang jadi
+makloon: Receipt Note `sales_return` memasukkannya dengan nilai 0 (nilai
+keluarnya 0), tanpa journal persediaan. `revaluePool` dengan `makloonClose`
+menerima pool berqty 0, dan `assertMakloonPoolsEmptied` (dipanggil di akhir
+Penutupan, langkah 5) menolak pool kosong yang masih bernilai. Langkah 5
+membaca qty terjual bersih: `deliveredQtyByItems` dikurangi qty Receipt Note
+`sales_return` posted di period itu. Barang jadi makloon tetap satu stock
+ledger dengan barang lain; yang berbeda hanya cara menilai pool per item.
 `tests/makloon-guard.test.ts`.
 
 ### Langkah 2 — Penerimaan Barang Jadi
@@ -386,8 +395,8 @@ langkah 2). Usul satu review per fase: **fase A** = langkah 0–1, **fase B** =
 - **Akrual** — biaya dicatat di bulan dibayar.
 - **Valas** — rupiah saja.
 - **WIP BOP** — hanya bahan yang terbawa; BOP habis tiap period (M22).
-- **Barang jadi makloon keluar selain penjualan, dan retur penjualan** —
-  ditolak dulu (M19).
+- **Barang jadi makloon keluar selain penjualan** — ditolak dulu (M19).
+  Retur penjualan dibuka bernilai 0 (P398).
 - **Nilai awal go-live** stok barang jadi yang sudah ada (Q5).
 - **Membatalkan penutupan** — irreversibel, seperti P210.
 

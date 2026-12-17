@@ -54,7 +54,7 @@ sendiri, dengan logika yang jauh lebih sederhana:
 | M16 | **Penutupan mengalir: biaya produksi → persediaan → HPP** (akunting kantor, 07/12/2026). Biaya produksi kelompok masuk dulu ke nilai persediaan barang jadinya (revaluasi). Baru dari rata-rata baru itu, barang yang terjual dinilai menjadi HPP. Sisanya tetap persediaan dan terbawa ke bulan berikutnya |
 | M17 | **Rata-rata per item, seperti stock ledger biasa.** Kelompok hanya dipakai untuk membagi biaya produksi ke itemnya (menurut qty hasil) dan untuk menjumlahkan HPP |
 | M18 | **Qty terjual dari Surat Jalan** (Delivery Note `sales_delivery`) yang diposting dengan Tanggal Kirim di period itu. **Surat Jalan barang jadi makloon tidak membuat journal**, walaupun persediaannya bernilai: qty keluar, nilai tidak. Ini pengecualian lokal atas `inventory/stock-books` §2 butir 3 (jawaban **D**, dicatat di `KNOWLEDGE.md`) |
-| M19 | **Selain penjualan, barang jadi makloon tidak boleh keluar dulu.** Stock Issue (pemusnahan, sampel), Stock Adjustment dan Sales Return ditolak untuk Item itu. Fokus ke penjualan; retur diabaikan |
+| M19 | **Selain penjualan, barang jadi makloon tidak boleh keluar dulu.** Stock Issue (pemusnahan, sampel) dan Stock Adjustment ditolak untuk Item itu. **Retur penjualan boleh (P398, 17/12/2026):** Receipt Note `sales_return` memasukkan qty dengan nilai 0 (nilai keluarnya di Surat Jalan juga 0), tanpa journal persediaan; Penutupan memakai qty terjual bersih (Surat Jalan − retur di period itu). Retur barang yang terjual bulan lalu mengurangi HPP bulan retur pada rata-rata bulan itu |
 | M20 | **Akun Persediaan barang jadi dari Kategori Item**, seperti dokumen stok lain, sehingga Nilai Persediaan cocok dengan General Ledger |
 | M21 | **Jenis Biaya Makloon punya Cara Pembebanan** (08/12/2026): *Lewat Tagihan* (Tagihan Biaya Makloon → Hutang Biaya Makloon → dibayar) atau *Dibayar Langsung*. Yang langsung dicatat di menu baru **Pengeluaran Biaya** (`mkl_cost_payment(_line)`, `MKP/YYYY/MM/NNNN`, tabel sendiri seperti Transfer P299, menulis Buku Kas & Bank sendiri): Dr Beban / Cr Kas & Bank, tanpa Partner, tanpa hutang. Tiap menu hanya menawarkan Jenis Biaya caranya, dan server menolak yang lain. **Pengeluaran Biaya juga melunasi Tagihan Biaya Makloon**, sehingga purpose *Pembayaran Biaya Makloon* di Pengeluaran bersama dan `partner_id` nullable di `fin_cash_bank_tx` tidak dibangun. **BOP = Σ Tagihan + Σ biaya langsung Pengeluaran Biaya**; biaya langsung bertanggal di period yang sudah ditutup ditolak |
 | M23 | **Tagihan Biaya Makloon ditunda untuk implementasi pertama** (15/12/2026). BOP hanya dari Pengeluaran Biaya (biaya dibayar langsung); setiap Jenis Biaya dibayar langsung, tanpa Cara Pembebanan, Hutang Biaya Makloon atau pelunasan tagihan. Bentuk M21 dipasang belakangan tanpa membongkar (`Makloon-Plan.md` §6). Artifact tetap memperagakan keduanya |
@@ -101,7 +101,8 @@ Item ber-centang *Barang Jadi Makloon*:
 | Penerimaan Barang Jadi, Transfer Terima | Boleh, bernilai 0 / nilai yang dibawa transfer |
 | Stock Receipt › Penerimaan Lain-lain (nilai diketik), Stock Revaluation, Receipt Note pembelian, `db:stock-inject` bernilai | Ditolak: nilai hanya dibentuk Penutupan |
 | Delivery Note `sales_delivery` | Boleh: qty keluar, nilai 0, tanpa journal |
-| Stock Issue, Stock Adjustment, Sales Return (Receipt Note `sales_return`) | Ditolak (M19) |
+| Stock Issue, Stock Adjustment | Ditolak (M19) |
+| Sales Return → Receipt Note `sales_return` | Boleh: qty masuk, nilai 0, tanpa journal persediaan (P398) |
 | Dokumen apa pun bertanggal di fiscal period yang sudah ditutup Makloon | Ditolak |
 
 Penjaga nilai ada di `inventory.ts` (`receiveStock`, `issueStock`,
@@ -211,8 +212,10 @@ Q awal(i), V awal(i)  = pool item i pada akhir period sebelumnya
 Q tersedia(i)         = Q awal(i) + Qty hasil(i)
 V tersedia(i)         = V awal(i) + Biaya(i)
 Q terjual(i)          = Σ qty Surat Jalan item i yang diposting dalam P
+                        − Σ qty Receipt Note sales_return item i yang diposting dalam P (M19)
 HPP(i)                = round(V tersedia × Q terjual ÷ Q tersedia)
-                        (kalikan dulu, bagi terakhir; terjual semua = V tersedia)
+                        (kalikan dulu, bagi terakhir; terjual semua = V tersedia;
+                        Q terjual negatif = HPP negatif, kredit ke HPP)
 Q akhir(i), V akhir(i) = tersedia − terjual
 HPP(g)                = Σ HPP(i) item kelompok g
 ```
@@ -222,6 +225,15 @@ penjualan sudah keluar dari pool lewat Surat Jalan, penutupan memakai **qty
 tersedia** (awal + hasil), bukan qty yang tersisa di pool. Hasilnya sama persis
 dengan stock ledger biasa seandainya semua penjualan terjadi setelah revaluasi.
 Pemeriksaannya: Q awal + Qty hasil − Q terjual = qty pool saat ditutup.
+
+**Pool kosong (P398).** Surat Jalan melepas nilai 0, jadi pool yang qty-nya
+habis di bulan berjalan masih memegang V awal: nilai barang yang sudah
+terjual, menunggu Penutupan. Penutupan boleh merevaluasi pool berqty 0
+(`revaluePool` dengan `makloonClose`), asal di akhir transaksinya pool yang
+kosong bernilai 0 (`assertMakloonPoolsEmptied`); bila tidak, seluruh
+Penutupan batal. Contoh: awal 10 · 100, hasil 10 · 0, terjual 20 → pool 0 ·
+100; revaluasi + biaya 100 → 0 · 200; HPP 200 → 0 · 0. Stock Revaluation dan
+barang biasa tetap ditolak di pool kosong.
 
 **Contoh, kelompok MKL, November** (biaya produksi 77.156.976 untuk 9.060 pcs):
 
@@ -280,7 +292,8 @@ apa pun (seperti Costing Sementara P211), ditandai *Sementara*.
 | Tidak ada barang jadi sama sekali dalam period | Dianggap tidak terjadi (M11): penutupan ditolak |
 | Barang jadi ada, tetapi tidak ada biaya | Biaya item 0; HPP dari nilai awal saja |
 | Item terjual di period ini tanpa produksi di period ini | HPP dari saldo awalnya: V awal × terjual ÷ Q awal |
-| Item terjual habis | HPP = V tersedia seluruhnya; pool kembali 0 / 0 |
+| Item terjual habis | HPP = V tersedia seluruhnya; pool kembali 0 / 0, walau di bulan berjalan pool sempat 0 unit bernilai (P398) |
+| Retur lebih besar dari penjualan dalam period | Q terjual negatif, HPP negatif (P398) |
 | Barang jadi diterima di period ini dari bahan yang dipakai period lalu | Tidak dipisah: setiap period dihitung dari dokumen yang tanggalnya ada di dalamnya |
 | Stok barang jadi sebelum modul dipakai | Butuh nilai awal sekali (Q5) |
 
@@ -316,7 +329,8 @@ di dokumen lain boleh membaca master Item tetapi tidak boleh membaca tabel
 | `m_item` | + `is_makloon_fg`, `mkl_hpp_group_id`, ditampilkan di tab *Makloon* | Satu centang + satu pilihan |
 | `inventory.ts` | Item Barang Jadi Makloon: `issueStock` melepas nilai 0; `receiveStock` hanya menerima nilai 0 atau nilai yang dibawa transfer; `revaluePool` hanya dari Penutupan | **Sentuhan ke kernel bersama.** Tidak berpengaruh pada Item lain, jadi Walet tidak terkena |
 | Delivery Note | Baris barang jadi makloon tanpa journal (otomatis dari nilai 0); ditolak di fiscal period yang sudah ditutup Makloon; menyediakan qty terjual per item per period untuk Penutupan (fungsi modul Delivery Note, §3.1 `Claude-ERP.md`) | Kecil |
-| Stock Issue, Stock Adjustment, Sales Return | Menolak Item Barang Jadi Makloon (M19) | Satu pemeriksaan masing-masing |
+| Stock Issue, Stock Adjustment | Menolak Item Barang Jadi Makloon (M19) | Satu pemeriksaan masing-masing |
+| Receipt Note `sales_return` | Retur barang jadi makloon bernilai 0 (P398) | Penutupan membaca qty retur posted per item |
 | Pengeluaran Kas & Bank | + purpose tanpa Partner | Form, validasi dan journal menerima Partner kosong untuk purpose ini saja |
 | Account Mapping | + kartu **Makloon**: Hutang Biaya Makloon, BOP Makloon Dibebankan | Pola P61 |
 | `db:seed-accounts` | + akun WIP Makloon, HPP Makloon, Non Makloon, Hutang Biaya Makloon, BOP Makloon Dibebankan | Aditif (P130) |
@@ -419,7 +433,7 @@ fungsi modul Delivery Note untuk qty terjual. Modul lain tidak membaca tabel
 | --- | --- | --- |
 | Q4 | Biaya non-kas (§8) | Ditahan (M9) |
 | Q5 | Nilai awal stok barang jadi makloon yang sudah ada sebelum modul dipakai | Satu kali saat go-live, lewat `db:stock-inject` bernilai yang diizinkan hanya bila pool item itu masih kosong |
-| Q6 | Barang jadi makloon keluar selain penjualan, dan retur penjualan | Ditolak dulu (M19); kelak dinilai dengan rata-rata yang sama saat Penutupan, masing-masing ke akun bebannya |
+| Q6 | Barang jadi makloon keluar selain penjualan | Ditolak dulu (M19); kelak dinilai dengan rata-rata yang sama saat Penutupan, masing-masing ke akun bebannya. Retur penjualan diputuskan P398 |
 
 ---
 

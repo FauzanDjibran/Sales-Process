@@ -1,7 +1,7 @@
 import test, { after, before, describe } from "node:test";
 import assert from "node:assert/strict";
 
-import { InventoryRefusal, issueStock, makloonGoods, receiveStock, revaluePool } from "../src/lib/erp/inventory";
+import { InventoryRefusal, assertMakloonPoolsEmptied, issueStock, makloonGoods, receiveStock, revaluePool } from "../src/lib/erp/inventory";
 import { checkItemMakloon } from "../src/lib/erp/item";
 import { checkHppGroup } from "../src/lib/erp/makloon-master";
 import { FIXTURE_PREFIX, cleanupStock, disconnect, makeAccount, prisma, stockIn, systemUserId } from "./helpers";
@@ -92,6 +92,26 @@ describe("a Barang Jadi Makloon moves at value 0", () => {
     const out = await prisma.$transaction((tx) => issueStock(tx, { itemId: f.fg, warehouseId: f.wh, lotId: f.lot, baseQty: 4, date: day("2026-11-02"), source: src, actorId: actor }));
     assert.equal(out.cost, 0);
     assert.deepEqual(await pool(f.fg), [6, 8000]);
+  });
+
+  test("sold out, its pool keeps the value until the closing empties it to 0 (P398)", async () => {
+    await prisma.$transaction((tx) => issueStock(tx, { itemId: f.fg, warehouseId: f.wh, lotId: f.lot, baseQty: 6, date: day("2026-11-10"), source: src, actorId: actor }));
+    assert.deepEqual(await pool(f.fg), [0, 8000]);
+    // The month's cost comes in on the empty pool, then all of it goes to HPP.
+    await assert.rejects(
+      prisma.$transaction(async (tx) => {
+        await revaluePool(tx, { itemId: f.fg, value: 2000, date: day("2026-11-30"), source: src, actorId: actor, makloonClose: true });
+        await assertMakloonPoolsEmptied(tx, [f.fg]);
+      }),
+      /kosong tetapi masih bernilai/
+    );
+    assert.deepEqual(await pool(f.fg), [0, 8000]);
+    await prisma.$transaction(async (tx) => {
+      await revaluePool(tx, { itemId: f.fg, value: 2000, date: day("2026-11-30"), source: src, actorId: actor, makloonClose: true });
+      await revaluePool(tx, { itemId: f.fg, value: -10000, date: day("2026-11-30"), source: src, actorId: actor, makloonClose: true });
+      await assertMakloonPoolsEmptied(tx, [f.fg]);
+    });
+    assert.deepEqual(await pool(f.fg), [0, 0]);
   });
 
   test("another item keeps its moving average and cannot take the closing", async () => {

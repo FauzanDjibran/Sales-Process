@@ -729,7 +729,9 @@ export async function revaluePool(
     throw new InventoryRefusal(item.is_makloon_fg ? makloonValueRefusal(item.item_label) : `${item.item_label} bukan Barang Jadi Makloon.`);
   }
   const pool = await lockPool(tx, r.itemId, item.base_uom_id, r.actorId);
-  if (!pool.qty.gt(0)) throw new InventoryRefusal(`Persediaan ${item.item_label} kosong: nilai tidak dapat ditambahkan.`);
+  // A makloon pool may be empty and still hold the value of goods sold this month (P398):
+  // the close may move it, and `assertMakloonPoolsEmptied` holds it to end at 0.
+  if (!pool.qty.gt(0) && !r.makloonClose) throw new InventoryRefusal(`Persediaan ${item.item_label} kosong: nilai tidak dapat ditambahkan.`);
   const value = pool.value.add(r.value);
   if (value.lt(0)) throw new InventoryRefusal("Stok tidak boleh negatif.");
   await tx.logStockValuationBalance.update({ where: { id: pool.id }, data: { value_balance: value, updated_by: r.actorId } });
@@ -751,7 +753,21 @@ export async function revaluePool(
   });
 }
 
-export type PoolFlow = { opening: number; inflow: number; outflow: number; poolQty: number; poolValue: number };
+/**
+ * Said at the end of Penutupan HPP Makloon (P398): a pool it left empty holds no
+ * value, so no rupiah stays in Persediaan without goods to carry it.
+ */
+export async function assertMakloonPoolsEmptied(tx: Tx, itemIds: number[]): Promise<void> {
+  const stuck = await tx.logStockValuationBalance.findMany({
+    where: { item_id: { in: itemIds }, qty_balance: 0, NOT: { value_balance: 0 } },
+    select: { item: { select: { item_label: true } } },
+  });
+  if (stuck.length) {
+    throw new InventoryRefusal(`Persediaan ${stuck.map((s) => s.item.item_label).join(", ")} kosong tetapi masih bernilai setelah Penutupan HPP Makloon.`);
+  }
+}
+
+export type PoolFlow ={ opening: number; inflow: number; outflow: number; poolQty: number; poolValue: number };
 
 /**
  * Goods available and goods that left, per item, over a period (M27): the
