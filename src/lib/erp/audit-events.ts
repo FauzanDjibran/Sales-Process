@@ -27,6 +27,7 @@ import { SALES_ADVANCE_TRANSITIONS } from "./ar-advance-workflow";
 import { PURCHASE_ADVANCE_TRANSITIONS } from "./ap-advance-workflow";
 import { CUSTOMER_ORDER_TRANSITIONS } from "./customer-order-workflow";
 import { PERMIT_REQUEST_TRANSITIONS } from "./permit-request-workflow";
+import { PERMIT_REALIZATION_TRANSITIONS } from "./permit-realization-workflow";
 import { SALES_ORDER_TRANSITIONS } from "./sales-order-workflow";
 import { DELIVERY_ORDER_TRANSITIONS } from "./delivery-order-workflow";
 import { SALES_RETURN_TRANSITIONS } from "./sales-return-workflow";
@@ -139,6 +140,14 @@ const PERMIT_REQUEST_EVENTS: Record<string, AuditEventLabel> = {
   realization: { label: "Realisasi dicatat", icon: "pen", tone: "neutral" },
   realize: { label: "Direalisasi", icon: "check", tone: "primary" },
   invoiced: { label: "Selesai — realisasi ditagih", icon: "file", tone: "primary", systemDriven: true },
+};
+
+/** Realisasi Perizinan: Draft → Diterbitkan, or Dibatalkan (P397). */
+const PERMIT_REALIZATION_EVENTS: Record<string, AuditEventLabel> = {
+  ...COMMON,
+  create: { label: "Realisasi Perizinan dibuat", icon: "clip", tone: "neutral" },
+  issue: fromTransition(PERMIT_REALIZATION_TRANSITIONS.issue, "Diterbitkan"),
+  cancel: fromTransition(PERMIT_REALIZATION_TRANSITIONS.cancel, "Dibatalkan"),
 };
 
 /** Sales Order: Draft → Diajukan → Pra-SO → Open → Ditutup, or Dibatalkan / Ditolak (P79). */
@@ -515,6 +524,7 @@ const BY_ENTITY: Record<string, Record<string, AuditEventLabel>> = {
   acc_journal: JOURNAL_EVENTS,
   sal_customer_order: CUSTOMER_ORDER_EVENTS,
   sal_permit_request: PERMIT_REQUEST_EVENTS,
+  sal_permit_realization: PERMIT_REALIZATION_EVENTS,
   sal_order: SALES_ORDER_EVENTS,
   sal_delivery_order: DELIVERY_ORDER_EVENTS,
   sal_return: SALES_RETURN_EVENTS,

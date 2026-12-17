@@ -9,20 +9,32 @@ import {
   type PermitRequestHeaderInput,
   type PermitRequestLineInput,
 } from "../src/lib/erp/permit-request";
+import {
+  createPermitRealization,
+  draftRealizationRefusal,
+  getPermitRealization,
+  liveRealizationRefusal,
+  requestsAwaitingRealization,
+  transitionPermitRealization,
+  updatePermitRealization,
+  type PermitRealizationLineInput,
+} from "../src/lib/erp/permit-realization";
 import { computePermitTotals } from "../src/lib/erp/sales-tax";
 import { ppnRates } from "../src/lib/erp/system-settings";
 import { FIXTURE_PREFIX, cleanupFixtures, disconnect, makePartner, prisma, systemUserId } from "./helpers";
 
 /**
- * The Pengajuan Perizinan (P137, Perizinan-Concept.md §5–§6): what may be
- * saved, PPN once on the total (Z5), Draft → Diajukan → Disetujui, the
- * realisation entered on the same document with permits added (Z7), and the
- * RLZ number. It posts nothing, which the journal count proves.
+ * The Pengajuan Perizinan (P137, P397): what may be saved, PPN once on the
+ * total (Z5), Draft → Diajukan → Open → Ditutup; and its Realisasi Perizinan
+ * (RZ6–RZ10): estimate lines realised once, Tambahan at estimate 0, no retest,
+ * the RLZ number, Terbitkan and Batalkan. Neither posts anything, which the
+ * journal count proves.
  */
 
 let actor = 0;
 const f = {} as Record<string, number>;
 const requests: number[] = [];
+const realizations: number[] = [];
 const stamp = String(Date.now() % 100000);
 const key = (s: string) => `${FIXTURE_PREFIX}${s}${stamp}`;
 
@@ -64,6 +76,8 @@ before(async () => {
 });
 
 after(async () => {
+  await prisma.salPermitRealization.deleteMany({ where: { id: { in: realizations } } });
+  await prisma.auditLog.deleteMany({ where: { entity_key: "sal_permit_realization", row_id: { in: realizations } } });
   await prisma.salPermitRequestLine.deleteMany({ where: { request_id: { in: requests } } });
   await prisma.salPermitRequest.deleteMany({ where: { id: { in: requests } } });
   await prisma.auditLog.deleteMany({ where: { entity_key: "sal_permit_request", row_id: { in: requests } } });
@@ -160,5 +174,91 @@ describe("the lifecycle", () => {
     const refused = await transitionPermitRequest(r.id, "cancel", actor, "x", async () => "Masih ada Uang Muka Perizinan.");
     assert.ok(!refused.ok && refused.errors._form === "Masih ada Uang Muka Perizinan.");
     assert.equal((await getPermitRequest(r.id))!.status, "Open");
+  });
+});
+
+describe("the Realisasi Perizinan (P397)", () => {
+  async function openRequest() {
+    const r = await create();
+    assert.ok(r.ok);
+    assert.ok((await transitionPermitRequest(r.id, "submit", actor)).ok);
+    assert.ok((await transitionPermitRequest(r.id, "approve", actor)).ok);
+    const lines = await prisma.salPermitRequestLine.findMany({ where: { request_id: r.id } });
+    const lineOf = (type: number) => lines.find((l) => l.permit_type_id === type)!.id;
+    return { id: r.id, lineOf };
+  }
+  const est = (requestLineId: number, price: number): PermitRealizationLineInput => ({ request_line_id: requestLineId, permit_type_id: null, description: "", realized_price: price });
+  const extra = (type: number, price: number): PermitRealizationLineInput => ({ request_line_id: null, permit_type_id: type, description: "", realized_price: price });
+  async function make(requestId: number, lines: PermitRealizationLineInput[], date = "2026-09-25") {
+    const r = await createPermitRealization({ permit_request_id: requestId, realization_date: date, note: "", lines }, actor);
+    if (r.ok) realizations.push(r.id);
+    return r;
+  }
+
+  test("lines from the estimate and a Tambahan at estimate 0, PPN once on the total, RLZ numbered, no journal", async () => {
+    const journals = await prisma.accJournal.count();
+    const draft = await create();
+    assert.ok(draft.ok);
+    const early = await make(draft.id, [extra(f.micro, 1)]);
+    assert.ok(!early.ok && early.errors.permit_request_id, "only an Open Pengajuan is realised");
+
+    const p = await openRequest();
+    const r = await make(p.id, [est(p.lineOf(f.pre), 550_000), est(p.lineOf(f.bpom), 100_000), extra(f.micro, 150_000)]);
+    assert.ok(r.ok, JSON.stringify(r));
+    assert.match(r.realizationNo, /^RLZ\/2026\/09\/\d{4}$/);
+    const v = (await getPermitRealization(r.id))!;
+    const rates = (await ppnRates())!;
+    const expected = computePermitTotals({ prices: [550_000, 100_000, 150_000], mode: "Exclude", taxable: true, rates, withholdingRate: null });
+    assert.deepEqual([v.figures.amount, v.figures.dpp, v.figures.ppn], [800_000, expected.dpp, expected.ppn]);
+    assert.deepEqual(v.lines.map((l) => [l.requestLineId != null, l.estimatePrice, l.realizedPrice]), [
+      [true, 500_000, 550_000],
+      [true, 100_000, 100_000],
+      [false, 0, 150_000],
+    ]);
+    const stored = await prisma.salPermitRealization.findUniqueOrThrow({ where: { id: r.id } });
+    assert.equal(stored.dpp_amount.toNumber(), expected.dpp, "the figures are stored as saved");
+    assert.equal(await prisma.accJournal.count(), journals, "a Realisasi posts nothing");
+  });
+
+  test("a line is realised once, a Jenis once per Pengajuan: no retest (QRZ3), a price above 0", async () => {
+    const p = await openRequest();
+    const a = await make(p.id, [est(p.lineOf(f.pre), 550_000), extra(f.micro, 150_000)]);
+    assert.ok(a.ok);
+    const again = await make(p.id, [est(p.lineOf(f.pre), 500_000)]);
+    assert.ok(!again.ok && /sudah direalisasi/.test(again.errors["lines.0.permit_type_id"] ?? ""), "a Draft holds its line");
+    const retest = await make(p.id, [extra(f.micro, 150_000)]);
+    assert.ok(!retest.ok && /uji ulang/.test(retest.errors["lines.0.permit_type_id"] ?? ""), "no retest");
+    const asExtra = await make(p.id, [extra(f.bpom, 100_000)]);
+    assert.ok(!asExtra.ok && asExtra.errors["lines.0.permit_type_id"], "an estimated Jenis is picked from its line, not as a Tambahan");
+    const zero = await make(p.id, [est(p.lineOf(f.bpom), 0)]);
+    assert.ok(!zero.ok && zero.errors["lines.0.realized_price"]);
+    const before = await make(p.id, [est(p.lineOf(f.bpom), 100_000)], "2026-09-01");
+    assert.ok(!before.ok && before.errors.realization_date, "not before the Pengajuan");
+    const edited = await updatePermitRealization(a.id, { permit_request_id: p.id, realization_date: "2026-09-26", note: "ubah", lines: [est(p.lineOf(f.pre), 560_000)] }, actor);
+    assert.ok(edited.ok, JSON.stringify(edited));
+    assert.ok((await make(p.id, [extra(f.micro, 150_000)])).ok, "the Tambahan dropped from the Draft is free again");
+  });
+
+  test("Terbitkan locks it; Batalkan frees its lines; the Pengajuan refuses Tutup and Batalkan while one is live", async () => {
+    const p = await openRequest();
+    const a = await make(p.id, [est(p.lineOf(f.pre), 550_000), est(p.lineOf(f.bpom), 100_000)]);
+    assert.ok(a.ok);
+    assert.match((await prisma.$transaction((tx) => draftRealizationRefusal(tx, p.id))) ?? "", /Draft/, "Tutup waits for the Draft");
+    assert.ok((await transitionPermitRealization(a.id, "issue", actor)).ok);
+    assert.equal((await getPermitRealization(a.id))!.status, "Issued");
+    assert.ok(!(await updatePermitRealization(a.id, { permit_request_id: p.id, realization_date: "2026-09-25", note: "", lines: [est(p.lineOf(f.pre), 1)] }, actor)).ok, "an issued one is locked");
+    assert.equal(await prisma.$transaction((tx) => draftRealizationRefusal(tx, p.id)), null);
+    assert.match((await prisma.$transaction((tx) => liveRealizationRefusal(tx, p.id))) ?? "", /Realisasi/, "Batalkan of the Pengajuan waits");
+    assert.ok((await requestsAwaitingRealization()).some((r) => r.id === p.id), "the stabilitas line still waits");
+
+    const b = await make(p.id, [est(p.lineOf(f.stab), 180_000)]);
+    assert.ok(b.ok);
+    assert.ok((await requestsAwaitingRealization()).some((r) => r.id === p.id), "a Draft does not count (P395)");
+    assert.ok((await transitionPermitRealization(b.id, "issue", actor)).ok);
+    assert.ok(!(await requestsAwaitingRealization()).some((r) => r.id === p.id));
+
+    assert.ok(!(await transitionPermitRealization(b.id, "cancel", actor)).ok, "a reason is required");
+    assert.ok((await transitionPermitRealization(b.id, "cancel", actor, "salah harga")).ok);
+    assert.ok((await make(p.id, [est(p.lineOf(f.stab), 175_000)])).ok, "the cancelled one\x27s line is free again");
   });
 });

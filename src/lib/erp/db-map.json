@@ -467,7 +467,28 @@
     "ref_payment_term",
     "ref_permit_type",
     "ref_withholding_tax",
+    "sal_permit_realization",
+    "sal_permit_realization_line",
     "sys_doc_type",
+    "sys_partner_category",
+    "sys_setting"
+   ]
+  },
+  "sal_permit_realization": {
+   "main": "sal_permit_realization",
+   "w": [
+    "audit_log",
+    "sal_permit_realization",
+    "sal_permit_realization_line"
+   ],
+   "r": [
+    "m_partner",
+    "m_partner_address",
+    "ref_payment_term",
+    "ref_permit_type",
+    "ref_withholding_tax",
+    "sal_permit_request",
+    "sal_permit_request_line",
     "sys_partner_category",
     "sys_setting"
    ]

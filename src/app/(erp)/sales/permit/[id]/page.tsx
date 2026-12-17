@@ -8,6 +8,7 @@ import { permitRequestAbilities } from "@/lib/erp/permit-request-workflow";
 import { permitAdvancesOfRequest } from "@/lib/erp/permit-advance";
 import { permitCostPayments } from "@/lib/erp/cash-payment";
 import { permitInvoiceOfRequest } from "@/lib/erp/permit-invoice";
+import { realizationsOfRequest } from "@/lib/erp/permit-realization";
 
 export const dynamic = "force-dynamic";
 
@@ -17,13 +18,15 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const [request, options] = await Promise.all([getPermitRequest(Number(id)), permitRequestOptions()]);
   if (!request) notFound();
   // The flow's other documents belong to other modules; this page composes them.
-  const [advances, costs, invoice] = await Promise.all([
+  const [advances, realizations, costs, invoice] = await Promise.all([
     permitAdvancesOfRequest(request.id),
+    realizationsOfRequest(request.id),
     permitCostPayments(request.id),
     permitInvoiceOfRequest(request.id),
   ]);
   const links: PermitLink[] = [
     ...advances.map((a) => ({ kind: "advance" as const, id: a.id, no: a.advanceNo, status: a.status, amount: a.total, paid: a.paid })),
+    ...realizations.map((r) => ({ kind: "realization" as const, id: r.id, no: r.realizationNo, date: r.date, status: r.status, amount: r.total })),
     ...costs.map((p) => ({ kind: "cost" as const, id: p.id, no: p.txNo, date: p.date, status: p.status, amount: p.settled })),
     ...(invoice ? [{ kind: "invoice" as const, id: invoice.id, no: invoice.invoiceNo, date: invoice.date, status: invoice.status, amount: invoice.total, paid: invoice.paid }] : []),
   ];
@@ -34,6 +37,8 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
         request={request}
         options={options}
         can={permitRequestAbilities(actor.permissions)}
+        // What issued Realisasi did of each line, and their Tambahan (RZ5); composed here from the realisation module.
+        realized={realizations.filter((r) => r.status === "Issued").flatMap((r) => r.lines.map((l) => ({ ...l, realizationNo: r.realizationNo, realizationId: r.id })))}
         extraTabs={
           request.status !== "Draft" && request.status !== "Submitted"
             ? [{ key: "links", label: "Dokumen Terkait", icon: "link", count: links.length, content: <PermitRequestLinksCard links={links} /> }]

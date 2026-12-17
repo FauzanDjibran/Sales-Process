@@ -70,6 +70,19 @@ let seq = 0;
 const newKey = () => `p${Date.now().toString(36)}${seq++}`;
 const MODE_TEXT: Record<PriceMode, string> = { Exclude: "Exclude PPN", Include: "Include PPN" };
 const money = (n: number) => formatMoney(n, "IDR");
+const signed = (n: number) => (n > 0 ? `+${money(n)}` : n < 0 ? `−${money(-n)}` : money(0));
+
+/** One line of an issued Realisasi, as the Pengajuan's page shows it (P397 RZ5). */
+export type PermitRealizedLine = {
+  requestLineId: number | null;
+  permitTypeId: number;
+  permitLabel: string;
+  permitName: string;
+  description: string;
+  realizedPrice: number;
+  realizationNo: string;
+  realizationId: number;
+};
 
 export function PermitRequestForm({
   extraTabs,
@@ -77,9 +90,12 @@ export function PermitRequestForm({
   request,
   options,
   can,
+  realized,
 }: {
   /** Tabs the page composes from other modules (§3.1). */
   extraTabs?: FormTab[];
+  /** The issued Realisasi's lines, composed by the page; shown beside the estimate when given. */
+  realized?: PermitRealizedLine[];
   mode: PermitFormMode;
   request: PermitRequestView | null;
   options: PermitRequestOptions;
@@ -507,6 +523,24 @@ export function PermitRequestForm({
 
   // ======================================================== lines card
   const lineErr = (i: number, f: string) => errors[`lines.${i}.${f}`];
+  const showRealized = !headerEditing && realized !== undefined && status !== "Draft" && status !== "Submitted";
+  const realizedByType = new Map((realized ?? []).map((r) => [r.permitTypeId, r]));
+  const extras = (realized ?? []).filter((r) => r.requestLineId == null);
+  const realizedCells = (r: PermitRealizedLine | undefined, estimate: number) => (
+    <>
+      <td className="num">{r ? <span className="mny">{money(r.realizedPrice)}</span> : <span className="dash">—</span>}</td>
+      <td>
+        {r ? (
+          <Link className="lab" href={`/sales/permit-realization/${r.realizationId}`}>
+            {r.realizationNo}
+          </Link>
+        ) : (
+          <span className="dash">belum</span>
+        )}
+      </td>
+      <td className="num">{r ? <span className="mny">{signed(r.realizedPrice - estimate)}</span> : <span className="dash">—</span>}</td>
+    </>
+  );
   const canAdd = headerEditing;
   const linesCard = (
     <div className="card">
@@ -553,7 +587,7 @@ export function PermitRequestForm({
         </div>
       ) : (
         <div className="tw">
-          <table className="grid ltab" style={{ minWidth: 760 }}>
+          <table className="grid ltab" style={{ minWidth: showRealized ? 1040 : 760 }}>
             <thead>
               <tr>
                 <th style={{ width: 40 }}>No</th>
@@ -562,6 +596,17 @@ export function PermitRequestForm({
                 <th className="num" style={{ width: 150 }}>
                   Harga Estimasi
                 </th>
+                {showRealized && (
+                  <>
+                    <th className="num" style={{ width: 150 }}>
+                      Realisasi
+                    </th>
+                    <th style={{ width: 150 }}>No. Realisasi</th>
+                    <th className="num" style={{ width: 124 }}>
+                      Selisih
+                    </th>
+                  </>
+                )}
                 {headerEditing && <th style={{ width: 40 }} />}
               </tr>
             </thead>
@@ -602,6 +647,7 @@ export function PermitRequestForm({
                         <span className="mny">{money(Number(l.estimate) || 0)}</span>
                       )}
                     </td>
+                    {showRealized && realizedCells(realizedByType.get(l.permit_type_id), Number(l.estimate) || 0)}
                     {headerEditing && (
                       <td>
                         {(
@@ -621,6 +667,30 @@ export function PermitRequestForm({
                   </tr>
                 );
               })}
+              {showRealized &&
+                extras.map((r, i) => (
+                  <tr key={`x${r.realizationId}:${r.permitTypeId}`}>
+                    <td className="no">{lines.length + i + 1}</td>
+                    <td>
+                      <span className="idc">
+                        <span className="lab">{r.permitLabel}</span>
+                        <span className="nm">
+                          {r.permitName}
+                          <span className="bdg t-warn" style={{ marginLeft: 6 }}>
+                            Tambahan
+                          </span>
+                        </span>
+                      </span>
+                    </td>
+                    <td>
+                      <span>{r.description}</span>
+                    </td>
+                    <td className="num">
+                      <span className="mny">{money(0)}</span>
+                    </td>
+                    {realizedCells(r, 0)}
+                  </tr>
+                ))}
             </tbody>
           </table>
         </div>

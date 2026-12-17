@@ -228,6 +228,22 @@ Reset Neon dijalankan dari mesin user (cloud session tidak menjangkau Neon, C33)
    actions, form (header, *Pilih dari Pengajuan*, *Tambah Tambahan*),
    register (`DocumentRegister`, ubin *Pengajuan Open Belum Direalisasi*),
    Terbitkan / Batalkan.
+
+   *Langkah 3 dibangun 17/12/2026.* `permit-realization.ts` (pemilik
+   `sal_permit_realization(_line)`, membaca Pengajuan lewat
+   `permitRealizationSources`) dan workflow-nya; menu **Penjualan › Perizinan ›
+   Realisasi Perizinan** (`/sales/permit-realization`). Pengajuan dipilih sekali
+   (`?pz=`); baris dari *Pilih dari Pengajuan* atau *Tambahan*; satu baris
+   Pengajuan hanya dipegang satu Realisasi hidup (Draft ikut memegang), satu
+   Jenis sekali per Pengajuan; nomor `RLZ/` / `RLZ-NP/`; Terbitkan memeriksa ulang
+   di bawah kunci Pengajuan. Halaman Pengajuan menampilkan Realisasi · No.
+   Realisasi · Selisih per baris dan baris Tambahan, dari Realisasi yang
+   **diterbitkan** saja (RZ5); *Dokumen Terkait* memuat Realisasi. Pengajuan
+   menolak Batalkan selama ada Realisasi hidup dan Tutup selama ada Realisasi
+   Draft. Ubin register menghitung Pengajuan Open yang barisnya belum
+   direalisasi Realisasi Diterbitkan. **Belum:** penjaga Batalkan Realisasi
+   Diterbitkan terhadap Invoice / Biaya Perizinan (langkah 4–5, modul itu belum
+   mengenal Realisasi).
 4. **Biaya Perizinan tanpa partner** — `partner_id` nullable di modul kas &
    bank, katalog purpose, form dan register Pengeluaran, *Pilih Tagihan*
    membaca Realisasi, `cost_paid_amount` di Realisasi.

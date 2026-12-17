@@ -1,12 +1,13 @@
 import "server-only";
 
 import type { QueueTileData } from "@/components/ui/queue-tile";
-import { formatDate, todayIso } from "@/lib/format";
+import { formatDate, formatMoney, todayIso } from "@/lib/format";
 import { invoiceOptions } from "./ar-invoice";
 import { deliveryNoteSources, deliveryOrderOptions } from "./delivery-order";
 import { SOON_DAYS, addDays, count, dueTag, hasRest, plural, qty } from "./purchasing-overview";
 import { salesOrderOptions } from "./sales-order";
 import { returnReceiptSources } from "./sales-return";
+import type { requestsAwaitingRealization } from "./permit-realization";
 
 /**
  * The work tiles above the sales registers and the documents that follow them —
@@ -303,5 +304,41 @@ export function salesReturnTile(lines: Awaited<ReturnType<typeof salesReturnsToR
       ],
     })),
     empty: "Tidak ada retur yang menunggu diterima.",
+  };
+}
+
+// ------------------------------------------------------------ Pengajuan → Realisasi Perizinan
+
+/** Open Pengajuan with estimate lines no issued Realisasi has realised (P397); Drafts do not count (P395). */
+export function realizationTile(requests: Awaited<ReturnType<typeof requestsAwaitingRealization>>, label: string): QueueTileData {
+  const rows = requests.flatMap((r) => r.waiting.map((l) => ({ r, l })));
+  return {
+    key: "permit-to-realize",
+    icon: "clip",
+    tone: "t-info",
+    label,
+    value: requests.length,
+    unit: "pengajuan",
+    detail: `${plural(count(requests.map((r) => r.customerLabel)), "customer")} · ${plural(rows.length, "perizinan")}`,
+    title: label,
+    subtitle: "Pengajuan Perizinan Open yang perizinannya belum direalisasi oleh Realisasi yang diterbitkan",
+    columns: [
+      { label: "Pengajuan", width: 170 },
+      { label: "Customer", width: 190 },
+      { label: "Produk", width: 170 },
+      { label: "Perizinan" },
+      { label: "Estimasi", num: true, width: 130 },
+    ],
+    rows: rows.map(({ r, l }) => ({
+      key: String(l.id),
+      cells: [
+        { text: r.requestNo, href: `/sales/permit/${r.id}` },
+        custCell(r.customerLabel, r.customerName),
+        { text: r.productName },
+        { text: l.permitLabel, sub: l.permitName },
+        { text: formatMoney(l.estimatePrice, "IDR"), mono: true },
+      ],
+    })),
+    empty: "Semua Pengajuan Open sudah direalisasi.",
   };
 }

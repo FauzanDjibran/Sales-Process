@@ -15,6 +15,18 @@ import {
 import { PERMIT_REQUEST_TRANSITIONS, type PermitRequestAction } from "@/lib/erp/permit-request-workflow";
 import { liveAdvanceRefusal } from "@/lib/erp/permit-advance";
 import { draftPermitInvoiceRefusal } from "@/lib/erp/permit-invoice";
+import { draftRealizationRefusal, liveRealizationRefusal } from "@/lib/erp/permit-realization";
+import type { Prisma } from "@/generated/prisma/client";
+
+type Refusal = (tx: Prisma.TransactionClient, id: number) => Promise<string | null>;
+/** The first refusal of several guards, or null. */
+const firstOf = (...guards: Refusal[]): Refusal => async (tx, id) => {
+  for (const g of guards) {
+    const why = await g(tx, id);
+    if (why) return why;
+  }
+  return null;
+};
 
 /**
  * The Pengajuan Perizinan's write path. The permission is checked here; every
@@ -78,10 +90,15 @@ export async function transitionPermitRequestAction(
   const g = await authorize(transition.permission);
   if (!g.ok) return g.denial;
   try {
-    // Batalkan is refused while an Uang Muka Perizinan drawn from it is live (Z6),
-    // Tutup while an Invoice Perizinan on it is Draft (RZ4); the modules meet
-    // here, not in each other. The Realisasi joins both with P397 step 3.
-    const guard = action === "cancel" ? liveAdvanceRefusal : action === "close" ? draftPermitInvoiceRefusal : undefined;
+    // Batalkan is refused while an Uang Muka or a Realisasi on it is live (RZ3),
+    // Tutup while a Realisasi or an Invoice Perizinan on it is Draft (RZ4); the
+    // modules meet here, not in each other.
+    const guard =
+      action === "cancel"
+        ? firstOf(liveAdvanceRefusal, liveRealizationRefusal)
+        : action === "close"
+          ? firstOf(draftRealizationRefusal, draftPermitInvoiceRefusal)
+          : undefined;
     const result = await transitionPermitRequest(id, action, g.actor.user.id, reason, guard);
     if (!result.ok) return result;
   } catch (error) {

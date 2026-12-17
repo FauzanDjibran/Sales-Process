@@ -94,6 +94,8 @@ const TABLE_OWNERS: Record<string, string[]> = {
   salCustomerOrderLine: ["src/lib/erp/customer-order.ts"],
   salPermitRequest: ["src/lib/erp/permit-request.ts"],
   salPermitRequestLine: ["src/lib/erp/permit-request.ts"],
+  salPermitRealization: ["src/lib/erp/permit-realization.ts"],
+  salPermitRealizationLine: ["src/lib/erp/permit-realization.ts"],
   salOrder: ["src/lib/erp/sales-order.ts"],
   salOrderLine: ["src/lib/erp/sales-order.ts"],
   salDeliveryOrder: ["src/lib/erp/delivery-order.ts"],

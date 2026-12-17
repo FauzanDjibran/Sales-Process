@@ -748,6 +748,58 @@ export async function permitAdvanceSources(
   });
 }
 
+// ------------------------------------------------------- for the realisation
+
+/**
+ * A Pengajuan as its Realisasi Perizinan reads it (P397 RZ7–RZ9): who it is
+ * for, its price mode and PPN snapshot, and its estimate lines. The
+ * realisation module takes this rather than reading `sal_permit_request`.
+ */
+export type PermitRealizationSource = {
+  id: number;
+  requestNo: string;
+  requestDate: string;
+  status: PermitRequestStatus;
+  customerLabel: string;
+  customerName: string;
+  productName: string;
+  isTaxable: boolean;
+  priceMode: PriceMode;
+  rates: PpnRates | null;
+  withholdingRate: number | null;
+  lines: { id: number; permitTypeId: number; permitLabel: string; permitName: string; description: string; estimatePrice: number }[];
+};
+
+/** Open Pengajuan a Realisasi may be made from, or the ones named. */
+export async function permitRealizationSources(filter: { ids?: number[]; openOnly?: boolean }, db: Db = prisma): Promise<PermitRealizationSource[]> {
+  const rows = await db.salPermitRequest.findMany({
+    where: { ...(filter.ids ? { id: { in: filter.ids } } : {}), ...(filter.openOnly ? { status: "Open" } : {}) },
+    orderBy: [{ request_date: "desc" }, { id: "desc" }],
+    include: { customer: true, lines: { include: { permit_type: true }, orderBy: { line_no: "asc" } } },
+  });
+  return rows.map((o) => ({
+    id: o.id,
+    requestNo: o.request_no,
+    requestDate: isoDay(o.request_date),
+    status: o.status as PermitRequestStatus,
+    customerLabel: o.customer.partner_label,
+    customerName: o.customer.partner_name,
+    productName: o.product_name,
+    isTaxable: o.is_taxable,
+    priceMode: o.price_mode as PriceMode,
+    rates: ratesOf(o),
+    withholdingRate: o.withholding_rate?.toNumber() ?? null,
+    lines: o.lines.map((l) => ({
+      id: l.id,
+      permitTypeId: l.permit_type_id,
+      permitLabel: l.permit_type.permit_label,
+      permitName: l.permit_type.permit_name,
+      description: l.description,
+      estimatePrice: l.estimate_price.toNumber(),
+    })),
+  }));
+}
+
 // ------------------------------------------------------- for the cost payment
 
 /**

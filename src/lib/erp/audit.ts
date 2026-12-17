@@ -16,6 +16,7 @@ import { purchaseOrderNumbersByIds } from "./purchase-order";
 import { cashBankTxNumbersByIds } from "./cash-bank-tx";
 import { customerOrderNumbersByIds } from "./customer-order";
 import { permitRequestNumbersByIds } from "./permit-request";
+import { permitRealizationNumbersByIds } from "./permit-realization";
 import { salesOrderNumbersByIds } from "./sales-order";
 import { deliveryOrderNumbersByIds } from "./delivery-order";
 import { salesReturnNumbersByIds } from "./sales-return";
@@ -109,6 +110,7 @@ const EXTRA_SUBJECTS: Record<string, Subject> = {
   acc_journal: { label: "Journal", resolve: journalNumbersByIds },
   sal_customer_order: { label: "PO Customer", resolve: customerOrderNumbersByIds },
   sal_permit_request: { label: "Pengajuan Perizinan", resolve: permitRequestNumbersByIds },
+  sal_permit_realization: { label: "Realisasi Perizinan", resolve: permitRealizationNumbersByIds },
   sal_order: { label: "Sales Order", resolve: salesOrderNumbersByIds },
   sal_delivery_order: { label: "Delivery Order", resolve: deliveryOrderNumbersByIds },
   sal_return: { label: "Sales Return", resolve: salesReturnNumbersByIds },

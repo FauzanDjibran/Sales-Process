@@ -19,6 +19,7 @@ const ROUTES: Record<string, string> = {
   fin_ap_advance: "/finance/advance/purchase",
   sal_customer_order: "/sales/customer-order",
   sal_permit_request: "/sales/permit",
+  sal_permit_realization: "/sales/permit-realization",
   sal_order: "/sales/order",
   sal_delivery_order: "/sales/delivery-order",
   sal_return: "/sales/return",

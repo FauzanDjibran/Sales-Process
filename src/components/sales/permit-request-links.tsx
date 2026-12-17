@@ -3,7 +3,7 @@ import { Icon } from "@/components/icon";
 import { formatDate, formatMoney } from "@/lib/format";
 
 export type PermitLink = {
-  kind: "advance" | "cost" | "invoice";
+  kind: "advance" | "realization" | "cost" | "invoice";
   id: number;
   no: string;
   date?: string;
@@ -15,6 +15,7 @@ export type PermitLink = {
 
 const KIND: Record<PermitLink["kind"], { label: string; href: string }> = {
   advance: { label: "Uang Muka Perizinan", href: "/finance/advance/permit" },
+  realization: { label: "Realisasi Perizinan", href: "/sales/permit-realization" },
   cost: { label: "Biaya Perizinan", href: "/finance/cash-bank/payment" },
   invoice: { label: "Invoice Perizinan", href: "/finance/invoice/permit" },
 };
@@ -27,8 +28,8 @@ const STATUS: Record<string, string> = {
 };
 
 /**
- * The documents the Pengajuan's flow made (Z1): its Uang Muka Perizinan, the
- * Biaya Perizinan paid and its Invoice Perizinan. Each is another module's
+ * The documents the Pengajuan's flow made (Z1): its Uang Muka Perizinan, its
+ * Realisasi Perizinan, the Biaya Perizinan paid and its Invoice Perizinan. Each is another module's
  * document, linked and never embedded (S13 / S14); the page composes them.
  */
 export function PermitRequestLinksCard({ links }: { links: PermitLink[] }) {
@@ -40,7 +41,7 @@ export function PermitRequestLinksCard({ links }: { links: PermitLink[] }) {
         </span>
         <div className="ct">
           <h3>Dokumen Terkait</h3>
-          <p>Uang muka, biaya yang dibayar dan invoice atas pengajuan ini.</p>
+          <p>Uang muka, realisasi, biaya yang dibayar dan invoice atas pengajuan ini.</p>
         </div>
       </div>
       {links.length === 0 ? (
@@ -49,7 +50,7 @@ export function PermitRequestLinksCard({ links }: { links: PermitLink[] }) {
             <Icon name="link" size={18} />
           </div>
           <h4>Belum ada dokumen</h4>
-          <p>Uang muka, pembayaran biaya dan invoice atas pengajuan ini akan muncul di sini.</p>
+          <p>Uang muka, realisasi, pembayaran biaya dan invoice atas pengajuan ini akan muncul di sini.</p>
         </div>
       ) : (
         <div className="tw">
