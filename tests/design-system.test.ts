@@ -1084,12 +1084,12 @@ describe("a form is left the same way everywhere", () => {
 });
 
 describe("reports sit together, and open and close the same way", () => {
-  test("every Report View in the menu is in a group named Laporan", () => {
+  test("every Report View in the menu is in a Laporan group", () => {
     const bad: string[] = [];
     for (const mod of MODULES) {
       for (const g of mod.groups ?? []) {
         for (const e of g.entities) {
-          if (e.slug.startsWith("report/") && g.name !== "Laporan") bad.push(`${mod.key}/${e.slug}`);
+          if (e.slug.startsWith("report/") && !g.name.startsWith("Laporan")) bad.push(`${mod.key}/${e.slug}`);
         }
       }
     }

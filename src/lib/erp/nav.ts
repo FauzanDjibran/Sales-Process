@@ -70,8 +70,8 @@ export const MODULES: NavModule[] = [
     permission: "MENU_SALES_ACCESS",
     groups: [
       {
-        key: "document",
-        name: "Dokumen",
+        key: "order",
+        name: "Pesanan",
         entities: [
           {
             key: "sal_customer_order",
@@ -89,6 +89,12 @@ export const MODULES: NavModule[] = [
             desc: "Bagian PO Customer yang dilepas ke PPIC dengan tanggal kirim. Hanya jumlah; tidak memposting apa pun.",
             permission: "SALES_ORDER_VIEW",
           },
+        ],
+      },
+      {
+        key: "delivery",
+        name: "Pengiriman",
+        entities: [
           {
             key: "sal_delivery_order",
             slug: "delivery-order",
@@ -97,6 +103,12 @@ export const MODULES: NavModule[] = [
             desc: "Perintah kirim ke gudang: barang dari Sales Order Open satu PO Customer, ke satu alamat. Tidak memposting apa pun.",
             permission: "DELIVERY_ORDER_VIEW",
           },
+        ],
+      },
+      {
+        key: "return",
+        name: "Retur",
+        entities: [
           {
             key: "sal_return",
             slug: "return",
@@ -299,6 +311,12 @@ export const MODULES: NavModule[] = [
             desc: "Biaya produksi makloon yang dibayar langsung dari Kas & Bank, tanpa Partner.",
             permission: "MAKLOON_COST_PAYMENT_VIEW",
           },
+        ],
+      },
+      {
+        key: "makloon-close",
+        name: "Penutupan",
+        entities: [
           {
             key: "mkl_close",
             slug: "close",
@@ -371,20 +389,32 @@ export const MODULES: NavModule[] = [
     path: "production",
     name: "Dokumen",
     icon: "file",
-    desc: "Dokumen pengerjaan di Unit: grading, pengerjaan, dan QC.",
+    desc: "Dokumen di Unit: proses, QC, dan perpindahan barang.",
     permission: "MENU_PRODUCTION_ACCESS",
     groups: [
       {
-        key: "production-document-main",
-        name: "Pengerjaan di Unit",
+        key: "production-process",
+        name: "Proses",
         entities: [
           { key: "prd_grading", slug: "grading", name: "No. Grading", icon: "layers", desc: "Satu No. Stok dari Persiapan menjadi output baru; di sinilah jenis dan qty berubah.", permission: "PRODUCTION_GRADING_VIEW" },
-          { key: "prd_mixing", slug: "mixing", name: "Mixing", icon: "layers", desc: "Barang satu partai dicampur menjadi No. Stok baru tanpa No. Job, menunggu Job Order.", permission: "PRODUCTION_MIXING_VIEW" },
+          { key: "prd_cleaning", slug: "work", name: "Cabut", icon: "clock", desc: "Job yang dikerjakan dari Mulai sampai Selesai, Single (satu karyawan per Job) atau Team; qty tetap.", permission: "PRODUCTION_WORK_VIEW" },
           { key: "prd_assign", slug: "assign", name: "Assign", icon: "check", desc: "No. Job yang dikerjakan di unit Assign dan oleh siapa; barang dan qty tetap.", permission: "PRODUCTION_ASSIGN_VIEW" },
+          { key: "prd_mixing", slug: "mixing", name: "Mixing", icon: "layers", desc: "Barang satu partai dicampur menjadi No. Stok baru tanpa No. Job, menunggu Job Order.", permission: "PRODUCTION_MIXING_VIEW" },
           { key: "prd_job_order", slug: "job-order", name: "Job Order", icon: "clip", desc: "Hasil Mixing dibentuk menjadi No. Stok baru dengan No. Job sendiri; karyawannya ditentukan di Assign.", permission: "PRODUCTION_JOB_ORDER_VIEW" },
           { key: "prd_packing", slug: "packing", name: "Packing", icon: "box", desc: "Barang jadi dari barang di proses Packing; tiap baris satu No. Stok barang jadi dan inputnya.", permission: "PRODUCTION_PACKING_VIEW" },
-          { key: "prd_cleaning", slug: "work", name: "Cabut", icon: "clock", desc: "Job yang dikerjakan dari Mulai sampai Selesai, Single (satu karyawan per Job) atau Team; qty tetap.", permission: "PRODUCTION_WORK_VIEW" },
+        ],
+      },
+      {
+        key: "production-quality",
+        name: "Kontrol Mutu",
+        entities: [
           { key: "prd_qc_check", slug: "qc-check", name: "QC Check", icon: "check", desc: "QC memvalidasi hasil proses: Lulus ke Stand By, Balik ke Persiapan.", permission: "PRODUCTION_QC_VIEW" },
+        ],
+      },
+      {
+        key: "production-movement",
+        name: "Perpindahan Barang",
+        entities: [
           { key: "prd_receipt", slug: "receipt", name: "Production Receipt", icon: "down", desc: "Barang yang dikirim gudang ke Unit; masuk Persiapan saat Unit menekan Terima.", permission: "PRODUCTION_RECEIPT_VIEW" },
           { key: "prd_transfer", slug: "transfer", name: "Push dan BSTB", icon: "truck", desc: "Perpindahan barang dari Stand By ke Unit berikutnya: Push dalam satu Workstation, BSTB lintas Workstation.", permission: "PRODUCTION_TRANSFER_VIEW" },
           { key: "prd_issue", slug: "issue", name: "Production Issue", icon: "send", desc: "Barang keluar produksi ke gudang: BSTB ke Finish Goods dan BSTB Pengeluaran.", permission: "PRODUCTION_ISSUE_VIEW" },
@@ -480,8 +510,8 @@ export const MODULES: NavModule[] = [
     permission: "MENU_INVENTORY_ACCESS",
     groups: [
       {
-        key: "document",
-        name: "Operasi Gudang",
+        key: "goods-in",
+        name: "Penerimaan Barang",
         entities: [
           {
             key: "log_receipt_note",
@@ -492,14 +522,6 @@ export const MODULES: NavModule[] = [
             permission: "RECEIPT_NOTE_VIEW",
           },
           {
-            key: "log_stock_issue",
-            slug: "stock-issue",
-            name: "Stock Issue",
-            icon: "layers",
-            desc: "Barang keluar gudang tanpa partner, menurut tujuannya: BSTB Issue ke Unit, pemusnahan atau sampel. Bergerak dan menjurnal saat Kirim atau Posting.",
-            permission: "STOCK_ISSUE_VIEW",
-          },
-          {
             key: "log_stock_receipt",
             slug: "stock-receipt",
             name: "Stock Receipt",
@@ -507,6 +529,34 @@ export const MODULES: NavModule[] = [
             desc: "Barang masuk gudang tanpa partner, menurut tujuannya: BSTB ke Finish Goods dan BSTB Pengeluaran dari produksi.",
             permission: "STOCK_RECEIPT_VIEW",
           },
+        ],
+      },
+      {
+        key: "goods-out",
+        name: "Pengeluaran Barang",
+        entities: [
+          {
+            key: "log_delivery_note",
+            slug: "delivery-note",
+            name: "Delivery Note",
+            icon: "truck",
+            desc: "Surat jalan: barang keluar dari gudang menurut tujuannya — untuk penjualan, dari Delivery Order. Posting mengakui HPP; piutang diakui di Invoice.",
+            permission: "DELIVERY_NOTE_VIEW",
+          },
+          {
+            key: "log_stock_issue",
+            slug: "stock-issue",
+            name: "Stock Issue",
+            icon: "layers",
+            desc: "Barang keluar gudang tanpa partner, menurut tujuannya: BSTB Issue ke Unit, pemusnahan atau sampel. Bergerak dan menjurnal saat Kirim atau Posting.",
+            permission: "STOCK_ISSUE_VIEW",
+          },
+        ],
+      },
+      {
+        key: "transfer",
+        name: "Transfer Gudang",
+        entities: [
           {
             key: "log_stock_transfer",
             slug: "stock-transfer",
@@ -523,6 +573,12 @@ export const MODULES: NavModule[] = [
             desc: "Gudang tujuan menerima Transfer Kirim dari Gudang Transit, boleh bertahap, ke lokasi yang dipilih.",
             permission: "STOCK_TRANSFER_RECEIPT_VIEW",
           },
+        ],
+      },
+      {
+        key: "stock-control",
+        name: "Kontrol Stok",
+        entities: [
           {
             key: "log_stock_adjustment",
             slug: "stock-adjustment",
@@ -546,14 +602,6 @@ export const MODULES: NavModule[] = [
             icon: "scale",
             desc: "Nilai persediaan barang yang masih ada stoknya diganti ke nilai baru tanpa mengubah qty, sehingga rata-ratanya berubah.",
             permission: "STOCK_REVALUATION_VIEW",
-          },
-          {
-            key: "log_delivery_note",
-            slug: "delivery-note",
-            name: "Delivery Note",
-            icon: "truck",
-            desc: "Surat jalan: barang keluar dari gudang menurut tujuannya — untuk penjualan, dari Delivery Order. Posting mengakui HPP; piutang diakui di Invoice.",
-            permission: "DELIVERY_NOTE_VIEW",
           },
         ],
       },
@@ -601,12 +649,13 @@ export const MODULES: NavModule[] = [
     key: "finance",
     name: "Finance",
     icon: "wallet2",
-    desc: "Penerimaan kas & bank, uang muka, Buku Kas & Bank dan laporannya.",
+    desc: "Piutang, hutang, kas & bank, dan laporannya.",
     permission: "MENU_FINANCE_ACCESS",
     groups: [
       {
-        key: "advance",
-        name: "Uang Muka",
+        // What bills the customer belongs to Finance; Sales holds only orders (P107).
+        key: "receivable",
+        name: "Piutang",
         entities: [
           {
             key: "fin_ar_advance",
@@ -617,35 +666,20 @@ export const MODULES: NavModule[] = [
             permission: "SALES_ADVANCE_VIEW",
           },
           {
-            key: "fin_ar_permit_advance",
-            slug: "advance/permit",
-            name: "Uang Muka Perizinan",
-            icon: "wallet",
-            desc: "Tagihan uang muka ke customer atas Pengajuan Perizinan, satu baris uraian. Tidak memposting apa pun; pembayarannya dicatat di Penerimaan Kas & Bank.",
-            permission: "PERMIT_ADVANCE_VIEW",
-          },
-          {
-            key: "fin_ap_advance",
-            slug: "advance/purchase",
-            name: "Uang Muka Pembelian",
-            icon: "wallet",
-            desc: "Tagihan uang muka dari supplier atas Purchase Order. Tidak memposting apa pun; pembayarannya dicatat di Pengeluaran Kas & Bank.",
-            permission: "PURCHASE_ADVANCE_VIEW",
-          },
-        ],
-      },
-      {
-        // What bills the customer belongs to Finance; Sales holds only orders (P107).
-        key: "invoice",
-        name: "Invoice",
-        entities: [
-          {
             key: "fin_ar_invoice",
             slug: "invoice/sales",
             name: "Invoice Penjualan",
             icon: "file",
             desc: "Tagihan atas barang yang sudah dikirim: baris Delivery Note yang diposting, dipotong uang muka. Posting mengakui piutang, penjualan dan PPN.",
             permission: "SALES_INVOICE_VIEW",
+          },
+          {
+            key: "fin_ar_charge",
+            slug: "invoice/sales-charge",
+            name: "Tagihan Lain-lain Penjualan",
+            icon: "file",
+            desc: "Ongkir, handling dan tagihan lain ke customer di luar invoice barang. Posting mengakui piutang, pendapatan dan PPN Keluaran.",
+            permission: "SALES_CHARGE_VIEW",
           },
           {
             key: "fin_ar_credit_note",
@@ -663,6 +697,20 @@ export const MODULES: NavModule[] = [
             desc: "Memotongkan kredit customer dari Credit Note ke Invoice Penjualan yang masih terbuka.",
             permission: "SALES_CREDIT_APPLICATION_VIEW",
           },
+        ],
+      },
+      {
+        key: "permit",
+        name: "Perizinan",
+        entities: [
+          {
+            key: "fin_ar_permit_advance",
+            slug: "advance/permit",
+            name: "Uang Muka Perizinan",
+            icon: "wallet",
+            desc: "Tagihan uang muka ke customer atas Pengajuan Perizinan, satu baris uraian. Tidak memposting apa pun; pembayarannya dicatat di Penerimaan Kas & Bank.",
+            permission: "PERMIT_ADVANCE_VIEW",
+          },
           {
             key: "fin_ar_permit_invoice",
             slug: "invoice/permit",
@@ -671,13 +719,19 @@ export const MODULES: NavModule[] = [
             desc: "Tagihan atas realisasi Pengajuan Perizinan, satu baris uraian, dipotong Uang Muka Perizinan. Posting mengakui piutang, Pendapatan Perizinan dan PPN.",
             permission: "PERMIT_INVOICE_VIEW",
           },
+        ],
+      },
+      {
+        key: "payable",
+        name: "Hutang",
+        entities: [
           {
-            key: "fin_ar_charge",
-            slug: "invoice/sales-charge",
-            name: "Tagihan Lain-lain Penjualan",
-            icon: "file",
-            desc: "Ongkir, handling dan tagihan lain ke customer di luar invoice barang. Posting mengakui piutang, pendapatan dan PPN Keluaran.",
-            permission: "SALES_CHARGE_VIEW",
+            key: "fin_ap_advance",
+            slug: "advance/purchase",
+            name: "Uang Muka Pembelian",
+            icon: "wallet",
+            desc: "Tagihan uang muka dari supplier atas Purchase Order. Tidak memposting apa pun; pembayarannya dicatat di Pengeluaran Kas & Bank.",
+            permission: "PURCHASE_ADVANCE_VIEW",
           },
           {
             key: "fin_ap_invoice",
@@ -688,20 +742,20 @@ export const MODULES: NavModule[] = [
             permission: "PURCHASE_INVOICE_VIEW",
           },
           {
-            key: "fin_ap_credit_note",
-            slug: "invoice/purchase-credit-note",
-            name: "Credit Note Pembelian",
-            icon: "file",
-            desc: "Koreksi Invoice Pembelian atas barang yang dikirim balik ke supplier: mengurangi hutang, PPN Masukan dan Barang Diterima Belum Ditagih.",
-            permission: "PURCHASE_CREDIT_NOTE_VIEW",
-          },
-          {
             key: "fin_ap_charge",
             slug: "invoice/purchase-charge",
             name: "Tagihan Lain-lain Pembelian",
             icon: "file",
             desc: "Tagihan supplier di luar Purchase Order: kurir, ekspedisi, sewa, listrik. Posting mengakui biaya, PPN Masukan, hutang dan PPh.",
             permission: "PURCHASE_CHARGE_VIEW",
+          },
+          {
+            key: "fin_ap_credit_note",
+            slug: "invoice/purchase-credit-note",
+            name: "Credit Note Pembelian",
+            icon: "file",
+            desc: "Koreksi Invoice Pembelian atas barang yang dikirim balik ke supplier: mengurangi hutang, PPN Masukan dan Barang Diterima Belum Ditagih.",
+            permission: "PURCHASE_CREDIT_NOTE_VIEW",
           },
         ],
       },
@@ -738,8 +792,8 @@ export const MODULES: NavModule[] = [
         ],
       },
       {
-        key: "report",
-        name: "Laporan",
+        key: "report-cash-bank",
+        name: "Laporan Kas & Bank",
         entities: [
           {
             key: "report_cash_bank_ledger",
@@ -757,6 +811,12 @@ export const MODULES: NavModule[] = [
             desc: "Saldo awal, penerimaan, pengeluaran, dan saldo akhir setiap resource kas dan bank.",
             permission: "REPORT_CASH_BANK_BALANCE_VIEW",
           },
+        ],
+      },
+      {
+        key: "report-ar",
+        name: "Laporan Piutang",
+        entities: [
           {
             key: "report_ar_ledger",
             slug: "report/ar-ledger",
@@ -789,6 +849,12 @@ export const MODULES: NavModule[] = [
             desc: "Uang muka diterima yang belum dipakai invoice, per customer dan PO Customer.",
             permission: "REPORT_CUSTOMER_ADVANCE_VIEW",
           },
+        ],
+      },
+      {
+        key: "report-ap",
+        name: "Laporan Hutang",
+        entities: [
           {
             key: "report_ap_ledger",
             slug: "report/ap-ledger",
@@ -865,8 +931,8 @@ export const MODULES: NavModule[] = [
     permission: "MENU_ACCOUNTING_ACCESS",
     groups: [
       {
-        key: "coa",
-        name: "Chart of Accounts",
+        key: "bookkeeping",
+        name: "Pembukuan",
         entities: [
           {
             key: "acc_account",
@@ -877,12 +943,6 @@ export const MODULES: NavModule[] = [
             desc: "Bagan akun perusahaan. Account adalah subjek utama General Ledger.",
             permission: "ACCOUNT_VIEW",
           },
-        ],
-      },
-      {
-        key: "journal",
-        name: "Journal",
-        entities: [
           {
             key: "acc_journal",
             slug: "journal",
@@ -891,6 +951,14 @@ export const MODULES: NavModule[] = [
             icon: "book",
             desc: "Journal dari posting dokumen, dan Journal Manual untuk entri yang tidak berasal dari dokumen. Final setelah diposting.",
             permission: "JOURNAL_VIEW",
+          },
+          {
+            key: "acc_opening_balance",
+            slug: "opening-balance",
+            name: "Opening Balance",
+            icon: "file",
+            desc: "Posisi setiap account pada awal tahun buku. Dokumen final — ditulis oleh penutupan tahun buku, bukan diisi sendiri.",
+            permission: "OPENING_BALANCE_VIEW",
           },
         ],
       },
@@ -934,7 +1002,7 @@ export const MODULES: NavModule[] = [
       },
       {
         key: "fiscal",
-        name: "Period Control",
+        name: "Periode",
         entities: [
           {
             key: "acc_fiscal_year",
@@ -951,14 +1019,6 @@ export const MODULES: NavModule[] = [
             icon: "lock",
             desc: "Menutup satu tahun buku: memindahkan hasil tahun berjalan ke ekuitas dan membuat Opening Balance tahun berikutnya.",
             permission: "FISCAL_YEAR_CLOSE",
-          },
-          {
-            key: "acc_opening_balance",
-            slug: "opening-balance",
-            name: "Opening Balance",
-            icon: "file",
-            desc: "Posisi setiap account pada awal tahun buku. Dokumen final — ditulis oleh penutupan tahun buku, bukan diisi sendiri.",
-            permission: "OPENING_BALANCE_VIEW",
           },
         ],
       },
@@ -994,8 +1054,8 @@ export const MODULES: NavModule[] = [
     permission: "MENU_MASTER_ACCESS",
     groups: [
       {
-        key: "entity",
-        name: "Entitas",
+        key: "partner-item",
+        name: "Partner & Item",
         entities: [
           {
             key: "m_partner",
@@ -1014,13 +1074,19 @@ export const MODULES: NavModule[] = [
             permission: "ITEM_VIEW",
           },
           {
-            key: "m_cash_bank",
-            slug: "cash-bank",
-            name: "Kas & Bank",
-            icon: "wallet",
-            desc: "Resource tempat uang berada. Setiap Kas & Bank memiliki Buku Kas & Bank sendiri.",
-            permission: "CASH_BANK_VIEW",
+            key: "ref_uom",
+            slug: "uom",
+            name: "Satuan",
+            icon: "tags",
+            desc: "Satuan hitung barang (PCS, BOX, SET). Konversi antarsatuan ditentukan per barang.",
+            permission: "UOM_VIEW",
           },
+        ],
+      },
+      {
+        key: "warehouse",
+        name: "Gudang",
+        entities: [
           {
             key: "ref_warehouse",
             slug: "warehouse",
@@ -1036,6 +1102,74 @@ export const MODULES: NavModule[] = [
             icon: "layers",
             desc: "Tempat di dalam gudang — rak, baris, bin — tempat stok disimpan.",
             permission: "WAREHOUSE_LOCATION_VIEW",
+          },
+        ],
+      },
+      {
+        key: "finance",
+        name: "Keuangan",
+        entities: [
+          {
+            key: "m_cash_bank",
+            slug: "cash-bank",
+            name: "Kas & Bank",
+            icon: "wallet",
+            desc: "Resource tempat uang berada. Setiap Kas & Bank memiliki Buku Kas & Bank sendiri.",
+            permission: "CASH_BANK_VIEW",
+          },
+          {
+            key: "ref_currency",
+            slug: "currency",
+            name: "Currency",
+            icon: "coin",
+            desc: "Referensi mata uang. Base currency pelaporan adalah IDR; transaction currency dan base currency tetap dipisah.",
+            permission: "CURRENCY_VIEW",
+          },
+          {
+            key: "ref_exchange_rate",
+            slug: "exchange-rate",
+            name: "Kurs",
+            icon: "coin",
+            desc: "Kurs mata uang asing ke IDR per tanggal. Hanya usulan untuk PO Customer dan Purchase Order; dokumen menyimpan kursnya sendiri.",
+            permission: "EXCHANGE_RATE_VIEW",
+          },
+          {
+            key: "ref_payment_term",
+            slug: "payment-term",
+            name: "Termin Pembayaran",
+            icon: "cal",
+            desc: "Berapa hari customer boleh membayar setelah tanggal invoice. 0 hari berarti Tunai.",
+            permission: "PAYMENT_TERM_VIEW",
+          },
+        ],
+      },
+      {
+        key: "tax-charge",
+        name: "Pajak & Tagihan",
+        entities: [
+          {
+            key: "ref_withholding_tax",
+            slug: "withholding-tax",
+            name: "Jenis PPh",
+            icon: "calc",
+            desc: "PPh yang dipotong atau dipungut customer saat membayar: tarif, objek pajak dan akun PPh dibayar dimuka.",
+            permission: "WITHHOLDING_TAX_VIEW",
+          },
+          {
+            key: "ref_charge_type",
+            slug: "charge-type",
+            name: "Jenis Tagihan Lain-lain",
+            icon: "coin",
+            desc: "Ongkos kirim, handling, sewa dan tagihan lain di luar barang, beserta account pendapatan atau biayanya.",
+            permission: "CHARGE_TYPE_VIEW",
+          },
+          {
+            key: "ref_permit_type",
+            slug: "permit-type",
+            name: "Jenis Perizinan",
+            icon: "clip",
+            desc: "Perizinan yang diurus untuk produk customer maklon, beserta estimasi harga standarnya.",
+            permission: "PERMIT_TYPE_VIEW",
           },
         ],
       },
@@ -1074,68 +1208,6 @@ export const MODULES: NavModule[] = [
             icon: "tree",
             desc: "Urutan unit yang dilalui barang, per line dan per versi.",
             permission: "ROUTING_VIEW",
-          },
-        ],
-      },
-      {
-        key: "reference",
-        name: "Referensi",
-        entities: [
-          {
-            key: "ref_currency",
-            slug: "currency",
-            name: "Currency",
-            icon: "coin",
-            desc: "Referensi mata uang. Base currency pelaporan adalah IDR; transaction currency dan base currency tetap dipisah.",
-            permission: "CURRENCY_VIEW",
-          },
-          {
-            key: "ref_exchange_rate",
-            slug: "exchange-rate",
-            name: "Kurs",
-            icon: "coin",
-            desc: "Kurs mata uang asing ke IDR per tanggal. Hanya usulan untuk PO Customer dan Purchase Order; dokumen menyimpan kursnya sendiri.",
-            permission: "EXCHANGE_RATE_VIEW",
-          },
-          {
-            key: "ref_uom",
-            slug: "uom",
-            name: "Satuan",
-            icon: "tags",
-            desc: "Satuan hitung barang (PCS, BOX, SET). Konversi antarsatuan ditentukan per barang.",
-            permission: "UOM_VIEW",
-          },
-          {
-            key: "ref_payment_term",
-            slug: "payment-term",
-            name: "Termin Pembayaran",
-            icon: "cal",
-            desc: "Berapa hari customer boleh membayar setelah tanggal invoice. 0 hari berarti Tunai.",
-            permission: "PAYMENT_TERM_VIEW",
-          },
-          {
-            key: "ref_withholding_tax",
-            slug: "withholding-tax",
-            name: "Jenis PPh",
-            icon: "calc",
-            desc: "PPh yang dipotong atau dipungut customer saat membayar: tarif, objek pajak dan akun PPh dibayar dimuka.",
-            permission: "WITHHOLDING_TAX_VIEW",
-          },
-          {
-            key: "ref_permit_type",
-            slug: "permit-type",
-            name: "Jenis Perizinan",
-            icon: "clip",
-            desc: "Perizinan yang diurus untuk produk customer maklon, beserta estimasi harga standarnya.",
-            permission: "PERMIT_TYPE_VIEW",
-          },
-          {
-            key: "ref_charge_type",
-            slug: "charge-type",
-            name: "Jenis Tagihan Lain-lain",
-            icon: "coin",
-            desc: "Ongkos kirim, handling, sewa dan tagihan lain di luar barang, beserta account pendapatan atau biayanya.",
-            permission: "CHARGE_TYPE_VIEW",
           },
         ],
       },

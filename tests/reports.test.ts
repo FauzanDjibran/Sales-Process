@@ -192,8 +192,8 @@ describe("the report catalogue is the index of every Report View", () => {
     const visible = visibleModules(["MENU_FINANCE_ACCESS"]);
     const finance = visible.find((m) => m.key === "finance");
     assert.ok(
-      !finance?.groups?.some((g) => g.key === "report"),
-      "the Laporan group must disappear when no report is permitted"
+      !finance?.groups?.some((g) => g.key.startsWith("report")),
+      "the Laporan groups must disappear when no report is permitted"
     );
   });
 
@@ -215,7 +215,7 @@ describe("navigation still resolves every route shape", () => {
       "/finance/report/cash-bank-ledger"
     );
     assert.equal(module?.key, "finance");
-    assert.equal(group?.key, "report");
+    assert.equal(group?.key, "report-cash-bank");
     assert.equal(entity?.key, "report_cash_bank_ledger");
   });
 
