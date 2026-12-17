@@ -35,7 +35,7 @@ Dua draf yang belum di-commit juga sudah dipindah dan belum didaftar: `penjualan
 | [Sales-Process-Concept.md](penjualan/Sales-Process-Concept.md) | Customer Order sampai Piutang |
 | [Sales-Return-Plan.md](penjualan/Sales-Return-Plan.md) | Retur, Credit Note dan Penerapan Kredit |
 | [Perizinan-Concept.md](penjualan/Perizinan-Concept.md) | Pengajuan sampai Invoice Perizinan |
-| [Perizinan-Realisasi-Plan.md](penjualan/Perizinan-Realisasi-Plan.md) | Realisasi Perizinan sebagai dokumen sendiri, Biaya Perizinan tanpa partner (disetujui, belum dibangun) |
+| [Perizinan-Realisasi-Plan.md](penjualan/Perizinan-Realisasi-Plan.md) | Realisasi Perizinan sebagai dokumen sendiri, Biaya Perizinan tanpa partner (dibangun 17/12/2026) |
 
 ## Pembelian
 

@@ -25,10 +25,12 @@ import {
 } from "./helpers";
 
 /**
- * The Perizinan flow through the books (P137, Perizinan-Concept.md §7–§10):
- * Uang Muka Perizinan drawn from an approved Pengajuan's estimate, paid by the
- * same Penerimaan dari Customer as a goods bill — Cr Uang Muka Perizinan, an
- * Uang Muka item scoped to the Pengajuan, a one-line Faktur Uang Muka.
+ * The Perizinan flow through the books (P137, P397, Perizinan-Realisasi-Plan.md
+ * §7–§9): Uang Muka Perizinan drawn from an approved Pengajuan's estimate, paid
+ * by the same Penerimaan dari Customer as a goods bill; Realisasi paid by Biaya
+ * Perizinan without a partner; Invoice Perizinan billing Realisasi, in the four
+ * scenarios of the plan — realised as estimated, higher with a Tambahan, lower
+ * with Uang Muka left, and two Realisasi on two invoices.
  */
 
 let actor = 0;
@@ -171,6 +173,83 @@ after(async () => {
   await cleanupFixtures();
   await cleanupFiscalYear();
   await disconnect();
+});
+
+/** A paid Uang Muka Perizinan of 100 % of the estimate: its 800.000 Uang Muka item's id. */
+async function paidAdvance(requestId: number): Promise<number> {
+  const a = await createPermitAdvance(
+    { order_id: requestId, advance_date: today, due_date: today, cash_bank_id: f.bank, description: "UM", note: "", amount_type: "Percent", amount_value: 100 },
+    actor
+  );
+  assert.ok(a.ok, JSON.stringify(a));
+  advances.push(a.id);
+  assert.ok((await transitionPermitAdvance(a.id, "issue", actor)).ok);
+  const rc = await createCashReceipt(
+    { purpose: "customer_receipt", tx_date: today, partner_id: f.customer, cash_bank_id: f.bank, bank_ref: "", note: "", bank_charge: 0, lines: [{ doc_type: "fin_ar_permit_advance", doc_id: a.id, settled: 888_000 }] },
+    actor
+  );
+  assert.ok(rc.ok, JSON.stringify(rc));
+  receipts.push(rc.id);
+  assert.deepEqual(await transitionCashReceipt(rc.id, "post", actor, undefined, (tx) => createTaxDocsForReceipt(tx, rc.id, actor)), { ok: true });
+  return (await prisma.finArItem.findFirstOrThrow({ where: { source_doc_type: { doc_table: "fin_ar_permit_advance" }, source_doc_id: a.id } })).id;
+}
+
+/**
+ * One scenario: realise the three estimate lines at `prices` (and a Tambahan
+ * MICRO when given), bill it with `used` of the Uang Muka, post; returns the
+ * invoice's figures, the Pengajuan's status and the Uang Muka left.
+ */
+async function scenario(prices: [number, number, number], used: number, tambahan = 0) {
+  const id = await approvedRequest();
+  const itemId = await paidAdvance(id);
+  const lines = await prisma.salPermitRequestLine.findMany({ where: { request_id: id }, orderBy: { line_no: "asc" } });
+  const r = await createPermitRealization(
+    {
+      permit_request_id: id,
+      realization_date: today,
+      note: "",
+      lines: [
+        ...lines.map((l, i) => ({ request_line_id: l.id, permit_type_id: null, description: "", realized_price: prices[i] })),
+        ...(tambahan ? [{ request_line_id: null, permit_type_id: f.micro, description: "", realized_price: tambahan }] : []),
+      ],
+    },
+    actor
+  );
+  assert.ok(r.ok, JSON.stringify(r));
+  realizations.push(r.id);
+  assert.ok((await transitionPermitRealization(r.id, "issue", actor)).ok);
+  const v = await createPermitInvoice(
+    { permit_request_id: id, realization_ids: [r.id], invoice_date: today, address_id: f.address, cash_bank_id: f.bank, description: "Jasa", note: "" },
+    [{ ar_item_id: itemId, dpp_used: used }],
+    actor
+  );
+  assert.ok(v.ok, JSON.stringify(v));
+  invoices.push(v.id);
+  assert.deepEqual(await transitionPermitInvoice(v.id, "post", actor), { ok: true });
+  const inv = await prisma.finArPermitInvoice.findUniqueOrThrow({ where: { id: v.id } });
+  return {
+    figures: [inv.dpp_amount, inv.advance_dpp_amount, inv.full_ppn_amount, inv.advance_ppn_amount, inv.ppn_amount, inv.total_amount].map((d) => d.toNumber()),
+    status: (await prisma.salPermitRequest.findUniqueOrThrow({ where: { id } })).status,
+    advanceLeft: (await prisma.finArItem.findUniqueOrThrow({ where: { id: itemId } })).current_balance.toNumber(),
+  };
+}
+
+describe("Invoice Perizinan scenarios (P397 §8 step 6)", () => {
+  // Figures: [DPP, Uang Muka DPP, PPN penuh, PPN uang muka, PPN, total]; 12 % on 11/12, Exclude.
+  test("realised as estimated: the Uang Muka covers it whole, nothing left to bill", async () => {
+    const r = await scenario([500_000, 100_000, 200_000], 800_000);
+    assert.deepEqual(r, { figures: [800_000, 800_000, 88_000, 88_000, 0, 0], status: "Closed", advanceLeft: 0 });
+  });
+
+  test("realised higher with a Tambahan: the invoice bills the rest above the Uang Muka", async () => {
+    const r = await scenario([500_000, 100_000, 200_000], 800_000, 150_000);
+    assert.deepEqual(r, { figures: [950_000, 800_000, 104_500, 88_000, 16_500, 166_500], status: "Closed", advanceLeft: 0 });
+  });
+
+  test("realised lower: the Uang Muka left stays on its item, to be refunded later", async () => {
+    const r = await scenario([400_000, 100_000, 200_000], 700_000);
+    assert.deepEqual(r, { figures: [700_000, 700_000, 77_000, 77_000, 0, 0], status: "Closed", advanceLeft: 100_000 });
+  });
 });
 
 describe("Uang Muka Perizinan", () => {

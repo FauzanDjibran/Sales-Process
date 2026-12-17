@@ -741,6 +741,52 @@ export const CHECKS: Check[] = [
   },
   {
     area: "permit",
+    name: "a Pengajuan line is realised by at most one live Realisasi, of its own Pengajuan and Jenis Perizinan (P397 RZ8)",
+    sql: `SELECT ql.id, COUNT(*) AS live FROM sal_permit_realization_line l
+          JOIN sal_permit_realization r ON r.id = l.realization_id AND r.status IN ('Draft', 'Issued')
+          JOIN sal_permit_request_line ql ON ql.id = l.request_line_id
+          GROUP BY ql.id HAVING COUNT(*) > 1
+                             OR BOOL_OR(ql.request_id <> r.permit_request_id) OR BOOL_OR(ql.permit_type_id <> l.permit_type_id)`,
+  },
+  {
+    area: "permit",
+    name: "a Jenis Perizinan appears once per Pengajuan, estimate and live Tambahan together — no retest (P397 QRZ3)",
+    sql: `SELECT request_id, permit_type_id, COUNT(*) FROM (
+            SELECT request_id, permit_type_id FROM sal_permit_request_line
+            UNION ALL
+            SELECT r.permit_request_id, l.permit_type_id FROM sal_permit_realization_line l
+            JOIN sal_permit_realization r ON r.id = l.realization_id AND r.status IN ('Draft', 'Issued')
+            WHERE l.request_line_id IS NULL
+          ) t GROUP BY request_id, permit_type_id HAVING COUNT(*) > 1`,
+  },
+  {
+    area: "permit",
+    name: "a Realisasi's amount is the sum of its lines and its total is DPP + PPN (P397 RZ9)",
+    sql: `SELECT r.realization_no, r.amount, COALESCE(SUM(l.realized_price), 0) AS lines, r.dpp_amount, r.ppn_amount, r.total_amount
+          FROM sal_permit_realization r LEFT JOIN sal_permit_realization_line l ON l.realization_id = r.id
+          GROUP BY r.id HAVING r.amount <> COALESCE(SUM(l.realized_price), 0) OR r.total_amount <> r.dpp_amount + r.ppn_amount`,
+  },
+  {
+    area: "permit",
+    name: "a Pengajuan closes by itself exactly when every line is realised and every issued Realisasi billed by a posted invoice (P397 RZ4)",
+    // Closed with no reason is the self-close; Tutup by hand always gives one.
+    sql: `SELECT q.request_no, q.status::text, q.status_reason FROM sal_permit_request q
+          CROSS JOIN LATERAL (
+            SELECT NOT EXISTS (
+                     SELECT 1 FROM sal_permit_request_line ql WHERE ql.request_id = q.id
+                       AND NOT EXISTS (SELECT 1 FROM sal_permit_realization_line l
+                                       JOIN sal_permit_realization r ON r.id = l.realization_id AND r.status = 'Issued'
+                                       WHERE l.request_line_id = ql.id))
+                   AND NOT EXISTS (
+                     SELECT 1 FROM sal_permit_realization r WHERE r.permit_request_id = q.id AND r.status = 'Issued'
+                       AND NOT EXISTS (SELECT 1 FROM fin_ar_permit_invoice_realization x
+                                       JOIN fin_ar_permit_invoice v ON v.id = x.invoice_id AND v.status = 'Posted'
+                                       WHERE x.realization_id = r.id)) AS done
+          ) c
+          WHERE (q.status = 'Closed' AND q.status_reason IS NULL AND NOT c.done) OR (q.status = 'Open' AND c.done)`,
+  },
+  {
+    area: "permit",
     name: "a posted Invoice Perizinan's DPP is the sum of the Realisasi DPP it bills (P397 RZ16)",
     sql: `SELECT v.invoice_no, v.dpp_amount, COALESCE(SUM(x.dpp_amount), 0) AS billed
           FROM fin_ar_permit_invoice v LEFT JOIN fin_ar_permit_invoice_realization x ON x.invoice_id = v.id

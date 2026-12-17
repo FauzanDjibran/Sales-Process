@@ -1,6 +1,6 @@
 # Perizinan — Realisasi sebagai Dokumen Sendiri (Plan Update)
 
-> Status: **disetujui 16/12/2026 (P397; di branch semula P396, nomor itu sudah dipakai Tagihan Lain-lain di main), semua rekomendasi; QRZ3: tanpa retest.** Belum dibangun.
+> Status: **disetujui 16/12/2026 (P397; di branch semula P396, nomor itu sudah dipakai Tagihan Lain-lain di main), semua rekomendasi; QRZ3: tanpa retest.** **Dibangun 17/12/2026** (langkah 0–6, §8).
 > Mengubah alur `Perizinan-Concept.md` (Z1–Z23, P137–P144). Setiap aturan diberi
 > nomor **RZ1…**, pertanyaan terbuka **QRZ…**. Setelah disetujui, keputusan
 > masuk `Claude-ERP.md` §12 dan tiap langkah build dicatat saat selesai.
@@ -282,6 +282,16 @@ Reset Neon dijalankan dari mesin user (cloud session tidak menjangkau Neon, C33)
    lebih tinggi + Tambahan, lebih rendah dengan sisa uang muka, dua
    Realisasi dua Invoice), `Perizinan-Concept.md` diberi catatan "diubah
    oleh plan ini", `Claude-ERP.md` §1.5 / §3.2 / §10.2 aturan 11.
+
+   *Langkah 6 dibangun 17/12/2026*: `db:reconcile` 141 cek — baris
+   Pengajuan direalisasi paling banyak satu Realisasi hidup dengan Jenis yang
+   sama, Jenis Perizinan sekali per Pengajuan (estimasi + Tambahan hidup),
+   jumlah Realisasi = Σ barisnya dan total = DPP + PPN, Pengajuan Ditutup tanpa
+   alasan tepat ketika semua baris terealisasi dan semua Realisasi tertagih
+   (dan tidak ada yang Open padahal sudah memenuhi); tiap cek dibuktikan
+   menangkap data yang dirusak dalam transaksi yang di-rollback.
+   `tests/permit-flow.test.ts` menjalankan empat skenario. `Perizinan-Concept.md`
+   §5, §6, §8, §9 diberi catatan. **Plan selesai dibangun.**
 
 ### 8a. Catatan penyesuaian ke `main` (16/12/2026)
 

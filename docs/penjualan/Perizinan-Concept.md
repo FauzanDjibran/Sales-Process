@@ -1,6 +1,9 @@
 # Perizinan — Pengajuan to Invoice Perizinan
 
-> **Status: AGREED and BUILT 08/10/2026** (P138–P144). The plan for the
+> **Status: AGREED and BUILT 08/10/2026** (P138–P144). **§5, §6, §8 and §9
+> are superseded by `Perizinan-Realisasi-Plan.md` (P397, built 17/12/2026)**:
+> Realisasi is its own document, Biaya Perizinan pays it without a partner, and
+> Invoice Perizinan bills Realisasi. The notes under each section say what changed. The plan for the
 > Perizinan sales flow (§10.2 rule 11, IMPLEMENTATION-PLAN 3.10), learnt from
 > the simulation (`Initialization/actual-simulation-v2.html`: `PERMITS`,
 > `przPage`, `applyPrzToAdv`, `applyPrzToInv`, `payCostCard`,
@@ -107,6 +110,8 @@ is deactivated, never deleted.
 
 ## 5. Pengajuan Perizinan (`sal_permit_request(_line)`, `PRZ/…`) — internal
 
+> **Changed by `Perizinan-Realisasi-Plan.md` (P397, built 17/12/2026):** the Pengajuan holds the estimate only, Open → Ditutup (by itself once realised and billed whole, or Tutup by hand with a reason); Terealisasi and Selesai are gone (RZ1–RZ4).
+
 The flow's agreement, in the Sales module (P107: Sales holds orders). Menu
 **Penjualan › Perizinan › Pengajuan Perizinan** (`/sales/permit`).
 
@@ -138,6 +143,8 @@ Uang Muka Perizinan on it is live. Permissions `PERMIT_REQUEST_VIEW /
 _CREATE / _EDIT / _SUBMIT / _APPROVE / _REALIZE / _CANCEL`. **Posts nothing.**
 
 ## 6. Realisasi — on the same Pengajuan, internal
+
+> **Changed by `Perizinan-Realisasi-Plan.md` (P397, built 17/12/2026):** Realisasi Perizinan is its own document, `sal_permit_realization(_line)`, `RLZ/…`, many per Pengajuan; each estimate line realised once, a Jenis Perizinan once per Pengajuan (no retest), a test not estimated a *Tambahan* line; Draft → Diterbitkan, posts nothing (RZ5–RZ10).
 
 **Z7.** From Disetujui, *Input Realisasi* opens the Pengajuan in realisation
 mode: the estimates are locked; each line takes **Harga Realisasi** (0 = not
@@ -179,6 +186,8 @@ from Draft or Diterbitkan, refused once paid. Keeps **`paid_amount`** (P132).
 
 ## 8. Biaya Perizinan — a Pengeluaran purpose
 
+> **Changed by `Perizinan-Realisasi-Plan.md` (P397, built 17/12/2026):** Biaya Perizinan names no partner and pays issued Realisasi up to their DPP, kept as the Realisasi's `cost_paid_amount`; a paid Realisasi refuses Batalkan (RZ11–RZ14).
+
 **Z13.** A new purpose **`permit_cost`** (*Biaya Perizinan*, Out, `BKK/…`) in
 the existing Pengeluaran menu, partner = the Pengajuan's **customer**, the
 real payee in the bank reference and note (QZ4, answered). It settles **one
@@ -191,6 +200,8 @@ Cash Bank Book Out beside, an overdraw refused (P104). The Pengajuan keeps
 function.
 
 ## 9. Invoice Perizinan (`fin_ar_permit_invoice`, `INP/…`) — external
+
+> **Changed by `Perizinan-Realisasi-Plan.md` (P397, built 17/12/2026):** an invoice bills one or more issued Realisasi of one Open Pengajuan (`fin_ar_permit_invoice_realization`), each Realisasi on one live invoice, at their DPP summed; several invoices per Pengajuan, the Uang Muka used in stages (RZ15–RZ17).
 
 A Finance document, **header-only**. Menu **Finance › Invoice › Invoice
 Perizinan** (`/finance/invoice/permit`).
