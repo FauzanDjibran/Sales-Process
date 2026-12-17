@@ -27,6 +27,8 @@ Dua draf yang belum di-commit juga sudah dipindah dan belum didaftar: `penjualan
 | [Connector-Plan.md](umum/Connector-Plan.md) | Tabel `connect_` ERP ↔ Produksi (P341) |
 | [DB-Consistency-Review.md](umum/DB-Consistency-Review.md) | Review konsistensi nama dan struktur DB |
 | [Connector-Table-Review.md](umum/Connector-Table-Review.md) | Lembar review tabel per tabel konektor (langkah 8) |
+| [Update-3.0-Plan.md](umum/Update-3.0-Plan.md) | Update 3.0: desimal per satuan, kurs Invoice, pelunasan lintas currency, refund, Pengajuan Barang Customer, Assembly (rencana, P401) |
+| [Sidebar-Grouping-Plan.md](umum/Sidebar-Grouping-Plan.md) | Pengelompokan menu sidebar per fungsi (dibangun, P410) |
 
 ## Penjualan
 

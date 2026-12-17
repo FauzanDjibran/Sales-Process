@@ -89,3 +89,4 @@ Semua script di folder ini memakai satu cerita. **Angkanya dijalankan kode asli 
 Script 01–02 memakai langkah 1–4, script 03 langkah 5, script 04 langkah 6–7 dan 9, script 05 langkah 8–10.
 Langkah 6, 8 dan 9 membuat Credit Note dengan tangan (menu Credit Note).
 
+Semua rumus cerita ini, dari qty yang boleh diretur sampai cek ujung ke ujung, ada dalam satu workbook dengan rumus hidup: `07 Rumus dari Awal sampai Akhir.xlsx` (hijau = diketik, ubah angkanya dan semua ikut).
