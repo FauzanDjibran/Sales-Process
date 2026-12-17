@@ -2380,12 +2380,8 @@ enum PermitRealizationStatus {
 enum PermitRequestStatus {
   Draft
   Submitted
-  /// Disetujui: the estimate is locked and may be billed an advance.
+  /// The estimate is locked; it may be billed an advance and realised (P397).
   Open
-  /// Terealisasi: the real prices are locked; it may be invoiced and its cost paid.
-  Realized
-  /// Selesai: its Invoice Perizinan is posted.
-  Done
   Cancelled
   Rejected
   /// Ditutup (P397 RZ4): every line realised and every Realisasi billed, or closed by hand.
@@ -2427,18 +2423,8 @@ model SalPermitRequest {
   estimate_ppn       Decimal @default(0) @db.Decimal(18, 2)
   estimate_total     Decimal @default(0) @db.Decimal(18, 2)
 
-  // ---- the realisation (Z7), on the same document.
-  /// `RLZ/YYYY/MM/NNNN`, given at Realisasikan.
-  realization_no     String?   @unique
-  realization_date   DateTime? @db.Date
-  realization_note   String?
-  realized_amount    Decimal   @default(0) @db.Decimal(18, 2)
-  realized_dpp       Decimal   @default(0) @db.Decimal(18, 2)
-  realized_dpp_other Decimal   @default(0) @db.Decimal(18, 2)
-  realized_ppn       Decimal   @default(0) @db.Decimal(18, 2)
-  realized_total     Decimal   @default(0) @db.Decimal(18, 2)
-  /// What posted Biaya Perizinan payments paid of the realised DPP (Z14, P132).
-  cost_paid_amount   Decimal   @default(0) @db.Decimal(18, 2)
+  /// What posted Biaya Perizinan payments paid (Z14, P132); moves to the Realisasi at P397 step 4.
+  cost_paid_amount Decimal @default(0) @db.Decimal(18, 2)
 
   status_reason String?
 
@@ -2461,17 +2447,13 @@ model SalPermitRequest {
 
 /// One permit on a Pengajuan, each Jenis Perizinan once.
 model SalPermitRequestLine {
-  id             Int      @id @default(autoincrement())
+  id             Int     @id @default(autoincrement())
   request_id     Int
   line_no        Int
   permit_type_id Int
   description    String
-  /// In the Pengajuan's price mode; 0 only on a permit added at realisation.
-  estimate_price Decimal  @db.Decimal(18, 2)
-  /// Null until the realisation is entered; 0 = not done.
-  realized_price Decimal? @db.Decimal(18, 2)
-  /// Added at realisation, not estimated.
-  is_added       Boolean  @default(false)
+  /// In the Pengajuan's price mode, more than 0 (P397 RZ2).
+  estimate_price Decimal @db.Decimal(18, 2)
 
   request     SalPermitRequest           @relation(fields: [request_id], references: [id], onDelete: Cascade)
   permit_type RefPermitType              @relation(fields: [permit_type_id], references: [id])

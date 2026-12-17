@@ -15,7 +15,6 @@ import { PermitRequestActions } from "@/components/sales/permit-request-actions"
 import { PermitTypePicker } from "@/components/sales/permit-type-picker";
 import {
   createPermitRequestAction,
-  saveRealizationAction,
   updatePermitRequestAction,
 } from "@/app/actions/permit-request";
 import { computePermitTotals, ppnChain, type PermitTotals, type PriceMode } from "@/lib/erp/sales-tax";
@@ -34,9 +33,8 @@ import { SaveButtons, firstStep, withStep } from "@/components/ui/save-buttons";
 import { PERMIT_REQUEST_TRANSITIONS, availablePermitRequestActions } from "@/lib/erp/permit-request-workflow";
 
 /**
- * The Pengajuan Perizinan, in four modes: `new`, `edit` (Draft), `view`, and
- * `realization` — the same document opened to record the real price of each
- * permit (Z7), its estimates locked beside it.
+ * The Pengajuan Perizinan, in three modes: `new`, `edit` (Draft) and `view`.
+ * It holds the estimate only; what was done is its Realisasi Perizinan (P397).
  *
  * It is the internal document of the Perizinan flow (Z1): every permit is
  * listed here, while the customer's Uang Muka and Invoice carry one line. The
@@ -44,15 +42,13 @@ import { PERMIT_REQUEST_TRANSITIONS, availablePermitRequestActions } from "@/lib
  * once on the total, the faktur's single line (Z5).
  */
 
-export type PermitFormMode = "new" | "edit" | "view" | "realization";
+export type PermitFormMode = "new" | "edit" | "view";
 
 type LineState = {
   key: string;
   permit_type_id: number;
   description: string;
   estimate: string;
-  realized: string;
-  is_added: boolean;
 };
 
 type HeaderState = {
@@ -74,7 +70,6 @@ let seq = 0;
 const newKey = () => `p${Date.now().toString(36)}${seq++}`;
 const MODE_TEXT: Record<PriceMode, string> = { Exclude: "Exclude PPN", Include: "Include PPN" };
 const money = (n: number) => formatMoney(n, "IDR");
-const signed = (n: number) => (n > 0 ? `+${money(n)}` : n < 0 ? `−${money(-n)}` : money(0));
 
 export function PermitRequestForm({
   extraTabs,
@@ -82,7 +77,6 @@ export function PermitRequestForm({
   request,
   options,
   can,
-  realizationLocked = false,
 }: {
   /** Tabs the page composes from other modules (§3.1). */
   extraTabs?: FormTab[];
@@ -90,13 +84,11 @@ export function PermitRequestForm({
   request: PermitRequestView | null;
   options: PermitRequestOptions;
   can: PermitRequestAbilities;
-  realizationLocked?: boolean;
 }) {
   const router = useRouter();
   const toast = useToast();
   const headerEditing = mode === "new" || mode === "edit";
-  const realizing = mode === "realization";
-  const editing = headerEditing || realizing;
+  const editing = headerEditing;
 
   const [header, setHeader] = useState<HeaderState>(() => {
     if (request) {
@@ -137,16 +129,8 @@ export function PermitRequestForm({
       permit_type_id: l.permitTypeId,
       description: l.description,
       estimate: String(l.estimatePrice),
-      // Opening the realisation, every permit starts at its estimate until the
-      // real price is typed (the simulation's startRealization).
-      realized: l.realizedPrice != null ? String(l.realizedPrice) : realizing ? String(l.estimatePrice) : "",
-      is_added: l.isAdded,
     }))
   );
-  const [rz, setRz] = useState(() => ({
-    date: request?.realization.date || todayIso(),
-    note: request?.realization.note ?? "",
-  }));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -198,17 +182,10 @@ export function PermitRequestForm({
   const totalsOf = (prices: number[]): PermitTotals =>
     computePermitTotals({ prices, mode: priceMode, taxable: header.is_taxable, rates, withholdingRate: whtRate });
   const estimate = useMemo(
-    () => totalsOf(lines.filter((l) => !l.is_added).map((l) => Number(l.estimate) || 0)),
+    () => totalsOf(lines.map((l) => Number(l.estimate) || 0)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [lines, priceMode, header.is_taxable, rates, whtRate]
   );
-  const showRealized = realizing || (request?.realization.entered ?? false);
-  const realized = useMemo(
-    () => totalsOf(lines.map((l) => Number(l.realized) || 0)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [lines, priceMode, header.is_taxable, rates, whtRate]
-  );
-
   const addTypes = (ids: number[]) => {
     setLines((ls) => [
       ...ls,
@@ -219,9 +196,7 @@ export function PermitRequestForm({
           key: newKey(),
           permit_type_id: id,
           description: t.description || t.name,
-          estimate: realizing ? "0" : price != null ? String(price) : "",
-          realized: realizing && price != null ? String(price) : "",
-          is_added: realizing,
+          estimate: price != null ? String(price) : "",
         };
       }),
     ]);
@@ -230,24 +205,13 @@ export function PermitRequestForm({
   };
 
   // Every editable document is a Draft, so its next step is the Draft's (P309).
-  const next = realizing ? null : firstStep(availablePermitRequestActions("Draft", can), PERMIT_REQUEST_TRANSITIONS);
+  const next = firstStep(availablePermitRequestActions("Draft", can), PERMIT_REQUEST_TRANSITIONS);
 
   async function onSave(step?: string) {
     setSaving(true);
-    const result = realizing
-      ? await saveRealizationAction(request!.id, {
-          realization_date: rz.date,
-          realization_note: rz.note,
-          lines: lines.map((l) => ({
-            permit_type_id: l.permit_type_id,
-            description: l.description,
-            realized_price: l.realized === "" ? null : Number(l.realized),
-            is_added: l.is_added,
-          })),
-        })
-      : await (mode === "edit"
-          ? updatePermitRequestAction(request!.id, header, payloadLines())
-          : createPermitRequestAction(header, payloadLines()));
+    const result = await (mode === "edit"
+      ? updatePermitRequestAction(request!.id, header, payloadLines())
+      : createPermitRequestAction(header, payloadLines()));
     setSaving(false);
     if (!result.ok) {
       setErrors(result.errors);
@@ -259,7 +223,7 @@ export function PermitRequestForm({
       return;
     }
     setDirty(false);
-    toast(realizing ? "Realisasi disimpan" : "Pengajuan Perizinan disimpan", result.requestNo, "ok");
+    toast("Pengajuan Perizinan disimpan", result.requestNo, "ok");
     router.push(withStep(`/sales/permit/${result.id}`, step));
   }
   const payloadLines = () =>
@@ -532,48 +496,6 @@ export function PermitRequestForm({
           </FormRow>
         </FormSection>
 
-        {request && request.status !== "Draft" && request.status !== "Submitted" && (
-          <FormSection title="Realisasi">
-            <FormRow>
-              <Field label="No. Realisasi" span={3}>
-                {request.realization.no ? ro(<span className="mono">{request.realization.no}</span>) : nil("diberikan saat direalisasi")}
-              </Field>
-              <Field label="Tanggal Realisasi" span={3} required={realizing} error={errors.realization_date}>
-                {realizing ? (
-                  <DateInput
-                    value={rz.date}
-                    invalid={Boolean(errors.realization_date)}
-                    onChange={(v) => {
-                      setRz((x) => ({ ...x, date: v }));
-                      touch("realization_date");
-                    }}
-                  />
-                ) : request.realization.date ? (
-                  ro(formatDate(request.realization.date))
-                ) : (
-                  nil("belum direalisasi")
-                )}
-              </Field>
-              <Field label="Catatan Realisasi" span={6}>
-                {realizing ? (
-                  <input
-                    className="inp"
-                    value={rz.note}
-                    placeholder="mis. tarif uji laboratorium turun"
-                    onChange={(e) => {
-                      setRz((x) => ({ ...x, note: e.target.value }));
-                      setDirty(true);
-                    }}
-                  />
-                ) : request.realization.note ? (
-                  ro(request.realization.note)
-                ) : (
-                  nil()
-                )}
-              </Field>
-            </FormRow>
-          </FormSection>
-        )}
         {request?.statusReason && PERMIT_REQUEST_REASON_TEXT[request.status] && (
           <p className="fnote">
             <b>{PERMIT_REQUEST_REASON_TEXT[request.status]}:</b> {request.statusReason}
@@ -585,7 +507,7 @@ export function PermitRequestForm({
 
   // ======================================================== lines card
   const lineErr = (i: number, f: string) => errors[`lines.${i}.${f}`];
-  const canAdd = headerEditing || realizing;
+  const canAdd = headerEditing;
   const linesCard = (
     <div className="card">
       <div className="card-h">
@@ -595,9 +517,7 @@ export function PermitRequestForm({
         <div className="ct">
           <h3>Perizinan Diajukan</h3>
           <p>
-            {realizing
-              ? "Harga estimasi terkunci. Isi harga sebenarnya setiap perizinan — boleh naik atau turun, 0 bila tidak jadi diurus; perizinan yang tidak diestimasi ditambahkan dengan estimasi 0."
-              : `Harga per perizinan dalam ${header.is_taxable ? MODE_TEXT[priceMode] : "rupiah, tanpa PPN"}. Dokumen customer memuat satu baris.`}
+            {`Harga per perizinan dalam ${header.is_taxable ? MODE_TEXT[priceMode] : "rupiah, tanpa PPN"}. Dokumen customer memuat satu baris.`}
           </p>
         </div>
         {canAdd && (
@@ -633,7 +553,7 @@ export function PermitRequestForm({
         </div>
       ) : (
         <div className="tw">
-          <table className="grid ltab" style={{ minWidth: showRealized ? 920 : 760 }}>
+          <table className="grid ltab" style={{ minWidth: 760 }}>
             <thead>
               <tr>
                 <th style={{ width: 40 }}>No</th>
@@ -642,26 +562,15 @@ export function PermitRequestForm({
                 <th className="num" style={{ width: 150 }}>
                   Harga Estimasi
                 </th>
-                {showRealized && (
-                  <>
-                    <th className="num" style={{ width: 150 }}>
-                      Harga Realisasi
-                    </th>
-                    <th className="num" style={{ width: 124 }}>
-                      Selisih
-                    </th>
-                  </>
-                )}
-                {(headerEditing || realizing) && <th style={{ width: 40 }} />}
+                {headerEditing && <th style={{ width: 40 }} />}
               </tr>
             </thead>
             <tbody>
               {lines.map((l, i) => {
                 const t = typeById.get(l.permit_type_id);
                 const view = request?.lines.find((x) => x.permitTypeId === l.permit_type_id);
-                const descOpen = headerEditing || (realizing && l.is_added);
-                const err = lineErr(i, "permit_type_id") ?? lineErr(i, "estimate_price") ?? lineErr(i, "realized_price");
-                const removable = headerEditing || (realizing && l.is_added);
+                const descOpen = headerEditing;
+                const err = lineErr(i, "permit_type_id") ?? lineErr(i, "estimate_price");
                 return (
                   <tr key={l.key} className={err ? "overrow" : undefined}>
                     <td className="no">{i + 1}</td>
@@ -670,7 +579,6 @@ export function PermitRequestForm({
                         <span className="lab">{t?.label ?? view?.permitLabel}</span>
                         <span className="nm">
                           {t?.name ?? view?.permitName}
-                          {l.is_added && <span className="bdg t-warn" style={{ marginLeft: 6 }}>tambahan</span>}
                         </span>
                       </span>
                       {err && <span className="overtag">{err}</span>}
@@ -694,23 +602,9 @@ export function PermitRequestForm({
                         <span className="mny">{money(Number(l.estimate) || 0)}</span>
                       )}
                     </td>
-                    {showRealized && (
-                      <>
-                        <td className="num">
-                          {realizing ? (
-                            <MoneyInput size="sm" value={l.realized} ariaLabel="Harga realisasi" onChange={(v) => setLine(l.key, { realized: v })} />
-                          ) : (
-                            <span className="mny">{money(Number(l.realized) || 0)}</span>
-                          )}
-                        </td>
-                        <td className="num">
-                          <span className="mny">{signed((Number(l.realized) || 0) - (Number(l.estimate) || 0))}</span>
-                        </td>
-                      </>
-                    )}
-                    {(headerEditing || realizing) && (
+                    {headerEditing && (
                       <td>
-                        {removable && (
+                        {(
                           <button
                             className="iact del"
                             title="Hapus baris"
@@ -732,26 +626,26 @@ export function PermitRequestForm({
         </div>
       )}
       <div className="cardfoot multi">
-        {(showRealized ? realized : estimate).pph > 0 && (
+        {estimate.pph > 0 && (
           <div className="impact">
             <div className="ttl">Estimasi Penerimaan</div>
             <div className="ir">
-              <span>Total {showRealized ? "Realisasi" : "Estimasi"}</span>
-              <b>{money((showRealized ? realized : estimate).total)}</b>
+              <span>Total Estimasi</span>
+              <b>{money(estimate.total)}</b>
             </div>
             <div className="ir">
               <span>
-                {wht?.label ?? request?.withholdingLabel ?? "PPh"} {formatPct(whtRate ?? 0)} × DPP {money((showRealized ? realized : estimate).dpp)}
+                {wht?.label ?? request?.withholdingLabel ?? "PPh"} {formatPct(whtRate ?? 0)} × DPP {money(estimate.dpp)}
               </span>
-              <b>−{money((showRealized ? realized : estimate).pph)}</b>
+              <b>−{money(estimate.pph)}</b>
             </div>
             <div className="ir tot">
               <span>Estimasi dana diterima</span>
-              <b>{money((showRealized ? realized : estimate).expected)}</b>
+              <b>{money(estimate.expected)}</b>
             </div>
           </div>
         )}
-        {[...(showRealized ? [["Realisasi", realized] as const] : []), ["Estimasi", estimate] as const].map(([label, v]) => (
+        {([["Estimasi", estimate]] as const).map(([label, v]) => (
           <div className="impact" key={label}>
             <div className="ttl">
               {label} · {header.is_taxable ? MODE_TEXT[priceMode] : "Tidak Kena PPN"}
@@ -808,14 +702,13 @@ export function PermitRequestForm({
         placeholder="Pengajuan Perizinan Baru"
         status={status}
         statusLabel={{ text: PERMIT_REQUEST_STATUS_TEXT[status], tone: PERMIT_REQUEST_STATUS_BADGE[status] }}
-        tags={realizing && <span className="bdg t-warn">Input Realisasi</span>}
         editing={mode === "edit"}
         dirty={editing && dirty}
       >
         {editing ? (
           <>
             <CancelButton href={backHref} dirty={dirty} disabled={saving} />
-            <SaveButtons saving={saving} onSave={onSave} next={next} label={realizing ? "Simpan Realisasi" : "Simpan"} />
+            <SaveButtons saving={saving} onSave={onSave} next={next} label="Simpan" />
           </>
         ) : (
           <PermitRequestActions
@@ -823,8 +716,6 @@ export function PermitRequestForm({
             subject={request!.requestNo}
             status={status}
             can={can}
-            realizationEntered={request!.realization.entered}
-            realizationLocked={realizationLocked}
           />
         )}
       </DocumentHeader>
@@ -845,7 +736,6 @@ export function PermitRequestForm({
         <PermitTypePicker
           types={options.permitTypes}
           taken={lines.map((l) => l.permit_type_id)}
-          realization={realizing}
           priceOf={standardPrice}
           onApply={addTypes}
           onClose={() => setPicker(false)}

@@ -21,8 +21,8 @@ import {
  * names them.
  *
  * A Pengajuan posts nothing. It is the internal list of permits the company
- * arranges for a makloon customer's product, each at its estimate and — once
- * realised on the same document — at its real price. The customer's documents
+ * arranges for a makloon customer's product, each at its estimate (P397 RZ2);
+ * what was actually done is its Realisasi Perizinan. The customer's documents
  * (Uang Muka and Invoice Perizinan) read it through the functions at the end
  * and carry one description line; the permits never leave this module.
  */
@@ -50,12 +50,6 @@ export type PermitRequestLineInput = {
   permit_type_id: number | null;
   description: string;
   estimate_price: number;
-};
-
-export type PermitRealizationInput = {
-  realization_date: string;
-  realization_note: string;
-  lines: { permit_type_id: number | null; description: string; realized_price: number | null; is_added: boolean }[];
 };
 
 export type PermitRequestResult =
@@ -353,17 +347,6 @@ async function nextRequestNo(db: Db, date: Date, isTaxable: boolean): Promise<st
   });
 }
 
-async function nextRealizationNo(db: Db, date: Date): Promise<string> {
-  return nextDocumentNumber("RLZ", date, async (series) => {
-    const row = await db.salPermitRequest.findFirst({
-      where: { realization_no: { startsWith: series } },
-      orderBy: { realization_no: "desc" },
-      select: { realization_no: true },
-    });
-    return row?.realization_no ?? null;
-  });
-}
-
 const rateData = (r: PpnRates | null) => ({
   ppn_rate: r?.rate ?? null,
   ppn_dpp_other_numerator: r?.otherNum ?? null,
@@ -461,7 +444,6 @@ function asInput(o: StoredRequest) {
     note: o.note ?? "",
   };
   const lines: PermitRequestLineInput[] = [...o.lines]
-    .filter((l) => !l.is_added)
     .sort((a, b) => a.line_no - b.line_no)
     .map((l) => ({ permit_type_id: l.permit_type_id, description: l.description, estimate_price: l.estimate_price.toNumber() }));
   return { header, lines };
@@ -474,8 +456,8 @@ export type PermitRequestTransitionResult = { ok: true } | { ok: false; errors: 
  * today's masters and freezes its figures with the PPN rate in force (P60).
  * Setujui changes only the status. Tolak and Batalkan ask for a reason;
  * Batalkan of an approved Pengajuan is handed the advance module's check by
- * the caller, so this module never reads its table. **Realisasikan** needs the
- * realisation entered (`saveRealization`) and gives it its `RLZ/…` number.
+ * the caller, so this module never reads its table; Tutup the same way, with
+ * the Realisasi and Invoice Drafts on it (RZ4).
  * Every step is conditional on the status just read.
  */
 export async function transitionPermitRequest(
@@ -523,20 +505,6 @@ export async function transitionPermitRequest(
     return { ok: true };
   }
 
-  if (action === "realize") {
-    const problem = realizationProblem(row);
-    if (problem) return { ok: false, errors: { _form: `Belum bisa direalisasi: ${problem}` } };
-    await prisma.$transaction(async (tx) => {
-      const done = await tx.salPermitRequest.updateMany({
-        where: { id, status: from },
-        data: { status: t.to, realization_no: await nextRealizationNo(tx, row.realization_date!), updated_by: actorId },
-      });
-      if (done.count !== 1) throw new Error(moved);
-      await audit(tx, id, "UPDATE", action, actorId);
-    });
-    return { ok: true };
-  }
-
   // submit
   const input = asInput(row);
   const c = await checkPermitRequest(input.header, input.lines);
@@ -561,149 +529,12 @@ export async function transitionPermitRequest(
   return { ok: true };
 }
 
-// ------------------------------------------------------------- realisation
+// ------------------------------------------------------------------ rates
 
 const ratesOf = (o: { ppn_rate: Prisma.Decimal | null; ppn_dpp_other_numerator: number | null; ppn_dpp_other_denominator: number | null }) =>
   o.ppn_rate && o.ppn_dpp_other_numerator && o.ppn_dpp_other_denominator
     ? { rate: o.ppn_rate.toNumber(), otherNum: o.ppn_dpp_other_numerator, otherDen: o.ppn_dpp_other_denominator }
     : null;
-
-/** Why a stored realisation cannot be locked yet, or null. */
-function realizationProblem(o: StoredRequest): string | null {
-  if (!o.realization_date) return "Tanggal Realisasi belum diisi — Input Realisasi dulu.";
-  if (o.lines.some((l) => l.realized_price == null)) return "isi harga realisasi setiap perizinan — 0 bila tidak jadi diurus.";
-  if (!(o.realized_amount.toNumber() > 0)) return "total realisasi harus lebih dari nol.";
-  return null;
-}
-
-/**
- * Records the real price of each permit (Z7): estimated permits keep their
- * estimate, locked, and take a realised price (0 = not done); permits not
- * estimated are added at estimate 0 and must have a price. Allowed on an
- * approved Pengajuan and, until an Invoice or a cost payment names it, on a
- * realised one — the `guard` is the action's composition of those two
- * modules' answers (Z8). Posts nothing.
- */
-export async function saveRealization(
-  id: number,
-  input: PermitRealizationInput,
-  actorId: number,
-  guard?: (tx: Prisma.TransactionClient, id: number) => Promise<string | null>
-): Promise<PermitRequestResult> {
-  const row = await prisma.salPermitRequest.findUnique({ where: { id }, include: { lines: true } });
-  if (!row) return { ok: false, errors: { _form: "Pengajuan Perizinan tidak ditemukan." } };
-  if (row.status !== "Open" && row.status !== "Realized") {
-    return { ok: false, errors: { _form: "Realisasi dicatat pada Pengajuan yang sudah disetujui." } };
-  }
-
-  const errors: Record<string, string> = {};
-  const date = String(input.realization_date ?? "").trim();
-  if (!DAY.test(date)) errors.realization_date = "Tanggal Realisasi wajib diisi.";
-  else if (date < isoDay(row.request_date)) errors.realization_date = `Tidak boleh sebelum tanggal Pengajuan.`;
-
-  const estimated = new Map(row.lines.filter((l) => !l.is_added).map((l) => [l.permit_type_id, l]));
-  const addedIds = [...new Set(input.lines.filter((l) => l.is_added).map((l) => Number(l.permit_type_id)).filter(Boolean))];
-  const types = new Map((await prisma.refPermitType.findMany({ where: { id: { in: addedIds } } })).map((t) => [t.id, t]));
-  const prices = new Map<number, number>();
-  const added: { permit_type_id: number; description: string; realized_price: number }[] = [];
-  const seen = new Set<number>();
-  for (const [i, l] of input.lines.entries()) {
-    const typeId = Number(l.permit_type_id);
-    const price = Number(l.realized_price);
-    if (seen.has(typeId)) {
-      errors[lineKey(i, "permit_type_id")] = "Perizinan ini sudah ada di pengajuan.";
-      continue;
-    }
-    seen.add(typeId);
-    if (l.realized_price == null || String(l.realized_price) === "" || !Number.isFinite(price) || price < 0) {
-      errors[lineKey(i, "realized_price")] = "Isi harga realisasi — 0 bila tidak jadi diurus.";
-      continue;
-    }
-    if (!Number.isInteger(price)) {
-      errors[lineKey(i, "realized_price")] = "Harga realisasi dalam rupiah penuh.";
-      continue;
-    }
-    if (!l.is_added) {
-      if (!estimated.has(typeId)) errors[lineKey(i, "permit_type_id")] = "Perizinan ini tidak ada di estimasi.";
-      else prices.set(typeId, price);
-      continue;
-    }
-    const t = types.get(typeId);
-    if (!t || t.status !== "Active") {
-      errors[lineKey(i, "permit_type_id")] = t ? `${t.permit_label} sudah nonaktif.` : "Pilih perizinan.";
-      continue;
-    }
-    if (estimated.has(typeId)) {
-      errors[lineKey(i, "permit_type_id")] = `${t.permit_label} sudah ada di estimasi.`;
-      continue;
-    }
-    if (!(price > 0)) {
-      errors[lineKey(i, "realized_price")] = "Perizinan tambahan harus memiliki harga realisasi.";
-      continue;
-    }
-    added.push({ permit_type_id: t.id, description: String(l.description ?? "").trim() || t.permit_name, realized_price: price });
-  }
-  for (const typeId of estimated.keys()) {
-    if (!prices.has(typeId) && !Object.keys(errors).some((k) => k.startsWith("lines."))) {
-      errors._lines = "Setiap perizinan yang diestimasi harus memiliki harga realisasi.";
-    }
-  }
-  if (!errors._lines && Object.keys(errors).some((k) => k.startsWith("lines."))) errors._lines = "Ada baris yang perlu diperbaiki.";
-
-  const all = [...prices.values(), ...added.map((a) => a.realized_price)];
-  const totals = computePermitTotals({
-    prices: all,
-    mode: row.price_mode as PriceMode,
-    taxable: row.is_taxable,
-    rates: ratesOf(row),
-    withholdingRate: row.withholding_rate?.toNumber() ?? null,
-  });
-  if (!errors._lines && !(totals.amount > 0)) errors._lines = "Total realisasi harus lebih dari nol.";
-  if (Object.keys(errors).length) return { ok: false, errors };
-
-  let refused: string | null = null;
-  await prisma.$transaction(async (tx) => {
-    await lockPermitRequest(tx, id);
-    if (guard) {
-      refused = await guard(tx, id);
-      if (refused) return;
-    }
-    const fresh = await tx.salPermitRequest.findUniqueOrThrow({ where: { id }, select: { status: true } });
-    if (fresh.status !== "Open" && fresh.status !== "Realized") {
-      refused = "Pengajuan Perizinan berubah saat diproses. Muat ulang halaman.";
-      return;
-    }
-    for (const [typeId, price] of prices) {
-      await tx.salPermitRequestLine.updateMany({
-        where: { request_id: id, permit_type_id: typeId, is_added: false },
-        data: { realized_price: price },
-      });
-    }
-    await tx.salPermitRequestLine.deleteMany({ where: { request_id: id, is_added: true } });
-    const base = row.lines.filter((l) => !l.is_added).length;
-    for (const [i, a] of added.entries()) {
-      await tx.salPermitRequestLine.create({
-        data: { request_id: id, line_no: base + i + 1, ...a, estimate_price: 0, is_added: true },
-      });
-    }
-    await tx.salPermitRequest.update({
-      where: { id },
-      data: {
-        realization_date: asDate(date),
-        realization_note: String(input.realization_note ?? "").trim() || null,
-        realized_amount: totals.amount,
-        realized_dpp: totals.dpp,
-        realized_dpp_other: totals.dppOther,
-        realized_ppn: totals.ppn,
-        realized_total: totals.total,
-        updated_by: actorId,
-      },
-    });
-    await audit(tx, id, "UPDATE", "realization", actorId);
-  });
-  if (refused) return { ok: false, errors: { _form: refused } };
-  return { ok: true, id, requestNo: row.request_no };
-}
 
 // ------------------------------------------------------------------- reads
 
@@ -715,8 +546,6 @@ export type PermitRequestListRow = {
   customerLabel: string;
   customerName: string;
   productName: string;
-  realizationNo: string | null;
-  /** The realised total once realised, the estimate before. */
   total: number;
   status: PermitRequestStatus;
 };
@@ -734,8 +563,7 @@ export async function listPermitRequests(): Promise<PermitRequestListRow[]> {
     customerLabel: r.customer.partner_label,
     customerName: r.customer.partner_name,
     productName: r.product_name,
-    realizationNo: r.realization_no,
-    total: (r.realization_no ? r.realized_total : r.estimate_total).toNumber(),
+    total: r.estimate_total.toNumber(),
     status: r.status as PermitRequestStatus,
   }));
 }
@@ -747,8 +575,6 @@ export type PermitRequestLineView = {
   permitName: string;
   description: string;
   estimatePrice: number;
-  realizedPrice: number | null;
-  isAdded: boolean;
 };
 
 export type PermitFigures = { amount: number; dpp: number; dppOther: number; ppn: number; total: number };
@@ -769,15 +595,6 @@ export type PermitRequestView = {
   statusReason: string | null;
   rates: PpnRates | null;
   estimate: PermitFigures;
-  realization: {
-    no: string | null;
-    date: string;
-    note: string;
-    /** Entered at least once (Input Realisasi saved). */
-    entered: boolean;
-    figures: PermitFigures;
-  };
-  costPaid: number;
 };
 
 export async function getPermitRequest(id: number): Promise<PermitRequestView | null> {
@@ -805,8 +622,6 @@ export async function getPermitRequest(id: number): Promise<PermitRequestView | 
       permitName: l.permit_type.permit_name,
       description: l.description,
       estimatePrice: l.estimate_price.toNumber(),
-      realizedPrice: l.realized_price?.toNumber() ?? null,
-      isAdded: l.is_added,
     })),
     customerLabel: o.customer.partner_label,
     customerName: o.customer.partner_name,
@@ -824,20 +639,6 @@ export async function getPermitRequest(id: number): Promise<PermitRequestView | 
       ppn: o.estimate_ppn.toNumber(),
       total: o.estimate_total.toNumber(),
     },
-    realization: {
-      no: o.realization_no,
-      date: isoDay(o.realization_date),
-      note: o.realization_note ?? "",
-      entered: Boolean(o.realization_date),
-      figures: {
-        amount: o.realized_amount.toNumber(),
-        dpp: o.realized_dpp.toNumber(),
-        dppOther: o.realized_dpp_other.toNumber(),
-        ppn: o.realized_ppn.toNumber(),
-        total: o.realized_total.toNumber(),
-      },
-    },
-    costPaid: o.cost_paid_amount.toNumber(),
   };
 }
 
@@ -885,28 +686,22 @@ export type PermitAdvanceSource = {
   productName: string;
   /** How many permits the Pengajuan lists, for the bill's one-line summary. */
   lineCount: number;
-  realizationNo: string | null;
-  realizationDate: string;
   basis: AdvanceBasis;
   withholdingTaxId: number | null;
   withholdingRate: number | null;
   withholdingLabels: Record<string, string>;
   rates: PpnRates | null;
-  /** The realisation, once realised: what the Invoice bills and the cost paid. */
-  realized: PermitFigures;
-  costPaid: number;
 };
 
-/** Pengajuan an advance may be drawn from (approved or realised, not yet invoiced), or the ones named. */
+/** Open Pengajuan an advance may be drawn from, or the ones named. */
 export async function permitAdvanceSources(
-  filter: { ids?: number[]; openOnly?: boolean; realizedOnly?: boolean },
+  filter: { ids?: number[]; openOnly?: boolean },
   db: Db = prisma
 ): Promise<PermitAdvanceSource[]> {
   const rows = await db.salPermitRequest.findMany({
     where: {
       ...(filter.ids ? { id: { in: filter.ids } } : {}),
-      ...(filter.openOnly ? { status: { in: ["Open", "Realized"] } } : {}),
-      ...(filter.realizedOnly ? { status: "Realized" } : {}),
+      ...(filter.openOnly ? { status: "Open" } : {}),
     },
     orderBy: [{ request_date: "desc" }, { id: "desc" }],
     include: { customer: true, term: true, withholding_tax: true, address: { include: ADDRESS_INCLUDE }, _count: { select: { lines: true } } },
@@ -937,8 +732,6 @@ export async function permitAdvanceSources(
       salesperson: o.salesperson,
       productName: o.product_name,
       lineCount: o._count.lines,
-      realizationNo: o.realization_no,
-      realizationDate: isoDay(o.realization_date),
       basis: {
         mode: o.price_mode as PriceMode,
         taxable: o.is_taxable,
@@ -951,14 +744,6 @@ export async function permitAdvanceSources(
       withholdingRate: whtRate,
       withholdingLabels: whtKey ? { [whtKey]: o.withholding_tax?.wht_label ?? "PPh" } : {},
       rates: ratesOf(o),
-      realized: {
-        amount: o.realized_amount.toNumber(),
-        dpp: o.realized_dpp.toNumber(),
-        dppOther: o.realized_dpp_other.toNumber(),
-        ppn: o.realized_ppn.toNumber(),
-        total: o.realized_total.toNumber(),
-      },
-      costPaid: o.cost_paid_amount.toNumber(),
     };
   });
 }
@@ -966,10 +751,10 @@ export async function permitAdvanceSources(
 // ------------------------------------------------------- for the cost payment
 
 /**
- * A realised Pengajuan as *Biaya Perizinan* pays it (Z12–Z14): its realised
- * DPP is the cost, paid as one lump — possibly in parts — with no tax; what
- * posted payments paid is kept here as `cost_paid_amount` (P132). The payment
- * module takes this rather than reading `sal_permit_request` itself.
+ * What *Biaya Perizinan* pays. Until P397 step 4 it paid a realised Pengajuan's
+ * DPP; a Pengajuan now holds the estimate only, so it has nothing to pay, and
+ * step 4 moves the payment onto the Realisasi Perizinan.
+ * shortcut: no Pengajuan is payable between steps 2 and 4 of P397, until step 4 reads Realisasi.
  */
 export type PermitCostDoc = {
   id: number;
@@ -979,32 +764,24 @@ export type PermitCostDoc = {
   status: PermitRequestStatus;
   customerId: number;
   productName: string;
-  /** The realised DPP. */
   cost: number;
   paid: number;
 };
 
 export async function permitCostDocs(filter: { ids?: number[]; openOnly?: boolean }, db: Db = prisma): Promise<PermitCostDoc[]> {
-  const rows = await db.salPermitRequest.findMany({
-    where: {
-      ...(filter.ids ? { id: { in: filter.ids } } : {}),
-      ...(filter.openOnly ? { status: { in: ["Realized", "Done"] } } : {}),
-    },
-    orderBy: [{ realization_date: "asc" }, { id: "asc" }],
-  });
-  return rows
-    .map((o) => ({
-      id: o.id,
-      requestNo: o.request_no,
-      realizationNo: o.realization_no ?? o.request_no,
-      realizationDate: isoDay(o.realization_date ?? o.request_date),
-      status: o.status as PermitRequestStatus,
-      customerId: o.customer_id,
-      productName: o.product_name,
-      cost: o.realized_dpp.toNumber(),
-      paid: o.cost_paid_amount.toNumber(),
-    }))
-    .filter((d) => !filter.openOnly || d.paid < d.cost);
+  if (filter.openOnly || !filter.ids?.length) return [];
+  const rows = await db.salPermitRequest.findMany({ where: { id: { in: filter.ids } }, orderBy: { id: "asc" } });
+  return rows.map((o) => ({
+    id: o.id,
+    requestNo: o.request_no,
+    realizationNo: o.request_no,
+    realizationDate: isoDay(o.request_date),
+    status: o.status as PermitRequestStatus,
+    customerId: o.customer_id,
+    productName: o.product_name,
+    cost: 0,
+    paid: o.cost_paid_amount.toNumber(),
+  }));
 }
 
 /** Locks Pengajuan rows in id order, so two cost payments cannot both pay the last of one. */
@@ -1012,21 +789,7 @@ export async function lockPermitRequests(tx: Prisma.TransactionClient, ids: numb
   for (const id of [...new Set(ids)].sort((a, b) => a - b)) await lockPermitRequest(tx, id);
 }
 
-/** Adds what one posted cost payment paid (P132), refused beyond the realised DPP. */
-export async function recordPermitCostPaid(tx: Prisma.TransactionClient, id: number, amount: number): Promise<void> {
-  const o = await tx.salPermitRequest.findUnique({ where: { id }, select: { request_no: true, status: true, realized_dpp: true, cost_paid_amount: true } });
-  if (!o || (o.status !== "Realized" && o.status !== "Done")) throw new Error("Pengajuan Perizinan belum direalisasi.");
-  const paid = o.cost_paid_amount.toNumber() + amount;
-  if (amount <= 0 || paid > o.realized_dpp.toNumber()) throw new Error(`Pembayaran melebihi sisa biaya ${o.request_no}.`);
-  await tx.salPermitRequest.update({ where: { id }, data: { cost_paid_amount: paid } });
-}
-
-/**
- * Marks a Pengajuan Selesai once its Invoice Perizinan posts (Z17), inside that
- * posting; called by the invoice module, which never writes this table.
- */
-export async function markPermitRequestInvoiced(tx: Prisma.TransactionClient, id: number, actorId: number): Promise<void> {
-  const done = await tx.salPermitRequest.updateMany({ where: { id, status: "Realized" }, data: { status: "Done", updated_by: actorId } });
-  if (done.count !== 1) throw new Error("Pengajuan Perizinan tidak berstatus Terealisasi.");
-  await audit(tx, id, "UPDATE", "invoiced", actorId);
+/** Refused until P397 step 4: a Pengajuan has no cost to pay any more. */
+export async function recordPermitCostPaid(): Promise<void> {
+  throw new Error("Biaya Perizinan dibayar atas Realisasi Perizinan, yang belum tersedia.");
 }

@@ -2443,15 +2443,15 @@ table sal_customer_order_line {
   }
 }
 
-// Pengajuan Perizinan (P137): the internal list of permits for a makloon
-// customer's product, each at its estimate and, once realised on the same
-// document, at its real price. Posts nothing.
+// Pengajuan Perizinan (P137, P397): the internal list of permits for a makloon
+// customer's product, each at its estimate; what was done is its Realisasi
+// Perizinan. Open → Closed. Posts nothing.
 table sal_permit_request {
   id                          int [pk, increment, not null]
 
   request_no                  varchar [not null, unique] // PRZ/YYYY/MM/NNNN, PRZ-NP/… without PPN
   request_date                date [not null]
-  status                      enum('Draft', 'Submitted', 'Open', 'Realized', 'Done', 'Cancelled', 'Rejected', 'Closed') [not null, default: 'Draft']
+  status                      enum('Draft', 'Submitted', 'Open', 'Cancelled', 'Rejected', 'Closed') [not null, default: 'Draft']
 
   customer_id                 int [not null, ref : > m_partner.id]
   address_id                  int [not null, ref : > m_partner_address.id]
@@ -2476,15 +2476,7 @@ table sal_permit_request {
   estimate_ppn                decimal(18,2) [not null, default: 0]
   estimate_total              decimal(18,2) [not null, default: 0]
 
-  realization_no              varchar [unique] // RLZ/YYYY/MM/NNNN at Realisasikan
-  realization_date            date
-  realization_note            varchar
-  realized_amount             decimal(18,2) [not null, default: 0]
-  realized_dpp                decimal(18,2) [not null, default: 0]
-  realized_dpp_other          decimal(18,2) [not null, default: 0]
-  realized_ppn                decimal(18,2) [not null, default: 0]
-  realized_total              decimal(18,2) [not null, default: 0]
-  cost_paid_amount            decimal(18,2) [not null, default: 0] // posted Biaya Perizinan
+  cost_paid_amount            decimal(18,2) [not null, default: 0] // posted Biaya Perizinan; moves to the Realisasi at P397 step 4
 
   status_reason               varchar
 
@@ -2500,9 +2492,7 @@ table sal_permit_request_line {
   line_no                     int [not null]
   permit_type_id              int [not null, ref : > ref_permit_type.id]
   description                 varchar [not null]
-  estimate_price              decimal(18,2) [not null] // 0 only on a permit added at realisation
-  realized_price              decimal(18,2) // null until entered; 0 = not done
-  is_added                    boolean [not null, default: false]
+  estimate_price              decimal(18,2) [not null] // more than 0 (P397 RZ2)
 
   indexes {
     (request_id, line_no) [unique]

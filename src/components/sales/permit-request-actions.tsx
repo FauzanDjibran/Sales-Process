@@ -20,35 +20,29 @@ import { useInitialAction } from "@/components/ui/save-buttons";
 
 const LOCK_TEXT: Partial<Record<PermitRequestStatus, string>> = {
   Submitted: "Menunggu persetujuan",
-  Done: "Realisasi sudah ditagih",
+  Closed: "Pengajuan ditutup",
   Cancelled: "Pengajuan dibatalkan",
   Rejected: "Pengajuan ditolak",
 };
 
 /**
- * A Pengajuan's lifecycle as header buttons: Ubah (Draft), Input / Ubah
- * Realisasi, Ajukan, Setujui / Tolak, Realisasikan and Batalkan. Ordered danger
- * → neutral → primary. Realisasikan is offered only once the realisation has
- * been entered; a realisation is correctable until it is billed or its cost paid.
+ * A Pengajuan's lifecycle as header buttons: Ubah (Draft), Ajukan, Setujui /
+ * Tolak, Tutup and Batalkan. Ordered danger → neutral → primary. What was done
+ * is recorded on its Realisasi Perizinan (P397).
  */
 export function PermitRequestActions({
   id,
   subject,
   status,
   can,
-  realizationEntered,
-  realizationLocked,
 }: {
   id: number;
   subject: string;
   status: PermitRequestStatus;
   can: PermitRequestAbilities;
-  realizationEntered: boolean;
-  /** An Invoice or a cost payment names the realisation (Z8). */
-  realizationLocked: boolean;
 }) {
   const toast = useToast();
-  const [confirm, setConfirm] = useState<PermitRequestAction | null>(useInitialAction<PermitRequestAction>(availablePermitRequestActions(status, can).filter((a) => a !== "realize" || realizationEntered)));
+  const [confirm, setConfirm] = useState<PermitRequestAction | null>(useInitialAction<PermitRequestAction>(availablePermitRequestActions(status, can)));
   const [reason, setReason] = useState("");
   const [reasonError, setReasonError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -75,10 +69,8 @@ export function PermitRequestActions({
     toast(result.message, subject, "ok");
   };
 
-  const actions = availablePermitRequestActions(status, can).filter((a) => a !== "realize" || realizationEntered);
-  const canRealize =
-    can.realize && (status === "Open" || (status === "Realized" && !realizationLocked));
-  const link = (key: string, href: string, icon: "pen" | "check", text: string, tone: ActionTone = "neutral") => ({
+  const actions = availablePermitRequestActions(status, can);
+  const link = (key: string, href: string, icon: "pen", text: string, tone: ActionTone = "neutral") => ({
     key,
     tone,
     node: (
@@ -90,17 +82,6 @@ export function PermitRequestActions({
   const buttons = orderForHeader(
     [
       ...(permitRequestIsEditable(status) && can.edit ? [link("edit", `/sales/permit/${id}/edit`, "pen", "Ubah")] : []),
-      ...(canRealize
-        ? [
-            link(
-              "realization",
-              `/sales/permit/${id}/realization`,
-              "pen",
-              status === "Open" && !realizationEntered ? "Input Realisasi" : "Ubah Realisasi",
-              status === "Open" && !realizationEntered ? "primary" : "neutral"
-            ),
-          ]
-        : []),
       ...actions.map((a) => {
         const t = PERMIT_REQUEST_TRANSITIONS[a];
         return {

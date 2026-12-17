@@ -471,8 +471,9 @@ export async function checkCashPayment(db: Db, input: CashPaymentInput): Promise
       errors[lineKey(i, "doc_id")] = `${bill.no} belum dicatat.`;
       continue;
     }
-    if (kind === "sal_permit_request" && bill.status !== "Realized" && bill.status !== "Done") {
-      errors[lineKey(i, "doc_id")] = `${bill.no} belum direalisasi.`;
+    // shortcut: a Pengajuan has no cost to pay since P397 step 2; step 4 pays its Realisasi.
+    if (kind === "sal_permit_request") {
+      errors[lineKey(i, "doc_id")] = `${bill.no}: Biaya Perizinan dibayar atas Realisasi Perizinan.`;
       continue;
     }
     if (kind === "prd_cost_bill" && bill.status !== "Posted") {
@@ -896,7 +897,7 @@ export async function transitionCashPayment(
       // paid on themselves (P132); an advance bill and an Invoice have it held
       // by their AP item, below (P214).
       for (const l of r.c.lines) {
-        if (l.kind === "sal_permit_request") await recordPermitCostPaid(tx, l.docId, l.settled);
+        if (l.kind === "sal_permit_request") await recordPermitCostPaid();
         else if (l.kind === "prd_cost_bill") await recordCostBillPaid(tx, l.docId, l.settled);
       }
       // Each advance bill paid is an Uang Muka the company now holds with the

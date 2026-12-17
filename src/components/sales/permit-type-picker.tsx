@@ -15,7 +15,7 @@ const CATEGORY_TEXT: Record<string, string> = {
 
 /**
  * Jenis Perizinan to add to a Pengajuan (Z4): the ones already on it are shown
- * but cannot be ticked. During the realisation it adds permits that were not
+ * but cannot be ticked. A Realisasi adds permits that were not
  * estimated; their standard price becomes the first realised price.
  */
 export function PermitTypePicker({
@@ -28,7 +28,7 @@ export function PermitTypePicker({
 }: {
   types: PermitTypeOption[];
   taken: number[];
-  realization: boolean;
+  realization?: boolean;
   /** The standard estimate in the document's price mode. */
   priceOf: (t: PermitTypeOption) => number | null;
   onApply: (ids: number[]) => void;

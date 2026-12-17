@@ -9,7 +9,7 @@ import { checkTransactionDate, holdPostingPeriod, PeriodShut } from "./fiscal";
 import { PostingDryRun, describeJournalLines, journalNumbersByIds, postJournal, type JournalLineInput, type JournalPreviewResult } from "./journal";
 import { checkAccountIsLeaf } from "./records";
 import { ArItemOverdrawn, advanceItemsForInvoice, arPaidByDocument, createArItem, settleArItem, type AdvanceItemForInvoice } from "./ar-item";
-import { lockPermitRequest, markPermitRequestInvoiced, permitAdvanceSources, type PermitAdvanceSource } from "./permit-request";
+import { lockPermitRequest, permitAdvanceSources, type PermitAdvanceSource } from "./permit-request";
 import { permitAdvanceRatesByIds } from "./permit-advance";
 import { advancePpnUsed, computeInvoice, withholdingsOf, type InvoiceFigures } from "./sales-tax";
 import { postingAccounts } from "./system-settings";
@@ -68,7 +68,7 @@ async function docTypeId(db: Db, table: string): Promise<number> {
   return row.id;
 }
 
-export const permitInvoiceDescription = (s: { productName: string; realizationNo: string | null }) =>
+export const permitInvoiceDescription = (s: { productName: string; realizationNo?: string | null }) =>
   `Jasa pengurusan perizinan — ${s.productName}${s.realizationNo ? ` · realisasi ${s.realizationNo}` : ""}`;
 
 // ---------------------------------------------------------------- options
@@ -132,10 +132,13 @@ async function sourcesFor(db: Db, list: PermitAdvanceSource[], selfId: number | 
   }));
 }
 
-/** Realised Pengajuan not yet billed by a live invoice — or, when editing, the invoice's own. */
+/**
+ * What a new invoice may bill — or, when editing, the invoice's own Pengajuan.
+ * shortcut: nothing is billable between steps 2 and 5 of P397; step 5 bills Realisasi Perizinan.
+ */
 export async function permitInvoiceOptions(current: { id: number; requestId: number; itemIds: number[] } | null = null): Promise<PermitInvoiceOptions> {
   const [list, banks] = await Promise.all([
-    permitAdvanceSources(current ? { ids: [current.requestId] } : { realizedOnly: true }),
+    current ? permitAdvanceSources({ ids: [current.requestId] }) : Promise.resolve([]),
     prisma.mCashBank.findMany({ where: { cash_bank_type: "Bank", currency: { currency_label: BASE_CURRENCY_LABEL } }, orderBy: { cash_bank_label: "asc" } }),
   ]);
   const billed = new Set((await liveInvoices(prisma, list.map((s) => s.id), current?.id ?? null)).map((v) => v.permit_request_id));
@@ -183,9 +186,9 @@ export type CheckedPermitInvoice = {
   deductions: CheckedDeduction[];
 };
 
-/** The invoice's one line, as `computeInvoice` reads a line: the realised amount, once. */
+/** The invoice's one line, as `computeInvoice` reads a line. shortcut: 0 until step 5 bills its Realisasi. */
 function oneLine(s: PermitAdvanceSource) {
-  const amount = s.realized.amount;
+  const amount = 0;
   return {
     qty: 1,
     orderQty: 1,
@@ -217,16 +220,11 @@ export async function checkPermitInvoice(
   const [source] = found ? await sourcesFor(db, [found], selfId, keepItemIds) : [];
   if (!requestId) errors.permit_request_id = "Pilih Pengajuan Perizinan.";
   else if (!source) errors.permit_request_id = "Pengajuan Perizinan tidak ditemukan.";
-  else if (source.status !== "Realized") errors.permit_request_id = "Pengajuan Perizinan harus berstatus Terealisasi dan belum ditagih.";
   else if (!source.customerActive) errors.permit_request_id = "Customer pada Pengajuan ini sudah nonaktif.";
-  else {
-    const other = await liveInvoices(db, [source.id], selfId);
-    if (other.length) errors.permit_request_id = `Pengajuan ini sudah ditagih dengan ${other[0].invoice_no}.`;
-  }
+  else errors.permit_request_id = "Invoice Perizinan menagih Realisasi Perizinan, yang belum tersedia.";
 
   const date = String(input.invoice_date ?? "").trim();
   if (!DAY.test(date)) errors.invoice_date = "Tanggal invoice wajib diisi.";
-  else if (source?.realizationDate && date < source.realizationDate) errors.invoice_date = "Tidak boleh sebelum tanggal realisasi.";
 
   const addressId = Number(input.address_id) || null;
   if (!addressId) errors.address_id = "Pilih alamat penagihan.";
@@ -487,7 +485,7 @@ async function buildPosting(db: Db, invoiceNo: string, c: CheckedPermitInvoice):
   const line = (accountId: number, debit: number, credit: number, description: string, partnerId: number | null = null) =>
     out.push({ accountId, partnerId, debit, credit, description });
   line(ids.receivable_account, face(f), 0, `Piutang ${invoiceNo} — jatuh tempo ${isoDay(c.data.due_date).split("-").reverse().join("/")}`, customer);
-  line(ids.permit_revenue_account, 0, f.dpp, `Pendapatan jasa pengurusan perizinan ${c.source.realizationNo ?? c.source.orderNo} (${c.source.orderNo})`);
+  line(ids.permit_revenue_account, 0, f.dpp, `Pendapatan jasa pengurusan perizinan ${c.source.orderNo}`);
   if (f.fullPpn > 0) line(ids.output_vat_account, 0, f.fullPpn, `PPN atas jasa perizinan — ${invoiceNo}`);
   for (const d of c.deductions) {
     line(ids.permit_advance_account, d.dpp_used, 0, `Uang muka ${d.ar_item_no} dipakai ${invoiceNo}`, customer);
@@ -604,7 +602,6 @@ export async function transitionPermitInvoice(
         });
       }
       await tx.finArPermitInvoice.update({ where: { id }, data: { journal_id: journal.id, ar_item_id: itemId } });
-      await markPermitRequestInvoiced(tx, r.c.source.id, actorId);
       await audit(tx, id, "UPDATE", "post", actorId);
       if (afterPost) await afterPost(tx);
       if (options.dryRun) throw new PostingDryRun(journalLines);
@@ -712,6 +709,12 @@ export async function permitInvoiceOfRequest(
   return r
     ? { id: r.id, invoiceNo: r.invoice_no, date: isoDay(r.invoice_date), status: r.status as InvoiceStatus, total: r.total_amount.toNumber(), paid: (await arPaidByDocument(db, "fin_ar_permit_invoice", [r.id])).get(r.id) ?? 0 }
     : null;
+}
+
+/** Why a Pengajuan may not be closed by hand while an Invoice Perizinan on it is Draft (P397 RZ4), or null. */
+export async function draftPermitInvoiceRefusal(tx: Prisma.TransactionClient, requestId: number): Promise<string | null> {
+  const drafts = await tx.finArPermitInvoice.findMany({ where: { permit_request_id: requestId, status: "Draft" }, select: { invoice_no: true } });
+  return drafts.length ? `Masih ada Invoice Perizinan Draft atasnya (${drafts.map((d) => d.invoice_no).join(", ")}). Posting atau batalkan dulu.` : null;
 }
 
 // ------------------------------------------------------- for the receipt

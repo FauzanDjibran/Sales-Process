@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import {
   createPermitRequest,
   getPermitRequest,
-  saveRealization,
   transitionPermitRequest,
   updatePermitRequest,
   type PermitRequestHeaderInput,
@@ -113,75 +112,29 @@ describe("saving a Pengajuan", () => {
   });
 });
 
-describe("the lifecycle and the realisation", () => {
-  test("Draft → Diajukan → Disetujui, realised with a permit added, RLZ numbered, no journal", async () => {
+describe("the lifecycle", () => {
+  test("Draft → Diajukan → Open → Ditutup by hand with a reason, estimate locked, no journal (P397 RZ3–RZ4)", async () => {
     const journals = await prisma.accJournal.count();
     const r = await create();
     assert.ok(r.ok);
     const id = r.id;
 
     assert.ok((await updatePermitRequest(id, header({ note: "ubah" }), [line(f.pre, 500_000), line(f.bpom, 100_000), line(f.stab, 200_000)], actor)).ok);
-    const early = await saveRealization(id, { realization_date: "2026-09-25", realization_note: "", lines: [] }, actor);
-    assert.ok(!early.ok, "a Draft takes no realisation");
-
+    assert.ok(!(await transitionPermitRequest(id, "close", actor, "x")).ok, "a Draft is not closed");
     assert.ok((await transitionPermitRequest(id, "submit", actor)).ok);
     assert.ok(!(await updatePermitRequest(id, header(), [line(f.pre, 1)], actor)).ok, "a submitted Pengajuan is locked");
     assert.ok((await transitionPermitRequest(id, "approve", actor)).ok);
-    assert.ok(!(await transitionPermitRequest(id, "realize", actor)).ok, "Realisasikan needs the realisation entered");
+    assert.equal((await getPermitRequest(id))!.status, "Open");
 
-    const missing = await saveRealization(
-      id,
-      { realization_date: "2026-09-25", realization_note: "", lines: [{ permit_type_id: f.pre, description: "", realized_price: 550_000, is_added: false }] },
-      actor
-    );
-    assert.ok(!missing.ok, "every estimated permit takes a realised price");
-
-    const saved = await saveRealization(
-      id,
-      {
-        realization_date: "2026-09-25",
-        realization_note: "uji mikro ditambah",
-        lines: [
-          { permit_type_id: f.pre, description: "", realized_price: 550_000, is_added: false },
-          { permit_type_id: f.bpom, description: "", realized_price: 100_000, is_added: false },
-          { permit_type_id: f.stab, description: "", realized_price: 180_000, is_added: false },
-          { permit_type_id: f.micro, description: "Uji mikro", realized_price: 150_000, is_added: true },
-        ],
-      },
-      actor
-    );
-    assert.ok(saved.ok, JSON.stringify(saved));
-    let v = (await getPermitRequest(id))!;
-    assert.equal(v.realization.figures.amount, 980_000);
-    assert.equal(v.estimate.amount, 800_000, "the estimate stays locked");
-    assert.deepEqual(v.lines.map((l) => [l.isAdded, l.estimatePrice, l.realizedPrice]), [
-      [false, 500_000, 550_000],
-      [false, 100_000, 100_000],
-      [false, 200_000, 180_000],
-      [true, 0, 150_000],
-    ]);
-
-    assert.ok((await transitionPermitRequest(id, "realize", actor)).ok);
-    v = (await getPermitRequest(id))!;
-    assert.equal(v.status, "Realized");
-    assert.match(v.realization.no ?? "", /^RLZ\/2026\/09\/\d{4}$/);
-
-    // Still correctable until billed or paid (Z8): an added permit can be dropped.
-    const again = await saveRealization(
-      id,
-      {
-        realization_date: "2026-09-25",
-        realization_note: "",
-        lines: [
-          { permit_type_id: f.pre, description: "", realized_price: 550_000, is_added: false },
-          { permit_type_id: f.bpom, description: "", realized_price: 100_000, is_added: false },
-          { permit_type_id: f.stab, description: "", realized_price: 180_000, is_added: false },
-        ],
-      },
-      actor
-    );
-    assert.ok(again.ok);
-    assert.equal((await getPermitRequest(id))!.lines.length, 3);
+    assert.ok(!(await transitionPermitRequest(id, "close", actor)).ok, "Tutup needs a reason");
+    const refused = await transitionPermitRequest(id, "close", actor, "uji batal", async () => "Masih ada Invoice Perizinan Draft.");
+    assert.ok(!refused.ok && refused.errors._form === "Masih ada Invoice Perizinan Draft.", "the caller's guard refuses");
+    assert.ok((await transitionPermitRequest(id, "close", actor, "uji stabilitas batal")).ok);
+    const v = (await getPermitRequest(id))!;
+    assert.equal(v.status, "Closed");
+    assert.equal(v.statusReason, "uji stabilitas batal");
+    assert.equal(v.estimate.amount, 800_000);
+    assert.ok(!(await transitionPermitRequest(id, "cancel", actor, "x")).ok, "a closed Pengajuan is not cancelled");
     assert.equal(await prisma.accJournal.count(), journals, "a Pengajuan posts nothing");
   });
 

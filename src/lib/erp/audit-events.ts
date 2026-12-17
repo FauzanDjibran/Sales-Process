@@ -127,7 +127,7 @@ const CUSTOMER_ORDER_EVENTS: Record<string, AuditEventLabel> = {
   fulfil: { label: "Ditutup — seluruhnya terkirim", icon: "truck", tone: "primary", systemDriven: true },
 };
 
-/** Pengajuan Perizinan: Draft → Diajukan → Disetujui → Terealisasi → Selesai (P137). */
+/** Pengajuan Perizinan: Draft → Diajukan → Open → Ditutup (P137, P397). The realisation events are of documents before P397. */
 const PERMIT_REQUEST_EVENTS: Record<string, AuditEventLabel> = {
   ...COMMON,
   create: { label: "Pengajuan Perizinan dibuat", icon: "clip", tone: "neutral" },
@@ -135,8 +135,9 @@ const PERMIT_REQUEST_EVENTS: Record<string, AuditEventLabel> = {
   approve: fromTransition(PERMIT_REQUEST_TRANSITIONS.approve, "Disetujui"),
   reject: fromTransition(PERMIT_REQUEST_TRANSITIONS.reject, "Ditolak"),
   cancel: fromTransition(PERMIT_REQUEST_TRANSITIONS.cancel, "Dibatalkan"),
+  close: fromTransition(PERMIT_REQUEST_TRANSITIONS.close, "Ditutup"),
   realization: { label: "Realisasi dicatat", icon: "pen", tone: "neutral" },
-  realize: fromTransition(PERMIT_REQUEST_TRANSITIONS.realize, "Direalisasi"),
+  realize: { label: "Direalisasi", icon: "check", tone: "primary" },
   invoiced: { label: "Selesai — realisasi ditagih", icon: "file", tone: "primary", systemDriven: true },
 };
 

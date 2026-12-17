@@ -4,16 +4,16 @@ import type { PermissionCode } from "./permissions";
 
 /**
  * The Pengajuan Perizinan's lifecycle (P137, Perizinan-Concept.md Z6–Z7):
- * Draft → Ajukan → Diajukan → Setujui → Disetujui → Realisasikan →
- * Terealisasi → (its Invoice Perizinan posted) → Selesai. The approval is the
- * PO Customer's (QZ6). Client-safe: the form and the header buttons read it.
+ * Draft → Ajukan → Diajukan → Setujui → Open → Ditutup (P397 RZ3–RZ4). It holds
+ * the estimate only; what was done is its Realisasi Perizinan. The approval is
+ * the PO Customer's (QZ6). Client-safe: the form and the header buttons read it.
  */
 
-export type PermitRequestStatus = "Draft" | "Submitted" | "Open" | "Realized" | "Done" | "Cancelled" | "Rejected";
+export type PermitRequestStatus = "Draft" | "Submitted" | "Open" | "Closed" | "Cancelled" | "Rejected";
 
-export type PermitRequestAction = "submit" | "approve" | "reject" | "cancel" | "realize";
+export type PermitRequestAction = "submit" | "approve" | "reject" | "cancel" | "close";
 
-export const PERMIT_REQUEST_ACTIONS: PermitRequestAction[] = ["cancel", "reject", "submit", "approve", "realize"];
+export const PERMIT_REQUEST_ACTIONS: PermitRequestAction[] = ["cancel", "close", "reject", "submit", "approve"];
 
 export type PermitRequestTransition = {
   label: string;
@@ -55,8 +55,8 @@ export const PERMIT_REQUEST_TRANSITIONS: Record<PermitRequestAction, PermitReque
     tone: "primary",
     title: "Setujui Pengajuan Perizinan",
     body:
-      "Pengajuan disetujui: harga estimasi menjadi dasar Uang Muka Perizinan, dan harga " +
-      "sebenarnya dicatat nanti lewat realisasi di dokumen ini. Tidak ada journal atau " +
+      "Pengajuan disetujui: harga estimasi menjadi dasar Uang Muka Perizinan, dan yang " +
+      "sudah dikerjakan dicatat lewat Realisasi Perizinan. Tidak ada journal atau " +
       "dokumen pajak yang dibuat.",
     confirmLabel: "Ya, Setujui",
     done: "Pengajuan Perizinan disetujui",
@@ -84,27 +84,27 @@ export const PERMIT_REQUEST_TRANSITIONS: Record<PermitRequestAction, PermitReque
     title: "Batalkan Pengajuan Perizinan",
     body:
       "Pengajuan ditandai Dibatalkan dan tidak dapat dipakai untuk uang muka maupun " +
-      "realisasi. Ditolak bila masih ada Uang Muka Perizinan yang berlaku atasnya. " +
-      "Status ini final.",
+      "realisasi. Ditolak bila masih ada Uang Muka Perizinan atau Realisasi Perizinan " +
+      "yang berlaku atasnya. Status ini final.",
     confirmLabel: "Ya, Batalkan",
     reason: "Mengapa pengajuan ini dibatalkan…",
     done: "Pengajuan Perizinan dibatalkan",
   },
-  realize: {
-    label: "Realisasikan",
-    permission: "PERMIT_REQUEST_REALIZE",
+  close: {
+    label: "Tutup",
+    permission: "PERMIT_REQUEST_CLOSE",
     from: ["Open"],
-    to: "Realized",
-    icon: "check",
-    tone: "primary",
-    title: "Realisasikan Perizinan",
+    to: "Closed",
+    icon: "lock",
+    tone: "neutral",
+    title: "Tutup Pengajuan Perizinan",
     body:
-      "Harga sebenarnya setiap perizinan dicatat dan nomor realisasi diberikan. Realisasi " +
-      "menjadi dasar Biaya Perizinan dan Invoice Perizinan; masih dapat diubah sampai " +
-      "ditagih atau biayanya dibayar. Tidak ada journal — biaya dibukukan saat dibayar, " +
-      "pendapatan saat invoice diposting.",
-    confirmLabel: "Ya, Realisasikan",
-    done: "Perizinan direalisasi",
+      "Pengajuan ditutup: perizinan yang belum direalisasi tidak dijalankan, dan Pengajuan " +
+      "tidak menerima Uang Muka atau Realisasi baru. Ditolak selama ada Realisasi atau " +
+      "Invoice Perizinan Draft atasnya. Tidak ada journal.",
+    confirmLabel: "Ya, Tutup",
+    reason: "Mengapa pengajuan ini ditutup…",
+    done: "Pengajuan Perizinan ditutup",
   },
 };
 
@@ -123,7 +123,7 @@ export type PermitRequestAbilities = {
   approve: boolean;
   reject: boolean;
   cancel: boolean;
-  realize: boolean;
+  close: boolean;
 };
 
 export function permitRequestAbilities(permissions: Iterable<string>): PermitRequestAbilities {
@@ -135,7 +135,7 @@ export function permitRequestAbilities(permissions: Iterable<string>): PermitReq
     approve: held.has("PERMIT_REQUEST_APPROVE"),
     reject: held.has("PERMIT_REQUEST_APPROVE"),
     cancel: held.has("PERMIT_REQUEST_CANCEL"),
-    realize: held.has("PERMIT_REQUEST_REALIZE"),
+    close: held.has("PERMIT_REQUEST_CLOSE"),
   };
 }
 
@@ -150,8 +150,7 @@ export const PERMIT_REQUEST_STATUS_TEXT: Record<PermitRequestStatus, string> = {
   Draft: "Draft",
   Submitted: "Diajukan",
   Open: "Open",
-  Realized: "Terealisasi",
-  Done: "Selesai",
+  Closed: "Ditutup",
   Cancelled: "Dibatalkan",
   Rejected: "Ditolak",
 };
@@ -160,8 +159,7 @@ export const PERMIT_REQUEST_STATUS_BADGE: Record<PermitRequestStatus, string> = 
   Draft: "s-warn",
   Submitted: "s-info",
   Open: "s-ok",
-  Realized: "s-ok",
-  Done: "s-mute",
+  Closed: "s-mute",
   Cancelled: "s-mute",
   Rejected: "s-bad",
 };

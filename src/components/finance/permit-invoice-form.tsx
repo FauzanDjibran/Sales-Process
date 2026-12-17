@@ -38,8 +38,7 @@ type Ded = { ar_item_id: number; dpp_used: string };
 
 const MODE_TEXT: Record<PriceMode, string> = { Exclude: "Exclude PPN", Include: "Include PPN" };
 const money = (n: number) => formatMoney(n, "IDR");
-const describe = (productName: string, realizationNo: string | null) =>
-  `Jasa pengurusan perizinan — ${productName}${realizationNo ? ` · realisasi ${realizationNo}` : ""}`;
+const describe = (productName: string) => `Jasa pengurusan perizinan — ${productName}`;
 
 function addDays(iso: string, days: number): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return "";
@@ -99,7 +98,7 @@ export function PermitInvoiceForm({
       ...x,
       permit_request_id: id,
       address_id: s ? (s.addresses.find((a) => a.isBilling)?.id ?? s.addressId) : null,
-      description: s ? describe(s.productName, s.realizationNo) : "",
+      description: s ? describe(s.productName) : "",
     }));
     let room = s ? computeInvoice({ lines: [line(s)], mode: s.basis.mode, taxable: s.basis.taxable, rates: s.rates, advanceUsed: 0 }).dpp : 0;
     const next: Ded[] = [];
@@ -160,7 +159,7 @@ export function PermitInvoiceForm({
               span={6}
               required={mode === "new"}
               locked={mode === "edit"}
-              help={mode === "new" ? "Terealisasi, belum ditagih" : undefined}
+              help={mode === "new" ? "Realisasi yang belum ditagih" : undefined}
               error={errors.permit_request_id}
             >
               {mode === "new" ? (
@@ -178,7 +177,6 @@ export function PermitInvoiceForm({
                     <Link className="drl" href={`/sales/permit/${source.id}`}>
                       <span className="mono">{source.orderNo}</span>
                     </Link>
-                    {source.realizationNo && <span className="rx">realisasi {source.realizationNo}</span>}
                   </>
                 )
               ) : (
@@ -564,9 +562,10 @@ export function PermitInvoiceForm({
   );
 }
 
-/** The invoice's one line, as `computeInvoice` reads a line. */
+/** The invoice's one line, as `computeInvoice` reads a line. shortcut: 0 until P397 step 5 bills its Realisasi. */
 function line(s: PermitInvoiceOptions["sources"][number]) {
-  const amount = s.realized.amount;
+  void s;
+  const amount = 0;
   return {
     qty: 1,
     orderQty: 1,

@@ -6,33 +6,21 @@ import { authorizeAction } from "@/lib/erp/auth";
 import { isAccessDenied } from "@/lib/erp/auth-errors";
 import {
   createPermitRequest,
-  saveRealization,
   transitionPermitRequest,
   updatePermitRequest,
-  type PermitRealizationInput,
   type PermitRequestHeaderInput,
   type PermitRequestLineInput,
   type PermitRequestResult,
 } from "@/lib/erp/permit-request";
 import { PERMIT_REQUEST_TRANSITIONS, type PermitRequestAction } from "@/lib/erp/permit-request-workflow";
 import { liveAdvanceRefusal } from "@/lib/erp/permit-advance";
-import { permitCostPayments } from "@/lib/erp/cash-payment";
-import { permitInvoiceOfRequest } from "@/lib/erp/permit-invoice";
-import type { Prisma } from "@/generated/prisma/client";
-
-/** Why the realisation may no longer change (Z8), or null. */
-async function realizationLockRefusal(tx: Prisma.TransactionClient, id: number): Promise<string | null> {
-  const paid = await permitCostPayments(id, tx);
-  if (paid.length) return `Biaya perizinan sudah dibayar (${paid.map((p) => p.txNo).join(", ")}); realisasi tidak dapat diubah.`;
-  const invoice = await permitInvoiceOfRequest(id, tx);
-  return invoice ? `Realisasi sudah ditagih dengan ${invoice.invoiceNo}; realisasi tidak dapat diubah.` : null;
-}
+import { draftPermitInvoiceRefusal } from "@/lib/erp/permit-invoice";
 
 /**
  * The Pengajuan Perizinan's write path. The permission is checked here; every
  * rule is in `lib/erp/permit-request.ts`, where the tests can reach it. Where
- * a step depends on another module's documents (an advance on it, an invoice
- * or a cost payment naming its realisation), the guard is composed here.
+ * a step depends on another module's documents (an advance on it, an Invoice
+ * Draft on it), the guard is composed here.
  */
 
 type Guard =
@@ -76,14 +64,6 @@ export async function updatePermitRequestAction(
   return result;
 }
 
-export async function saveRealizationAction(id: number, input: PermitRealizationInput): Promise<PermitRequestResult> {
-  const g = await authorize("PERMIT_REQUEST_REALIZE");
-  if (!g.ok) return g.denial;
-  const result = await saveRealization(id, input, g.actor.user.id, realizationLockRefusal);
-  if (result.ok) revalidate(id);
-  return result;
-}
-
 export type PermitRequestTransitionActionResult =
   | { ok: true; message: string }
   | { ok: false; errors: Record<string, string> };
@@ -98,9 +78,10 @@ export async function transitionPermitRequestAction(
   const g = await authorize(transition.permission);
   if (!g.ok) return g.denial;
   try {
-    // Batalkan is refused while an Uang Muka Perizinan drawn from it is live (Z6);
-    // the two modules meet here, not in each other.
-    const guard = action === "cancel" ? liveAdvanceRefusal : undefined;
+    // Batalkan is refused while an Uang Muka Perizinan drawn from it is live (Z6),
+    // Tutup while an Invoice Perizinan on it is Draft (RZ4); the modules meet
+    // here, not in each other. The Realisasi joins both with P397 step 3.
+    const guard = action === "cancel" ? liveAdvanceRefusal : action === "close" ? draftPermitInvoiceRefusal : undefined;
     const result = await transitionPermitRequest(id, action, g.actor.user.id, reason, guard);
     if (!result.ok) return result;
   } catch (error) {

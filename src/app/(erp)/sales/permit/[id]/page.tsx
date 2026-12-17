@@ -27,8 +27,6 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
     ...costs.map((p) => ({ kind: "cost" as const, id: p.id, no: p.txNo, date: p.date, status: p.status, amount: p.settled })),
     ...(invoice ? [{ kind: "invoice" as const, id: invoice.id, no: invoice.invoiceNo, date: invoice.date, status: invoice.status, amount: invoice.total, paid: invoice.paid }] : []),
   ];
-  // The realisation is fixed once its cost is paid or it is invoiced (Z8).
-  const realizationLocked = costs.length > 0 || Boolean(invoice);
   return (
     <>
       <PermitRequestForm
@@ -36,7 +34,6 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
         request={request}
         options={options}
         can={permitRequestAbilities(actor.permissions)}
-        realizationLocked={realizationLocked}
         extraTabs={
           request.status !== "Draft" && request.status !== "Submitted"
             ? [{ key: "links", label: "Dokumen Terkait", icon: "link", count: links.length, content: <PermitRequestLinksCard links={links} /> }]

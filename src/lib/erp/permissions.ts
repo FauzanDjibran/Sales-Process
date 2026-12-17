@@ -160,7 +160,6 @@ export const PERMISSIONS = [
   { code: "PERMIT_REQUEST_EDIT", name: "Ubah Pengajuan Perizinan", module: "sales", description: "Hanya selama masih Draft." },
   { code: "PERMIT_REQUEST_SUBMIT", name: "Ajukan Pengajuan Perizinan", module: "sales", description: "Mengunci Draft dan mengajukannya untuk disetujui." },
   { code: "PERMIT_REQUEST_APPROVE", name: "Setujui / Tolak Pengajuan Perizinan", module: "sales" },
-  { code: "PERMIT_REQUEST_REALIZE", name: "Realisasi Perizinan", module: "sales", description: "Mencatat harga sebenarnya setiap perizinan dan merealisasikannya." },
   { code: "PERMIT_REQUEST_CANCEL", name: "Batalkan Pengajuan Perizinan", module: "sales", description: "Draft, atau yang disetujui tanpa Uang Muka Perizinan yang berlaku, dengan alasan." },
   { code: "PERMIT_REQUEST_CLOSE", name: "Tutup Pengajuan Perizinan", module: "sales", description: "Menutup Pengajuan yang tidak akan direalisasi lagi, dengan alasan." },
   { code: "PERMIT_REALIZATION_VIEW", name: "Lihat Realisasi Perizinan", module: "sales", description: "Termasuk yang masih Draft dan yang dibatalkan." },

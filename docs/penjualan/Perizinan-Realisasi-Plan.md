@@ -211,6 +211,19 @@ Reset Neon dijalankan dari mesin user (cloud session tidak menjangkau Neon, C33)
    dibuang di langkah 2; `cost_paid_amount` Pengajuan di langkah 4.
 2. **Pengajuan** — buang mode realisasi dan halaman `/realization`, status
    Open → Ditutup, Tutup manual, tutup sendiri (RZ4), halaman RZ5.
+
+   *Langkah 2 dibangun 17/12/2026* (migrasi `permit_request_estimate_only`):
+   kolom `realization_*` / `realized_*`, `realized_price`, `is_added`, status
+   Realized / Done dan izin `PERMIT_REQUEST_REALIZE` dibuang; Pengajuan Open →
+   **Tutup** manual dengan alasan, ditolak selama ada Invoice Perizinan Draft
+   (Realisasi Draft ikut di langkah 3). **Ditunda ke langkahnya:** tutup sendiri
+   (RZ4) ke langkah 5, karena butuh Realisasi dan Invoice-nya; halaman RZ5
+   (Estimasi · Realisasi · Selisih) ke langkah 3, karena butuh modul Realisasi.
+   **Selama langkah 2–5 belum lengkap**, Biaya Perizinan dan Invoice Perizinan
+   tidak punya yang dibayar atau ditagih (ditandai `shortcut:` di kode), dan tes
+   Biaya / Invoice di `permit-flow.test.ts` dihapus untuk ditulis ulang di
+   langkah 6. Cek `db:reconcile` "satu Invoice per Pengajuan, Selesai saat
+   diposting" dibuang (P397 membolehkan beberapa Invoice).
 3. **Realisasi Perizinan** — modul `permit-realization.ts` + workflow,
    actions, form (header, *Pilih dari Pengajuan*, *Tambah Tambahan*),
    register (`DocumentRegister`, ubin *Pengajuan Open Belum Direalisasi*),

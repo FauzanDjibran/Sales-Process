@@ -1935,7 +1935,6 @@
     "fin_ar_ledger",
     "fin_ar_permit_invoice",
     "fin_ar_permit_invoice_advance_deduction",
-    "sal_permit_request",
     "tax_faktur",
     "tax_faktur_line",
     "tax_faktur_ref"
@@ -1963,6 +1962,7 @@
     "ref_withholding_tax",
     "sal_delivery_order",
     "sal_delivery_order_line",
+    "sal_permit_request",
     "sal_permit_request_line",
     "sys_doc_type",
     "sys_partner_category",
@@ -2181,8 +2181,7 @@
     "fin_cash_bank_tx",
     "fin_cash_bank_tx_line",
     "fin_cash_bank_tx_line_wht",
-    "prd_cost_bill",
-    "sal_permit_request"
+    "prd_cost_bill"
    ],
    "r": [
     "acc_account",
@@ -2206,6 +2205,7 @@
     "ref_warehouse",
     "ref_warehouse_location",
     "ref_withholding_tax",
+    "sal_permit_request",
     "sys_doc_type",
     "sys_partner_category",
     "sys_setting"

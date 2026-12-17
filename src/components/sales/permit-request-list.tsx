@@ -13,7 +13,7 @@ import {
   type PermitRequestStatus,
 } from "@/lib/erp/permit-request-workflow";
 
-const STATUSES: PermitRequestStatus[] = ["Draft", "Submitted", "Open", "Realized", "Done", "Cancelled", "Rejected"];
+const STATUSES: PermitRequestStatus[] = ["Draft", "Submitted", "Open", "Closed", "Cancelled", "Rejected"];
 
 /** The Pengajuan Perizinan register (P139). */
 export function PermitRequestList({ requests, can }: { requests: PermitRequestListRow[]; can: PermitRequestAbilities }) {
@@ -34,7 +34,6 @@ export function PermitRequestList({ requests, can }: { requests: PermitRequestLi
       sourceLabel="No. PO Customer"
       columns={[
         { key: "product", label: "Produk", width: 150 },
-        { key: "realization", label: "Realisasi", width: 140 },
       ]}
       valueLabel="Nilai"
       empty="Buat pengajuan pertama — mulai dari memilih customer."
@@ -45,15 +44,11 @@ export function PermitRequestList({ requests, can }: { requests: PermitRequestLi
         date: o.requestDate,
         partner: { label: o.customerLabel, name: o.customerName },
         source: o.poNo ? { no: o.poNo } : null,
-        cells: { product: o.productName, realization: o.realizationNo && <span className="mono">{o.realizationNo}</span> },
+        cells: { product: o.productName },
         value: <Amount value={o.total} />,
         search: o.productName,
         editable: can.edit && permitRequestIsEditable(o.status),
-        // Realisasi needs its prices first, so it is taken from the document.
-        steps: rowSteps(
-          availablePermitRequestActions(o.status, can).filter((a) => a !== "realize"),
-          PERMIT_REQUEST_TRANSITIONS
-        ),
+        steps: rowSteps(availablePermitRequestActions(o.status, can), PERMIT_REQUEST_TRANSITIONS),
       }))}
     />
   );

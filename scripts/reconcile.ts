@@ -716,23 +716,13 @@ export const CHECKS: Check[] = [
   },
   {
     area: "permit",
-    name: "each Pengajuan's cost paid equals its posted Biaya Perizinan lines and never exceeds its realised DPP (P137)",
-    sql: `SELECT r.request_no, r.realized_dpp, r.cost_paid_amount, COALESCE(p.paid, 0) AS lines
+    name: "each Pengajuan's cost paid equals its posted Biaya Perizinan lines (P137; moves to the Realisasi, P397 step 4)",
+    sql: `SELECT r.request_no, r.cost_paid_amount, COALESCE(p.paid, 0) AS lines
           FROM sal_permit_request r
           LEFT JOIN (SELECT l.doc_id, SUM(l.settled_amount) AS paid FROM fin_cash_bank_tx_line l
                      JOIN fin_cash_bank_tx t ON t.id = l.tx_id AND t.status = 'Posted'
                      WHERE l.doc_type_id = ${docType("sal_permit_request")} GROUP BY l.doc_id) p ON p.doc_id = r.id
-          WHERE r.cost_paid_amount <> COALESCE(p.paid, 0) OR r.cost_paid_amount > r.realized_dpp`,
-  },
-  {
-    area: "permit",
-    name: "a Pengajuan is billed by at most one live Invoice Perizinan, and is Selesai exactly when one is posted (P137)",
-    sql: `SELECT r.request_no, r.status::text, COUNT(v.id) FILTER (WHERE v.status <> 'Cancelled') AS live,
-                 COUNT(v.id) FILTER (WHERE v.status = 'Posted') AS posted
-          FROM sal_permit_request r LEFT JOIN fin_ar_permit_invoice v ON v.permit_request_id = r.id
-          GROUP BY r.id
-          HAVING COUNT(v.id) FILTER (WHERE v.status <> 'Cancelled') > 1
-              OR (COUNT(v.id) FILTER (WHERE v.status = 'Posted') = 1) <> (r.status = 'Done')`,
+          WHERE r.cost_paid_amount <> COALESCE(p.paid, 0)`,
   },
   {
     area: "tax",

@@ -169,7 +169,7 @@ export async function checkPermitAdvance(
   const [order] = orderId ? await permitAdvanceSources({ ids: [orderId] }, db) : [];
   if (!orderId) errors.order_id = "Pilih Pengajuan Perizinan.";
   else if (!order) errors.order_id = "Pengajuan Perizinan tidak ditemukan.";
-  else if (order.status !== "Open" && order.status !== "Realized") errors.order_id = "Pengajuan Perizinan harus berstatus Disetujui atau Terealisasi.";
+  else if (order.status !== "Open") errors.order_id = "Pengajuan Perizinan harus berstatus Open.";
   else if (!order.customerActive) errors.order_id = "Customer pada Pengajuan ini sudah nonaktif.";
 
   const date = String(input.advance_date ?? "").trim();
