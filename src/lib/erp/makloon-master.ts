@@ -29,9 +29,14 @@ async function accountError(id: number | null, db: Db): Promise<string | null> {
 
 const idOf = (v: unknown) => Number(v) || null;
 
-/** Kelompok HPP Makloon: both accounts. */
-export async function checkHppGroup(values: Record<string, unknown>, db: Db = prisma): Promise<Record<string, string>> {
+/** Kelompok HPP Makloon: both accounts, and its unit fixed once finished goods of it were received. */
+export async function checkHppGroup(values: Record<string, unknown>, currentId: number | null = null, db: Db = prisma): Promise<Record<string, string>> {
   const errors: Record<string, string> = {};
+  if (currentId) {
+    const was = await db.mklHppGroup.findUnique({ where: { id: currentId }, select: { uom_id: true } });
+    const received = await db.mklReceiptLine.findFirst({ where: { hpp_group_id: currentId, receipt: { status: "Received" } }, select: { id: true } });
+    if (was && received && idOf(values.uom_id) !== was.uom_id) errors.uom_id = "Satuan tidak dapat diubah: kelompok ini sudah punya Penerimaan Barang Jadi.";
+  }
   for (const f of ["wip_account_id", "hpp_account_id"]) {
     const e = await accountError(idOf(values[f]), db);
     if (e) errors[f] = e;

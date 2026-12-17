@@ -404,7 +404,7 @@ async function validate(
     for (const [k, v] of Object.entries(tax)) errors[k] ??= v;
   }
   if (entity.key === "mkl_hpp_group") {
-    for (const [k, v] of Object.entries(await checkHppGroup(values))) errors[k] ??= v;
+    for (const [k, v] of Object.entries(await checkHppGroup(values, currentId))) errors[k] ??= v;
   }
   if (entity.key === "ref_charge_type") {
     for (const [k, v] of Object.entries(await checkChargeType(values))) errors[k] ??= v;

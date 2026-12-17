@@ -4182,6 +4182,162 @@ table mkl_cost_type {
   }
 }
 
+// Penerimaan Barang Jadi (Makloon-Plan.md step 2): Barang Jadi Makloon into stock with quantity only, value 0, no journal (M18)
+table mkl_receipt {
+  id                          int [pk, increment, not null]
+
+  receipt_no                  varchar [not null, unique] // MKR/YYYY/MM/NNNN
+  receipt_date                date [not null]
+  warehouse_id                int [not null, ref : > ref_warehouse.id] // a warehouse of the user, never the Gudang Transit
+
+  status                      enum('Draft', 'Received', 'Cancelled') [not null, default: 'Draft']
+  status_reason               varchar // why it was cancelled
+  note                        varchar
+
+  received_at                 timestamptz
+  received_by                 int
+
+  created_by                  int [not null]
+  updated_by                  int
+
+  created_at                  timestamptz [not null, default: `now()`]
+  updated_at                  timestamptz [not null, default: `now()`]
+
+  indexes {
+    (status, receipt_date)
+  }
+}
+
+table mkl_receipt_line {
+  id                          int [pk, increment, not null]
+
+  receipt_id                  int [not null, ref : > mkl_receipt.id] // cascade
+  line_no                     int [not null]
+  item_id                     int [not null, ref : > m_item.id] // a Barang Jadi Makloon
+  hpp_group_id                int [not null, ref : > mkl_hpp_group.id] // copied from the Item at save
+  uom_id                      int [not null, ref : > ref_uom.id] // the item's base unit
+  base_qty                    decimal(18,6) [not null] // > 0 (CHECK), typed with four decimals (P359)
+  tracking_no                 varchar // a new No. Stok typed; empty = <receipt_no>-<line_no> at Terima (W10)
+  tracking_id                 int [ref : > log_stock_tracking.id] // the lot it became, set at Terima
+  expiry_date                 date
+  location_id                 int [ref : > ref_warehouse_location.id] // required where the warehouse has locations (P267)
+  stock_status_id             int [not null, ref : > sys_stock_status.id]
+
+  indexes {
+    (receipt_id, line_no) [unique]
+    item_id
+  }
+}
+
+// Pemakaian Bahan (Makloon-Plan.md step 3): material out at the moving average into one Kelompok HPP's WIP;
+// journal Dr WIP Makloon (the group's) / Cr Persediaan (Kategori Item, else Account Mapping)
+table mkl_issue {
+  id                          int [pk, increment, not null]
+
+  issue_no                    varchar [not null, unique] // MKI/YYYY/MM/NNNN
+  issue_date                  date [not null]
+  warehouse_id                int [not null, ref : > ref_warehouse.id]
+  hpp_group_id                int [not null, ref : > mkl_hpp_group.id]
+
+  status                      enum('Draft', 'Posted', 'Cancelled') [not null, default: 'Draft']
+  status_reason               varchar
+  note                        varchar
+
+  base_cost_amount            decimal(18,2) [not null, default: 0] // Σ lines, written at Posting
+  journal_id                  int
+
+  created_by                  int [not null]
+  updated_by                  int
+
+  created_at                  timestamptz [not null, default: `now()`]
+  updated_at                  timestamptz [not null, default: `now()`]
+
+  indexes {
+    (status, issue_date)
+    hpp_group_id
+  }
+}
+
+table mkl_issue_line {
+  id                          int [pk, increment, not null]
+
+  issue_id                    int [not null, ref : > mkl_issue.id] // cascade
+  line_no                     int [not null]
+  item_id                     int [not null, ref : > m_item.id] // never a Barang Jadi Makloon
+  uom_id                      int [not null, ref : > ref_uom.id]
+  base_qty                    decimal(18,6) [not null] // Σ its picks, > 0 (CHECK)
+  base_cost_amount            decimal(18,2) [not null, default: 0] // Σ its picks, written at Posting
+
+  indexes {
+    (issue_id, line_no) [unique]
+    item_id
+  }
+}
+
+table mkl_issue_tracking {
+  id                          int [pk, increment, not null]
+
+  issue_line_id               int [not null, ref : > mkl_issue_line.id] // cascade
+  pick_no                     int [not null]
+  tracking_id                 int [not null, ref : > log_stock_tracking.id]
+  location_id                 int [ref : > ref_warehouse_location.id]
+  stock_status_id             int [not null, ref : > sys_stock_status.id] // Tersedia
+  base_qty                    decimal(18,6) [not null] // > 0 (CHECK)
+  base_cost_amount            decimal(18,2) [not null, default: 0] // what the pool released at Posting
+
+  indexes {
+    (issue_line_id, pick_no) [unique]
+    (issue_line_id, tracking_id, location_id, stock_status_id) [unique, name: 'mkl_issue_tracking_pick_key'] // NULLS NOT DISTINCT
+    tracking_id
+  }
+}
+
+// Pengeluaran Biaya (Makloon-Plan.md step 4): costs paid straight from a rupiah Kas & Bank, no Partner, no payable (M14, M23);
+// Cash Bank Book Out total + fee; journal Dr each line's expense · Dr Beban Bank / Cr Kas & Bank
+table mkl_cost_payment {
+  id                          int [pk, increment, not null]
+
+  payment_no                  varchar [not null, unique] // MKP/YYYY/MM/NNNN
+  payment_date                date [not null]
+  cash_bank_id                int [not null, ref : > m_cash_bank.id] // rupiah only
+  payee_name                  varchar // free text, not a Partner
+  reference_no                varchar // bank reference or receipt
+
+  status                      enum('Draft', 'Posted', 'Cancelled') [not null, default: 'Draft']
+  status_reason               varchar
+  note                        varchar
+
+  total_amount                decimal(18,2) [not null, default: 0] // Σ lines
+  fee_amount                  decimal(18,2) [not null, default: 0] // bank charge, the company's
+  journal_id                  int
+
+  created_by                  int [not null]
+  updated_by                  int
+
+  created_at                  timestamptz [not null, default: `now()`]
+  updated_at                  timestamptz [not null, default: `now()`]
+
+  indexes {
+    (status, payment_date)
+  }
+}
+
+table mkl_cost_payment_line {
+  id                          int [pk, increment, not null]
+
+  cost_payment_id             int [not null, ref : > mkl_cost_payment.id] // cascade
+  line_no                     int [not null]
+  cost_type_id                int [not null, ref : > mkl_cost_type.id]
+  expense_account_id          int [ref : > acc_account.id] // copied from the Jenis Biaya at Posting
+  description                 varchar
+  amount                      decimal(18,2) [not null] // whole rupiah, > 0 (CHECK)
+
+  indexes {
+    (cost_payment_id, line_no) [unique]
+    cost_type_id
+  }
+}
+
 //////////////////////////////////////////////////////////////////
 //
 //  BAGIAN C — APLIKASI PRODUKSI

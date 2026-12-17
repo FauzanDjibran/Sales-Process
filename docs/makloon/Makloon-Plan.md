@@ -4,8 +4,8 @@
 > (keputusan M1–M23) dan artifact *Modul Makloon* (spesifikasi perilaku dan
 > layar, dibangun 1:1). Direvisi 15/12/2026: **Tagihan Biaya Makloon ditunda
 > (M23)** — BOP hanya dari **Pengeluaran Biaya** yang dibayar langsung; WIP
-> Akhir diisi di Penutupan (M22). **Langkah 0–1 dibangun 16/12/2026 (P390);
-> langkah 2–7 belum.** Setiap langkah ditandai
+> Akhir diisi di Penutupan (M22). **Langkah 0–1 dibangun 16/12/2026 (P390),
+> langkah 2–4 dibangun 17/12/2026 (P400); langkah 5–7 belum.** Setiap langkah ditandai
 > di sini saat selesai, seperti rencana lain (P287, P300, P339), dan mendapat
 > nomor P3xx di `Claude-ERP.md` §12 di commit yang sama.
 
@@ -199,6 +199,13 @@ izin `MAKLOON_RECEIPT_VIEW / _CREATE / _EDIT / _RECEIVE / _CANCEL`.
 **Selesai bila:** barang jadi tampil di Kartu Stok / Saldo Stok tanpa nilai
 berubah; Delivery Note yang menjualnya diposting tanpa journal.
 
+**Dibangun 17/12/2026 (P400), dengan penyimpangan ini:** satu file workflow
+dan satu komponen aksi untuk ketiga dokumen (`makloon-doc-workflow.ts`,
+`makloon-doc-actions.tsx`), bukan `-workflow.ts` per dokumen; status
+dokumen boleh status stok apa pun (default Tersedia); satuan baris harus sama
+dengan satuan Kelompok HPP-nya, dan Kelompok yang sudah punya penerimaan
+Diterima tidak bisa mengganti satuan.
+
 ### Langkah 3 — Pemakaian Bahan
 
 **Skema** (`makloon_issue`):
@@ -221,6 +228,10 @@ berubah; Delivery Note yang menjualnya diposting tanpa journal.
 
 **Selesai bila:** stok turun pada rata-rata, journal = Σ pick, WIP per
 kelompok terbaca di General Ledger.
+
+**Dibangun 17/12/2026 (P400).** Pemilih stok memakai *Pilih Stok* dari Stock
+Adjustment (`StockAdjustmentPicker`), bukan `lotOptions`; bahan hanya dari
+stok **Tersedia**; qty 4 desimal kecuali mengambil seluruh isi bucket (P359).
 
 ### Langkah 4 — Pengeluaran Biaya (biaya dibayar langsung)
 
@@ -254,6 +265,9 @@ view; izin `MAKLOON_COST_PAYMENT_VIEW / _CREATE / _EDIT / _POST / _CANCEL`.
 **Selesai bila:** biaya gaji dan listrik tanpa Partner bisa diposting; Buku
 Kas & Bank turun tepat total + biaya bank; overdraw ditolak; beban terbaca
 per Jenis Biaya di General Ledger.
+
+**Dibangun 17/12/2026 (P400).** Penolakan untuk period yang ditutup Makloon
+menyusul bersama kuncinya di langkah 5. Kas & Bank hanya yang rupiah.
 
 ### Langkah 5 — Penutupan HPP Makloon
 

@@ -193,6 +193,10 @@ const DOC_TYPES: [label: string, table: string][] = [
   ["Tagihan Lain-lain Penjualan", "fin_ar_charge"],
   ["Tagihan Lain-lain Pembelian", "fin_ap_charge"],
   ["Realisasi Perizinan", "sal_permit_realization"],
+  // Makloon documents (Makloon-Plan.md steps 2-4).
+  ["Penerimaan Barang Jadi", "mkl_receipt"],
+  ["Pemakaian Bahan", "mkl_issue"],
+  ["Pengeluaran Biaya Makloon", "mkl_cost_payment"],
 ];
 
 /**

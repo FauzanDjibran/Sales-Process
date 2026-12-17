@@ -579,6 +579,9 @@ model RefUom {
   valuation_ledger        LogStockValuationLedger[]  @relation("StockValuationLedgerUom")
   valuation_balances      LogStockValuationBalance[] @relation("StockValuationBalanceUom")
 
+  mkl_receipt_lines MklReceiptLine[]
+  mkl_issue_lines   MklIssueLine[]
+
   @@map("ref_uom")
 }
 
@@ -719,6 +722,9 @@ model MItem {
 
   posting_moves ConnectPrdPostingMove[]
 
+  mkl_receipt_lines MklReceiptLine[]
+  mkl_issue_lines   MklIssueLine[]
+
   @@index([category_id])
   @@index([base_uom_id])
   @@map("m_item")
@@ -809,6 +815,9 @@ model RefWarehouse {
   stock_adjustments  LogStockAdjustment[]
   qc_inspections     LogQcInspection[]
 
+  mkl_receipts MklReceipt[]
+  mkl_issues   MklIssue[]
+
   @@map("ref_warehouse")
 }
 
@@ -833,6 +842,9 @@ model RefWarehouseLocation {
   warehouse      RefWarehouse      @relation(fields: [warehouse_id], references: [id])
   stock_ledger   LogStockLedger[]
   stock_balances LogStockBalance[]
+
+  mkl_receipt_lines   MklReceiptLine[]
+  mkl_issue_trackings MklIssueTracking[]
 
   @@unique([warehouse_id, location_label])
   @@map("ref_warehouse_location")
@@ -1629,6 +1641,8 @@ model MCashBank {
   ar_charges      FinArCharge[]        @relation("ArChargeBank")
   sales_invoices  FinArInvoice[]
 
+  mkl_cost_payments MklCostPayment[]
+
   @@map("m_cash_bank")
 }
 
@@ -1878,6 +1892,8 @@ model AccAccount {
   mkl_cost_types     MklCostType[]            @relation("MklCostTypeExpense")
   charge_types       RefChargeType[]          @relation("ChargeTypeAccount")
   cost_bills         PrdCostBill[]            @relation("CostBillPayable")
+
+  mkl_cost_payment_lines MklCostPaymentLine[]
 
   @@unique([account_label])
   @@index([account_subcategory_id])
@@ -3206,6 +3222,9 @@ model SysStockStatus {
   balances                LogStockBalance[]
   delivery_note_trackings LogDeliveryNoteTracking[]
 
+  mkl_receipt_lines   MklReceiptLine[]
+  mkl_issue_trackings MklIssueTracking[]
+
   @@map("sys_stock_status")
 }
 
@@ -3244,6 +3263,9 @@ model LogStockTracking {
   balances LogStockBalance[]
 
   /// One No. Stok is one stock in the whole system (W10).
+  mkl_receipt_lines   MklReceiptLine[]
+  mkl_issue_trackings MklIssueTracking[]
+
   @@unique([tracking_no])
   @@index([source_doc_type_id, source_doc_id])
   @@map("log_stock_tracking")
@@ -7082,6 +7104,9 @@ model MklHppGroup {
   hpp_account AccAccount @relation("MklHppGroupHpp", fields: [hpp_account_id], references: [id])
   items       MItem[]
 
+  receipt_lines MklReceiptLine[]
+  issues        MklIssue[]
+
   @@index([wip_account_id])
   @@index([hpp_account_id])
   @@map("mkl_hpp_group")
@@ -7104,6 +7129,190 @@ model MklCostType {
 
   expense_account AccAccount @relation("MklCostTypeExpense", fields: [expense_account_id], references: [id])
 
+  payment_lines MklCostPaymentLine[]
+
   @@index([expense_account_id])
   @@map("mkl_cost_type")
+}
+
+/// Penerimaan Barang Jadi (Makloon-Plan.md step 2): Barang Jadi Makloon into a warehouse with quantity only, value 0, no journal (M18).
+model MklReceipt {
+  id            Int              @id @default(autoincrement())
+  receipt_no    String           @unique
+  receipt_date  DateTime         @db.Date
+  warehouse_id  Int
+  status        MklReceiptStatus @default(Draft)
+  status_reason String?
+  note          String?
+  received_at   DateTime?        @db.Timestamptz(6)
+  received_by   Int?
+
+  created_by Int
+  updated_by Int?
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  warehouse RefWarehouse     @relation(fields: [warehouse_id], references: [id])
+  lines     MklReceiptLine[]
+
+  @@index([status, receipt_date])
+  @@map("mkl_receipt")
+}
+
+/// One finished good received: a new No. Stok (typed, or <no>-<line> at Terima), its Kelompok HPP copied from the Item.
+model MklReceiptLine {
+  id              Int       @id @default(autoincrement())
+  receipt_id      Int
+  line_no         Int
+  item_id         Int
+  hpp_group_id    Int
+  uom_id          Int
+  base_qty        Decimal   @db.Decimal(18, 6)
+  /// Typed; empty means <receipt_no>-<line_no> at Terima.
+  tracking_no     String?
+  /// The lot it became, set at Terima.
+  tracking_id     Int?
+  expiry_date     DateTime? @db.Date
+  location_id     Int?
+  stock_status_id Int
+
+  receipt      MklReceipt            @relation(fields: [receipt_id], references: [id], onDelete: Cascade)
+  item         MItem                 @relation(fields: [item_id], references: [id])
+  hpp_group    MklHppGroup           @relation(fields: [hpp_group_id], references: [id])
+  uom          RefUom                @relation(fields: [uom_id], references: [id])
+  tracking     LogStockTracking?     @relation(fields: [tracking_id], references: [id])
+  location     RefWarehouseLocation? @relation(fields: [location_id], references: [id])
+  stock_status SysStockStatus        @relation(fields: [stock_status_id], references: [id])
+
+  @@unique([receipt_id, line_no])
+  @@index([item_id])
+  @@map("mkl_receipt_line")
+}
+
+/// Pemakaian Bahan (Makloon-Plan.md step 3): material out of a warehouse at the moving average into the WIP of one Kelompok HPP.
+model MklIssue {
+  id               Int          @id @default(autoincrement())
+  issue_no         String       @unique
+  issue_date       DateTime     @db.Date
+  warehouse_id     Int
+  hpp_group_id     Int
+  status           MklDocStatus @default(Draft)
+  status_reason    String?
+  note             String?
+  base_cost_amount Decimal      @default(0) @db.Decimal(18, 2)
+  journal_id       Int?
+
+  created_by Int
+  updated_by Int?
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  warehouse RefWarehouse   @relation(fields: [warehouse_id], references: [id])
+  hpp_group MklHppGroup    @relation(fields: [hpp_group_id], references: [id])
+  lines     MklIssueLine[]
+
+  @@index([status, issue_date])
+  @@index([hpp_group_id])
+  @@map("mkl_issue")
+}
+
+/// One material of a Pemakaian Bahan: the sum of its picks.
+model MklIssueLine {
+  id               Int     @id @default(autoincrement())
+  issue_id         Int
+  line_no          Int
+  item_id          Int
+  uom_id           Int
+  base_qty         Decimal @db.Decimal(18, 6)
+  base_cost_amount Decimal @default(0) @db.Decimal(18, 2)
+
+  issue     MklIssue           @relation(fields: [issue_id], references: [id], onDelete: Cascade)
+  item      MItem              @relation(fields: [item_id], references: [id])
+  uom       RefUom             @relation(fields: [uom_id], references: [id])
+  trackings MklIssueTracking[]
+
+  @@unique([issue_id, line_no])
+  @@index([item_id])
+  @@map("mkl_issue_line")
+}
+
+/// One stock bucket a material is taken from (lot, location, status; P268) and what it released at Posting.
+model MklIssueTracking {
+  id               Int     @id @default(autoincrement())
+  issue_line_id    Int
+  pick_no          Int
+  tracking_id      Int
+  location_id      Int?
+  stock_status_id  Int
+  base_qty         Decimal @db.Decimal(18, 6)
+  base_cost_amount Decimal @default(0) @db.Decimal(18, 2)
+
+  issue_line   MklIssueLine          @relation(fields: [issue_line_id], references: [id], onDelete: Cascade)
+  tracking     LogStockTracking      @relation(fields: [tracking_id], references: [id])
+  location     RefWarehouseLocation? @relation(fields: [location_id], references: [id])
+  stock_status SysStockStatus        @relation(fields: [stock_status_id], references: [id])
+
+  @@unique([issue_line_id, pick_no])
+  @@unique([issue_line_id, tracking_id, location_id, stock_status_id], map: "mkl_issue_tracking_pick_key")
+  @@index([tracking_id])
+  @@map("mkl_issue_tracking")
+}
+
+/// Pengeluaran Biaya (Makloon-Plan.md step 4): production costs paid straight from a rupiah Kas & Bank, no Partner and no payable (M14, M23).
+model MklCostPayment {
+  id            Int          @id @default(autoincrement())
+  payment_no    String       @unique
+  payment_date  DateTime     @db.Date
+  cash_bank_id  Int
+  payee_name    String?
+  reference_no  String?
+  status        MklDocStatus @default(Draft)
+  status_reason String?
+  note          String?
+  total_amount  Decimal      @default(0) @db.Decimal(18, 2)
+  /// The bank charge, the company's own; leaves the bank with the costs.
+  fee_amount    Decimal      @default(0) @db.Decimal(18, 2)
+  journal_id    Int?
+
+  created_by Int
+  updated_by Int?
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  cash_bank MCashBank            @relation(fields: [cash_bank_id], references: [id])
+  lines     MklCostPaymentLine[]
+
+  @@index([status, payment_date])
+  @@map("mkl_cost_payment")
+}
+
+/// One cost paid: a Jenis Biaya Makloon and a whole-rupiah amount; its expense account copied at Posting.
+model MklCostPaymentLine {
+  id                 Int     @id @default(autoincrement())
+  cost_payment_id    Int
+  line_no            Int
+  cost_type_id       Int
+  expense_account_id Int?
+  description        String?
+  amount             Decimal @db.Decimal(18, 2)
+
+  cost_payment    MklCostPayment @relation(fields: [cost_payment_id], references: [id], onDelete: Cascade)
+  cost_type       MklCostType    @relation(fields: [cost_type_id], references: [id])
+  expense_account AccAccount?    @relation(fields: [expense_account_id], references: [id])
+
+  @@unique([cost_payment_id, line_no])
+  @@index([cost_type_id])
+  @@map("mkl_cost_payment_line")
+}
+
+enum MklReceiptStatus {
+  Draft
+  Received
+  Cancelled
+}
+
+enum MklDocStatus {
+  Draft
+  Posted
+  Cancelled
 }

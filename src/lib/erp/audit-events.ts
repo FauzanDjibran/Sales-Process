@@ -38,6 +38,7 @@ import { CREDIT_APPLICATION_TRANSITIONS } from "./ar-credit-application-workflow
 import { DELIVERY_NOTE_TRANSITIONS } from "./delivery-note-workflow";
 import { RECEIPT_NOTE_TRANSITIONS } from "./receipt-note-workflow";
 import { COST_BILL_TRANSITIONS } from "./production-cost-bill-workflow";
+import { MAKLOON_DOC, type MakloonDocKind } from "./makloon-doc-workflow";
 import { CASH_TRANSFER_TRANSITIONS } from "./cash-transfer-workflow";
 import { STOCK_ADJUSTMENT_TRANSITIONS } from "./stock-adjustment-workflow";
 import { QC_INSPECTION_TRANSITIONS } from "./qc-inspection-workflow";
@@ -330,6 +331,14 @@ const STOCK_ISSUE_EVENTS: Record<string, AuditEventLabel> = {
   cancel: fromTransition(STOCK_ISSUE_TRANSITIONS.cancel, "Dibatalkan"),
 };
 
+/** The three Makloon documents: Terima or Posting, and Batalkan. */
+const makloonEvents = (kind: MakloonDocKind): Record<string, AuditEventLabel> => ({
+  ...COMMON,
+  create: { label: `${MAKLOON_DOC[kind].name} dibuat`, icon: "plus", tone: "neutral" },
+  step: fromTransition(MAKLOON_DOC[kind].transitions.step, kind === "receipt" ? "Diterima" : "Diposting"),
+  cancel: fromTransition(MAKLOON_DOC[kind].transitions.cancel, "Dibatalkan"),
+});
+
 const QC_INSPECTION_EVENTS: Record<string, AuditEventLabel> = {
   ...COMMON,
   create: { label: "QC Inspection dibuat", icon: "check", tone: "neutral" },
@@ -540,6 +549,9 @@ const BY_ENTITY: Record<string, Record<string, AuditEventLabel>> = {
   prd_issue: PRODUCTION_ISSUE_EVENTS,
   log_stock_adjustment: STOCK_ADJUSTMENT_EVENTS,
   log_qc_inspection: QC_INSPECTION_EVENTS,
+  mkl_receipt: makloonEvents("receipt"),
+  mkl_issue: makloonEvents("issue"),
+  mkl_cost_payment: makloonEvents("cost-payment"),
   log_stock_revaluation: STOCK_REVALUATION_EVENTS,
   log_stock_transfer: STOCK_TRANSFER_EVENTS,
   log_stock_transfer_receipt: STOCK_TRANSFER_RECEIPT_EVENTS,

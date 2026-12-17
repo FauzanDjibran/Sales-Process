@@ -250,13 +250,49 @@ export const MODULES: NavModule[] = [
   },
   {
     // Makloon (P390, Makloon-Plan.md): material, output, direct costs and HPP of
-    // contract manufacturing per fiscal period. Menus arrive with their steps.
+    // contract manufacturing per fiscal period. Penutupan and the report arrive with steps 5–6.
     key: "makloon",
     name: "Makloon",
     icon: "layers",
     desc: "Pemakaian bahan, hasil, biaya dan HPP produksi makloon per fiscal period.",
     permission: "MENU_MAKLOON_ACCESS",
     groups: [
+      {
+        key: "makloon-ops",
+        name: "Operasi",
+        entities: [
+          {
+            key: "mkl_issue",
+            slug: "issue",
+            name: "Pemakaian Bahan",
+            icon: "send",
+            desc: "Bahan keluar gudang pada harga rata-rata dan menjadi WIP Kelompok HPP-nya.",
+            permission: "MAKLOON_ISSUE_VIEW",
+          },
+          {
+            key: "mkl_receipt",
+            slug: "receipt",
+            name: "Penerimaan Barang Jadi",
+            icon: "down",
+            desc: "Barang jadi makloon masuk gudang dengan qty saja; nilainya dibentuk saat penutupan.",
+            permission: "MAKLOON_RECEIPT_VIEW",
+          },
+        ],
+      },
+      {
+        key: "makloon-cost",
+        name: "Biaya",
+        entities: [
+          {
+            key: "mkl_cost_payment",
+            slug: "cost-payment",
+            name: "Pengeluaran Biaya",
+            icon: "coin",
+            desc: "Biaya produksi makloon yang dibayar langsung dari Kas & Bank, tanpa Partner.",
+            permission: "MAKLOON_COST_PAYMENT_VIEW",
+          },
+        ],
+      },
       {
         key: "makloon-master",
         name: "Master",

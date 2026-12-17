@@ -34,6 +34,9 @@ import { productionReceiptNumbersByIds } from "./production-receipt";
 import { productionIssueNumbersByIds } from "./production-issue";
 import { stockAdjustmentNumbersByIds } from "./stock-adjustment";
 import { qcInspectionNumbersByIds } from "./qc-inspection";
+import { makloonReceiptNumbersByIds } from "./makloon-receipt";
+import { makloonIssueNumbersByIds } from "./makloon-issue";
+import { makloonCostPaymentNumbersByIds } from "./makloon-cost-payment";
 import { stockRevaluationNumbersByIds } from "./stock-revaluation";
 import { stockTransferNumbersByIds } from "./stock-transfer";
 import { transferReceiptNumbersByIds } from "./stock-transfer-receipt";
@@ -125,6 +128,9 @@ const EXTRA_SUBJECTS: Record<string, Subject> = {
   prd_issue: { label: "Production Issue", resolve: productionIssueNumbersByIds },
   log_stock_adjustment: { label: "Stock Adjustment", resolve: stockAdjustmentNumbersByIds },
   log_qc_inspection: { label: "QC Inspection", resolve: qcInspectionNumbersByIds },
+  mkl_receipt: { label: "Penerimaan Barang Jadi", resolve: makloonReceiptNumbersByIds },
+  mkl_issue: { label: "Pemakaian Bahan", resolve: makloonIssueNumbersByIds },
+  mkl_cost_payment: { label: "Pengeluaran Biaya Makloon", resolve: makloonCostPaymentNumbersByIds },
   log_stock_revaluation: { label: "Stock Revaluation", resolve: stockRevaluationNumbersByIds },
   log_stock_transfer: { label: "Transfer Kirim", resolve: stockTransferNumbersByIds },
   log_stock_transfer_receipt: { label: "Transfer Terima", resolve: transferReceiptNumbersByIds },
