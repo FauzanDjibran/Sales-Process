@@ -610,7 +610,7 @@ menerbitkan Credit Note Pembelian sendiri (P393), lihat QR7.
 - `db:reconcile`: Σ qty Credit Note hidup per baris Receipt Note ≤ diterima. Test: kredit sebagian dua kali, ditolak bila melebihi, barang yang belum ditagih tidak bisa dikredit.
 - *Selesai bila:* ganti uang jalan dari layar sampai Penerapan Kredit dan refund.
 
-**Langkah 13 — Pengajuan Pengiriman Kembali (SR27, SR28).**
+**Langkah 13 ✓ P406 — Pengajuan Pengiriman Kembali (SR27, SR28).** Menunya sejajar Sales Return di Penjualan › Dokumen.
 - Migrasi: `sal_return_redelivery` (`redelivery_no` `PPK/YYYY/MM/NNNN` satu seri, tanggal, Tanggal Kirim, customer, alamat, `return_ref` teks, status dengan enum sendiri, `status_reason`, catatan) dan `_line` (item, satuan dasar, `base_qty`, `delivered_qty`, CHECK terkirim ≤ qty). Izin `SALES_REDELIVERY_VIEW / _CREATE / _EDIT / _SUBMIT / _APPROVE / _CANCEL / _CLOSE`, diberikan ke pemegang `SALES_RETURN_*` sepadan. Tipe dokumen di akhir seed.
 - Modul `sales-redelivery.ts` + workflow (salinan pola Sales Return: Draft → Ajukan → Setujui → Open → Tutup / otomatis Ditutup; Batalkan, Tolak). Baris: Barang Kelola Stok, Dapat Dijual.
 - Layar: Penjualan › Sales Return › *Pengajuan Pengiriman Kembali*, register `DocumentRegister`, form header → tab Barang → Riwayat. Alamat yang dipakai dilindungi (P53).

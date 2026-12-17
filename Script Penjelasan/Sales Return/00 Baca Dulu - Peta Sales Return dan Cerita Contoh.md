@@ -28,6 +28,7 @@ Sales Return ──► Receipt Note sales_return ──┬─► (belum ditagih)
 | 04 | Credit Note Penjualan `CNS/…` | Finance › Invoice | `fin_ar_credit_note(_line)` | jurnal, AR item *Retur* |
 | 05 | Penerapan Kredit `PKR/…` | Finance › Invoice | `fin_ar_credit_application(_line)` | AR item; jurnal hanya valas |
 | 05 | Pengeluaran `BKK/…` purpose `customer_refund` | Finance › Kas & Bank | `fin_cash_bank_tx(_line)` | Buku Kas & Bank, jurnal, AR item |
+| 08 | Pengajuan Pengiriman Kembali `PPK/…` | Penjualan › Pengajuan Pengiriman Kembali | `sal_return_redelivery(_line)` | tidak ada |
 
 Dokumen tanpa PPN memakai seri `-NP` (`SR-NP/…`, `RN-NP/…`, `CNS-NP/…`), mengikuti PO Customer-nya.
 Penerapan Kredit hanya punya satu seri.
@@ -36,7 +37,7 @@ Penerapan Kredit hanya punya satu seri.
 
 | Dokumen | Status |
 | --- | --- |
-| Sales Return | Draft → Diajukan → Open → Ditutup; Dibatalkan, Ditolak |
+| Sales Return, Pengajuan Pengiriman Kembali | Draft → Diajukan → Open → Ditutup; Dibatalkan, Ditolak |
 | Receipt Note, Credit Note, Penerapan Kredit, Pengeluaran | Draft → Diposting; Dibatalkan |
 
 Dokumen yang sudah diposting tidak bisa diubah atau dibatalkan. Koreksinya dokumen baru.

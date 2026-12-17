@@ -2711,6 +2711,52 @@ table sal_return_line {
   }
 }
 
+// Pengajuan Pengiriman Kembali, PPK/… (P402 SR27, SR28): goods sent again in place of
+// returned ones, with a life of its own. Names no return or receipt; posts nothing.
+table sal_return_redelivery {
+  id                          int [pk, increment, not null]
+
+  redelivery_no               varchar [unique, not null]
+  redelivery_date             date [not null]
+  status                      enum('Draft', 'Submitted', 'Open', 'Closed', 'Cancelled', 'Rejected') [not null, default: 'Draft']
+
+  customer_id                 int [not null, ref : > m_partner.id]
+  address_id                  int [not null, ref : > m_partner_address.id] // where the goods go
+  ship_date                   date [not null]
+  return_ref                  varchar // the return it answers, as typed; never checked
+  note                        varchar
+  status_reason               varchar
+
+  created_by                  int [not null]
+  updated_by                  int
+  created_at                  timestamptz [not null, default: `now()`]
+  updated_at                  timestamptz [not null, default: `now()`]
+
+  indexes {
+    customer_id
+    (status, redelivery_date)
+  }
+}
+
+table sal_return_redelivery_line {
+  id                          int [pk, increment, not null]
+
+  redelivery_id               int [not null, ref : > sal_return_redelivery.id]
+  line_no                     int [not null]
+  item_id                     int [not null, ref : > m_item.id]
+  uom_id                      int [not null, ref : > ref_uom.id] // the item base unit
+
+  base_qty                    decimal(18,4) [not null] // > 0
+  delivered_qty               decimal(18,4) [not null, default: 0] // what posted Delivery Notes return_redelivery sent; ≤ base_qty
+  note                        varchar
+
+  indexes {
+    (redelivery_id, line_no) [unique]
+    (redelivery_id, item_id) [unique]
+    item_id
+  }
+}
+
 //////////////////////////////////
 //
 // Pembelian

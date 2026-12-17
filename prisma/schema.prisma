@@ -568,6 +568,7 @@ model RefUom {
   customer_order_lines  SalCustomerOrderLine[]
   delivery_note_lines   LogDeliveryNoteLine[]
   sales_return_lines    SalReturnLine[]
+  redelivery_lines      SalRedeliveryLine[]
   purchase_return_lines PurReturnLine[]
 
   purchase_request_lines  PurRequestLine[]           @relation("PurRequestLineUom")
@@ -712,6 +713,7 @@ model MItem {
   credit_note_lines            FinArCreditNoteLine[]         @relation("CreditNoteLineItem")
   ap_credit_note_lines         FinApCreditNoteLine[]         @relation("ApCreditNoteLineItem")
   sales_return_lines           SalReturnLine[]
+  redelivery_lines             SalRedeliveryLine[]
   purchase_return_lines        PurReturnLine[]
   stock_issue_lines            LogStockIssueLine[]
   stock_receipt_lines          LogStockReceiptLine[]
@@ -1450,6 +1452,7 @@ model MPartner {
   ap_charges          FinApCharge[]            @relation("ApChargeSupplier")
   sales_orders        SalOrder[]
   sales_returns       SalReturn[]
+  redeliveries        SalRedelivery[]
   purchase_returns    PurReturn[]
   credit_notes        FinArCreditNote[]        @relation("CreditNoteCustomer")
   ap_credit_notes     FinApCreditNote[]        @relation("ApCreditNoteSupplier")
@@ -1511,6 +1514,7 @@ model MPartnerAddress {
   customer_orders SalCustomerOrder[]
   sales_orders    SalOrder[]
   sales_returns   SalReturn[]
+  redeliveries    SalRedelivery[]
   delivery_orders SalDeliveryOrder[]
   delivery_notes  LogDeliveryNote[]
   invoices        FinArInvoice[]
@@ -2697,6 +2701,15 @@ enum SalesReturnStatus {
   Rejected
 }
 
+enum RedeliveryStatus {
+  Draft
+  Submitted
+  Open
+  Closed
+  Cancelled
+  Rejected
+}
+
 /// A Sales Return (P287, `Sales-Return-Plan.md`): goods of one Customer Order
 /// the customer sends back, taken from that order's posted Delivery Notes. It
 /// posts nothing — the Receipt Note `sales_return` brings the goods in, and a
@@ -2738,6 +2751,64 @@ model SalReturn {
   @@index([customer_order_id])
   @@index([status, return_date])
   @@map("sal_return")
+}
+
+/// A Pengajuan Pengiriman Kembali, `PPK/YYYY/MM/NNNN` (P402 SR27, SR28): goods
+/// sent to a customer again in place of returned ones, with a life of its own.
+/// It names no return or receipt — the return is only mentioned, as text —
+/// carries no price or tax, posts nothing, and is approved like a Sales Return.
+/// A Delivery Note `return_redelivery` ships it.
+model SalRedelivery {
+  id              Int              @id @default(autoincrement())
+  redelivery_no   String           @unique
+  redelivery_date DateTime         @db.Date
+  status          RedeliveryStatus @default(Draft)
+
+  customer_id Int
+  /// Where the goods go: any of the customer's addresses.
+  address_id  Int
+  /// When the goods are to leave.
+  ship_date   DateTime @db.Date
+  /// The return it answers, as the user writes it; never checked.
+  return_ref  String?
+  note        String?
+  /// Why it was cancelled, rejected or closed by hand.
+  status_reason String?
+
+  created_by Int
+  updated_by Int?
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  customer MPartner            @relation(fields: [customer_id], references: [id])
+  address  MPartnerAddress     @relation(fields: [address_id], references: [id])
+  lines    SalRedeliveryLine[]
+
+  @@index([customer_id])
+  @@index([status, redelivery_date])
+  @@map("sal_return_redelivery")
+}
+
+/// One item of a Pengajuan Pengiriman Kembali, in its base unit, and what
+/// posted Delivery Notes have sent of it.
+model SalRedeliveryLine {
+  id            Int     @id @default(autoincrement())
+  redelivery_id Int
+  line_no       Int
+  item_id       Int
+  uom_id        Int
+  base_qty      Decimal @db.Decimal(18, 4)
+  delivered_qty Decimal @default(0) @db.Decimal(18, 4)
+  note          String?
+
+  redelivery SalRedelivery @relation(fields: [redelivery_id], references: [id])
+  item       MItem         @relation(fields: [item_id], references: [id])
+  uom        RefUom        @relation(fields: [uom_id], references: [id])
+
+  @@unique([redelivery_id, line_no])
+  @@unique([redelivery_id, item_id])
+  @@index([item_id])
+  @@map("sal_return_redelivery_line")
 }
 
 /// One line of a Sales Return: a base quantity of one posted Delivery Note

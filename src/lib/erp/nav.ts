@@ -105,6 +105,14 @@ export const MODULES: NavModule[] = [
             desc: "Barang yang dikembalikan customer dari Delivery Note yang sudah diposting. Tidak memposting apa pun; gudang menerimanya dengan Receipt Note.",
             permission: "SALES_RETURN_VIEW",
           },
+          {
+            key: "sal_return_redelivery",
+            slug: "redelivery",
+            name: "Pengajuan Pengiriman Kembali",
+            icon: "truck",
+            desc: "Barang yang dikirim lagi kepada customer sebagai pengganti barang retur, dengan persetujuan. Tidak memposting apa pun; gudang mengirimnya dengan Delivery Note.",
+            permission: "SALES_REDELIVERY_VIEW",
+          },
         ],
       },
       {

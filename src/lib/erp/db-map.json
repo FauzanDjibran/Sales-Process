@@ -210,6 +210,8 @@
   "sal_delivery_order_line": "erp-penjualan",
   "sal_return": "erp-penjualan",
   "sal_return_line": "erp-penjualan",
+  "sal_return_redelivery": "erp-penjualan",
+  "sal_return_redelivery_line": "erp-penjualan",
   "pur_request": "erp-pembelian",
   "pur_request_line": "erp-pembelian",
   "pur_order": "erp-pembelian",
@@ -462,6 +464,27 @@
     "sal_delivery_order_line",
     "sal_order",
     "sal_order_line",
+    "sys_region_city",
+    "sys_region_district",
+    "sys_region_province",
+    "sys_region_village"
+   ]
+  },
+  "sal_return_redelivery": {
+   "main": "sal_return_redelivery",
+   "w": [
+    "audit_log",
+    "mkl_close",
+    "sal_return_redelivery",
+    "sal_return_redelivery_line",
+    "sys_role_permission"
+   ],
+   "r": [
+    "m_item",
+    "m_partner",
+    "m_partner_address",
+    "ref_uom",
+    "sys_partner_category",
     "sys_region_city",
     "sys_region_district",
     "sys_region_province",

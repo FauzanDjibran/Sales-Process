@@ -194,6 +194,7 @@ export async function checkPartnerCollections(
                 { sales_orders: { some: {} } },
                 { delivery_orders: { some: {} } },
                 { sales_returns: { some: {} } },
+                { redeliveries: { some: {} } },
                 { delivery_notes: { some: {} } },
                 { invoices: { some: {} } },
                 { permit_requests: { some: {} } },
