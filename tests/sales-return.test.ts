@@ -411,8 +411,11 @@ describe("a Credit Note credits what came back after the Invoice", () => {
   let srId = 0;
   let invId = 0;
   let invLine = 0;
+  let rnId = 0;
+  let rnLine = 0;
   const acc = {} as Record<string, number>;
-  const cnHeader = (over = {}) => ({ invoice_id: invId, credit_date: today, customer_return_no: "NR-1", note: "", ...over });
+  const cnHeader = (over = {}) => ({ receipt_note_id: rnId, invoice_id: invId, credit_date: today, customer_return_no: "NR-1", note: "", ...over });
+  const cnLine = (qty: number) => ({ receipt_note_line_id: rnLine, qty });
 
   before(async () => {
     const sub = async (label: string) =>
@@ -465,25 +468,35 @@ describe("a Credit Note credits what came back after the Invoice", () => {
     assert.ok(rn.ok, JSON.stringify(rn));
     ids.rn.push(rn.id);
     assert.ok((await transitionReceiptNote(rn.id, "post", actor)).ok);
+    rnId = rn.id;
+    rnLine = (await prisma.logReceiptNoteLine.findFirstOrThrow({ where: { receipt_note_id: rn.id } })).id;
   });
 
-  test("offers the Invoice with the 5 that came back after it", async () => {
-    const mine = (await creditNoteOptions()).invoices.find((i) => i.id === invId);
-    assert.deepEqual(mine?.lines.map((l) => [l.id, l.qty, l.returnedAfter, l.held]), [[invLine, 30, 5, 0]]);
+  test("offers the return Receipt Note with the Invoice that billed its 5 (P402)", async () => {
+    const receipt = (await creditNoteOptions()).receipts.find((r) => r.id === rnId);
+    const mine = receipt?.invoices.find((i) => i.id === invId);
+    assert.deepEqual(mine?.lines.map((l) => [l.id, l.receiptNoteLineId, l.received, l.returnedAfter, l.held]), [[invLine, rnLine, 5, 5, 0]]);
+  });
+
+  test("refuses a missing Receipt Note, and a line not of it", async () => {
+    const none = await createCreditNote(cnHeader({ receipt_note_id: null }), [cnLine(1)], actor);
+    assert.ok(!none.ok && none.errors.receipt_note_id);
+    const stranger = await createCreditNote(cnHeader(), [{ receipt_note_line_id: rnLine + 999_999, qty: 1 }], actor);
+    assert.ok(!stranger.ok && stranger.errors["lines.0.receipt_note_line_id"]);
   });
 
   test("refuses more than came back, and a Draft holds what it credits", async () => {
-    const over = await createCreditNote(cnHeader(), [{ invoice_line_id: invLine, qty: 6 }], actor);
+    const over = await createCreditNote(cnHeader(), [cnLine(6)], actor);
     assert.ok(!over.ok && /Melebihi/.test(over.errors["lines.0.qty"]));
-    const a = await createCreditNote(cnHeader(), [{ invoice_line_id: invLine, qty: 2 }], actor);
+    const a = await createCreditNote(cnHeader(), [cnLine(2)], actor);
     assert.ok(a.ok, JSON.stringify(a));
     ids.cn.push(a.id);
     assert.match(a.creditNo, /^CNS\/\d{4}\/\d{2}\/\d{4,}$/);
-    assert.ok(!(await createCreditNote(cnHeader(), [{ invoice_line_id: invLine, qty: 4 }], actor)).ok, "the Draft holds 2 of the 5");
-    const b = await createCreditNote(cnHeader(), [{ invoice_line_id: invLine, qty: 3 }], actor);
+    assert.ok(!(await createCreditNote(cnHeader(), [cnLine(4)], actor)).ok, "the Draft holds 2 of the 5");
+    const b = await createCreditNote(cnHeader(), [cnLine(3)], actor);
     assert.ok(b.ok, JSON.stringify(b));
     ids.cn.push(b.id);
-    assert.ok((await updateCreditNote(b.id, cnHeader({ note: "x" }), [{ invoice_line_id: invLine, qty: 3 }], actor)).ok);
+    assert.ok((await updateCreditNote(b.id, cnHeader({ note: "x" }), [cnLine(3)], actor)).ok);
   });
 
   test("posting reverses revenue and PPN, and leaves the Invoice whole until the credit is applied", async () => {
@@ -534,7 +547,9 @@ describe("a Credit Note credits what came back after the Invoice", () => {
       ],
       "used up against the Invoice"
     );
-    assert.equal((await creditNoteOptions()).invoices.find((i) => i.id === invId), undefined, "nothing left to credit");
+    assert.equal((await creditNoteOptions()).receipts.find((r) => r.id === rnId), undefined, "nothing left to credit");
+    const stored = await prisma.finArCreditNoteLine.findMany({ where: { credit_note_id: { in: [a, b] } } });
+    assert.ok(stored.every((l) => l.receipt_note_line_id === rnLine), "each line names the Receipt Note line it credits");
     assert.ok(!(await transitionCreditNote(a, "cancel", actor, "x")).ok, "a posted Credit Note is final");
   });
 });
@@ -615,8 +630,8 @@ describe("customer credit left on a Credit Note is refunded or used by the next 
     assert.ok(rn.ok, JSON.stringify(rn));
     ids.rn.push(rn.id);
     assert.ok((await transitionReceiptNote(rn.id, "post", actor)).ok);
-    const invLine = (await prisma.finArInvoiceLine.findFirstOrThrow({ where: { invoice_id: ids.inv[0] } })).id;
-    const cn = await createCreditNote({ invoice_id: ids.inv[0], credit_date: today, customer_return_no: "", note: "" }, [{ invoice_line_id: invLine, qty: 5 }], actor);
+    const rnLine = (await prisma.logReceiptNoteLine.findFirstOrThrow({ where: { receipt_note_id: rn.id } })).id;
+    const cn = await createCreditNote({ receipt_note_id: rn.id, invoice_id: ids.inv[0], credit_date: today, customer_return_no: "", note: "" }, [{ receipt_note_line_id: rnLine, qty: 5 }], actor);
     assert.ok(cn.ok, JSON.stringify(cn));
     ids.cn.push(cn.id);
     cnId = cn.id;
@@ -703,16 +718,16 @@ describe("customer credit left on a Credit Note is refunded or used by the next 
     const invoiceItem = await prisma.finArItem.findFirstOrThrow({ where: { item_type: "Invoice", source_doc_id: inv.id } });
     assert.equal(invoiceItem.current_balance.toNumber(), 11_100, "Piutang is untouched by the receipt");
 
-    // Money back: the Credit Note is made by hand for what came back.
-    const invLine = (await prisma.finArInvoiceLine.findFirstOrThrow({ where: { invoice_id: inv.id } })).id;
-    const made = await createCreditNote({ invoice_id: inv.id, credit_date: today, customer_return_no: "NR-0380", note: "" }, [{ invoice_line_id: invLine, qty: 5 }], actor);
+    // Money back: the Credit Note is made by hand from the receipt (P402).
+    const rnLine = (await prisma.logReceiptNoteLine.findFirstOrThrow({ where: { receipt_note_id: rn.id } })).id;
+    const made = await createCreditNote({ receipt_note_id: rn.id, invoice_id: inv.id, credit_date: today, customer_return_no: "NR-0380", note: "" }, [{ receipt_note_line_id: rnLine, qty: 5 }], actor);
     assert.ok(made.ok, JSON.stringify(made));
     ids.cn.push(made.id);
     assert.ok((await transitionCreditNote(made.id, "post", actor)).ok);
     const n = await prisma.finArCreditNote.findUniqueOrThrow({ where: { id: made.id } });
     assert.deepEqual([n.status, n.customer_return_no, n.total_amount.toNumber(), n.dpp_amount.toNumber()], ["Posted", "NR-0380", 5_550, 5_000]);
-    const again = await createCreditNote({ invoice_id: inv.id, credit_date: today, customer_return_no: "", note: "" }, [{ invoice_line_id: invLine, qty: 1 }], actor);
-    assert.ok(!again.ok, "nothing more came back to credit");
+    const again = await createCreditNote({ receipt_note_id: rn.id, invoice_id: inv.id, credit_date: today, customer_return_no: "", note: "" }, [{ receipt_note_line_id: rnLine, qty: 1 }], actor);
+    assert.ok(!again.ok, "nothing more on the receipt to credit");
     assert.equal((await prisma.finArItem.findUniqueOrThrow({ where: { id: n.ar_item_id! } })).current_balance.toNumber(), 5_550, "the whole credit is open");
     // The receipt still asks for the whole Invoice; its DPP and PPh base fell with the credit (SR16).
     const bill = (await cashReceiptOptions()).bills.find((b) => b.kind === "fin_ar_invoice" && b.id === inv.id)!;

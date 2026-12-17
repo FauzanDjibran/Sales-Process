@@ -645,6 +645,17 @@ export const CHECKS: Check[] = [
   },
   {
     area: "ar",
+    name: "live Credit Notes credit no more of a return Receipt Note line than it received, and name its Receipt Note (P402)",
+    sql: `SELECT rl.id AS receipt_line, rl.base_qty AS received, SUM(cl.qty) AS credited,
+                 BOOL_AND(c.receipt_note_id = rl.receipt_note_id) AS same_note
+          FROM fin_ar_credit_note_line cl
+          JOIN fin_ar_credit_note c ON c.id = cl.credit_note_id AND c.status IN ('Draft', 'Posted')
+          JOIN log_receipt_note_line rl ON rl.id = cl.receipt_note_line_id
+          GROUP BY rl.id, rl.base_qty
+          HAVING SUM(cl.qty) > rl.base_qty OR NOT BOOL_AND(c.receipt_note_id = rl.receipt_note_id)`,
+  },
+  {
+    area: "ar",
     name: "a Credit Note's figures are the sum of its lines (P292)",
     sql: `SELECT c.credit_no, c.dpp_amount, SUM(l.dpp_amount) AS lines_dpp, c.ppn_amount, SUM(l.ppn_amount) AS lines_ppn
           FROM fin_ar_credit_note c JOIN fin_ar_credit_note_line l ON l.credit_note_id = c.id

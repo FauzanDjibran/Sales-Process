@@ -1,7 +1,7 @@
 # Sales Return — Plan & Outline Implementasi
 
 > Status: **disetujui 19/11/2026 (P287), semua rekomendasi SR1–SR10.** Langkah 1–7 dibangun
-> (P288–P295); revisi §12 (P298): langkah 8 dan 9 dibangun (P329–P331). §14 (P402, retur setelah Invoice) disepakati 17/12/2026; langkah 11 dibangun (P404).
+> (P288–P295); revisi §12 (P298): langkah 8 dan 9 dibangun (P329–P331). §14 (P402, retur setelah Invoice) disepakati 17/12/2026; langkah 11–12 dibangun (P404, P405).
 > Setiap titik keputusan diberi nomor **SR1…** dan pertanyaan terbuka **QR1…**.
 > Setelah disetujui, keputusan masuk `Claude-ERP.md` §12 sebagai P2xx dan
 > langkah build dicatat satu per satu saat selesai.
@@ -600,7 +600,7 @@ menerbitkan Credit Note Pembelian sendiri (P393), lihat QR7.
 - `tests/sales-return.test.ts`: kasus P381 diganti dengan "barang sudah ditagih diterima, tidak ada Credit Note, Piutang tetap".
 - *Selesai bila:* Receipt Note retur hanya memposting stok; `npm test`, lint, build, `db:reconcile` hijau.
 
-**Langkah 12 — Credit Note dari Receipt Note retur (SR24, SR25, SR32).**
+**Langkah 12 ✓ P405 — Credit Note dari Receipt Note retur (SR24, SR25, SR32).** Kolom *Dikredit* di halaman Receipt Note belum dibuat.
 - Migrasi: `fin_ar_credit_note.receipt_note_id` dan `fin_ar_credit_note_line.receipt_note_line_id`, keduanya `Int?` tanpa FK (modul lain, §3.1); Credit Note lama tetap kosong. `invoice_line_id` tetap, diturunkan dari baris Delivery Note → baris Invoice. DBML diperbarui.
 - `receipt-note.ts`: `creditableReturnLines(filter)` — baris Receipt Note `sales_return` yang diposting: qty diterima, baris Delivery Note sumber, item, No. Stok, customer.
 - `ar-credit-note.ts`: sumber form = Receipt Note retur yang masih punya ruang. Ruang satu baris = diterima − Credit Note hidup pada baris itu, dibatasi aturan P292 (hanya yang kembali setelah ditagih, per baris Delivery Note). Satu Credit Note = satu Receipt Note + satu Invoice; angka tetap bagian kumulatif baris Invoice (P112). Pilih baris Invoice langsung dihapus.

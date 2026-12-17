@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/icon";
@@ -20,7 +20,7 @@ import {
   creditLine,
   type CreditNoteAbilities,
 } from "@/lib/erp/ar-credit-note-workflow";
-import type { CnSource, CnSourceLine, CreditNoteHeaderInput, CreditNoteView } from "@/lib/erp/ar-credit-note";
+import type { CnReceipt, CnSource, CnSourceLine, CreditNoteHeaderInput, CreditNoteView } from "@/lib/erp/ar-credit-note";
 import { taxScale } from "@/lib/erp/sales-tax";
 import { formatDate, formatMoney, todayIso, formatQty } from "@/lib/format";
 import { FormTabs, tabHasError } from "@/components/ui/form-tabs";
@@ -30,9 +30,10 @@ import { CREDIT_NOTE_TRANSITIONS, availableCreditNoteActions } from "@/lib/erp/a
 /**
  * A Credit Note Penjualan in all three modes (P292, `Sales-Return-Plan.md` §6).
  *
- * It credits one posted Invoice Penjualan, chosen once and locked, for goods
- * that came back after it was billed. Each line is a quantity of an Invoice
- * line, starting on all that came back and is not yet credited; its figures are
+ * It is made from one posted return Receipt Note (P402, SR24), then the one
+ * posted Invoice Penjualan that billed its goods — chosen when there are
+ * several — both locked once saved. Each line is a quantity of a Receipt Note
+ * line, starting on all it received that is not yet credited; its figures are
  * the Invoice line's own by cumulative share, so the preview is what Posting
  * stores. Posting itself is the Credit Note's page.
  */
@@ -52,23 +53,28 @@ export type CreditUsage = {
 };
 const USAGE_STATUS: Record<string, [string, string]> = { Draft: ["Draft", "s-warn"], Posted: ["Diposting", "s-ok"], Cancelled: ["Dibatalkan", "s-mute"] };
 
-type LineState = { invoice_line_id: number; qty: string };
+type LineState = { invoice_line_id: number; receipt_note_line_id: number | null; qty: string };
 
 const qtyText = formatQty;
-const roomOf = (l: CnSourceLine) => Math.max(0, Math.round((l.returnedAfter - l.held) * 10_000) / 10_000);
+/** As the server's: of the Invoice line, and of what the Receipt Note line received. */
+const roomOf = (l: CnSourceLine) => {
+  const invoiceRoom = l.returnedAfter - l.held;
+  const room = l.receiptNoteLineId == null ? invoiceRoom : Math.min(invoiceRoom, l.received - l.rnHeld);
+  return Math.max(0, Math.round(room * 10_000) / 10_000);
+};
 const startLines = (inv: CnSource | undefined): LineState[] =>
-  (inv?.lines ?? []).filter((l) => roomOf(l) > 0).map((l) => ({ invoice_line_id: l.id, qty: String(roomOf(l)) }));
+  (inv?.lines ?? []).filter((l) => roomOf(l) > 0).map((l) => ({ invoice_line_id: l.id, receipt_note_line_id: l.receiptNoteLineId, qty: String(roomOf(l)) }));
 
 export function CreditNoteForm({
   mode,
   note,
-  invoices,
+  receipts,
   can,
   usage = [],
 }: {
   mode: CreditNoteMode;
   note: CreditNoteView | null;
-  invoices: CnSource[];
+  receipts: CnReceipt[];
   can: CreditNoteAbilities;
   usage?: CreditUsage[];
 }) {
@@ -77,17 +83,19 @@ export function CreditNoteForm({
   const editing = mode !== "view";
 
   const [header, setHeader] = useState<CreditNoteHeaderInput>(() =>
-    note ? { ...note.header } : { invoice_id: null, credit_date: todayIso(), customer_return_no: "", note: "" }
+    note ? { ...note.header } : { receipt_note_id: null, invoice_id: null, credit_date: todayIso(), customer_return_no: "", note: "" }
   );
   const [lines, setLines] = useState<LineState[]>(() =>
-    note ? note.lines.map((l) => ({ invoice_line_id: Number(l.invoice_line_id), qty: String(l.qty) })) : []
+    note ? note.lines.map((l) => ({ invoice_line_id: Number(l.invoice_line_id), receipt_note_line_id: l.receipt_note_line_id, qty: String(l.qty) })) : []
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
 
+  const receipt = receipts.find((r) => r.id === (header.receipt_note_id ?? 0));
+  const invoices = receipt?.invoices ?? [];
   const invoice = invoices.find((i) => i.id === header.invoice_id);
-  const byId = useMemo(() => new Map((invoice?.lines ?? []).map((l) => [l.id, l])), [invoice]);
+  const byId = new Map((invoice?.lines ?? []).map((l) => [l.id, l]));
   const currency = invoice?.currency ?? "IDR";
   const money = (n: number) => formatMoney(n, currency);
   const scale = taxScale(currency);
@@ -122,7 +130,7 @@ export function CreditNoteForm({
 
   async function onSave(step?: string) {
     setSaving(true);
-    const payload = lines.map((l) => ({ invoice_line_id: l.invoice_line_id, qty: l.qty }));
+    const payload = lines.map((l) => ({ receipt_note_line_id: l.receipt_note_line_id, invoice_line_id: l.invoice_line_id, qty: l.qty }));
     const result = mode === "edit" ? await updateCreditNoteAction(note!.id, header, payload) : await createCreditNoteAction(header, payload);
     setSaving(false);
     if (!result.ok) {
@@ -147,22 +155,41 @@ export function CreditNoteForm({
   const headerCard = (
     <div className="card">
       <FormBody>
-        <FormSection title="Invoice">
+        <FormSection title="Retur dan Invoice">
           <FormRow>
-            <Field
-              label="Invoice Penjualan"
-              span={4}
-              required={mode === "new"}
-              locked={mode === "edit"}
-              help={mode === "new" ? "yang barangnya kembali setelah ditagih" : undefined}
-              error={errors.invoice_id}
-            >
+            <Field label="Receipt Note Retur" span={3} required={mode === "new"} locked={mode === "edit"} error={errors.receipt_note_id}>
+              {mode === "new" ? (
+                <Combobox
+                  value={header.receipt_note_id}
+                  options={receipts.map((r) => ({ id: r.id, label: r.rnNo, name: r.customerName, active: true }))}
+                  placeholder="Pilih Receipt Note retur…"
+                  emptyText="Belum ada barang retur yang sudah ditagih dan belum dikredit."
+                  invalid={Boolean(errors.receipt_note_id)}
+                  onChange={(id) => {
+                    const r = receipts.find((x) => x.id === id);
+                    const only = r?.invoices.length === 1 ? r.invoices[0] : undefined;
+                    setHeader((x) => ({ ...x, receipt_note_id: id, invoice_id: only?.id ?? null, customer_return_no: x.customer_return_no || (r?.customerReturnNo ?? "") }));
+                    setLines(startLines(only));
+                    touch("receipt_note_id", "invoice_id", "_lines");
+                  }}
+                />
+              ) : receipt && receipt.id ? (
+                ro(
+                  <Link className="drl" href={`/inventory/receipt-note/${receipt.id}`}>
+                    <span className="mono">{receipt.rnNo}</span>
+                  </Link>
+                )
+              ) : (
+                nil()
+              )}
+            </Field>
+            <Field label="Invoice Penjualan" span={3} required={mode === "new"} locked={mode === "edit"} error={errors.invoice_id}>
               {mode === "new" ? (
                 <Combobox
                   value={header.invoice_id}
-                  options={invoices.map((i) => ({ id: i.id, label: i.invoiceNo, name: i.customerName, active: true }))}
+                  options={invoices.map((i) => ({ id: i.id, label: i.invoiceNo, name: formatDate(i.invoiceDate), active: true }))}
                   placeholder="Pilih Invoice Penjualan…"
-                  emptyText="Belum ada Invoice yang barangnya diretur setelah ditagih."
+                  waitingFor={receipt ? null : "Pilih Receipt Note retur dulu…"}
                   invalid={Boolean(errors.invoice_id)}
                   onChange={(id) => {
                     set("invoice_id", id);
@@ -180,7 +207,7 @@ export function CreditNoteForm({
                 nil()
               )}
             </Field>
-            <Field label="Customer" span={5}>
+            <Field label="Customer" span={3}>
               {invoice ? (
                 ro(
                   <>
@@ -260,7 +287,7 @@ export function CreditNoteForm({
           <h3>Barang Dikredit</h3>
           <p>
             {editing
-              ? "Setiap baris Invoice yang barangnya kembali setelah ditagih, terisi seluruh sisanya. Kurangi Qty atau hapus baris yang tidak dikredit."
+              ? "Setiap barang Receipt Note retur yang ditagih Invoice ini, terisi seluruh sisanya. Kurangi Qty atau hapus baris yang diganti barang."
               : "DPP dan PPN adalah bagian baris Invoice untuk Qty yang dikredit."}
           </p>
         </div>
@@ -278,8 +305,8 @@ export function CreditNoteForm({
           <div className="ic">
             <Icon name="box" size={18} />
           </div>
-          <h4>{invoice ? "Tidak ada baris" : "Pilih Invoice dulu…"}</h4>
-          <p>Barang yang dapat dikredit mengikuti Receipt Note retur yang sudah diposting atas barang yang sudah ditagih.</p>
+          <h4>{invoice ? "Tidak ada baris" : receipt ? "Pilih Invoice dulu…" : "Pilih Receipt Note retur dulu…"}</h4>
+          <p>Barang yang dapat dikredit adalah yang diterima Receipt Note retur itu, sudah ditagih Invoice, dan belum dikredit.</p>
         </div>
       ) : (
         <div className="tw">
@@ -300,7 +327,7 @@ export function CreditNoteForm({
                 const inv = byId.get(l.invoice_line_id);
                 const room = inv ? roomOf(inv) : 0;
                 const over = (Number(l.qty) || 0) > room + 1e-9;
-                const lineError = errors[`lines.${i}.qty`] ?? errors[`lines.${i}.invoice_line_id`];
+                const lineError = errors[`lines.${i}.qty`] ?? errors[`lines.${i}.receipt_note_line_id`];
                 return (
                   <tr key={l.invoice_line_id} className={lineError || (editing && over) ? "overrow" : undefined}>
                     <td className="no">{i + 1}</td>

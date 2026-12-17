@@ -2794,6 +2794,8 @@ model FinArCreditNote {
 
   /// The one Invoice it credits, chosen once and locked.
   invoice_id         Int
+  /// The return Receipt Note it credits from (weak, P402 SR24); empty on notes made before.
+  receipt_note_id    Int?
   /// The Invoice's Customer Order (weak): the lock and the AR scope.
   customer_order_id  Int
   customer_id        Int
@@ -2895,6 +2897,8 @@ model FinArCreditNoteLine {
   credit_note_id   Int
   line_no          Int
   invoice_line_id  Int
+  /// The return Receipt Note line it credits (weak, P402 SR24); empty on notes made before.
+  receipt_note_line_id Int?
   item_id          Int
   qty              Decimal @db.Decimal(18, 4)
   gross_amount     Decimal @default(0) @db.Decimal(18, 2)
@@ -2912,6 +2916,7 @@ model FinArCreditNoteLine {
   @@unique([credit_note_id, line_no])
   @@unique([credit_note_id, invoice_line_id])
   @@index([invoice_line_id])
+  @@index([receipt_note_line_id])
   @@index([item_id])
   @@map("fin_ar_credit_note_line")
 }

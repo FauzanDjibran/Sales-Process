@@ -2234,6 +2234,7 @@ table fin_ar_credit_note {
   status                      enum('Draft', 'Posted', 'Cancelled') [not null, default: 'Draft']
 
   invoice_id                  int [not null, ref : > fin_ar_invoice.id] // the one Invoice it credits, locked once saved
+  receipt_note_id             int // weak: the return Receipt Note it credits from (P402 SR24); empty on notes made before
   customer_order_id           int [not null] // weak: the Invoice's Customer Order — the lock and the AR scope
   customer_id                 int [not null, ref : > m_partner.id]
   currency_id                 int [not null, ref : > ref_currency.id]
@@ -2275,6 +2276,7 @@ table fin_ar_credit_note_line {
   credit_note_id              int [not null, ref : > fin_ar_credit_note.id]
   line_no                     int [not null]
   invoice_line_id             int [not null, ref : > fin_ar_invoice_line.id]
+  receipt_note_line_id        int // weak: the return Receipt Note line it credits (P402 SR24); empty on notes made before
   item_id                     int [not null, ref : > m_item.id]
 
   qty                         decimal(18,4) [not null] // CHECK > 0
@@ -2289,6 +2291,7 @@ table fin_ar_credit_note_line {
   indexes {
     (credit_note_id, line_no) [unique]
     (credit_note_id, invoice_line_id) [unique]
+    receipt_note_line_id
   }
 }
 

@@ -1482,3 +1482,46 @@ export async function draftReturnReceiptsOfItems(itemIds: number[], to: Date, db
   });
   return rows.map((r) => r.rn_no);
 }
+
+/** A posted return Receipt Note as the Credit Note reads it (P402, SR24): each line and the Delivery Note line it brought back. */
+export type CreditableReturnReceipt = {
+  id: number;
+  rnNo: string;
+  rnDate: string;
+  customerId: number;
+  salesReturnId: number;
+  returnNo: string;
+  customerReturnNo: string | null;
+  lines: { id: number; deliveryNoteLineId: number; itemId: number; baseQty: number }[];
+};
+
+/**
+ * Posted return Receipt Notes: the ones named, or every one. The Credit Note
+ * module keeps those with something left to credit.
+ * shortcut: without `ids` it reads every posted return receipt; filter by date once returns pile up.
+ */
+export async function creditableReturnReceipts(filter: { ids?: number[] }, db: Db = prisma): Promise<CreditableReturnReceipt[]> {
+  const rows = await db.logReceiptNote.findMany({
+    where: { purpose: SALES_RETURN, status: "Posted", ...(filter.ids ? { id: { in: filter.ids } } : {}) },
+    select: { id: true, rn_no: true, rn_date: true, partner_id: true, source_doc_id: true, lines: { select: { id: true, source_doc_line_id: true, item_id: true, base_qty: true } } },
+    orderBy: [{ rn_date: "asc" }, { id: "asc" }],
+  });
+  if (!rows.length) return [];
+  const returns = new Map((await returnReceiptSources({ ids: [...new Set(rows.map((r) => r.source_doc_id))] }, db)).map((s) => [s.id, s]));
+  return rows.map((r) => {
+    const sr = returns.get(r.source_doc_id);
+    const dnOf = new Map((sr?.lines ?? []).map((l) => [l.id, l.deliveryNoteLineId]));
+    return {
+      id: r.id,
+      rnNo: r.rn_no,
+      rnDate: isoDay(r.rn_date),
+      customerId: r.partner_id,
+      salesReturnId: r.source_doc_id,
+      returnNo: sr?.returnNo ?? "",
+      customerReturnNo: sr?.customerReturnNo ?? null,
+      lines: r.lines
+        .filter((l) => dnOf.has(l.source_doc_line_id))
+        .map((l) => ({ id: l.id, deliveryNoteLineId: dnOf.get(l.source_doc_line_id)!, itemId: l.item_id, baseQty: l.base_qty.toNumber() })),
+    };
+  });
+}
