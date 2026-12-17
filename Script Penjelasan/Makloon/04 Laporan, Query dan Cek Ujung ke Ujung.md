@@ -90,7 +90,9 @@ GROUP BY t.cost_type_label;
 | 9 | Tidak ada dokumen Makloon diposting di periode setelah Penutupannya |
 
 `tests/makloon-flow.test.ts` membuktikan tiap cek menangkap satu baris yang dirusak dalam transaksi yang
-di-rollback.
+di-rollback. `tests/makloon-sales-month.test.ts` menjalankan **semua** cek `db:reconcile` sesudah satu bulan
+penjualan dan Makloon (script 05); cek stok *the two stock books move together* mengecualikan baris nilai
+Penutupan HPP Makloon, seperti Stock Revaluation.
 
 ## 4. Cek tangan cerita contoh
 

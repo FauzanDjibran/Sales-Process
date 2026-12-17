@@ -188,7 +188,8 @@ WIP A di GL akhir Juli = 0.
 | Kelompok punya bahan tapi tidak punya hasil | seluruh bahan terbawa sebagai WIP; tidak dapat BOP |
 | Tidak ada barang jadi sama sekali | Penutupan ditolak (M11) |
 | Ada hasil, tidak ada biaya | Biaya item 0; HPP dari nilai awal saja |
-| Terjual tanpa produksi bulan itu | HPP = V awal × terjual ÷ Q awal |
+| Terjual tanpa produksi bulan itu | hitungannya HPP = V awal × terjual ÷ Q awal, **tetapi checklist menolak** (tidak ada barang jadi diterima) dan bulan berikutnya ikut tertahan — celah C2, script 05 |
+| Hanya retur diterima di bulan itu | dianggap Tanpa Aktivitas; qty retur tidak masuk Penutupan mana pun — celah C4, script 05 |
 | Terjual habis | HPP = V tersedia; pool kembali 0 · 0 |
 | Retur lebih besar dari penjualan bulan itu | Q terjual negatif, HPP negatif (kredit ke HPP) |
 | Periode berjalan | dihitung sama tanpa menulis apa pun, seluruh WIP dianggap terpakai (*Sementara*) |

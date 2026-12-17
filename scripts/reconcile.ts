@@ -1071,11 +1071,11 @@ export const CHECKS: Check[] = [
   },
   {
     area: "stock",
-    name: "the two stock books move together: per posting and item, the same quantity and value (a Stock Revaluation moves value only, P356); and each item's pool holds every bucket",
+    name: "the two stock books move together: per posting and item, the same quantity and value (a Stock Revaluation and Penutupan HPP Makloon move value only, P356, P403); and each item's pool holds every bucket",
     sql: `SELECT 'per posting' AS kind, COALESCE(s.source_doc_type_id, v.source_doc_type_id) AS doc_type, COALESCE(s.source_doc_id, v.source_doc_id) AS doc,
                  COALESCE(s.item_id, v.item_id) AS item_id, s.q AS stock_qty, v.q AS valuation_qty, s.v AS stock_value, v.v AS valuation_value
           FROM (SELECT source_doc_type_id, source_doc_id, item_id, SUM(qty_change) q, SUM(value_change) v, COUNT(*) n FROM log_stock_ledger GROUP BY 1, 2, 3) s
-          FULL JOIN (SELECT source_doc_type_id, source_doc_id, item_id, SUM(qty_change) q, SUM(value_change) v, COUNT(*) n FROM log_stock_valuation_ledger WHERE source_doc_type_id IS DISTINCT FROM ${docType("log_stock_revaluation")} GROUP BY 1, 2, 3) v
+          FULL JOIN (SELECT source_doc_type_id, source_doc_id, item_id, SUM(qty_change) q, SUM(value_change) v, COUNT(*) n FROM log_stock_valuation_ledger WHERE source_doc_type_id IS DISTINCT FROM ${docType("log_stock_revaluation")} AND source_doc_type_id IS DISTINCT FROM ${docType("mkl_close")} GROUP BY 1, 2, 3) v
             ON v.source_doc_type_id = s.source_doc_type_id AND v.source_doc_id = s.source_doc_id AND v.item_id = s.item_id
           WHERE s.q IS DISTINCT FROM v.q OR s.v IS DISTINCT FROM v.v OR s.n IS DISTINCT FROM v.n
           UNION ALL

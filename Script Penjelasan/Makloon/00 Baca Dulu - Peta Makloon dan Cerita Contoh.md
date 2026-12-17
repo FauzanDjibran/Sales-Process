@@ -113,4 +113,5 @@ Bahan dibeli 100 kg × Rp10.000 = Rp1.000.000.
 | 10 | Penutupan Juli, WIP Akhir A 0 | Biaya A 250.000; HPP A 260.000; persediaan 50 · 260.000 |
 
 Script 01 menjelaskan master dan penjaga, script 02 langkah 1–4 dan 7–9, script 03 langkah 5–6 dan
-10, script 04 laporan, query dan cek.
+10, script 04 laporan, query dan cek. Script 05 menguji satu bulan penuh bersama alur penjualan
+(PO Customer sampai Invoice, retur, Credit Note, kirim ulang) dan mencatat celah yang ditemukan.
