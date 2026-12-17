@@ -55,13 +55,15 @@ export type ReportParams =
   /** Units, items, No. Stok and a date range (P310). */
   | "production-period"
   /** One lot number to look up (R27). */
-  | "production-lot";
+  | "production-lot"
+  /** A range of fiscal periods (Makloon-Plan.md step 6). */
+  | "makloon-period";
 
 export type ReportDef = {
   key: string;
   /** URL segment under the module's `report/` namespace. */
   slug: string;
-  module: "finance" | "accounting" | "inventory" | "production";
+  module: "finance" | "accounting" | "inventory" | "production" | "makloon";
   name: string;
   /** Singular subject line shown under the title. */
   desc: string;
@@ -334,6 +336,18 @@ const FIXED_REPORTS = [
     permission: "REPORT_PRODUCTION_TRACE_VIEW",
     params: "production-lot",
     subjectRequired: true,
+  },
+  // Makloon (step 6): HPP per fiscal period, closed ones as stored, the running one as it stands.
+  {
+    key: "makloon_hpp",
+    slug: "hpp",
+    module: "makloon",
+    name: "HPP Makloon per Fiscal Period",
+    desc: "Bahan terpakai, BOP, WIP akhir, hasil, HPP dan persediaan akhir per Kelompok HPP Makloon untuk setiap fiscal period.",
+    icon: "trend",
+    permission: "REPORT_MAKLOON_HPP_VIEW",
+    params: "makloon-period",
+    subjectRequired: false,
   },
 ] as const satisfies readonly ReportDef[];
 

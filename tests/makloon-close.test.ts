@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 import { openCashBankBook } from "../src/lib/erp/cash-bank";
 import { closeFigures, wipEndErrors } from "../src/lib/erp/makloon-close-shape";
-import { getMakloonClosePage, runMakloonClose, unclosedMakloonPeriodRefusal } from "../src/lib/erp/makloon-close";
+import { getMakloonClosePage, makloonHppReport, runMakloonClose, unclosedMakloonPeriodRefusal } from "../src/lib/erp/makloon-close";
 import { createMakloonCostPayment, transitionMakloonCostPayment } from "../src/lib/erp/makloon-cost-payment";
 import { createMakloonIssue, transitionMakloonIssue } from "../src/lib/erp/makloon-issue";
 import { createMakloonReceipt, transitionMakloonReceipt } from "../src/lib/erp/makloon-receipt";
@@ -151,6 +151,10 @@ describe("closing March 2019", () => {
     const row = page.inputs.groups.find((x) => x.id === f.group)!;
     assert.deepEqual([row.wipOpen, row.issued], [0, 300_000]);
     assert.equal(page.inputs.items.find((i) => i.id === f.fg)!.prod, 100);
+    // The report reads the open period as it stands, marked Sementara.
+    const [open] = await makloonHppReport(f.period, f.period);
+    assert.equal(open?.closed, false);
+    assert.equal(open.figures.rows.find((r) => r.group.id === f.group)!.issued, 300_000);
     assert.equal(await unclosedMakloonPeriodRefusal(f.year), `Fiscal period ${(await prisma.accFiscalPeriod.findUniqueOrThrow({ where: { id: f.period } })).period_name} belum ditutup HPP Makloon.`);
   });
 
@@ -183,6 +187,11 @@ describe("closing March 2019", () => {
 
     const page = await getMakloonClosePage(f.period);
     assert.equal(page?.state, "Ditutup");
+    // Closed: the report reads what the close stored, WIP Akhir and goods value included.
+    const [shut] = await makloonHppReport(f.period, f.period);
+    const r = shut.figures.rows.find((x) => x.group.id === f.group)!;
+    assert.deepEqual([shut.closed, r.wipEnd, r.used, r.cost], [true, 100_000, 200_000, 400_000]);
+    assert.equal(shut.figures.items.find((i) => i.id === f.fg)!.endV + shut.figures.items.find((i) => i.id === f.fg)!.hpp, 400_000);
     assert.equal(await unclosedMakloonPeriodRefusal(f.year), null);
     assert.match((await lockedAccountRefusal("2019-03-20", [f.expense])) ?? "", /ditutup HPP Makloon/);
     assert.equal(await lockedAccountRefusal("2019-04-02", [f.expense]), null);

@@ -5,8 +5,8 @@
 > layar, dibangun 1:1). Direvisi 15/12/2026: **Tagihan Biaya Makloon ditunda
 > (M23)** — BOP hanya dari **Pengeluaran Biaya** yang dibayar langsung; WIP
 > Akhir diisi di Penutupan (M22). **Langkah 0–1 dibangun 16/12/2026 (P390),
-> langkah 2–4 dibangun 17/12/2026 (P400), langkah 5 dibangun 17/12/2026 (P403);
-> langkah 6–7 belum.** Setiap langkah ditandai
+> langkah 2–4 dibangun 17/12/2026 (P400), langkah 5 dibangun 17/12/2026 (P403),
+> langkah 6 dibangun 18/12/2026 (P408); langkah 7 belum.** Setiap langkah ditandai
 > di sini saat selesai, seperti rencana lain (P287, P300, P339), dan mendapat
 > nomor P3xx di `Claude-ERP.md` §12 di commit yang sama.
 
@@ -381,6 +381,22 @@ barang jadi demo.
 
 **Selesai bila:** laporan menampilkan HPP, WIP akhir dan persediaan akhir per
 kelompok untuk period tertutup dan berjalan.
+
+**Dibangun 18/12/2026 (P408), dengan penyimpangan ini:**
+
+- Kolom laporan mengikuti artifact (`HppReport`): per period dua tabel —
+  bahan per kelompok (WIP Awal · Pemakaian · WIP Tersedia · Terpakai · WIP
+  Akhir) lalu barang jadi per kelompok dan item (Persediaan Awal · Biaya
+  Produksi · Tersedia · Terjual · HPP · Persediaan Akhir); BOP tampil di dalam
+  Biaya Produksi, tidak sebagai kolom sendiri.
+- Hitungan memakai fungsi penutupan yang sama (`closeFigures`); period tanpa
+  aktivitas dan period yang belum dimulai tidak ditampilkan.
+- **Unduh XLSX belum dibuat.**
+- Seed: kelompok **MKL** / **NMK** di akun WIP dan HPP Makloon / Non Makloon,
+  enam Jenis Biaya Makloon di akun biaya produksi starter, dan tiga barang
+  jadi artifact (BJ-SRM30, BJ-LTN100 di MKL; BJ-SBN80 di NMK) tanpa stok awal.
+  Barang jadi demo lama (FG-001…) tidak ditandai makloon: sudah punya stok
+  bernilai. Dokumen demo tidak dibuat.
 
 ### Langkah 7 — Pemeriksaan dan test satu fiscal period penuh
 

@@ -305,6 +305,45 @@ export async function getMakloonClosePage(periodId: number): Promise<MakloonClos
   };
 }
 
+// ------------------------------------------------------------------ Laporan HPP Makloon per Fiscal Period (step 6)
+
+export type MakloonHppPeriod = { id: number; name: string; closed: boolean; figures: CloseFigures };
+
+/** Every fiscal period, for the report's Dari / Sampai, with its year. */
+export async function makloonReportPeriods() {
+  const rows = await prisma.accFiscalPeriod.findMany({ orderBy: { start_date: "asc" }, select: { id: true, period_name: true, fiscal_year_id: true } });
+  return rows.map((r) => ({ id: r.id, name: r.period_name, yearId: r.fiscal_year_id }));
+}
+
+/**
+ * The periods from `fromId` to `toId`: a closed one as its close stored it, a
+ * started one with Makloon activity worked out as it stands (*Sementara*), by
+ * the same arithmetic the close posts with. Periods with nothing are left out.
+ */
+export async function makloonHppReport(fromId: number, toId: number): Promise<MakloonHppPeriod[]> {
+  const [a, b] = await Promise.all([fromId, toId].map((id) => prisma.accFiscalPeriod.findUnique({ where: { id }, select: { start_date: true, end_date: true } })));
+  if (!a || !b) return [];
+  const rows = await prisma.accFiscalPeriod.findMany({
+    where: { start_date: { gte: a.start_date }, end_date: { lte: b.end_date } },
+    orderBy: { start_date: "asc" },
+    include: { mkl_close: { select: { id: true } } },
+  });
+  if (!rows.length) return [];
+  const periods = rows.map(periodOf);
+  const days = await activeDays(periods[0].start, periods[periods.length - 1].end, prisma);
+  const out: MakloonHppPeriod[] = [];
+  for (const [k, p] of periods.entries()) {
+    const close = rows[k].mkl_close;
+    let inputs: CloseInputs;
+    let typed: Record<number, number> = {};
+    if (close) ({ inputs, typed } = await storedInputs(close.id, prisma));
+    else if (isoDay(p.start) <= todayIso() && within(p, days)) inputs = await periodInputs(p, prisma);
+    else continue;
+    out.push({ id: p.id, name: p.name, closed: Boolean(close), figures: closeFigures(inputs.groups, inputs.items, inputs.costs, typed) });
+  }
+  return out;
+}
+
 async function periodDocs(p: Period): Promise<MakloonCloseDocs> {
   const range = { gte: p.start, lte: p.end };
   const items = await fgItems(prisma);

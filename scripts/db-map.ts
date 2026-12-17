@@ -189,6 +189,7 @@ const REPORTS: Record<string, string[]> = {
   wip_balance: ["wipBalanceReport", "productionBooksReconcile"],
   production_card: ["productionCardReport", "productionCardEntriesPage", "productionLots"],
   trace: ["traceReport"],
+  makloon_hpp: ["makloonHppReport", "makloonReportPeriods"],
 };
 /** What a registry save writes beyond its own rows: a Cash & Bank's Saldo Awal (P31). */
 const REGISTRY_EXTRA: Record<string, string[]> = { m_cash_bank: ["cash_bank_ledger", "cash_bank_balance", "cash_bank_period"] };

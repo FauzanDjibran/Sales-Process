@@ -901,6 +901,30 @@
     "sys_setting"
    ]
   },
+  "report_makloon_hpp": {
+   "main": null,
+   "w": [],
+   "r": [
+    "acc_fiscal_period",
+    "log_delivery_note",
+    "log_delivery_note_line",
+    "log_receipt_note",
+    "log_receipt_note_line",
+    "m_item",
+    "mkl_close",
+    "mkl_close_cost",
+    "mkl_close_item",
+    "mkl_close_line",
+    "mkl_cost_payment",
+    "mkl_cost_payment_line",
+    "mkl_cost_type",
+    "mkl_hpp_group",
+    "mkl_issue",
+    "mkl_receipt",
+    "mkl_receipt_line",
+    "ref_uom"
+   ]
+  },
   "mkl_hpp_group": {
    "main": "mkl_hpp_group",
    "w": [

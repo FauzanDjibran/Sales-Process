@@ -19,6 +19,8 @@
  *   the whole item master, every Kategori Item, with purchase units and
  *   Timbangan (P320, P321), and the few Satuan they need
  *   opening stock of the finished goods, two lots per item per warehouse
+ *   Makloon: the Kelompok HPP Makloon and Non Makloon, the Jenis Biaya Makloon,
+ *   and three Barang Jadi Makloon in their groups (Makloon-Plan.md step 6)
  *
  * Not created: GL opening balances (they start empty, P27), documents, and the
  * perizinan services (set aside).
@@ -244,6 +246,30 @@ const ITEMS: ItemSpec[] = [
 ];
 
 /**
+ * Makloon (Makloon-Plan.md step 6): the two Kelompok HPP on the starter chart's
+ * WIP and HPP accounts, the Jenis Biaya Makloon, and the artifact's finished
+ * goods in their group. They get no opening stock: a Barang Jadi Makloon
+ * enters at 0 through Penerimaan Barang Jadi (M18).
+ */
+const MKL_GROUPS: [label: string, name: string, wip: string, hpp: string][] = [
+  ["MKL", "Makloon", "mklWip", "mklHpp"],
+  ["NMK", "Non Makloon", "nmkWip", "nmkHpp"],
+];
+const MKL_COST_TYPES: [label: string, name: string, expense: string][] = [
+  ["GAJI-PRODUKSI", "Gaji Produksi", "costLabor"],
+  ["LISTRIK", "Listrik", "costUtility"],
+  ["AIR", "Air", "costUtility"],
+  ["SEWA-MESIN", "Sewa Mesin", "costOverhead"],
+  ["MAINTENANCE-MESIN", "Maintenance Mesin", "costMaintenance"],
+  ["TRANSPORT-PRODUKSI", "Transport Produksi", "costOverhead"],
+];
+const MKL_ITEMS: [spec: ItemSpec, group: string][] = [
+  [{ label: "BJ-SRM30", name: "Serum Wajah Niacinamide 30 ml", category: "BRG-JADI", base: "PCS", sell: true, stock: true }, "MKL"],
+  [{ label: "BJ-LTN100", name: "Hand Body Lotion 100 ml", category: "BRG-JADI", base: "PCS", sell: true, stock: true }, "MKL"],
+  [{ label: "BJ-SBN80", name: "Sabun Cair Wajah 80 ml", category: "BRG-JADI", base: "PCS", sell: true, stock: true }, "NMK"],
+];
+
+/**
  * Opening stock (P120), injected through the inventory book as `db:stock-inject`
  * does: two lots per item in each warehouse, at a cost per base unit, so a
  * Delivery Note can be picked and posted straight away. No journal is written.
@@ -322,6 +348,37 @@ async function main() {
     const done = await ensureItem(actor, it);
     if (done) tally(done === "made" ? "items" : "items dilengkapi");
     else skipped.push(it.name);
+  }
+
+  // ---- Makloon: Kelompok HPP, Jenis Biaya Makloon and its finished goods
+  const pcs = await prisma.refUom.findFirst({ where: { uom_label: "PCS" } });
+  if (!pcs) throw new Error("Satuan PCS is missing. Run `npm run db:seed` first.");
+  const acc = (key: string) => starter.accountId.get(key)!;
+  const groupId = new Map<string, number>();
+  for (const [label, name, wip, hpp] of MKL_GROUPS) {
+    let g = await prisma.mklHppGroup.findFirst({ where: { hpp_group_label: label } });
+    if (!g) {
+      g = await prisma.mklHppGroup.create({
+        data: { hpp_group_code: await nextCode(entity("mkl_hpp_group")), hpp_group_label: label, hpp_group_name: name, uom_id: pcs.id, wip_account_id: acc(wip), hpp_account_id: acc(hpp), created_by: actor },
+      });
+      await audit("mkl_hpp_group", g.id);
+      tally("kelompok hpp makloon");
+    }
+    groupId.set(label, g.id);
+  }
+  for (const [label, name, expense] of MKL_COST_TYPES) {
+    if (await prisma.mklCostType.findFirst({ where: { cost_type_label: label } })) continue;
+    const row = await prisma.mklCostType.create({
+      data: { cost_type_code: await nextCode(entity("mkl_cost_type")), cost_type_label: label, cost_type_name: name, expense_account_id: acc(expense), created_by: actor },
+    });
+    await audit("mkl_cost_type", row.id);
+    tally("jenis biaya makloon");
+  }
+  for (const [spec, group] of MKL_ITEMS) {
+    const done = await ensureItem(actor, spec);
+    // Only an item made here is marked: an existing one may already have moved.
+    if (done === "made") await prisma.mItem.updateMany({ where: { item_label: spec.label }, data: { is_makloon_fg: true, mkl_hpp_group_id: groupId.get(group)! } });
+    if (done) tally(done === "made" ? "barang jadi makloon" : "items dilengkapi");
   }
 
   // ---- opening stock, injected through the inventory book
