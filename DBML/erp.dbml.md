@@ -1300,7 +1300,7 @@ table fin_cash_bank_tx {
   tx_date                     date [not null]
   status                      enum('Draft', 'Posted', 'Cancelled') [not null, default: 'Draft']
 
-  partner_id                  int [not null, ref : > m_partner.id]
+  partner_id                  int [ref : > m_partner.id] // empty only for Biaya Perizinan, CHECK (P397)
   cash_bank_id                int [not null, ref : > m_cash_bank.id]
 
   bank_ref                    varchar
@@ -1707,6 +1707,21 @@ table fin_ar_permit_invoice {
   indexes {
     permit_request_id
     (status, invoice_date)
+  }
+}
+
+// The Realisasi an Invoice Perizinan bills (P397): one or more of its Pengajuan, each billed once
+table fin_ar_permit_invoice_realization {
+  id                          int [pk, increment, not null]
+  invoice_id                  int [not null, ref : > fin_ar_permit_invoice.id]
+  realization_id              int [not null] // sal_permit_realization, no FK (another module)
+  realization_no              varchar [not null]
+  dpp_amount                  decimal(18,2) [not null]
+  amount                      decimal(18,2) [not null]
+
+  indexes {
+    (invoice_id, realization_id) [unique]
+    realization_id
   }
 }
 
@@ -2436,7 +2451,7 @@ table sal_permit_request {
 
   request_no                  varchar [not null, unique] // PRZ/YYYY/MM/NNNN, PRZ-NP/… without PPN
   request_date                date [not null]
-  status                      enum('Draft', 'Submitted', 'Open', 'Realized', 'Done', 'Cancelled', 'Rejected') [not null, default: 'Draft']
+  status                      enum('Draft', 'Submitted', 'Open', 'Realized', 'Done', 'Cancelled', 'Rejected', 'Closed') [not null, default: 'Draft']
 
   customer_id                 int [not null, ref : > m_partner.id]
   address_id                  int [not null, ref : > m_partner_address.id]
@@ -2492,6 +2507,54 @@ table sal_permit_request_line {
   indexes {
     (request_id, line_no) [unique]
     (request_id, permit_type_id) [unique]
+  }
+}
+
+// Realisasi Perizinan, RLZ/… (P397): what was actually done of one Pengajuan,
+// each estimate line realised once, a Tambahan line at estimate 0; no third party; posts nothing
+table sal_permit_realization {
+  id                          int [pk, increment, not null]
+
+  realization_no              varchar [not null, unique] // RLZ/YYYY/MM/NNNN
+  realization_date            date [not null]
+  status                      enum(Draft, Issued, Cancelled) [not null, default: Draft]
+  permit_request_id           int [not null, ref : > sal_permit_request.id]
+  note                        varchar
+
+  amount                      decimal(18,2) [not null, default: 0] // PPN once on the total
+  dpp_amount                  decimal(18,2) [not null, default: 0]
+  dpp_other_amount            decimal(18,2) [not null, default: 0]
+  ppn_amount                  decimal(18,2) [not null, default: 0]
+  total_amount                decimal(18,2) [not null, default: 0]
+  cost_paid_amount            decimal(18,2) [not null, default: 0] // posted Biaya Perizinan
+
+  status_reason               varchar
+
+  created_by                  int [not null]
+  updated_by                  int
+  created_at                  timestamptz [not null, default: `now()`]
+  updated_at                  timestamptz [not null, default: `now()`]
+
+  indexes {
+    permit_request_id
+    (status, realization_date)
+  }
+}
+
+table sal_permit_realization_line {
+  id                          int [pk, increment, not null]
+  realization_id              int [not null, ref : > sal_permit_realization.id]
+  line_no                     int [not null]
+  request_line_id             int [ref : > sal_permit_request_line.id] // empty on a Tambahan line
+  permit_type_id              int [not null, ref : > ref_permit_type.id]
+  description                 varchar [not null]
+  estimate_price              decimal(18,2) [not null, default: 0]
+  realized_price              decimal(18,2) [not null]
+
+  indexes {
+    (realization_id, line_no) [unique]
+    (realization_id, permit_type_id) [unique]
+    request_line_id
   }
 }
 

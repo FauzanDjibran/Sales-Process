@@ -876,7 +876,7 @@ export async function transitionCashPayment(
 
       const typeId = await docTypeId(tx, "fin_cash_bank_tx");
       const date = isoDay(t.tx_date);
-      const note = `${t.tx_no} · Pembayaran ${r.c.lines.map((l) => l.bill.no).join(", ")} — ${t.partner.partner_name}`;
+      const note = `${t.tx_no} · Pembayaran ${r.c.lines.map((l) => l.bill.no).join(", ")} — ${t.partner?.partner_name ?? "Tanpa partner"}`;
       const fmt = (v: number) => formatMoney(v, r.c.lines[0]?.bill.currency ?? BASE_CURRENCY_LABEL);
       // The money leaves first, at the bank's moving average (P37, MC11): what
       // it released in base is what every line and the charge are worth.
@@ -909,7 +909,7 @@ export async function transitionCashPayment(
         await payAdvance(tx, {
           paid: l.settled,
           documentTotal: l.bill.total,
-          partnerId: t.partner_id,
+          partnerId: t.partner_id!, // an advance bill always has its supplier: only Biaya Perizinan names none (CHECK, P397)
           currencyId: r.c.data.currency_id,
           date,
           source: { docTypeId: advanceType, docId: l.docId, no: l.bill.no },
@@ -949,7 +949,7 @@ export async function transitionCashPayment(
         });
       }
 
-      const posting = await buildPosting(tx, r.c, t.partner.partner_name, bases);
+      const posting = await buildPosting(tx, r.c, t.partner?.partner_name ?? "Tanpa partner", bases);
       if (!posting.ok) throw new Refused({ _form: posting.message });
       const journalLines = posting.lines;
       const journal = await postJournal(tx, {
@@ -1022,8 +1022,8 @@ export async function listCashPayments(query: RegisterQuery): Promise<Paged<Cash
       date: isoDay(r.tx_date),
       status: r.status as CashBankTxStatus,
       purpose: r.purpose,
-      partnerLabel: r.partner.partner_label,
-      partnerName: r.partner.partner_name,
+      partnerLabel: r.partner?.partner_label ?? "—",
+      partnerName: r.partner?.partner_name ?? "Tanpa partner",
       cashBankLabel: r.cash_bank.cash_bank_label,
       bankRef: r.bank_ref,
       cash: r.cash_amount.toNumber(),
@@ -1065,8 +1065,8 @@ export async function getCashPayment(id: number): Promise<CashPaymentView | null
     txNo: t.tx_no,
     status: t.status as CashBankTxStatus,
     input: asInput(t),
-    partnerLabel: t.partner.partner_label,
-    partnerName: t.partner.partner_name,
+    partnerLabel: t.partner?.partner_label ?? "—",
+    partnerName: t.partner?.partner_name ?? "Tanpa partner",
     cashBankLabel: t.cash_bank.cash_bank_label,
     cashBankName: t.cash_bank.cash_bank_name,
     cancelReason: t.cancel_reason,

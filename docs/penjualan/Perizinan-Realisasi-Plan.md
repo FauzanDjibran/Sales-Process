@@ -197,6 +197,18 @@ Reset Neon dijalankan dari mesin user (cloud session tidak menjangkau Neon, C33)
 0. **Persiapan data** — sesuai jawaban QRZ6 (reset dengan script, atau
    konversi dalam migrasi).
 1. **Skema** — migrasi §7, DBML, seed (tipe dokumen di akhir daftar), izin.
+
+   *Langkah 0–1 dibangun 17/12/2026.* Lokal dan Neon tidak memuat dokumen
+   Perizinan, jadi tidak perlu script reset; migrasi
+   `20261225090000_permit_realization` **menolak** database yang masih
+   memuatnya. Migrasi itu **hanya menambah**: tabel Realisasi dan
+   `fin_ar_permit_invoice_realization`, status `Closed`, `partner_id`
+   nullable dengan CHECK `partner_id IS NOT NULL OR purpose = permit_cost`,
+   izin `PERMIT_REQUEST_CLOSE` dan `PERMIT_REALIZATION_*` (diberikan ke
+   pemegang `PERMIT_REQUEST_CANCEL` / `_VIEW` / `_REALIZE`). **Menyimpang dari
+   "satu migrasi" §7**, supaya build tetap hijau: kolom `realization_*` /
+   `realized_*`, status Realized / Done dan izin `PERMIT_REQUEST_REALIZE`
+   dibuang di langkah 2; `cost_paid_amount` Pengajuan di langkah 4.
 2. **Pengajuan** — buang mode realisasi dan halaman `/realization`, status
    Open → Ditutup, Tutup manual, tutup sendiri (RZ4), halaman RZ5.
 3. **Realisasi Perizinan** — modul `permit-realization.ts` + workflow,

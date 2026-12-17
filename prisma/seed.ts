@@ -192,6 +192,7 @@ const DOC_TYPES: [label: string, table: string][] = [
   // Bills apart from the goods flow: ongkir, handling, sewa (Tagihan-Lain-lain-Plan.md).
   ["Tagihan Lain-lain Penjualan", "fin_ar_charge"],
   ["Tagihan Lain-lain Pembelian", "fin_ap_charge"],
+  ["Realisasi Perizinan", "sal_permit_realization"],
 ];
 
 /**

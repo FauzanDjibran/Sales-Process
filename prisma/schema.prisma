@@ -920,7 +920,8 @@ model RefPermitType {
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  lines SalPermitRequestLine[]
+  lines             SalPermitRequestLine[]
+  realization_lines SalPermitRealizationLine[]
 
   @@map("ref_permit_type")
 }
@@ -2369,6 +2370,13 @@ model SalCustomerOrderLine {
 // Posts nothing. The customer's documents (Uang Muka and Invoice Perizinan)
 // carry one description line; the permits stay here.
 
+/// Realisasi Perizinan (P397 RZ10): Draft → Terbitkan → Diterbitkan; Batalkan with a reason.
+enum PermitRealizationStatus {
+  Draft
+  Issued
+  Cancelled
+}
+
 enum PermitRequestStatus {
   Draft
   Submitted
@@ -2380,6 +2388,8 @@ enum PermitRequestStatus {
   Done
   Cancelled
   Rejected
+  /// Ditutup (P397 RZ4): every line realised and every Realisasi billed, or closed by hand.
+  Closed
 }
 
 model SalPermitRequest {
@@ -2442,6 +2452,7 @@ model SalPermitRequest {
   term            RefPaymentTerm         @relation(fields: [term_id], references: [id])
   withholding_tax RefWithholdingTax?     @relation(fields: [withholding_tax_id], references: [id])
   lines           SalPermitRequestLine[]
+  realizations    SalPermitRealization[]
 
   @@index([customer_id])
   @@index([status, request_date])
@@ -2462,12 +2473,72 @@ model SalPermitRequestLine {
   /// Added at realisation, not estimated.
   is_added       Boolean  @default(false)
 
-  request     SalPermitRequest @relation(fields: [request_id], references: [id], onDelete: Cascade)
-  permit_type RefPermitType    @relation(fields: [permit_type_id], references: [id])
+  request     SalPermitRequest           @relation(fields: [request_id], references: [id], onDelete: Cascade)
+  permit_type RefPermitType              @relation(fields: [permit_type_id], references: [id])
+  realized_by SalPermitRealizationLine[]
 
   @@unique([request_id, line_no])
   @@unique([request_id, permit_type_id])
   @@map("sal_permit_request_line")
+}
+
+/// Realisasi Perizinan (P397, Perizinan-Realisasi-Plan.md RZ6–RZ11): the permits
+/// of one Open Pengajuan that are done, at their real price. Many per Pengajuan;
+/// names no third party and posts nothing.
+model SalPermitRealization {
+  id                Int                     @id @default(autoincrement())
+  /// `RLZ/YYYY/MM/NNNN`, `RLZ-NP/…` following the Pengajuan's Kena PPN (P109).
+  realization_no    String                  @unique
+  realization_date  DateTime                @db.Date
+  status            PermitRealizationStatus @default(Draft)
+  permit_request_id Int
+  note              String?
+
+  // ---- in the Pengajuan's price mode, PPN once on the total (Z5), whole rupiah.
+  amount           Decimal @default(0) @db.Decimal(18, 2)
+  /// The cost paid for these permits (Z9): what Biaya Perizinan pays and the Invoice bills.
+  dpp_amount       Decimal @default(0) @db.Decimal(18, 2)
+  dpp_other_amount Decimal @default(0) @db.Decimal(18, 2)
+  ppn_amount       Decimal @default(0) @db.Decimal(18, 2)
+  total_amount     Decimal @default(0) @db.Decimal(18, 2)
+  /// What posted Biaya Perizinan payments paid of the DPP (RZ11, P132).
+  cost_paid_amount Decimal @default(0) @db.Decimal(18, 2)
+
+  status_reason String?
+
+  created_by Int
+  updated_by Int?
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  request SalPermitRequest           @relation(fields: [permit_request_id], references: [id])
+  lines   SalPermitRealizationLine[]
+
+  @@index([permit_request_id])
+  @@index([status, realization_date])
+  @@map("sal_permit_realization")
+}
+
+model SalPermitRealizationLine {
+  id              Int     @id @default(autoincrement())
+  realization_id  Int
+  line_no         Int
+  /// The Pengajuan line it realises; null for a Tambahan (RZ8).
+  request_line_id Int?
+  permit_type_id  Int
+  description     String
+  /// Copied from the Pengajuan line; 0 for a Tambahan.
+  estimate_price  Decimal @default(0) @db.Decimal(18, 2)
+  realized_price  Decimal @db.Decimal(18, 2)
+
+  realization  SalPermitRealization  @relation(fields: [realization_id], references: [id], onDelete: Cascade)
+  request_line SalPermitRequestLine? @relation(fields: [request_line_id], references: [id], onDelete: Restrict)
+  permit_type  RefPermitType         @relation(fields: [permit_type_id], references: [id])
+
+  @@unique([realization_id, line_no])
+  @@unique([realization_id, permit_type_id])
+  @@index([request_line_id])
+  @@map("sal_permit_realization_line")
 }
 
 /// A Sales Order (P79): one dated slice of an Open Customer Order's quantity,
@@ -3525,10 +3596,11 @@ model FinArPermitInvoice {
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  customer   MPartner                             @relation("PermitInvoiceCustomer", fields: [customer_id], references: [id])
-  address    MPartnerAddress                      @relation("PermitInvoiceAddress", fields: [address_id], references: [id])
-  cash_bank  MCashBank                            @relation("PermitInvoiceBank", fields: [cash_bank_id], references: [id])
-  deductions FinArPermitInvoiceAdvanceDeduction[]
+  customer     MPartner                             @relation("PermitInvoiceCustomer", fields: [customer_id], references: [id])
+  address      MPartnerAddress                      @relation("PermitInvoiceAddress", fields: [address_id], references: [id])
+  cash_bank    MCashBank                            @relation("PermitInvoiceBank", fields: [cash_bank_id], references: [id])
+  deductions   FinArPermitInvoiceAdvanceDeduction[]
+  realizations FinArPermitInvoiceRealization[]
 
   @@index([permit_request_id])
   @@index([status, invoice_date])
@@ -3550,6 +3622,22 @@ model FinArPermitInvoiceAdvanceDeduction {
   @@unique([invoice_id, ar_item_id])
   @@index([ar_item_id])
   @@map("fin_ar_permit_invoice_advance_deduction")
+}
+
+/// A Realisasi an Invoice Perizinan bills (P397 RZ15) — another module's document, by id.
+model FinArPermitInvoiceRealization {
+  id             Int     @id @default(autoincrement())
+  invoice_id     Int
+  realization_id Int
+  realization_no String
+  dpp_amount     Decimal @db.Decimal(18, 2)
+  amount         Decimal @db.Decimal(18, 2)
+
+  invoice FinArPermitInvoice @relation(fields: [invoice_id], references: [id], onDelete: Cascade)
+
+  @@unique([invoice_id, realization_id])
+  @@index([realization_id])
+  @@map("fin_ar_permit_invoice_realization")
 }
 
 // ------------------------------------------------------ tagihan lain-lain
@@ -3824,7 +3912,8 @@ model FinCashBankTx {
   tx_date   DateTime         @db.Date
   status    CashBankTxStatus @default(Draft)
 
-  partner_id   Int
+  /// Null only for a purpose without a partner (Biaya Perizinan, P397 RZ14); a CHECK holds it.
+  partner_id   Int?
   cash_bank_id Int
   /// The transaction number on the bank statement.
   bank_ref     String?
@@ -3848,7 +3937,7 @@ model FinCashBankTx {
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  partner   MPartner            @relation(fields: [partner_id], references: [id])
+  partner   MPartner?           @relation(fields: [partner_id], references: [id], onDelete: Restrict)
   cash_bank MCashBank           @relation(fields: [cash_bank_id], references: [id])
   journal   AccJournal?         @relation(fields: [journal_id], references: [id])
   lines     FinCashBankTxLine[]
@@ -4798,10 +4887,10 @@ model FinApInvoice {
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  supplier   MPartner                       @relation("ApInvoiceSupplier", fields: [supplier_id], references: [id])
-  lines      FinApInvoiceLine[]
-  deductions FinApInvoiceAdvanceDeduction[]
-  credit_notes FinApCreditNote[] @relation("ApCreditNoteInvoice")
+  supplier     MPartner                       @relation("ApInvoiceSupplier", fields: [supplier_id], references: [id])
+  lines        FinApInvoiceLine[]
+  deductions   FinApInvoiceAdvanceDeduction[]
+  credit_notes FinApCreditNote[]              @relation("ApCreditNoteInvoice")
 
   /// The document's currency (MC3); a dependent document takes its source's.
   currency_id Int
@@ -4837,7 +4926,7 @@ model FinApInvoiceLine {
   withholding_tax_id      Int?
   withholding_rate        Decimal? @db.Decimal(9, 4)
 
-  invoice FinApInvoice @relation(fields: [invoice_id], references: [id], onDelete: Cascade)
+  invoice           FinApInvoice          @relation(fields: [invoice_id], references: [id], onDelete: Cascade)
   credit_note_lines FinApCreditNoteLine[] @relation("ApCreditNoteInvoiceLine")
 
   @@unique([invoice_id, line_no])

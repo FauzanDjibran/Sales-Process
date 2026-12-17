@@ -1102,7 +1102,7 @@ export async function transitionCashReceipt(
         await receiveAdvance(tx, {
           paid: l.settled,
           documentTotal: l.bill.total,
-          partnerId: t.partner_id,
+          partnerId: t.partner_id!, // a receipt always names its partner: only Biaya Perizinan may not (CHECK, P397)
           currencyId: r.c.data.currency_id,
           date,
           source: { docTypeId: typeIds[l.kind], docId: l.docId, no: l.bill.no },
@@ -1128,7 +1128,7 @@ export async function transitionCashReceipt(
         });
       }
 
-      const posting = await buildPosting(tx, r.c, t.partner.partner_name, bases);
+      const posting = await buildPosting(tx, r.c, t.partner!.partner_name, bases);
       if (!posting.ok) throw new Refused({ _form: posting.message });
       const journalLines = posting.lines.map(
         (l): JournalLineInput => ({
@@ -1266,8 +1266,8 @@ export async function listCashReceipts(query: RegisterQuery): Promise<Paged<Cash
       date: isoDay(r.tx_date),
       status: r.status as CashBankTxStatus,
       purpose: r.purpose,
-      partnerLabel: r.partner.partner_label,
-      partnerName: r.partner.partner_name,
+      partnerLabel: r.partner!.partner_label,
+      partnerName: r.partner!.partner_name,
       cashBankLabel: r.cash_bank.cash_bank_label,
       bankRef: r.bank_ref,
       cash: r.cash_amount.toNumber(),
@@ -1321,8 +1321,8 @@ export async function getCashReceipt(id: number): Promise<CashReceiptView | null
     txNo: t.tx_no,
     status: t.status as CashBankTxStatus,
     input: asInput(t),
-    partnerLabel: t.partner.partner_label,
-    partnerName: t.partner.partner_name,
+    partnerLabel: t.partner!.partner_label,
+    partnerName: t.partner!.partner_name,
     cashBankLabel: t.cash_bank.cash_bank_label,
     cashBankName: t.cash_bank.cash_bank_name,
     cancelReason: t.cancel_reason,
@@ -1416,7 +1416,7 @@ export async function receiptTaxBasis(db: Db, id: number): Promise<ReceiptTaxBas
     txNo: t.tx_no,
     date: isoDay(t.tx_date),
     status: t.status as CashBankTxStatus,
-    partnerId: t.partner_id,
+    partnerId: t.partner_id!,
     lines: t.lines.map((l) => {
       const kind = l.doc_type.doc_table as SettledDocKind;
       const bill = billByKey.get(billKey(kind, l.doc_id));
