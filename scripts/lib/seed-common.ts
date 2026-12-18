@@ -123,15 +123,22 @@ export type BankSpec = {
   /** Saldo Awal, and the kurs it is valued at (1 for rupiah). */
   opening: number;
   rate?: number;
+  /** A Bank's bank (a `sys_bank` label), branch and account number, required on its form (P411). */
+  bank?: string;
+  branch?: string;
+  accountNo?: string;
 };
+
+/** Every demo Bank is held in the demo company's name. */
+const DEMO_HOLDER = "PT Demo ERP";
 
 /** The Kas & Bank both demo companies start with. */
 export const DEMO_BANKS: BankSpec[] = [
   { label: "KAS", name: "Kas", account: "Kas", currency: "IDR", type: "Cash", opening: 25_000_000 },
-  { label: "MANDIRI", name: "Bank Mandiri · 070-00-1234567-8", account: "Bank Mandiri", currency: "IDR", opening: 500_000_000 },
-  { label: "BCA", name: "Bank BCA · 123-456-7890", account: "Bank BCA", currency: "IDR", opening: 500_000_000 },
-  { label: "MANDIRI-USD", name: "Bank Mandiri USD · 070-00-7654321-0", account: "Bank Mandiri USD", currency: "USD", opening: 10_000, rate: 16_500 },
-  { label: "BCA-USD", name: "Bank BCA USD · 123-888-9999", account: "Bank BCA USD", currency: "USD", opening: 10_000, rate: 15_000 },
+  { label: "MANDIRI", name: "Bank Mandiri · 070-00-1234567-8", account: "Bank Mandiri", currency: "IDR", opening: 500_000_000, bank: "MANDIRI", branch: "Solo Slamet Riyadi", accountNo: "0700012345678" },
+  { label: "BCA", name: "Bank BCA · 123-456-7890", account: "Bank BCA", currency: "IDR", opening: 500_000_000, bank: "BCA", branch: "Solo Slamet Riyadi", accountNo: "1234567890" },
+  { label: "MANDIRI-USD", name: "Bank Mandiri USD · 070-00-7654321-0", account: "Bank Mandiri USD", currency: "USD", opening: 10_000, rate: 16_500, bank: "MANDIRI", branch: "Solo Slamet Riyadi", accountNo: "0700076543210" },
+  { label: "BCA-USD", name: "Bank BCA USD · 123-888-9999", account: "Bank BCA USD", currency: "USD", opening: 10_000, rate: 15_000, bank: "BCA", branch: "Solo Slamet Riyadi", accountNo: "1238889999" },
 ];
 
 /**
@@ -161,10 +168,15 @@ export async function ensureBank(actor: number, b: BankSpec): Promise<boolean> {
   }
   const currency = await prisma.refCurrency.findFirstOrThrow({ where: { currency_label: b.currency } });
   const code = await nextCode(entity("m_cash_bank"));
+  const isBank = (b.type ?? "Bank") === "Bank";
+  const bank = isBank && b.bank ? await prisma.sysBank.findUniqueOrThrow({ where: { bank_label: b.bank } }) : null;
+  const account_details = isBank
+    ? { bank_id: bank?.id ?? null, bank_branch: b.branch ?? null, bank_account_no: b.accountNo ?? null, bank_account_holder: DEMO_HOLDER }
+    : {};
   const accountId = account.id;
   const row = await prisma.$transaction(async (tx) => {
     const cb = await tx.mCashBank.create({
-      data: { cash_bank_code: code, cash_bank_label: b.label, cash_bank_name: b.name, cash_bank_type: b.type ?? "Bank", currency_id: currency.id, account_id: accountId, created_by: actor },
+      data: { cash_bank_code: code, cash_bank_label: b.label, cash_bank_name: b.name, cash_bank_type: b.type ?? "Bank", currency_id: currency.id, account_id: accountId, ...account_details, created_by: actor },
     });
     await openCashBankBook(tx, { cashBankId: cb.id, openingBalance: b.opening, rate: b.rate ?? 1, date: `${new Date().getUTCFullYear()}-01-01`, actorId: actor });
     return cb;

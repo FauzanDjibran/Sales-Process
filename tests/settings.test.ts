@@ -12,6 +12,7 @@ import {
   settingPageOf,
   systemDefaultDef,
   DOCUMENT_SIGNATURES,
+  documentPrintHeader,
   documentSigners,
   textSettingValue,
 } from "../src/lib/erp/system-defaults";
@@ -176,21 +177,43 @@ describe("the settings catalogue lives in code", () => {
       assert.ok(PERMISSION_CODES.includes(code as never), code);
     }
     assert.equal(settingPageOf("company_name"), "company");
-    // Every slot a format declares is a pair of text settings on the signature page.
+    // Every slot a format declares is one name, a text setting on the signature page (P411).
     for (const slots of Object.values(DOCUMENT_SIGNATURES)) {
       for (const slot of slots) {
-        for (const key of [slot.title, slot.name]) {
-          assert.equal(settingPageOf(key), "signature", key);
-          assert.equal(systemDefaultDef(key).type, "text", key);
-        }
+        assert.equal(settingPageOf(slot.name), "signature", slot.name);
+        assert.equal(systemDefaultDef(slot.name).type, "text", slot.name);
       }
     }
   });
 
   test("a document reads its signers by key; an empty slot is null, not refused", () => {
-    const values = { ...EMPTY_SYSTEM_DEFAULTS, sign_ar_invoice_issuer_name: "Indri", sign_ar_invoice_issuer_title: "" };
-    assert.deepEqual(documentSigners(values, "ar_invoice"), [{ caption: "Hormat kami", title: null, name: "Indri" }]);
-    assert.deepEqual(documentSigners(values, "ar_advance"), [{ caption: "Hormat kami", title: null, name: null }]);
+    const values = { ...EMPTY_SYSTEM_DEFAULTS, sign_ar_invoice_issuer_name: "Indri" };
+    assert.deepEqual(documentSigners(values, "ar_invoice"), [{ caption: "Hormat kami", name: "Indri" }]);
+    assert.deepEqual(documentSigners(values, "ar_advance"), [{ caption: "Hormat kami", name: null }]);
+  });
+
+  test("a printout reads its letterhead and the company's city before the date (P411)", () => {
+    const values = {
+      ...EMPTY_SYSTEM_DEFAULTS,
+      company_name: "PT. DELTA ATSIRI PRIMA",
+      company_address: "Dusun Mogok RT.001 RW.001 Tanjung Juwiring",
+      company_city: "Klaten",
+      company_province: "Jawa Tengah",
+      company_phone: "(0272) 557165",
+      company_fax: "(0272) 557165",
+      sign_ar_advance_issuer_name: "Indri Arianti",
+    };
+    assert.deepEqual(documentPrintHeader(values, "ar_advance"), {
+      name: "PT. DELTA ATSIRI PRIMA",
+      addressLines: ["Dusun Mogok RT.001 RW.001 Tanjung Juwiring", "Klaten, Jawa Tengah"],
+      contact: "Telepon & Fax : (0272) 557165",
+      city: "Klaten",
+      signers: [{ caption: "Hormat kami", name: "Indri Arianti" }],
+    });
+    assert.equal(documentPrintHeader({ ...values, company_fax: "557166" }, "ar_advance").contact, "Telepon : (0272) 557165 · Fax : 557166");
+    assert.equal(documentPrintHeader({ ...values, company_phone: null, company_fax: null }, "ar_advance").contact, null);
+    const empty = documentPrintHeader(EMPTY_SYSTEM_DEFAULTS, "ar_invoice");
+    assert.deepEqual([empty.name, empty.addressLines, empty.city], [null, [], null]);
   });
 
   test("the NPWP is stored as 16 digits, separators dropped", () => {

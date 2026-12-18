@@ -835,13 +835,23 @@ export const ENTITIES: Entity[] = [
         type: "ref",
         ref: "sys_bank",
         visibleWhen: "cashBankIsBank",
+        required: true,
         help: "tercetak di tagihan sebagai tujuan pembayaran",
+      },
+      {
+        name: "bank_branch",
+        label: "Cabang",
+        type: "text",
+        visibleWhen: "cashBankIsBank",
+        required: true,
+        placeholder: "Solo Slamet Riyadi",
       },
       {
         name: "bank_account_no",
         label: "No. Rekening",
         type: "text",
         visibleWhen: "cashBankIsBank",
+        required: true,
         placeholder: "1380002986078",
       },
       {
@@ -849,6 +859,7 @@ export const ENTITIES: Entity[] = [
         label: "Atas Nama",
         type: "text",
         visibleWhen: "cashBankIsBank",
+        required: true,
         help: "nama pemilik rekening",
       },
       {

@@ -126,11 +126,12 @@ describe("a resource always has a book", () => {
   });
 });
 
-describe("a Bank names where it is paid into (P363)", () => {
-  test("bank, account number and holder apply to a Bank only", () => {
+describe("a Bank names where it is paid into (P363, P411)", () => {
+  test("bank, branch, account number and holder apply to a Bank only, and are required there", () => {
     const fields = ENTITIES.find((e) => e.key === "m_cash_bank")!.fields.filter((f) => f.visibleWhen === "cashBankIsBank");
-    assert.deepEqual(fields.map((f) => f.name), ["bank_id", "bank_account_no", "bank_account_holder"]);
+    assert.deepEqual(fields.map((f) => f.name), ["bank_id", "bank_branch", "bank_account_no", "bank_account_holder"]);
     for (const f of fields) {
+      assert.equal(f.required, true, f.name);
       assert.equal(fieldApplies(f, { cash_bank_type: "Bank" }), true);
       assert.equal(fieldApplies(f, { cash_bank_type: "Cash" }), false);
     }

@@ -793,8 +793,9 @@ table m_cash_bank {
   currency_id                 int [not null, ref : > ref_currency.id]
   account_id                  int [not null, ref : > acc_account.id]
 
-  // a Bank only: printed where a bill says where to pay (P363)
+  // a Bank only, all four required on its form: printed where a bill says where to pay (P363, P411)
   bank_id                     int [ref : > sys_bank.id]
+  bank_branch                 varchar
   bank_account_no             varchar
   bank_account_holder         varchar
 

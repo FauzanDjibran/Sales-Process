@@ -1619,8 +1619,10 @@ model MCashBank {
   cash_bank_type      CashBankType
   currency_id         Int
   account_id          Int
-  /// A Bank's bank, account number and holder, printed where a bill says where to pay (P363).
+  /// A Bank's bank, branch, account number and holder, printed where a bill says where to pay;
+  /// required for a Bank on its form, empty for a Kas (P363, P411).
   bank_id             Int?
+  bank_branch         String?
   bank_account_no     String?
   bank_account_holder String?
   note                String?

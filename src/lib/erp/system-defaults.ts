@@ -34,6 +34,7 @@ import type { IconName } from "@/components/icon";
 export type SystemDefaultKey =
   | "company_name"
   | "company_phone"
+  | "company_fax"
   | "company_email"
   | "company_website"
   | "company_address"
@@ -45,14 +46,9 @@ export type SystemDefaultKey =
   | "company_nib"
   | "company_tax_address"
   | "company_doc_footer"
-  | "print_city"
-  | "sign_ar_advance_issuer_title"
   | "sign_ar_advance_issuer_name"
-  | "sign_permit_advance_issuer_title"
   | "sign_permit_advance_issuer_name"
-  | "sign_ar_invoice_issuer_title"
   | "sign_ar_invoice_issuer_name"
-  | "sign_permit_invoice_issuer_title"
   | "sign_permit_invoice_issuer_name"
   | "fx_account"
   | "accumulated_pl_account"
@@ -101,7 +97,6 @@ export type SystemDefaultGroupKey =
   | "company_address"
   | "company_tax"
   | "company_document"
-  | "sign_general"
   | "sign_ar_advance"
   | "sign_permit_advance"
   | "sign_ar_invoice"
@@ -159,19 +154,12 @@ export const SYSTEM_DEFAULT_GROUPS = [
     icon: "print",
   },
   {
-    key: "sign_general",
-    page: "signature",
-    name: "Umum",
-    desc: "Kota yang tercetak bersama tanggal di atas tanda tangan setiap dokumen, mis. Klaten, 02/12/2026.",
-    icon: "pin",
-  },
-  {
     key: "sign_ar_advance",
     page: "signature",
     name: "Uang Muka Penjualan",
     desc:
-      "Penanda tangan yang tercetak pada Uang Muka Penjualan dan Proforma Invoice. Jumlah dan letak kotak tanda " +
-      "tangan mengikuti format dokumen; yang kosong tercetak sebagai garis kosong.",
+      "Nama di bawah Hormat kami pada Uang Muka Penjualan dan Proforma Invoice. Tercetak seperti tersimpan saat dicetak, juga pada " +
+      "cetak ulang dokumen lama.",
     icon: "pen",
   },
   {
@@ -179,8 +167,8 @@ export const SYSTEM_DEFAULT_GROUPS = [
     page: "signature",
     name: "Uang Muka Perizinan",
     desc:
-      "Penanda tangan yang tercetak pada Uang Muka Perizinan. Jumlah dan letak kotak tanda " +
-      "tangan mengikuti format dokumen; yang kosong tercetak sebagai garis kosong.",
+      "Nama di bawah Hormat kami pada Uang Muka Perizinan. Tercetak seperti tersimpan saat dicetak, juga pada " +
+      "cetak ulang dokumen lama.",
     icon: "pen",
   },
   {
@@ -188,8 +176,8 @@ export const SYSTEM_DEFAULT_GROUPS = [
     page: "signature",
     name: "Invoice Penjualan",
     desc:
-      "Penanda tangan yang tercetak pada Invoice Penjualan. Jumlah dan letak kotak tanda " +
-      "tangan mengikuti format dokumen; yang kosong tercetak sebagai garis kosong.",
+      "Nama di bawah Hormat kami pada Invoice Penjualan. Tercetak seperti tersimpan saat dicetak, juga pada " +
+      "cetak ulang dokumen lama.",
     icon: "pen",
   },
   {
@@ -197,8 +185,8 @@ export const SYSTEM_DEFAULT_GROUPS = [
     page: "signature",
     name: "Invoice Perizinan",
     desc:
-      "Penanda tangan yang tercetak pada Invoice Perizinan. Jumlah dan letak kotak tanda " +
-      "tangan mengikuti format dokumen; yang kosong tercetak sebagai garis kosong.",
+      "Nama di bawah Hormat kami pada Invoice Perizinan. Tercetak seperti tersimpan saat dicetak, juga pada " +
+      "cetak ulang dokumen lama.",
     icon: "pen",
   },
   {
@@ -402,6 +390,14 @@ export const SYSTEM_DEFAULTS = [
     type: "text",
   },
   {
+    key: "company_fax",
+    name: "Fax",
+    help: "tercetak di kop bersama Telepon",
+    icon: "user",
+    group: "company_identity",
+    type: "text",
+  },
+  {
     key: "company_email",
     name: "Email",
     help: "alamat email yang tercetak di kop",
@@ -428,7 +424,7 @@ export const SYSTEM_DEFAULTS = [
   {
     key: "company_city",
     name: "Kota / Kabupaten",
-    help: "tercetak di baris kedua alamat",
+    help: "tercetak di baris kedua alamat dan di depan tanggal tanda tangan",
     icon: "pin",
     group: "company_address",
     type: "text",
@@ -485,74 +481,35 @@ export const SYSTEM_DEFAULTS = [
 
   // --------------------------------------------------- signatures (P362)
   //
-  // One title and one name per slot of `DOCUMENT_SIGNATURES`.
-  {
-    key: "print_city",
-    name: "Kota Penandatanganan",
-    help: "dicetak di depan tanggal, di atas tanda tangan",
-    icon: "pin",
-    group: "sign_general",
-    type: "text",
-  },
-  {
-    key: "sign_ar_advance_issuer_title",
-    name: "Hormat kami — Jabatan",
-    help: "dicetak di bawah nama",
-    icon: "pen",
-    group: "sign_ar_advance",
-    type: "text",
-  },
+  // One name per slot of `DOCUMENT_SIGNATURES`: no title is printed, and the
+  // caption and the city come from the format and Profil Perusahaan (P411).
   {
     key: "sign_ar_advance_issuer_name",
-    name: "Hormat kami — Nama",
+    name: "Nama",
     help: "kosong tercetak sebagai garis kosong",
     icon: "user",
     group: "sign_ar_advance",
-    type: "text",
-  },
-  {
-    key: "sign_permit_advance_issuer_title",
-    name: "Hormat kami — Jabatan",
-    help: "dicetak di bawah nama",
-    icon: "pen",
-    group: "sign_permit_advance",
     type: "text",
   },
   {
     key: "sign_permit_advance_issuer_name",
-    name: "Hormat kami — Nama",
+    name: "Nama",
     help: "kosong tercetak sebagai garis kosong",
     icon: "user",
     group: "sign_permit_advance",
     type: "text",
   },
   {
-    key: "sign_ar_invoice_issuer_title",
-    name: "Hormat kami — Jabatan",
-    help: "dicetak di bawah nama",
-    icon: "pen",
-    group: "sign_ar_invoice",
-    type: "text",
-  },
-  {
     key: "sign_ar_invoice_issuer_name",
-    name: "Hormat kami — Nama",
+    name: "Nama",
     help: "kosong tercetak sebagai garis kosong",
     icon: "user",
     group: "sign_ar_invoice",
     type: "text",
   },
   {
-    key: "sign_permit_invoice_issuer_title",
-    name: "Hormat kami — Jabatan",
-    help: "dicetak di bawah nama",
-    icon: "pen",
-    group: "sign_permit_invoice",
-    type: "text",
-  },
-  {
     key: "sign_permit_invoice_issuer_name",
-    name: "Hormat kami — Nama",
+    name: "Nama",
     help: "kosong tercetak sebagai garis kosong",
     icon: "user",
     group: "sign_permit_invoice",
@@ -947,6 +904,7 @@ export type SystemDefaultValues = Record<SystemDefaultKey, string | null>;
 export const EMPTY_SYSTEM_DEFAULTS: SystemDefaultValues = {
   company_name: null,
   company_phone: null,
+  company_fax: null,
   company_email: null,
   company_website: null,
   company_address: null,
@@ -958,14 +916,9 @@ export const EMPTY_SYSTEM_DEFAULTS: SystemDefaultValues = {
   company_nib: null,
   company_tax_address: null,
   company_doc_footer: null,
-  print_city: null,
-  sign_ar_advance_issuer_title: null,
   sign_ar_advance_issuer_name: null,
-  sign_permit_advance_issuer_title: null,
   sign_permit_advance_issuer_name: null,
-  sign_ar_invoice_issuer_title: null,
   sign_ar_invoice_issuer_name: null,
-  sign_permit_invoice_issuer_title: null,
   sign_permit_invoice_issuer_name: null,
   fx_account: null,
   accumulated_pl_account: null,
@@ -1069,21 +1022,51 @@ export function numberSettingProblem(
  * oleh*) needs no setting and is drawn by the format alone.
  */
 export const DOCUMENT_SIGNATURES = {
-  ar_advance: [{ caption: "Hormat kami", title: "sign_ar_advance_issuer_title", name: "sign_ar_advance_issuer_name" }],
-  permit_advance: [{ caption: "Hormat kami", title: "sign_permit_advance_issuer_title", name: "sign_permit_advance_issuer_name" }],
-  ar_invoice: [{ caption: "Hormat kami", title: "sign_ar_invoice_issuer_title", name: "sign_ar_invoice_issuer_name" }],
-  permit_invoice: [{ caption: "Hormat kami", title: "sign_permit_invoice_issuer_title", name: "sign_permit_invoice_issuer_name" }],
-} as const satisfies Record<string, readonly { caption: string; title: SystemDefaultKey; name: SystemDefaultKey }[]>;
+  ar_advance: [{ caption: "Hormat kami", name: "sign_ar_advance_issuer_name" }],
+  permit_advance: [{ caption: "Hormat kami", name: "sign_permit_advance_issuer_name" }],
+  ar_invoice: [{ caption: "Hormat kami", name: "sign_ar_invoice_issuer_name" }],
+  permit_invoice: [{ caption: "Hormat kami", name: "sign_permit_invoice_issuer_name" }],
+} as const satisfies Record<string, readonly { caption: string; name: SystemDefaultKey }[]>;
 
 export type SignedDocument = keyof typeof DOCUMENT_SIGNATURES;
 
-/** A document's slots as they print: caption, title and name, null when unset. */
+/** A document's slots as they print: the format's caption and the name, null when unset. */
 export function documentSigners(values: SystemDefaultValues, doc: SignedDocument) {
   return DOCUMENT_SIGNATURES[doc].map((slot) => ({
     caption: slot.caption,
-    title: values[slot.title] || null,
     name: values[slot.name] || null,
   }));
+}
+
+/**
+ * What a printed document draws from Profil Perusahaan and Tanda Tangan Dokumen
+ * (P411): the letterhead, the city before the date (the company's own) and
+ * the signers. An empty setting prints empty, never refused (P362).
+ */
+export function documentPrintHeader(values: SystemDefaultValues, doc: SignedDocument) {
+  const v = (key: SystemDefaultKey) => values[key]?.trim() || null;
+  const phone = v("company_phone");
+  const fax = v("company_fax");
+  const contact =
+    phone && fax
+      ? phone === fax
+        ? `Telepon & Fax : ${phone}`
+        : `Telepon : ${phone} · Fax : ${fax}`
+      : phone
+        ? `Telepon : ${phone}`
+        : fax
+          ? `Fax : ${fax}`
+          : null;
+  const region = [v("company_city"), [v("company_province"), v("company_postal_code")].filter(Boolean).join(" ")]
+    .filter(Boolean)
+    .join(", ");
+  return {
+    name: v("company_name"),
+    addressLines: [v("company_address"), region || null].filter((l): l is string => !!l),
+    contact,
+    city: v("company_city"),
+    signers: documentSigners(values, doc),
+  };
 }
 
 /** A `text` setting's value as it is stored, or why it cannot be. */

@@ -7,10 +7,12 @@ import { checkAccountIsLeaf, type RefOption } from "./records";
 import type { PpnRates } from "./sales-tax";
 import {
   EMPTY_SYSTEM_DEFAULTS,
+  documentPrintHeader,
   SYSTEM_DEFAULTS,
   isSystemDefaultKey,
   refValueOf,
   systemDefaultDef,
+  type SignedDocument,
   type SystemDefaultKey,
   type SystemDefaultValues,
 } from "./system-defaults";
@@ -167,6 +169,11 @@ export async function checkSystemDefaultValue(
   // A parent account is a heading, not a destination — a posting made to one
   // would be money in the chart no leaf accounts for.
   return checkAccountIsLeaf(id);
+}
+
+/** Letterhead, city and signers a printed document reads (P411). */
+export async function printHeader(doc: SignedDocument) {
+  return documentPrintHeader(await systemDefaults(), doc);
 }
 
 /** The name a downloaded report is titled with; empty until it is set. */
