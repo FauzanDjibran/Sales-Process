@@ -24,6 +24,7 @@ Dua draf yang belum di-commit juga sudah dipindah dan belum didaftar: `penjualan
 | [Database-Viewer-Plan.md](umum/Database-Viewer-Plan.md) | Aplikasi Database |
 | [Value-Naming-Plan.md](umum/Value-Naming-Plan.md) | Penyeragaman nama kolom nilai |
 | [Print-Setup-Plan.md](umum/Print-Setup-Plan.md) | Profil Perusahaan dan Tanda Tangan Dokumen siap cetak (rencana) |
+| [Company-Profile-Plan.md](umum/Company-Profile-Plan.md) | Profil Perusahaan dengan daftar penanda tangan dan Tanda Tangan Dokumen bebas per doc type (rencana) |
 | [Kotak-Kerja-Plan.md](umum/Kotak-Kerja-Plan.md) | Kartu antrean kerja per register dan Kotak Kerja |
 | [Connector-Plan.md](umum/Connector-Plan.md) | Tabel `connect_` ERP ↔ Produksi (P341) |
 | [DB-Consistency-Review.md](umum/DB-Consistency-Review.md) | Review konsistensi nama dan struktur DB |

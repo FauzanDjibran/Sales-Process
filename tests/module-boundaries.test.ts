@@ -343,7 +343,7 @@ describe("the dependency graph points one way", () => {
  */
 const SHARED_TABLES = [
   "sys_user", "sys_role", "sys_permission", "sys_user_role", "sys_role_permission",
-  "sys_session", "sys_setting", "sys_doc_type", "sys_number_counter", "audit_log",
+  "sys_session", "sys_setting", "sys_doc_type", "sys_file", "sys_signer", "sys_doc_signature", "sys_number_counter", "audit_log",
 ];
 const PRODUCTION_TABLES = [
   // Copies of the ERP masters Produksi works with (P341).

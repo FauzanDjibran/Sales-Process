@@ -7,7 +7,7 @@ migration updates this file in the same change (Claude-ERP.md §9).
 - **Source of truth:** `prisma/schema.prisma` — this file is its readable
   mirror; where they differ, the schema wins and this file is corrected.
 - **Layout: three parts, one per owner** (P254, `production_app_plan.md` §5):
-  **Bagian A — Bersama** (login, roles, permissions, settings, document types and number counters,
+  **Bagian A — Bersama** (login, roles, permissions, settings, document types, signers and uploaded images, number counters,
   audit), **Bagian B — ERP** and **Bagian C — Produksi**. One database still
   holds all three; the banners say which application a table belongs to.
   `tests/module-boundaries.test.ts` fails when a table sits in the wrong part
@@ -192,6 +192,51 @@ table sys_doc_type {
 
   created_at                  timestamptz [not null, default: `now()`]
   updated_at                  timestamptz [not null, default: `now()`]
+}
+
+// an uploaded image kept in the database: the company logo, a signature (P412)
+table sys_file {
+  id                          int [pk, increment, not null]
+
+  name                        varchar [not null]
+  mime                        varchar [not null]
+  size                        int [not null]
+  data                        bytea [not null]
+
+  created_by                  int [not null]
+
+  created_at                  timestamptz [not null, default: `now()`]
+}
+
+// a person who may sign a printed document: a name and an optional signature image, no title (P412)
+table sys_signer {
+  id                          int [pk, increment, not null]
+
+  signer_code                 varchar [not null, unique]
+  signer_name                 varchar [not null]
+  signature_file_id           int [ref : > sys_file.id]
+
+  status                      enum('Active', 'Inactive') [not null, default: 'Active']
+
+  created_by                  int [not null]
+  updated_by                  int
+
+  created_at                  timestamptz [not null, default: `now()`]
+  updated_at                  timestamptz [not null, default: `now()`]
+}
+
+// one printed signature of a document type: order, label typed by the user, who signs (P412)
+table sys_doc_signature {
+  id                          int [pk, increment, not null]
+
+  doc_type_id                 int [not null, ref : > sys_doc_type.id]
+  seq                         int [not null]
+  label                       varchar [not null]
+  signer_id                   int [not null, ref : > sys_signer.id]
+
+  indexes {
+    (doc_type_id, seq) [unique]
+  }
 }
 
 // every create / update, with an event for lifecycle steps

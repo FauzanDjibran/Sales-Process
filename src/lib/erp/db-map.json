@@ -121,6 +121,9 @@
   "sys_setting": "shared-login-akses",
   "sys_number_counter": "shared-login-akses",
   "sys_doc_type": "shared-login-akses",
+  "sys_file": "shared-login-akses",
+  "sys_signer": "shared-login-akses",
+  "sys_doc_signature": "shared-login-akses",
   "audit_log": "shared-login-akses",
   "sys_account_type": "erp-sistem",
   "sys_partner_category": "erp-sistem",
@@ -1062,6 +1065,80 @@
     "sys_setting"
    ]
   },
+  "prd_cleaning": {
+   "main": "prd_cleaning",
+   "w": [
+    "audit_log",
+    "mkl_close",
+    "prd_cleaning",
+    "prd_cleaning_line",
+    "sys_role_permission"
+   ],
+   "r": [
+    "connect_acc_fiscal_period",
+    "connect_m_item",
+    "connect_ref_unit",
+    "connect_ref_unit_step",
+    "connect_ref_uom",
+    "m_employee",
+    "prd_balance",
+    "prd_cleaning_employee",
+    "prd_job",
+    "prd_partai",
+    "prd_tracking",
+    "prd_user_unit"
+   ]
+  },
+  "prd_assign": {
+   "main": "prd_assign",
+   "w": [
+    "acc_journal",
+    "acc_journal_line",
+    "audit_log",
+    "connect_prd_posting",
+    "connect_prd_posting_cost",
+    "connect_prd_posting_move",
+    "connect_prd_usage",
+    "mkl_close",
+    "prd_assign",
+    "prd_assign_line",
+    "prd_aux_use",
+    "prd_balance",
+    "prd_ledger",
+    "sys_number_counter",
+    "sys_role_permission"
+   ],
+   "r": [
+    "acc_account",
+    "acc_fiscal_period",
+    "acc_fiscal_period_lock",
+    "acc_item_category_account",
+    "connect_acc_fiscal_period",
+    "connect_m_item",
+    "connect_prd_line",
+    "connect_prd_rate_version",
+    "connect_prd_rate_version_line",
+    "connect_prd_routing",
+    "connect_prd_routing_step",
+    "connect_ref_unit",
+    "connect_ref_unit_step",
+    "m_employee",
+    "m_item",
+    "prd_line",
+    "prd_partai",
+    "prd_rate_version",
+    "prd_tracking",
+    "prd_tracking_info",
+    "prd_user_unit",
+    "ref_currency",
+    "ref_unit",
+    "ref_warehouse",
+    "ref_warehouse_location",
+    "sys_doc_type",
+    "sys_item_category",
+    "sys_setting"
+   ]
+  },
   "prd_mixing": {
    "main": "prd_mixing",
    "w": [
@@ -1105,56 +1182,6 @@
     "prd_line",
     "prd_partai",
     "prd_rate_version",
-    "prd_user_unit",
-    "ref_currency",
-    "ref_unit",
-    "ref_warehouse",
-    "ref_warehouse_location",
-    "sys_doc_type",
-    "sys_item_category",
-    "sys_setting"
-   ]
-  },
-  "prd_assign": {
-   "main": "prd_assign",
-   "w": [
-    "acc_journal",
-    "acc_journal_line",
-    "audit_log",
-    "connect_prd_posting",
-    "connect_prd_posting_cost",
-    "connect_prd_posting_move",
-    "connect_prd_usage",
-    "mkl_close",
-    "prd_assign",
-    "prd_assign_line",
-    "prd_aux_use",
-    "prd_balance",
-    "prd_ledger",
-    "sys_number_counter",
-    "sys_role_permission"
-   ],
-   "r": [
-    "acc_account",
-    "acc_fiscal_period",
-    "acc_fiscal_period_lock",
-    "acc_item_category_account",
-    "connect_acc_fiscal_period",
-    "connect_m_item",
-    "connect_prd_line",
-    "connect_prd_rate_version",
-    "connect_prd_rate_version_line",
-    "connect_prd_routing",
-    "connect_prd_routing_step",
-    "connect_ref_unit",
-    "connect_ref_unit_step",
-    "m_employee",
-    "m_item",
-    "prd_line",
-    "prd_partai",
-    "prd_rate_version",
-    "prd_tracking",
-    "prd_tracking_info",
     "prd_user_unit",
     "ref_currency",
     "ref_unit",
@@ -1264,30 +1291,6 @@
     "sys_doc_type",
     "sys_item_category",
     "sys_setting"
-   ]
-  },
-  "prd_cleaning": {
-   "main": "prd_cleaning",
-   "w": [
-    "audit_log",
-    "mkl_close",
-    "prd_cleaning",
-    "prd_cleaning_line",
-    "sys_role_permission"
-   ],
-   "r": [
-    "connect_acc_fiscal_period",
-    "connect_m_item",
-    "connect_ref_unit",
-    "connect_ref_unit_step",
-    "connect_ref_uom",
-    "m_employee",
-    "prd_balance",
-    "prd_cleaning_employee",
-    "prd_job",
-    "prd_partai",
-    "prd_tracking",
-    "prd_user_unit"
    ]
   },
   "prd_qc_check": {
@@ -1609,65 +1612,6 @@
     "sys_stock_status"
    ]
   },
-  "log_stock_issue": {
-   "main": "log_stock_issue",
-   "w": [
-    "acc_journal",
-    "acc_journal_line",
-    "audit_log",
-    "connect_log_stock_issue",
-    "connect_log_stock_issue_line",
-    "connect_log_stock_receipt",
-    "connect_prd_issue",
-    "connect_prd_issue_line",
-    "connect_prd_receipt",
-    "connect_prd_usage",
-    "log_stock_balance",
-    "log_stock_issue",
-    "log_stock_issue_line",
-    "log_stock_issue_tracking",
-    "log_stock_ledger",
-    "log_stock_valuation_balance",
-    "log_stock_valuation_ledger",
-    "mkl_close",
-    "prd_balance",
-    "prd_issue",
-    "prd_ledger",
-    "sys_number_counter",
-    "sys_role_permission"
-   ],
-   "r": [
-    "acc_account",
-    "acc_fiscal_closing",
-    "acc_fiscal_period",
-    "acc_fiscal_period_lock",
-    "acc_fiscal_year",
-    "acc_item_category_account",
-    "connect_acc_fiscal_period",
-    "connect_m_item",
-    "connect_prd_line",
-    "connect_ref_unit",
-    "connect_ref_warehouse",
-    "log_stock_tracking",
-    "log_user_warehouse",
-    "m_item",
-    "m_partner",
-    "prd_issue_line",
-    "prd_line",
-    "prd_routing",
-    "prd_routing_step",
-    "prd_tracking",
-    "ref_currency",
-    "ref_unit",
-    "ref_uom",
-    "ref_warehouse",
-    "ref_warehouse_location",
-    "sys_doc_type",
-    "sys_item_category",
-    "sys_setting",
-    "sys_stock_status"
-   ]
-  },
   "log_stock_receipt": {
    "main": "log_stock_receipt",
    "w": [
@@ -1717,6 +1661,132 @@
     "m_item",
     "m_partner",
     "prd_issue_line",
+    "prd_tracking",
+    "ref_currency",
+    "ref_unit",
+    "ref_uom",
+    "ref_warehouse",
+    "ref_warehouse_location",
+    "sys_doc_type",
+    "sys_item_category",
+    "sys_setting",
+    "sys_stock_status"
+   ]
+  },
+  "log_delivery_note": {
+   "main": "log_delivery_note",
+   "w": [
+    "acc_journal",
+    "acc_journal_line",
+    "audit_log",
+    "fin_ap_credit_note",
+    "fin_ap_credit_note_line",
+    "fin_ap_item",
+    "fin_ap_ledger",
+    "log_delivery_note",
+    "log_delivery_note_line",
+    "log_delivery_note_tracking",
+    "log_stock_balance",
+    "log_stock_ledger",
+    "log_stock_valuation_balance",
+    "log_stock_valuation_ledger",
+    "mkl_close",
+    "pur_return",
+    "pur_return_line",
+    "sal_customer_order",
+    "sal_customer_order_line",
+    "sal_delivery_order",
+    "sal_delivery_order_line",
+    "sal_order",
+    "sal_order_line",
+    "sal_return_redelivery",
+    "sal_return_redelivery_line",
+    "sys_role_permission"
+   ],
+   "r": [
+    "acc_account",
+    "acc_fiscal_closing",
+    "acc_fiscal_period",
+    "acc_fiscal_period_lock",
+    "acc_fiscal_year",
+    "acc_item_category_account",
+    "fin_ap_invoice",
+    "fin_ap_invoice_line",
+    "fin_ar_invoice",
+    "fin_ar_invoice_line",
+    "log_receipt_note",
+    "log_receipt_note_line",
+    "log_receipt_note_tracking",
+    "log_stock_tracking",
+    "m_item",
+    "m_item_weighting",
+    "m_partner",
+    "m_partner_address",
+    "pur_order",
+    "pur_order_line",
+    "ref_currency",
+    "ref_payment_term",
+    "ref_uom",
+    "ref_warehouse",
+    "ref_warehouse_location",
+    "ref_withholding_tax",
+    "sys_doc_type",
+    "sys_item_category",
+    "sys_region_city",
+    "sys_region_district",
+    "sys_region_province",
+    "sys_region_village",
+    "sys_setting",
+    "sys_stock_status"
+   ]
+  },
+  "log_stock_issue": {
+   "main": "log_stock_issue",
+   "w": [
+    "acc_journal",
+    "acc_journal_line",
+    "audit_log",
+    "connect_log_stock_issue",
+    "connect_log_stock_issue_line",
+    "connect_log_stock_receipt",
+    "connect_prd_issue",
+    "connect_prd_issue_line",
+    "connect_prd_receipt",
+    "connect_prd_usage",
+    "log_stock_balance",
+    "log_stock_issue",
+    "log_stock_issue_line",
+    "log_stock_issue_tracking",
+    "log_stock_ledger",
+    "log_stock_valuation_balance",
+    "log_stock_valuation_ledger",
+    "mkl_close",
+    "prd_balance",
+    "prd_issue",
+    "prd_ledger",
+    "sys_number_counter",
+    "sys_role_permission"
+   ],
+   "r": [
+    "acc_account",
+    "acc_fiscal_closing",
+    "acc_fiscal_period",
+    "acc_fiscal_period_lock",
+    "acc_fiscal_year",
+    "acc_item_category_account",
+    "connect_acc_fiscal_period",
+    "connect_m_item",
+    "connect_prd_line",
+    "connect_ref_unit",
+    "connect_ref_warehouse",
+    "log_stock_tracking",
+    "log_user_warehouse",
+    "m_item",
+    "m_partner",
+    "prd_issue_line",
+    "prd_line",
+    "prd_routing",
+    "prd_routing_step",
     "prd_tracking",
     "ref_currency",
     "ref_unit",
@@ -1886,73 +1956,6 @@
     "sys_setting"
    ]
   },
-  "log_delivery_note": {
-   "main": "log_delivery_note",
-   "w": [
-    "acc_journal",
-    "acc_journal_line",
-    "audit_log",
-    "fin_ap_credit_note",
-    "fin_ap_credit_note_line",
-    "fin_ap_item",
-    "fin_ap_ledger",
-    "log_delivery_note",
-    "log_delivery_note_line",
-    "log_delivery_note_tracking",
-    "log_stock_balance",
-    "log_stock_ledger",
-    "log_stock_valuation_balance",
-    "log_stock_valuation_ledger",
-    "mkl_close",
-    "pur_return",
-    "pur_return_line",
-    "sal_customer_order",
-    "sal_customer_order_line",
-    "sal_delivery_order",
-    "sal_delivery_order_line",
-    "sal_order",
-    "sal_order_line",
-    "sal_return_redelivery",
-    "sal_return_redelivery_line",
-    "sys_role_permission"
-   ],
-   "r": [
-    "acc_account",
-    "acc_fiscal_closing",
-    "acc_fiscal_period",
-    "acc_fiscal_period_lock",
-    "acc_fiscal_year",
-    "acc_item_category_account",
-    "fin_ap_invoice",
-    "fin_ap_invoice_line",
-    "fin_ar_invoice",
-    "fin_ar_invoice_line",
-    "log_receipt_note",
-    "log_receipt_note_line",
-    "log_receipt_note_tracking",
-    "log_stock_tracking",
-    "m_item",
-    "m_item_weighting",
-    "m_partner",
-    "m_partner_address",
-    "pur_order",
-    "pur_order_line",
-    "ref_currency",
-    "ref_payment_term",
-    "ref_uom",
-    "ref_warehouse",
-    "ref_warehouse_location",
-    "ref_withholding_tax",
-    "sys_doc_type",
-    "sys_item_category",
-    "sys_region_city",
-    "sys_region_district",
-    "sys_region_province",
-    "sys_region_village",
-    "sys_setting",
-    "sys_stock_status"
-   ]
-  },
   "report_stock_ledger": {
    "main": null,
    "w": [],
@@ -2045,56 +2048,6 @@
     "sys_setting"
    ]
   },
-  "fin_ar_permit_advance": {
-   "main": "fin_ar_permit_advance",
-   "w": [
-    "audit_log",
-    "fin_ar_permit_advance",
-    "mkl_close",
-    "sys_role_permission"
-   ],
-   "r": [
-    "fin_ar_item",
-    "fin_cash_bank_tx",
-    "fin_cash_bank_tx_line",
-    "m_cash_bank",
-    "m_partner",
-    "m_partner_address",
-    "ref_currency",
-    "ref_payment_term",
-    "ref_withholding_tax",
-    "sal_permit_request",
-    "sal_permit_request_line",
-    "sys_doc_type",
-    "sys_region_city",
-    "sys_region_district",
-    "sys_region_province",
-    "sys_region_village",
-    "sys_setting"
-   ]
-  },
-  "fin_ap_advance": {
-   "main": "fin_ap_advance",
-   "w": [
-    "audit_log",
-    "fin_ap_advance",
-    "mkl_close",
-    "sys_role_permission"
-   ],
-   "r": [
-    "fin_ap_item",
-    "fin_cash_bank_tx",
-    "fin_cash_bank_tx_line",
-    "m_partner",
-    "pur_order",
-    "pur_order_line",
-    "ref_currency",
-    "ref_payment_term",
-    "ref_withholding_tax",
-    "sys_doc_type",
-    "sys_setting"
-   ]
-  },
   "fin_ar_invoice": {
    "main": "fin_ar_invoice",
    "w": [
@@ -2159,6 +2112,42 @@
     "sys_region_village",
     "sys_setting",
     "tax_withholding_slip"
+   ]
+  },
+  "fin_ar_charge": {
+   "main": "fin_ar_charge",
+   "w": [
+    "acc_journal",
+    "acc_journal_line",
+    "audit_log",
+    "fin_ar_charge",
+    "fin_ar_charge_line",
+    "fin_ar_item",
+    "fin_ar_ledger",
+    "mkl_close",
+    "sys_role_permission"
+   ],
+   "r": [
+    "acc_account",
+    "acc_fiscal_closing",
+    "acc_fiscal_period",
+    "acc_fiscal_period_lock",
+    "acc_fiscal_year",
+    "m_cash_bank",
+    "m_partner",
+    "m_partner_address",
+    "ref_charge_type",
+    "ref_currency",
+    "ref_payment_term",
+    "ref_permit_type",
+    "ref_withholding_tax",
+    "sys_doc_type",
+    "sys_partner_category",
+    "sys_region_city",
+    "sys_region_district",
+    "sys_region_province",
+    "sys_region_village",
+    "sys_setting"
    ]
   },
   "fin_ar_credit_note": {
@@ -2254,6 +2243,34 @@
     "sys_setting"
    ]
   },
+  "fin_ar_permit_advance": {
+   "main": "fin_ar_permit_advance",
+   "w": [
+    "audit_log",
+    "fin_ar_permit_advance",
+    "mkl_close",
+    "sys_role_permission"
+   ],
+   "r": [
+    "fin_ar_item",
+    "fin_cash_bank_tx",
+    "fin_cash_bank_tx_line",
+    "m_cash_bank",
+    "m_partner",
+    "m_partner_address",
+    "ref_currency",
+    "ref_payment_term",
+    "ref_withholding_tax",
+    "sal_permit_request",
+    "sal_permit_request_line",
+    "sys_doc_type",
+    "sys_region_city",
+    "sys_region_district",
+    "sys_region_province",
+    "sys_region_village",
+    "sys_setting"
+   ]
+  },
   "fin_ar_permit_invoice": {
    "main": "fin_ar_permit_invoice",
    "w": [
@@ -2315,39 +2332,25 @@
     "tax_withholding_slip"
    ]
   },
-  "fin_ar_charge": {
-   "main": "fin_ar_charge",
+  "fin_ap_advance": {
+   "main": "fin_ap_advance",
    "w": [
-    "acc_journal",
-    "acc_journal_line",
     "audit_log",
-    "fin_ar_charge",
-    "fin_ar_charge_line",
-    "fin_ar_item",
-    "fin_ar_ledger",
+    "fin_ap_advance",
     "mkl_close",
     "sys_role_permission"
    ],
    "r": [
-    "acc_account",
-    "acc_fiscal_closing",
-    "acc_fiscal_period",
-    "acc_fiscal_period_lock",
-    "acc_fiscal_year",
-    "m_cash_bank",
+    "fin_ap_item",
+    "fin_cash_bank_tx",
+    "fin_cash_bank_tx_line",
     "m_partner",
-    "m_partner_address",
-    "ref_charge_type",
+    "pur_order",
+    "pur_order_line",
     "ref_currency",
     "ref_payment_term",
-    "ref_permit_type",
     "ref_withholding_tax",
     "sys_doc_type",
-    "sys_partner_category",
-    "sys_region_city",
-    "sys_region_district",
-    "sys_region_province",
-    "sys_region_village",
     "sys_setting"
    ]
   },
@@ -2374,44 +2377,6 @@
     "fin_ap_advance",
     "fin_cash_bank_tx",
     "fin_cash_bank_tx_line",
-    "log_receipt_note",
-    "log_receipt_note_line",
-    "m_item",
-    "m_partner",
-    "pur_order",
-    "pur_order_line",
-    "pur_return_line",
-    "ref_currency",
-    "ref_payment_term",
-    "ref_uom",
-    "ref_warehouse",
-    "ref_warehouse_location",
-    "ref_withholding_tax",
-    "sys_doc_type",
-    "sys_setting"
-   ]
-  },
-  "fin_ap_credit_note": {
-   "main": "fin_ap_credit_note",
-   "w": [
-    "acc_journal",
-    "acc_journal_line",
-    "audit_log",
-    "fin_ap_credit_note",
-    "fin_ap_credit_note_line",
-    "fin_ap_item",
-    "fin_ap_ledger",
-    "mkl_close",
-    "sys_role_permission"
-   ],
-   "r": [
-    "acc_account",
-    "acc_fiscal_closing",
-    "acc_fiscal_period",
-    "acc_fiscal_period_lock",
-    "acc_fiscal_year",
-    "fin_ap_invoice",
-    "fin_ap_invoice_line",
     "log_receipt_note",
     "log_receipt_note_line",
     "m_item",
@@ -2456,6 +2421,44 @@
     "ref_withholding_tax",
     "sys_doc_type",
     "sys_partner_category",
+    "sys_setting"
+   ]
+  },
+  "fin_ap_credit_note": {
+   "main": "fin_ap_credit_note",
+   "w": [
+    "acc_journal",
+    "acc_journal_line",
+    "audit_log",
+    "fin_ap_credit_note",
+    "fin_ap_credit_note_line",
+    "fin_ap_item",
+    "fin_ap_ledger",
+    "mkl_close",
+    "sys_role_permission"
+   ],
+   "r": [
+    "acc_account",
+    "acc_fiscal_closing",
+    "acc_fiscal_period",
+    "acc_fiscal_period_lock",
+    "acc_fiscal_year",
+    "fin_ap_invoice",
+    "fin_ap_invoice_line",
+    "log_receipt_note",
+    "log_receipt_note_line",
+    "m_item",
+    "m_partner",
+    "pur_order",
+    "pur_order_line",
+    "pur_return_line",
+    "ref_currency",
+    "ref_payment_term",
+    "ref_uom",
+    "ref_warehouse",
+    "ref_warehouse_location",
+    "ref_withholding_tax",
+    "sys_doc_type",
     "sys_setting"
    ]
   },
@@ -2777,6 +2780,20 @@
     "sys_doc_type"
    ]
   },
+  "acc_opening_balance": {
+   "main": "acc_opening_balance",
+   "w": [
+    "mkl_close",
+    "sys_role_permission"
+   ],
+   "r": [
+    "acc_account",
+    "acc_fiscal_year",
+    "acc_opening_balance",
+    "acc_opening_balance_line",
+    "m_partner"
+   ]
+  },
   "report_general_ledger": {
    "main": null,
    "w": [],
@@ -2878,20 +2895,6 @@
     "sys_setting"
    ]
   },
-  "acc_opening_balance": {
-   "main": "acc_opening_balance",
-   "w": [
-    "mkl_close",
-    "sys_role_permission"
-   ],
-   "r": [
-    "acc_account",
-    "acc_fiscal_year",
-    "acc_opening_balance",
-    "acc_opening_balance_line",
-    "m_partner"
-   ]
-  },
   "account_mapping": {
    "main": "sys_setting",
    "w": [
@@ -2946,20 +2949,13 @@
     "sys_item_category"
    ]
   },
-  "m_cash_bank": {
-   "main": "m_cash_bank",
+  "ref_uom": {
+   "main": "ref_uom",
    "w": [
     "audit_log",
-    "cash_bank_balance",
-    "cash_bank_ledger",
-    "cash_bank_period",
-    "m_cash_bank"
+    "ref_uom"
    ],
-   "r": [
-    "acc_account",
-    "ref_currency",
-    "sys_bank"
-   ]
+   "r": []
   },
   "ref_warehouse": {
    "main": "ref_warehouse",
@@ -2978,6 +2974,75 @@
    "r": [
     "ref_warehouse"
    ]
+  },
+  "m_cash_bank": {
+   "main": "m_cash_bank",
+   "w": [
+    "audit_log",
+    "cash_bank_balance",
+    "cash_bank_ledger",
+    "cash_bank_period",
+    "m_cash_bank"
+   ],
+   "r": [
+    "acc_account",
+    "ref_currency",
+    "sys_bank"
+   ]
+  },
+  "ref_currency": {
+   "main": "ref_currency",
+   "w": [
+    "audit_log",
+    "ref_currency"
+   ],
+   "r": []
+  },
+  "ref_exchange_rate": {
+   "main": "ref_exchange_rate",
+   "w": [
+    "audit_log",
+    "ref_exchange_rate"
+   ],
+   "r": [
+    "ref_currency"
+   ]
+  },
+  "ref_payment_term": {
+   "main": "ref_payment_term",
+   "w": [
+    "audit_log",
+    "ref_payment_term"
+   ],
+   "r": []
+  },
+  "ref_withholding_tax": {
+   "main": "ref_withholding_tax",
+   "w": [
+    "audit_log",
+    "ref_withholding_tax"
+   ],
+   "r": [
+    "acc_account"
+   ]
+  },
+  "ref_charge_type": {
+   "main": "ref_charge_type",
+   "w": [
+    "audit_log",
+    "ref_charge_type"
+   ],
+   "r": [
+    "acc_account"
+   ]
+  },
+  "ref_permit_type": {
+   "main": "ref_permit_type",
+   "w": [
+    "audit_log",
+    "ref_permit_type"
+   ],
+   "r": []
   },
   "ref_workstation": {
    "main": "ref_workstation",
@@ -3015,68 +3080,6 @@
    ],
    "r": [
     "prd_line"
-   ]
-  },
-  "ref_currency": {
-   "main": "ref_currency",
-   "w": [
-    "audit_log",
-    "ref_currency"
-   ],
-   "r": []
-  },
-  "ref_exchange_rate": {
-   "main": "ref_exchange_rate",
-   "w": [
-    "audit_log",
-    "ref_exchange_rate"
-   ],
-   "r": [
-    "ref_currency"
-   ]
-  },
-  "ref_uom": {
-   "main": "ref_uom",
-   "w": [
-    "audit_log",
-    "ref_uom"
-   ],
-   "r": []
-  },
-  "ref_payment_term": {
-   "main": "ref_payment_term",
-   "w": [
-    "audit_log",
-    "ref_payment_term"
-   ],
-   "r": []
-  },
-  "ref_withholding_tax": {
-   "main": "ref_withholding_tax",
-   "w": [
-    "audit_log",
-    "ref_withholding_tax"
-   ],
-   "r": [
-    "acc_account"
-   ]
-  },
-  "ref_permit_type": {
-   "main": "ref_permit_type",
-   "w": [
-    "audit_log",
-    "ref_permit_type"
-   ],
-   "r": []
-  },
-  "ref_charge_type": {
-   "main": "ref_charge_type",
-   "w": [
-    "audit_log",
-    "ref_charge_type"
-   ],
-   "r": [
-    "acc_account"
    ]
   },
   "sys_user": {

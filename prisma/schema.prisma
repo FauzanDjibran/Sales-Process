@@ -334,6 +334,56 @@ model SysNumberCounter {
   @@map("sys_number_counter")
 }
 
+/// An uploaded image (the logo, a signature), kept in the database: Vercel has no disk (P412).
+model SysFile {
+  id   Int    @id @default(autoincrement())
+  name String
+  mime String
+  size Int
+  data Bytes
+
+  created_by Int
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+
+  signers SysSigner[]
+
+  @@map("sys_file")
+}
+
+/// A person who may sign a printed document: a name and an optional signature image, no title (P412).
+model SysSigner {
+  id                Int          @id @default(autoincrement())
+  signer_code       String       @unique
+  signer_name       String
+  signature_file_id Int?
+  status            ActiveStatus @default(Active)
+
+  created_by Int
+  updated_by Int?
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  signature_file SysFile?          @relation(fields: [signature_file_id], references: [id], onDelete: Restrict)
+  signatures     SysDocSignature[]
+
+  @@map("sys_signer")
+}
+
+/// One printed signature of a document type: its order, the label typed by the user and who signs (P412).
+model SysDocSignature {
+  id          Int    @id @default(autoincrement())
+  doc_type_id Int
+  seq         Int
+  label       String
+  signer_id   Int
+
+  doc_type SysDocType @relation(fields: [doc_type_id], references: [id])
+  signer   SysSigner  @relation(fields: [signer_id], references: [id])
+
+  @@unique([doc_type_id, seq])
+  @@map("sys_doc_signature")
+}
+
 model SysSetting {
   id            Int     @id @default(autoincrement())
   setting_key   String  @unique
@@ -456,6 +506,8 @@ model SysDocType {
 
   ap_items          FinApItem[]   @relation("ApItemSource")
   ap_ledger_entries FinApLedger[] @relation("ApLedgerDocType")
+
+  signatures SysDocSignature[]
 
   @@map("sys_doc_type")
 }
