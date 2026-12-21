@@ -1,6 +1,7 @@
 import { SystemDefaultForm } from "@/components/settings/system-default-form";
 import { actorCan } from "@/lib/erp/access";
 import { requirePermission } from "@/lib/erp/auth";
+import { listSigners } from "@/lib/erp/signers";
 import { settingOptions, systemDefaults } from "@/lib/erp/system-settings";
 
 export const dynamic = "force-dynamic";
@@ -22,6 +23,7 @@ export default async function CompanyProfilePage() {
       page="company"
       values={values}
       options={await settingOptions(values)}
+      signers={await listSigners()}
       canEdit={actorCan(actor, "COMPANY_PROFILE_EDIT")}
     />
   );

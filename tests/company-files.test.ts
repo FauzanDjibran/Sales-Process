@@ -2,6 +2,7 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 
 import { imageById, storeImage } from "../src/lib/erp/files";
+import { listSigners, saveSigners } from "../src/lib/erp/signers";
 import { systemDefaultDef, textSettingValue } from "../src/lib/erp/system-defaults";
 import { disconnect, prisma, systemUserId } from "./helpers";
 
@@ -34,4 +35,25 @@ test("a PKP status is one of its choices and a PKP date a real date", () => {
   assert.ok("error" in textSettingValue(pkp, "Mungkin"));
   assert.deepEqual(textSettingValue(date, "2026-12-21"), { value: "2026-12-21" });
   assert.ok("error" in textSettingValue(date, "21/12/2026"));
+});
+
+
+test("signers are added, renamed and deactivated, never deleted; a nameless one is refused (P412)", async () => {
+  const actor = await systemUserId();
+  const before = await listSigners();
+  try {
+    assert.equal((await saveSigners([...before, { id: null, name: "  ", fileId: null, active: true }], actor)).ok, false);
+
+    assert.equal((await saveSigners([...before, { id: null, name: "Uji Penanda", fileId: null, active: true }], actor)).ok, true);
+    const added = (await listSigners()).find((s) => s.name === "Uji Penanda");
+    assert.ok(added?.id);
+
+    const next = (await listSigners()).map((s) => (s.id === added.id ? { ...s, name: "Uji Dua", active: false } : s));
+    assert.equal((await saveSigners(next, actor)).ok, true);
+    const after = (await listSigners()).find((s) => s.id === added.id);
+    assert.deepEqual([after?.name, after?.active], ["Uji Dua", false]);
+  } finally {
+    await prisma.auditLog.deleteMany({ where: { entity_key: "sys_signer", row_id: { notIn: before.map((s) => s.id!) } } });
+    await prisma.sysSigner.deleteMany({ where: { id: { notIn: before.map((s) => s.id!) } } });
+  }
 });

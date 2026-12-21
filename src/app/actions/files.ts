@@ -2,7 +2,9 @@
 
 import { authorizeAction } from "@/lib/erp/auth";
 import { isAccessDenied } from "@/lib/erp/auth-errors";
+import { revalidatePath } from "next/cache";
 import { storeImage } from "@/lib/erp/files";
+import { saveSigners, type SignerInput } from "@/lib/erp/signers";
 
 /** Uploads the logo or a signature image (P412); the page saves the returned id with its own Simpan. */
 export async function uploadImage(
@@ -16,6 +18,24 @@ export async function uploadImage(
     return "error" in stored ? { ok: false, error: stored.error } : { ok: true, id: stored.id };
   } catch (error) {
     if (isAccessDenied(error)) return { ok: false, error: error.message };
+    throw error;
+  }
+}
+
+/** Saves the signer list of the Profil Perusahaan page (P412). */
+export async function saveSignersAction(
+  list: SignerInput[]
+): Promise<{ ok: true } | { ok: false; errors: Record<string, string> }> {
+  try {
+    const actor = await authorizeAction("COMPANY_PROFILE_EDIT");
+    const result = await saveSigners(Array.isArray(list) ? list : [], actor.user.id);
+    if (result.ok) {
+      revalidatePath("/settings/company");
+      revalidatePath("/settings/document-signature");
+    }
+    return result;
+  } catch (error) {
+    if (isAccessDenied(error)) return { ok: false, errors: { _form: error.message } };
     throw error;
   }
 }
