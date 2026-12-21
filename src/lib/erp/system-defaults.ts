@@ -33,6 +33,11 @@ import type { IconName } from "@/components/icon";
 
 export type SystemDefaultKey =
   | "company_name"
+  | "company_trade_name"
+  | "company_logo_file_id"
+  | "company_nitku"
+  | "company_pkp_status"
+  | "company_pkp_date"
   | "company_phone"
   | "company_fax"
   | "company_email"
@@ -341,6 +346,12 @@ export type SystemDefaultDef =
       type: "text";
       /** When set, only this many digits are stored (separators dropped). */
       digits?: number;
+      /** When set, only one of these is stored (a dropdown). */
+      choices?: readonly string[];
+      /** A date, stored as yyyy-mm-dd. */
+      date?: true;
+      /** Edited by its own control, not the generic text box (the logo). */
+      custom?: true;
     })
   | (SystemDefaultBase & {
       /** A `ref` setting stores the referenced row's id as text. */
@@ -366,11 +377,28 @@ export const SYSTEM_DEFAULTS = [
   // System Default and keeps its key, so the downloaded reports still read it.
   {
     key: "company_name",
-    name: "Nama Perusahaan",
+    name: "Nama Legal",
     help: "kop dokumen dan judul laporan yang diunduh",
     icon: "build",
     group: "company_identity",
     type: "text",
+  },
+  {
+    key: "company_trade_name",
+    name: "Nama Dagang",
+    help: "nama yang dikenal pelanggan; kosong berarti sama dengan nama legal",
+    icon: "build",
+    group: "company_identity",
+    type: "text",
+  },
+  {
+    key: "company_logo_file_id",
+    name: "Logo",
+    help: "PNG atau JPG, maks. 1 MB",
+    icon: "build",
+    group: "company_identity",
+    type: "text",
+    custom: true,
   },
   {
     key: "company_nib",
@@ -453,6 +481,33 @@ export const SYSTEM_DEFAULTS = [
     group: "company_tax",
     type: "text",
     digits: 16,
+  },
+  {
+    key: "company_nitku",
+    name: "NITKU",
+    help: "22 digit",
+    icon: "scale",
+    group: "company_tax",
+    type: "text",
+    digits: 22,
+  },
+  {
+    key: "company_pkp_status",
+    name: "Status PKP",
+    help: "",
+    icon: "scale",
+    group: "company_tax",
+    type: "text",
+    choices: ["PKP", "Non-PKP"],
+  },
+  {
+    key: "company_pkp_date",
+    name: "Tanggal Pengukuhan PKP",
+    help: "jika PKP",
+    icon: "scale",
+    group: "company_tax",
+    type: "text",
+    date: true,
   },
   {
     key: "company_tax_name",
@@ -915,6 +970,11 @@ export const EMPTY_SYSTEM_DEFAULTS: SystemDefaultValues = {
   company_tax_name: null,
   company_nib: null,
   company_tax_address: null,
+  company_trade_name: null,
+  company_logo_file_id: null,
+  company_nitku: null,
+  company_pkp_status: null,
+  company_pkp_date: null,
   company_doc_footer: null,
   sign_ar_advance_issuer_name: null,
   sign_permit_advance_issuer_name: null,
@@ -1075,6 +1135,8 @@ export function textSettingValue(
   raw: string
 ): { value: string | null } | { error: string } {
   const value = raw.trim();
+  if (value && def.choices && !def.choices.includes(value)) return { error: "Pilihan tidak dikenali." };
+  if (value && def.date && !/^\d{4}-\d{2}-\d{2}$/.test(value)) return { error: "Tanggal tidak valid." };
   if (!value || !def.digits) return { value: value || null };
   const digits = value.replace(/[\s.-]/g, "");
   return digits.length === def.digits && /^\d+$/.test(digits)

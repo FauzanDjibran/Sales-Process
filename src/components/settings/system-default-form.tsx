@@ -11,7 +11,10 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { PercentInput } from "@/components/ui/percent-input";
 import { useToast } from "@/components/ui/toast";
 import { saveSystemDefaults } from "@/app/actions/settings";
-import { formatNumber } from "@/lib/format";
+import { uploadImage } from "@/app/actions/files";
+import { DateInput } from "@/components/ui/date-input";
+import { Select } from "@/components/ui/select";
+import { formatDate, formatNumber } from "@/lib/format";
 import type { RefOption } from "@/lib/erp/records";
 import {
   settingGroupsOn,
@@ -198,6 +201,7 @@ export function SystemDefaultForm({
                 {systemDefaultsIn(group.key).map((def) => {
                   const value = values[def.key];
                   const list = options[def.key] ?? [];
+                  const choices = def.type === "text" ? def.choices : undefined;
                   return (
                     <Field
                       key={def.key}
@@ -206,8 +210,25 @@ export function SystemDefaultForm({
                       help={def.help}
                       error={errors[def.key]}
                     >
-                      {def.type === "text" ? (
-                        editing ? (
+                      {def.type === "text" && def.custom ? (
+                        <LogoField
+                          fileId={value ? Number(value) : null}
+                          editing={editing}
+                          onChange={(id) => set(def.key, id == null ? null : String(id))}
+                          onError={(m) => setErrors((e) => ({ ...e, [def.key]: m }))}
+                        />
+                      ) : def.type === "text" ? (
+                        editing ? (choices ? (
+                          <Select
+                            value={value ?? ""}
+                            options={[{ value: "", label: "—" }, ...choices.map((c) => ({ value: c, label: c }))]}
+                            placeholder={`Pilih ${def.name}…`}
+                            invalid={Boolean(errors[def.key])}
+                            onChange={(v) => set(def.key, v || null)}
+                          />
+                        ) : def.date ? (
+                          <DateInput value={value ?? ""} invalid={Boolean(errors[def.key])} onChange={(v) => set(def.key, v || null)} />
+                        ) : (
                           <input
                             className={`inp${errors[def.key] ? " bad" : ""}`}
                             value={value ?? ""}
@@ -215,8 +236,8 @@ export function SystemDefaultForm({
                             onChange={(e) => set(def.key, e.target.value)}
                             autoComplete="off"
                           />
-                        ) : value ? (
-                          <div className="ro">{value}</div>
+                        )) : value ? (
+                          <div className="ro">{def.date ? formatDate(value) : value}</div>
                         ) : (
                           <div className="ro nil">belum diatur</div>
                         )
@@ -285,6 +306,51 @@ function ReadOnly({ option }: { option: RefOption | null }) {
     <div className="ro">
       <span className="lab">{option.label}</span>
       <span>{option.name}</span>
+    </div>
+  );
+}
+
+/** The company logo: a thumbnail, and while editing an upload; the id is saved with the page's own Simpan (P412). */
+function LogoField({
+  fileId,
+  editing,
+  onChange,
+  onError,
+}: {
+  fileId: number | null;
+  editing: boolean;
+  onChange: (id: number | null) => void;
+  onError: (message: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const pick = async (file: File | undefined) => {
+    if (!file) return;
+    setBusy(true);
+    const fd = new FormData();
+    fd.append("file", file);
+    const result = await uploadImage(fd);
+    setBusy(false);
+    if (result.ok) onChange(result.id);
+    else onError(result.error);
+  };
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+      {fileId ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={`/api/files/${fileId}`} alt="Logo perusahaan" style={{ maxHeight: 48, maxWidth: 160 }} />
+      ) : (
+        <div className="ro nil">belum diatur</div>
+      )}
+      {editing && (
+        <>
+          <input type="file" accept="image/png,image/jpeg" aria-label="Unggah logo" disabled={busy} onChange={(e) => pick(e.target.files?.[0])} />
+          {fileId && (
+            <button type="button" className="btn" onClick={() => onChange(null)}>
+              Hapus
+            </button>
+          )}
+        </>
+      )}
     </div>
   );
 }

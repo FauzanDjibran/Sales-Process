@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { authorizeAction } from "@/lib/erp/auth";
 import { isAccessDenied } from "@/lib/erp/auth-errors";
+import { imageExists } from "@/lib/erp/files";
 import { saveItemCategoryAccounts, type ItemCategoryAccountInput, type ItemCategoryAccountResult } from "@/lib/erp/item-account";
 import {
   isSystemDefaultKey,
@@ -82,6 +83,10 @@ export async function saveSystemDefaults(
         errors[key] = refused;
         continue;
       }
+    }
+    if (key === "company_logo_file_id" && value !== "" && !(Number.isInteger(Number(value)) && (await imageExists(Number(value))))) {
+      errors[key] = "Gambar tidak ditemukan.";
+      continue;
     }
     if (def.type === "text") {
       const checked = textSettingValue(def, value);
