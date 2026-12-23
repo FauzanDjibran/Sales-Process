@@ -99,6 +99,7 @@ Dua draf yang belum di-commit juga sudah dipindah dan belum didaftar: `penjualan
 | [Perintah-Produksi-Concept.md](produksi/Perintah-Produksi-Concept.md) | Usulan konsep Perintah Produksi |
 | [Perintah-Produksi-Plan.md](produksi/Perintah-Produksi-Plan.md) | Rencana, Perintah dan Planning Produksi |
 | [Simulasi-Rencana-Produksi-Plan.md](produksi/Simulasi-Rencana-Produksi-Plan.md) | Simulasi Rencana Produksi |
+| [Closing-Produksi-Plan.md](produksi/Closing-Produksi-Plan.md) | Penutupan bulanan: HPP standar vs aktual per Line, varians dijurnal (P415, belum dibangun) |
 | [Production-Report-Plan.md](produksi/Production-Report-Plan.md) | Laporan stok produksi |
 | [Production-Process.md](produksi/Production-Process.md) | Proses produksi |
 | [Production-Plan.md](produksi/Production-Plan.md) | Rencana restart produksi (sebagian sudah diganti) |
