@@ -4,7 +4,7 @@ import { requirePermission } from "@/lib/erp/auth";
 import { listDeliveryNotes } from "@/lib/erp/delivery-note";
 import { deliveryNoteAbilities } from "@/lib/erp/delivery-note-workflow";
 import { purchaseReturnTile, purchaseReturnsToShip } from "@/lib/erp/purchasing-overview";
-import { deliveryDueTiles, deliveryLinesToSend, deliveryWaitingTile } from "@/lib/erp/sales-overview";
+import { deliveryLinesToSend, deliveryWaitingTile } from "@/lib/erp/sales-overview";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +16,7 @@ export default async function Page() {
     <DeliveryNoteList
       orders={orders}
       can={deliveryNoteAbilities(actor.permissions)}
-      banner={<QueueTiles tiles={[deliveryWaitingTile(toSend), ...deliveryDueTiles(toSend), purchaseReturnTile(returns, "Retur Pembelian Menunggu Dikirim")]} />}
+      banner={<QueueTiles tiles={[deliveryWaitingTile(toSend), purchaseReturnTile(returns, "Retur Pembelian Menunggu Dikirim")]} />}
     />
   );
 }

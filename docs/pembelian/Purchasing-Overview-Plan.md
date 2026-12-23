@@ -1,5 +1,9 @@
 # Kartu Kerja — Purchase Request, Purchase Order, Receipt Note
 
+> **P414 (23/12/2026):** kartu yang menyaring menurut tanggal (*Dibutuhkan ≤ 7 Hari*, *Terlambat
+> Datang*, *Datang ≤ 7 Hari*) sudah diganti. Kartu memuat semua yang masih terbuka; tanggal hanya
+> label baris. Yang berlaku sekarang ada di `Kotak-Kerja-Plan.md` §7.
+
 > **Status: dibangun 04/12/2026 (P369).** Tampilan saja: tanpa kolom database baru, tanpa
 > perubahan angka, posting atau izin. Pasangan pembelian dari `docs/penjualan/Sales-Overview-Plan.md`.
 

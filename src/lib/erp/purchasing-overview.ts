@@ -12,8 +12,10 @@ import { PURCHASE_REQUEST_KINDS, kindOfItemType, type PurchaseRequestKind } from
 /**
  * The work tiles above the Purchase Request, Purchase Order and Receipt Note
  * registers (`Purchasing-Overview-Plan.md`): what is still to be ordered or
- * received and by when — never a count of documents by status (the user,
- * 04/12/2026). Composes the request and order modules (§3.1); reads no table.
+ * received — never a count of documents by status (the user, 04/12/2026). A
+ * tile lists everything open, never only what a date window catches (P414):
+ * the date is a tag on the row. Composes the request and order modules (§3.1);
+ * reads no table.
  */
 
 /** How near a date counts as soon (the user, 04/12/2026). */
@@ -80,7 +82,6 @@ const toReceive = (l: RequestProgress) => l.received < l.ordered;
 export function requestTiles(kind: PurchaseRequestKind, lines: RequestProgress[], today = todayIso()): QueueTileData[] {
   const path = PURCHASE_REQUEST_KINDS[kind].path;
   const goods = kind === "goods";
-  const soon = addDays(today, SOON_DAYS);
   const columns = [
     { label: "Purchase Request", width: 170 },
     { label: goods ? "Barang" : "Jasa" },
@@ -103,8 +104,6 @@ export function requestTiles(kind: PurchaseRequestKind, lines: RequestProgress[]
     }));
   const ordering = lines.filter(toOrder);
   const receiving = lines.filter(toReceive);
-  const urgent = lines.filter((l) => l.neededDate <= soon);
-  const late = urgent.filter((l) => l.neededDate < today).length;
   const subtitle = "Per baris: yang diminta, yang sudah masuk Purchase Order, dan yang sudah diterima";
   return [
     {
@@ -134,20 +133,6 @@ export function requestTiles(kind: PurchaseRequestKind, lines: RequestProgress[]
       columns,
       rows: rows(receiving),
       empty: "Semua yang sudah dipesan sudah diterima.",
-    },
-    {
-      key: "urgent",
-      icon: "clock",
-      tone: late ? "t-bad" : "t-warn",
-      label: `Dibutuhkan ≤ ${SOON_DAYS} Hari`,
-      value: urgent.length,
-      unit: "baris",
-      detail: late ? `${plural(late, "baris")} sudah lewat tanggal` : "Belum ada yang lewat tanggal",
-      title: `Dibutuhkan ≤ ${SOON_DAYS} Hari`,
-      subtitle: "Baris yang belum diterima seluruhnya dan dibutuhkan paling lambat tujuh hari lagi",
-      columns,
-      rows: rows(urgent),
-      empty: "Tidak ada permintaan yang mendesak.",
     },
   ];
 }
@@ -184,42 +169,23 @@ const arrivalRows = (list: OrderLineToReceive[], today: string, withWarehouse: b
     ],
   }));
 
-function arrivalTiles(lines: OrderLineToReceive[], today: string, withWarehouse: boolean, canSeeOrders: boolean): QueueTileData[] {
-  const soon = addDays(today, SOON_DAYS);
-  const columns = arrivalColumns(withWarehouse);
-  const rows = (list: OrderLineToReceive[]) => arrivalRows(list, today, withWarehouse, canSeeOrders);
-  const late = lines.filter((l) => l.deliveryDate < today);
-  const coming = lines.filter((l) => l.deliveryDate >= today && l.deliveryDate <= soon);
-  return [
-    {
-      key: "late",
-      icon: "warn",
-      tone: "t-bad",
-      label: "Terlambat Datang",
-      value: count(late.map((l) => l.orderId)),
-      unit: "PO",
-      detail: `${plural(count(late.map((l) => l.supplierLabel)), "supplier")} · ${plural(late.length, "baris")}`,
-      title: "Terlambat Datang",
-      subtitle: "Purchase Order Open yang lewat Tanggal Kirim dan belum diterima seluruhnya",
-      columns,
-      rows: rows(late),
-      empty: "Tidak ada pesanan yang terlambat.",
-    },
-    {
-      key: "coming",
-      icon: "cal",
-      tone: "t-warn",
-      label: `Datang ≤ ${SOON_DAYS} Hari`,
-      value: count(coming.map((l) => l.orderId)),
-      unit: "PO",
-      detail: `${plural(coming.filter((l) => l.deliveryDate === today).length, "PO")} dijadwalkan hari ini`,
-      title: `Datang ≤ ${SOON_DAYS} Hari`,
-      subtitle: "Purchase Order Open yang dijadwalkan datang mulai hari ini sampai tujuh hari lagi",
-      columns,
-      rows: rows(coming),
-      empty: "Tidak ada pesanan yang dijadwalkan datang.",
-    },
-  ];
+/** Every Open Purchase Order not received in full; the late ones are tagged and counted, not filtered. */
+function waitingTile(label: string, lines: OrderLineToReceive[], today: string, withWarehouse: boolean, canSeeOrders: boolean): QueueTileData {
+  const late = count(lines.filter((l) => l.deliveryDate < today).map((l) => l.orderId));
+  return {
+    key: "waiting",
+    icon: "truck",
+    tone: late ? "t-bad" : "t-info",
+    label,
+    value: count(lines.map((l) => l.orderId)),
+    unit: "PO",
+    detail: `${plural(count(lines.map((l) => l.supplierLabel)), "supplier")} · ${plural(lines.length, "baris")}${late ? ` · ${late} PO terlambat` : ""}`,
+    title: label,
+    subtitle: "Purchase Order Open yang masih bersisa untuk diterima, Tanggal Kirim terdekat lebih dulu",
+    columns: arrivalColumns(withWarehouse),
+    rows: arrivalRows(lines, today, withWarehouse, canSeeOrders),
+    empty: "Tidak ada pesanan yang menunggu diterima.",
+  };
 }
 
 export function orderTiles(
@@ -261,27 +227,13 @@ export function orderTiles(
     })),
     empty: "Semua Purchase Request sudah dipesan.",
   };
-  return [queue, ...arrivalTiles(lines, today, false, true)];
+  return [queue, waitingTile("PO Belum Diterima", lines, today, false, true)];
 }
 
 // ------------------------------------------------------------ Receipt Note
 
 export function receiptTiles(lines: OrderLineToReceive[], canSeeOrders: boolean, today = todayIso()): QueueTileData[] {
-  const waiting: QueueTileData = {
-    key: "waiting",
-    icon: "truck",
-    tone: "t-info",
-    label: "PO Menunggu Diterima",
-    value: count(lines.map((l) => l.orderId)),
-    unit: "PO",
-    detail: `${plural(count(lines.map((l) => l.supplierLabel)), "supplier")} · ${plural(lines.length, "baris")}`,
-    title: "PO Menunggu Diterima",
-    subtitle: "Purchase Order Open yang masih bersisa untuk diterima, Tanggal Kirim terdekat lebih dulu",
-    columns: arrivalColumns(true),
-    rows: arrivalRows(lines, today, true, canSeeOrders),
-    empty: "Tidak ada pesanan yang menunggu diterima.",
-  };
-  return [waiting, ...arrivalTiles(lines, today, true, canSeeOrders)];
+  return [waitingTile("PO Menunggu Diterima", lines, today, true, canSeeOrders)];
 }
 
 /** Something still left: quantities carry four decimals (P359), so dust below that is none. */

@@ -3,7 +3,7 @@ import { QueueTiles } from "@/components/ui/queue-tile";
 import { requirePermission } from "@/lib/erp/auth";
 import { listDeliveryOrders } from "@/lib/erp/delivery-order";
 import { deliveryOrderAbilities } from "@/lib/erp/delivery-order-workflow";
-import { deliveryDueTiles, deliveryLinesToSend, salesOrderLinesOpen, salesOrderQueueTile } from "@/lib/erp/sales-overview";
+import { deliveryLinesToSend, deliveryWaitingTile, salesOrderLinesOpen, salesOrderQueueTile } from "@/lib/erp/sales-overview";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +15,7 @@ export default async function Page() {
     <DeliveryOrderList
       orders={orders}
       can={deliveryOrderAbilities(actor.permissions)}
-      banner={<QueueTiles tiles={[salesOrderQueueTile(open), ...deliveryDueTiles(toSend)]} />}
+      banner={<QueueTiles tiles={[salesOrderQueueTile(open), deliveryWaitingTile(toSend)]} />}
     />
   );
 }

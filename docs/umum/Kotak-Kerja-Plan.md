@@ -113,18 +113,22 @@ kolom, posting atau izin baru. Kode: `sales-overview.ts`, tambahan di `purchasin
 | Register | Kartu | Jenis | Sumber angka |
 | --- | --- | --- | --- |
 | **PO Customer** | Belum Dijadwalkan · Siap Ditagih | pemenuhan · keluar | `salesOrderOptions` (sisa belum di-SO) · `invoiceOptions` (baris SJ tanpa Invoice) |
-| **Sales Order** | PO Customer Belum Dijadwalkan · Kirim ≤ 7 Hari, Belum di-DO · Terlambat Kirim | masuk · tenggat · tenggat | `salesOrderOptions` · `deliveryOrderOptions` (sisa belum di-DO, terkirim) |
-| **Delivery Order** | Sales Order Belum di-DO · Terlambat Kirim · Kirim ≤ 7 Hari | masuk · tenggat · tenggat | `deliveryOrderOptions` · `deliveryNoteSources` (DO Diterbitkan, sisa kirim) |
-| **Delivery Note** | DO Menunggu Dikirim · Terlambat Kirim · Kirim ≤ 7 Hari · Retur Pembelian Menunggu Dikirim | masuk · tenggat · tenggat · masuk | `deliveryNoteSources` · `shippableReturns` |
-| **Receipt Note** | PO Menunggu Diterima · Terlambat Datang · Datang ≤ 7 Hari (P369) · **Retur Penjualan Menunggu Diterima** | masuk · tenggat · tenggat · masuk | `orderLinesToReceive` · `returnReceiptSources` |
+| **Sales Order** | PO Customer Belum Dijadwalkan · Sales Order Belum di-DO · Sales Order Belum Terkirim | masuk · masuk · pemenuhan | `salesOrderOptions` · `deliveryOrderOptions` (sisa belum di-DO, terkirim) |
+| **Delivery Order** | Sales Order Belum di-DO · DO Menunggu Dikirim | masuk · pemenuhan | `deliveryOrderOptions` · `deliveryNoteSources` (DO Diterbitkan, sisa kirim) |
+| **Delivery Note** | DO Menunggu Dikirim · Retur Pembelian Menunggu Dikirim | masuk · masuk | `deliveryNoteSources` · `shippableReturns` |
+| **Receipt Note** | PO Menunggu Diterima · **Retur Penjualan Menunggu Diterima** | masuk · masuk | `orderLinesToReceive` · `returnReceiptSources` |
 | **Sales Return** | Menunggu Barang Kembali | pemenuhan | `returnReceiptSources` |
 | **Purchase Return** | Menunggu Dikirim ke Supplier | pemenuhan | `shippableReturns` |
 | **Invoice Penjualan** | Delivery Note Belum Ditagih | masuk | `invoiceOptions` |
 | **Invoice Pembelian** | Receipt Note Belum Ditagih | masuk | `purchaseInvoiceOptions` |
-| Purchase Request, Purchase Order | (P369, tidak berubah) | | |
+| Purchase Request | Belum di-PO · Di-PO, Belum Diterima | pemenuhan | `purchaseOrderSourceLines` |
+| Purchase Order | Purchase Request Belum di-PO · PO Belum Diterima | masuk · pemenuhan | `purchaseOrderSourceLines` · `orderLinesToReceive` |
 | Penerimaan, Pengeluaran | Saldo Kas & Bank · Tagihan Menunggu (P389, tidak berubah) | | |
 
 Catatan:
+- **Tidak ada kartu yang menyaring menurut tanggal** (P414, user 23/12/2026): kartu memuat semua
+  yang masih terbuka, terdekat lebih dulu; *Terlambat n hari* / *H-n* hanya label baris, dan jumlah
+  yang terlambat disebut di detail kartu.
 - Kartu *Belum Ditagih* menjadi kuning bila ada baris yang menunggu **lebih dari 7 hari**
   sejak diterima / dikirim.
 - **Tidak ada kartu yang menghitung Draft** (P395, user 16/12/2026: kartu hanya memuat yang pasti). Kartu *Dari PO, Menunggu Diterbitkan* dihapus; Setujui PO kini langsung menerbitkan uang mukanya.

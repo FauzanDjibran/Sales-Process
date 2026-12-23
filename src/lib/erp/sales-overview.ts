@@ -15,7 +15,8 @@ import type { unbilledRealizations } from "./permit-invoice";
  * The work tiles above the sales registers and the documents that follow them —
  * PO Customer, Sales Order, Delivery Order, Delivery Note, Invoice Penjualan,
  * Sales Return and the Receipt Note's returns (`Kotak-Kerja-Plan.md`). The same
- * rules as the purchasing tiles (P369): each tile is work still to do, read from
+ * rules as the purchasing tiles (P369): each tile is all the work still to do
+ * (P414, a date only tags a row), read from
  * the source modules' own figures; reads no table.
  */
 
@@ -83,15 +84,16 @@ const soColumns = (third: string) => [
   { label: third, num: true, width: 100 },
 ];
 
-function soTile(key: string, list: SoLine[], o: { icon: QueueTileData["icon"]; tone: QueueTileData["tone"]; label: string; subtitle: string; third: "Di-DO" | "Terkirim"; empty: string }, today: string): QueueTileData {
+function soTile(key: string, list: SoLine[], o: { icon: QueueTileData["icon"]; label: string; subtitle: string; third: "Di-DO" | "Terkirim"; empty: string }, today: string): QueueTileData {
+  const late = count(list.filter((l) => l.deliveryDate < today).map((l) => l.salesOrderId));
   return {
     key,
     icon: o.icon,
-    tone: o.tone,
+    tone: late ? "t-bad" : "t-info",
     label: o.label,
     value: count(list.map((l) => l.salesOrderId)),
     unit: "SO",
-    detail: `${plural(count(list.map((l) => l.order.customerId)), "customer")} · ${plural(list.length, "baris")}`,
+    detail: `${plural(count(list.map((l) => l.order.customerId)), "customer")} · ${plural(list.length, "baris")}${late ? ` · ${late} SO terlambat` : ""}`,
     title: o.label,
     subtitle: o.subtitle,
     columns: soColumns(o.third),
@@ -110,39 +112,27 @@ function soTile(key: string, list: SoLine[], o: { icon: QueueTileData["icon"]; t
   };
 }
 
-/** Sales Order register: what is due soon with no Delivery Order yet, and what is late. */
+/** Sales Order lines not yet on a Delivery Order: the Delivery Order register's incoming queue. */
+export function salesOrderQueueTile(lines: SoLine[], today = todayIso()): QueueTileData {
+  return soTile(
+    "to-order",
+    lines.filter((l) => hasRest(l.qty, l.held)),
+    { icon: "clip", label: "Sales Order Belum di-DO", subtitle: "Baris Sales Order Open yang qty-nya belum seluruhnya masuk Delivery Order, Tanggal Kirim terdekat lebih dulu", third: "Di-DO", empty: "Semua Sales Order sudah masuk Delivery Order." },
+    today
+  );
+}
+
+/** Sales Order register: what has no Delivery Order yet, and what has not been sent. */
 export function salesOrderTiles(lines: SoLine[], today = todayIso()): QueueTileData[] {
-  const soon = addDays(today, SOON_DAYS);
-  const notOrdered = lines.filter((l) => hasRest(l.qty, l.held));
   return [
+    salesOrderQueueTile(lines, today),
     soTile(
-      "soon",
-      notOrdered.filter((l) => l.deliveryDate <= soon),
-      { icon: "cal", tone: "t-warn", label: `Kirim ≤ ${SOON_DAYS} Hari, Belum di-DO`, subtitle: "Sales Order Open yang Tanggal Kirimnya paling lambat tujuh hari lagi dan qty-nya belum seluruhnya masuk Delivery Order", third: "Di-DO", empty: "Tidak ada yang mendesak." },
-      today
-    ),
-    soTile(
-      "late",
-      lines.filter((l) => l.deliveryDate < today && hasRest(l.qty, l.delivered)),
-      { icon: "warn", tone: "t-bad", label: "Terlambat Kirim", subtitle: "Sales Order Open yang lewat Tanggal Kirim dan belum terkirim seluruhnya", third: "Terkirim", empty: "Tidak ada yang terlambat." },
+      "to-send",
+      lines.filter((l) => hasRest(l.qty, l.delivered)),
+      { icon: "truck", label: "Sales Order Belum Terkirim", subtitle: "Baris Sales Order Open yang belum terkirim seluruhnya, Tanggal Kirim terdekat lebih dulu", third: "Terkirim", empty: "Semua Sales Order sudah terkirim." },
       today
     ),
   ];
-}
-
-/** Delivery Order register's incoming queue: Sales Order lines not yet on a Delivery Order. */
-export function salesOrderQueueTile(lines: SoLine[], today = todayIso()): QueueTileData {
-  const list = lines.filter((l) => hasRest(l.qty, l.held));
-  const nearest = list[0]?.deliveryDate;
-  return {
-    ...soTile(
-      "to-order",
-      list,
-      { icon: "clip", tone: "t-info", label: "Sales Order Belum di-DO", subtitle: "Baris Sales Order Open yang qty-nya belum seluruhnya masuk Delivery Order, Tanggal Kirim terdekat lebih dulu", third: "Di-DO", empty: "Semua Sales Order sudah masuk Delivery Order." },
-      today
-    ),
-    detail: nearest ? `${plural(list.length, "baris")} · terdekat ${formatDate(nearest)}` : undefined,
-  };
 }
 
 // ------------------------------------------------------------ Delivery Order → Delivery Note
@@ -166,19 +156,21 @@ const doColumns = [
   { label: "Terkirim", num: true, width: 100 },
 ];
 
-function doTile(key: string, list: DoLine[], o: { icon: QueueTileData["icon"]; tone: QueueTileData["tone"]; label: string; subtitle: string; empty: string; detail?: string }, today: string): QueueTileData {
+/** Every issued Delivery Order not all sent: the Delivery Order and Delivery Note registers share it. */
+export function deliveryWaitingTile(lines: DoLine[], today = todayIso()): QueueTileData {
+  const late = count(lines.filter((l) => l.doc.deliveryDate < today).map((l) => l.doc.id));
   return {
-    key,
-    icon: o.icon,
-    tone: o.tone,
-    label: o.label,
-    value: count(list.map((l) => l.doc.id)),
+    key: "waiting",
+    icon: "truck",
+    tone: late ? "t-bad" : "t-info",
+    label: "DO Menunggu Dikirim",
+    value: count(lines.map((l) => l.doc.id)),
     unit: "DO",
-    detail: o.detail ?? `${plural(count(list.map((l) => l.doc.customerId)), "customer")} · ${plural(list.length, "baris")}`,
-    title: o.label,
-    subtitle: o.subtitle,
+    detail: `${plural(count(lines.map((l) => l.doc.customerId)), "customer")} · ${plural(lines.length, "baris")}${late ? ` · ${late} DO terlambat` : ""}`,
+    title: "DO Menunggu Dikirim",
+    subtitle: "Delivery Order Diterbitkan yang masih bersisa untuk dikirim, Tanggal Kirim terdekat lebih dulu",
     columns: doColumns,
-    rows: list.map((l) => ({
+    rows: lines.map((l) => ({
       key: String(l.id),
       cells: [
         { text: l.doc.doNo, href: `/sales/delivery-order/${l.doc.id}` },
@@ -190,34 +182,8 @@ function doTile(key: string, list: DoLine[], o: { icon: QueueTileData["icon"]; t
         qty(l.delivered, l.uomLabel),
       ],
     })),
-    empty: o.empty,
+    empty: "Tidak ada Delivery Order yang menunggu dikirim.",
   };
-}
-
-/** Late and due-soon Delivery Orders: the Delivery Order and Delivery Note registers share them. */
-export function deliveryDueTiles(lines: DoLine[], today = todayIso()): QueueTileData[] {
-  const soon = addDays(today, SOON_DAYS);
-  const coming = lines.filter((l) => l.doc.deliveryDate >= today && l.doc.deliveryDate <= soon);
-  return [
-    doTile("late", lines.filter((l) => l.doc.deliveryDate < today), { icon: "warn", tone: "t-bad", label: "Terlambat Kirim", subtitle: "Delivery Order Diterbitkan yang lewat Tanggal Kirim dan belum terkirim seluruhnya", empty: "Tidak ada pengiriman yang terlambat." }, today),
-    doTile(
-      "coming",
-      coming,
-      {
-        icon: "cal",
-        tone: "t-warn",
-        label: `Kirim ≤ ${SOON_DAYS} Hari`,
-        subtitle: "Delivery Order Diterbitkan yang dijadwalkan kirim mulai hari ini sampai tujuh hari lagi",
-        empty: "Tidak ada pengiriman yang dijadwalkan.",
-        detail: `${plural(count(coming.filter((l) => l.doc.deliveryDate === today).map((l) => l.doc.id)), "DO")} dijadwalkan hari ini`,
-      },
-      today
-    ),
-  ];
-}
-
-export function deliveryWaitingTile(lines: DoLine[], today = todayIso()): QueueTileData {
-  return doTile("waiting", lines, { icon: "truck", tone: "t-info", label: "DO Menunggu Dikirim", subtitle: "Delivery Order Diterbitkan yang masih bersisa untuk dikirim, Tanggal Kirim terdekat lebih dulu", empty: "Tidak ada Delivery Order yang menunggu dikirim." }, today);
 }
 
 // ------------------------------------------------------------ Delivery Note → Invoice Penjualan
