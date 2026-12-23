@@ -23,7 +23,7 @@ export function DeliveryNoteList({ orders, can, banner }: { orders: DeliveryNote
       module="Persediaan"
       icon="truck"
       title="Delivery Note"
-      sub="Barang yang keluar dari gudang menurut Delivery Order."
+      sub="Barang yang keluar dari gudang ke customer, atau kembali ke supplier."
       base="/inventory/delivery-note"
       newLabel="Buat Delivery Note"
       canCreate={can.create}

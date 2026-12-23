@@ -15,6 +15,7 @@ import { createDeliveryNoteAction, updateDeliveryNoteAction } from "@/app/action
 import { DeliveryNoteActions } from "./delivery-note-actions";
 import { DeliveryNoteHeaderCard } from "./delivery-note-header";
 import { deliveryNotePurpose } from "@/lib/erp/delivery-note-purposes";
+import { RETURN_OUTCOME_TEXT } from "@/lib/erp/return-decision-workflow";
 import { DeliveryNoteLotPicker, type LotPick } from "@/components/inventory/delivery-note-lot-picker";
 import {
   DELIVERY_NOTE_STATUS_BADGE,
@@ -27,10 +28,10 @@ import { Combobox } from "@/components/ui/combobox";
 import type { DeliveryNoteHeaderInput, DeliveryNoteView, RedeliveryNoteOptions, RedeliveryNoteSource } from "@/lib/erp/delivery-note";
 
 /**
- * A Delivery Note for the purpose `return_redelivery` (P402 step 14): goods
- * sent again to the customer on an Open Pengajuan Pengiriman Kembali, in the
- * item's base unit, from a warehouse chosen here, each line picked from the
- * Tersedia lots that warehouse holds. No Invoice follows.
+ * A Delivery Note for the purpose `return_redelivery` (SR42, SR47): goods sent
+ * on an Open Keputusan Retur, in the item's base unit, from a warehouse chosen
+ * here. *Ganti Barang* picks any Tersedia lot; *Dikembalikan* only the lots that
+ * came back. No Invoice follows.
  */
 
 type LineState = { key: string; source_doc_line_id: number; qty: string; picks: LotPick[] };
@@ -55,16 +56,18 @@ export function RedeliveryNoteForm({
   const router = useRouter();
   const toast = useToast();
   const editing = mode !== "view";
-  const byId = new Map(options.redeliveries.map((r) => [r.id, r]));
+  const byId = new Map(options.decisions.map((r) => [r.id, r]));
   const startLines = (r: RedeliveryNoteSource | undefined): LineState[] =>
     (r?.lines ?? [])
-      .filter((l) => units(l.baseQty) > units(l.held))
-      .map((l) => ({ key: newKey(), source_doc_line_id: l.id, qty: String((units(l.baseQty) - units(l.held)) / SCALE), picks: [] }));
+      .filter((l) => units(l.qty) > units(l.held))
+      .map((l) => ({ key: newKey(), source_doc_line_id: l.id, qty: String((units(l.qty) - units(l.held)) / SCALE), picks: [] }));
+  // The goods start where they came back to (SR47).
+  const startWarehouse = (r: RedeliveryNoteSource | undefined) => options.warehouses.find((w) => w.id === r?.lines[0]?.warehouseId)?.id ?? null;
 
   const [header, setHeader] = useState<DeliveryNoteHeaderInput>(() =>
     note
       ? { ...note.header }
-      : { purpose: "return_redelivery", source_doc_id: presetSourceId, warehouse_id: null, dn_date: todayIso(), vehicle_no: "", driver_name: "", note: "" }
+      : { purpose: "return_redelivery", source_doc_id: presetSourceId, warehouse_id: startWarehouse(presetSourceId ? byId.get(presetSourceId) : undefined), dn_date: todayIso(), vehicle_no: "", driver_name: "", note: "" }
   );
   const [lines, setLines] = useState<LineState[]>(() =>
     note
@@ -84,7 +87,7 @@ export function RedeliveryNoteForm({
   const source = header.source_doc_id ? byId.get(header.source_doc_id) : undefined;
   const lineOf = new Map((source?.lines ?? []).map((l) => [l.id, l]));
   const warehouse = options.warehouses.find((w) => w.id === header.warehouse_id);
-  const lotsOf = (itemId: number) => (header.warehouse_id ? (options.lots[header.warehouse_id]?.[itemId] ?? []) : []);
+  const lotsOf = (lineId: number) => (header.warehouse_id ? (options.lots[header.warehouse_id]?.[lineId] ?? []) : []);
   const purpose = deliveryNotePurpose("return_redelivery")!;
   const status = note?.status ?? "Draft";
   const posted = status === "Posted";
@@ -107,9 +110,10 @@ export function RedeliveryNoteForm({
     touch("_lines");
   };
   const pickSource = (id: number | null) => {
-    setHeader((x) => ({ ...x, source_doc_id: id }));
-    setLines(startLines(id ? byId.get(id) : undefined));
-    touch("source_doc_id", "_lines");
+    const r = id ? byId.get(id) : undefined;
+    setHeader((x) => ({ ...x, source_doc_id: id, warehouse_id: startWarehouse(r) }));
+    setLines(startLines(r));
+    touch("source_doc_id", "warehouse_id", "_lines");
   };
 
   async function onSave(step?: string) {
@@ -150,10 +154,10 @@ export function RedeliveryNoteForm({
         source
           ? {
               id: source.id,
-              no: source.redeliveryNo,
-              href: `/sales/redelivery/${source.id}`,
-              referenceNo: source.returnRef ?? "",
-              referenceHref: "",
+              no: source.decisionNo,
+              href: `/sales/return-decision/${source.id}`,
+              referenceNo: source.returnNo,
+              referenceHref: `/sales/return/${source.salesReturnId}`,
               partnerLabel: source.customerLabel,
               partnerName: source.customerName,
               warehouseLabel: warehouse?.label ?? "",
@@ -162,7 +166,7 @@ export function RedeliveryNoteForm({
             }
           : undefined
       }
-      sourceOptions={options.redeliveries.map((r) => ({ id: r.id, label: r.redeliveryNo, name: r.customerName }))}
+      sourceOptions={options.decisions.map((r) => ({ id: r.id, label: r.decisionNo, name: r.customerName }))}
       warehousePicker={
         <Combobox
           value={header.warehouse_id ?? null}
@@ -186,7 +190,7 @@ export function RedeliveryNoteForm({
           <p className="fnote">
             {posted
               ? "Diposting: barang sudah keluar dari stok dan tidak dapat diubah. Koreksi dengan dokumen baru."
-              : "Draft belum mengubah stok maupun journal; Posting mengeluarkan setiap lot seperti pengiriman penjualan, tanpa Invoice."}
+              : "Draft belum mengubah stok maupun journal; Posting mengeluarkan setiap lot dan menjalankan keputusannya, tanpa Invoice."}
           </p>
         )
       }
@@ -199,21 +203,22 @@ export function RedeliveryNoteForm({
         <span className="ci"><Icon name="box" size={15} /></span>
         <div className="ct">
           <h3>Barang Keluar</h3>
-          <p>Jumlah dalam satuan dasar, diambil dari lot Tersedia di gudang yang dipilih.</p>
+          <p>Ganti Barang diambil dari lot Tersedia; Dikembalikan hanya dari lot retur itu sendiri.</p>
         </div>
       </div>
       {errors._lines && (
         <div className="nbox bad slim"><Icon name="warn" size={15} className="ni" /><div><b>{errors._lines}</b></div></div>
       )}
       {lines.length === 0 ? (
-        <div className="empty sm"><div className="ic"><Icon name="box" size={18} /></div><b>{source ? "Tidak ada sisa untuk dikirim" : "Pilih Pengajuan Pengiriman Kembali dulu…"}</b></div>
+        <div className="empty sm"><div className="ic"><Icon name="box" size={18} /></div><b>{source ? "Tidak ada sisa untuk dikirim" : "Pilih Keputusan Retur dulu…"}</b></div>
       ) : (
         <div className="tw boxed">
-          <table className="grid" style={{ minWidth: 760 }}>
+          <table className="grid" style={{ minWidth: 880 }}>
             <thead>
               <tr>
                 <th style={{ width: 40 }}>No</th>
                 <th>Barang</th>
+                <th style={{ width: 120 }}>Hasil</th>
                 {editing && <th className="num" style={{ width: 110 }}>{purpose.remainingLabel}</th>}
                 <th className="num" style={{ width: 140 }}>Qty</th>
                 <th>Lot</th>
@@ -234,14 +239,15 @@ export function RedeliveryNoteForm({
                     <td className="num">{i + 1}</td>
                     <td>
                       <span className="lab">{d?.itemLabel}</span> <span>{d?.itemName}</span>
-                                            {err && <span className="overtag">{err}</span>}
+                      {err && <span className="overtag">{err}</span>}
                     </td>
-                    {editing && <td className="num">{d ? `${formatQty((units(d.baseQty) - units(d.held)) / SCALE)} ${d.baseUomLabel}` : ""}</td>}
+                    <td>{d && RETURN_OUTCOME_TEXT[d.outcome]}</td>
+                    {editing && <td className="num">{d ? `${formatQty((units(d.qty) - units(d.held)) / SCALE)} ${d.uomLabel}` : ""}</td>}
                     <td className="num">
                       {editing ? (
                         <MoneyInput value={l.qty} decimals={4} onChange={(v) => setLine(l.key, { qty: v, picks: [] })} />
                       ) : (
-                        `${formatQty(Number(l.qty))} ${d?.baseUomLabel ?? ""}`
+                        `${formatQty(Number(l.qty))} ${d?.uomLabel ?? ""}`
                       )}
                     </td>
                     <td>
@@ -257,7 +263,7 @@ export function RedeliveryNoteForm({
                           {(stored?.pickedLots ?? []).map((p) => (
                             <span key={`${p.lotId}:${p.locationId ?? 0}:${p.statusId}`} className="dstack">
                               <span className="lab">{p.lotNo}</span>
-                              <span className="d2">{formatQty(p.baseQty)} {d?.baseUomLabel}{p.locationLabel ? ` · ${p.locationLabel}` : ""}</span>
+                              <span className="d2">{formatQty(p.baseQty)} {d?.uomLabel}{p.locationLabel ? ` · ${p.locationLabel}` : ""}</span>
                               {p.statusLabel !== "TERSEDIA" && <span className="bdg t-warn">{p.statusName}</span>}
                             </span>
                           ))}
@@ -279,7 +285,7 @@ export function RedeliveryNoteForm({
             {posted && (
               <tfoot>
                 <tr className="totrow">
-                  <td colSpan={4} style={{ textAlign: "right" }}>Total nilai stok keluar</td>
+                  <td colSpan={5} style={{ textAlign: "right" }}>Total nilai stok keluar</td>
                   <td className="num"><Amount value={note?.cost ?? 0} big /></td>
                 </tr>
               </tfoot>
@@ -293,12 +299,12 @@ export function RedeliveryNoteForm({
         if (!l || !d) return null;
         return (
           <DeliveryNoteLotPicker
-            line={{ itemLabel: d.itemLabel, itemName: d.itemName, uomLabel: d.baseUomLabel }}
-            lots={lotsOf(d.itemId)}
+            line={{ itemLabel: d.itemLabel, itemName: d.itemName, uomLabel: d.uomLabel }}
+            lots={lotsOf(d.id)}
             lineQty={units(l.qty) / SCALE}
             current={l.picks}
             shipDate={header.dn_date}
-            emptyText="Gudang ini tidak menyimpan stok Tersedia untuk barang ini."
+            emptyText={d.outcome === "SentBack" ? "Lot yang diretur tidak ada lagi di gudang ini." : "Gudang ini tidak menyimpan stok Tersedia untuk barang ini."}
             onApply={(picks) => { setLine(l.key, { picks }); touch(`lines.${l.key}.picks`); setLotsFor(null); }}
             onClose={() => setLotsFor(null)}
           />
@@ -314,7 +320,7 @@ export function RedeliveryNoteForm({
         trail={[{ label: "Delivery Note", href: "/inventory/delivery-note" }]}
         icon="truck"
         number={note?.dnNo}
-        placeholder="Pengiriman Kembali Baru"
+        placeholder="Pengiriman Retur Baru"
         status={note ? status : null}
         statusLabel={note ? { text: DELIVERY_NOTE_STATUS_TEXT[status], tone: DELIVERY_NOTE_STATUS_BADGE[status] } : undefined}
         editing={mode === "edit"}

@@ -1,7 +1,7 @@
 # Sales Return — baca dulu: peta, tabel dan cerita contoh
 
-Pintu masuk folder ini. Aturan bisnisnya ada di `Sales-Return-Plan.md` (SR1–SR22, QR1–QR4)
-dan P287–P295, P329, P330, P332, P335, P402, P404 di `Claude-ERP.md`.
+Pintu masuk folder ini. Aturan bisnisnya ada di `Sales-Return-Plan.md` (SR1–SR22, QR1–QR4),
+`Sales-Return-Decision-Plan.md` (SR33–SR48) dan P287–P295, P329, P330, P332, P335, P402, P404, P413, P418–P422 di `Claude-ERP.md`.
 
 ## 1. Alur
 
@@ -11,10 +11,11 @@ Delivery Note (diposting)
       ▼
 Sales Return ──► Receipt Note sales_return ──┬─► (belum ditagih) Invoice menagih qty bersih      — Kasus A
  (permintaan,     (barang kembali ke stok,    │
-  persetujuan)     jurnal lihat script 02)    └─► (sudah ditagih) Credit Note Penjualan          — Kasus B
-                                                   (Dr Retur Penjualan · PPN / Cr Piutang,
-                                                    AR item Retur = kredit customer;
-                                                    dibuat dengan tangan bila ganti uang, P402)
+  persetujuan)     jurnal lihat script 02)    └─► (sudah ditagih) Keputusan Retur                 — Kasus B
+                                                     │  (tanpa jurnal; nilainya menunggu di
+                                                     │   Penampung Retur Penjualan)
+                                                     ├─ Ganti Barang / Dikembalikan ─► Delivery Note return_redelivery
+                                                     └─ Ganti Uang ─► Credit Note Penjualan (AR item Retur = kredit customer)
                                                         │
                                                         ├─► Penerapan Kredit ──► Invoice terbuka mana pun
                                                         └─► Pengeluaran Pengembalian Dana Customer
@@ -23,14 +24,13 @@ Sales Return ──► Receipt Note sales_return ──┬─► (belum ditagih)
 | # | Dokumen | Menu | Tabel | Posting |
 | --: | --- | --- | --- | --- |
 | 01 | Sales Return `SR/…` | Penjualan › Sales Return | `sal_return(_line)` | tidak ada |
-| 02 | Receipt Note `RN/…` purpose `sales_return` | Persediaan › Operasi Gudang | `log_receipt_note(_line, _tracking)` | stok; Dr Persediaan / Cr Barang Terkirim Belum Ditagih (belum ditagih) atau Cr HPP (sudah ditagih) |
+| 02 | Receipt Note `RN/…` purpose `sales_return` | Persediaan › Operasi Gudang | `log_receipt_note(_line, _tracking)` | stok; Dr Persediaan / Cr Barang Terkirim Belum Ditagih (belum ditagih) atau Cr Penampung Retur Penjualan (sudah ditagih) |
 | 03 | Invoice Penjualan `INV/…` | Finance › Invoice | `fin_ar_invoice(_line)` | menagih qty kirim − retur |
-| 04 | Credit Note Penjualan `CNS/…` | Finance › Invoice | `fin_ar_credit_note(_line)` | jurnal, AR item *Retur* |
+| 04 | Credit Note Penjualan `CNS/…` | Finance › Invoice | `fin_ar_credit_note(_line)` | jurnal (termasuk Penampung Retur → HPP), AR item *Retur* |
 | 05 | Penerapan Kredit `PKR/…` | Finance › Invoice | `fin_ar_credit_application(_line)` | AR item; jurnal hanya valas |
 | 05 | Pengeluaran `BKK/…` purpose `customer_refund` | Finance › Kas & Bank | `fin_cash_bank_tx(_line)` | Buku Kas & Bank, jurnal, AR item |
 | 09 | Keputusan Retur `KRT/…` | Penjualan › Retur | `sal_return_decision(_line)` | tidak ada |
-| 08 | Pengajuan Pengiriman Kembali `PPK/…` | Penjualan › Pengajuan Pengiriman Kembali | `sal_return_redelivery(_line)` | tidak ada |
-| 08 | Delivery Note `SJ/…` purpose `return_redelivery` | Persediaan › Operasi Gudang | `log_delivery_note(_line, _tracking)` | stok; Dr HPP / Cr Persediaan |
+| 08 | Delivery Note `SJ/…` purpose `return_redelivery` | Persediaan › Operasi Gudang | `log_delivery_note(_line, _tracking)` | stok; Dr Penampung Retur Penjualan ± Selisih Retur Penjualan / Cr Persediaan |
 
 Dokumen tanpa PPN memakai seri `-NP` (`SR-NP/…`, `RN-NP/…`, `CNS-NP/…`), mengikuti PO Customer-nya.
 Penerapan Kredit hanya punya satu seri.
@@ -39,7 +39,7 @@ Penerapan Kredit hanya punya satu seri.
 
 | Dokumen | Status |
 | --- | --- |
-| Sales Return, Keputusan Retur, Pengajuan Pengiriman Kembali | Draft → Diajukan → Open → Ditutup; Dibatalkan, Ditolak |
+| Sales Return, Keputusan Retur | Draft → Diajukan → Open → Ditutup; Dibatalkan, Ditolak |
 | Receipt Note, Credit Note, Penerapan Kredit, Pengeluaran | Draft → Diposting; Dibatalkan |
 
 Dokumen yang sudah diposting tidak bisa diubah atau dibatalkan. Koreksinya dokumen baru.
@@ -51,8 +51,8 @@ Dokumen yang sudah diposting tidak bisa diubah atau dibatalkan. Koreksinya dokum
 2. **Barang kembali senilai saat keluar**, bukan rata-rata hari ini.
 3. **Retur sebelum ditagih tidak menyentuh piutang** (Kasus A). Invoice cukup menagih sisanya.
    **Retur sesudah ditagih** (Kasus B): Receipt Note **hanya mengurus stok**. Piutang baru dipotong bila
-   customer diganti uang, lewat Credit Note yang dibuat dengan tangan (P402, SR23). Bila diganti barang,
-   tidak ada Credit Note.
+   Keputusan Retur menyebut *Ganti Uang*, lewat Credit Note yang dibuat dengan tangan (SR23, SR41). Bila diganti
+   barang atau dikembalikan, tidak ada Credit Note.
 4. **Credit Note tidak pernah memotong Invoice sendiri** (P330). Kreditnya terbuka sampai
    dipotongkan lewat Penerapan Kredit atau dikembalikan lewat Pengeluaran.
 
@@ -62,6 +62,7 @@ Dokumen yang sudah diposting tidak bisa diubah atau dibatalkan. Koreksinya dokum
 | --- | --- |
 | PO Customer dengan Delivery Note yang sudah diposting | Penjualan, Persediaan |
 | Account Persediaan dan HPP per Kategori Item (atau fallback *Pengiriman Barang*) | Accounting › Account Kategori Item, Account Mapping |
+| *Account Barang Terkirim Belum Ditagih*, *Penampung Retur Penjualan*, *Selisih Retur Penjualan* | Accounting › Account Mapping › Pengiriman Barang |
 | *Account Retur Penjualan*, Piutang Usaha, PPN Keluaran | Accounting › Account Mapping › Invoice |
 | *Account Selisih Kurs* (untuk valas) | Accounting › Account Mapping |
 | Status stok (Tersedia, Karantina, Diblokir) | data sistem |
@@ -88,6 +89,7 @@ Semua script di folder ini memakai satu cerita. **Angkanya dijalankan kode asli 
 | 10 | Penerapan Kredit 3.550 + 1.000 ke Invoice kedua | Invoice tinggal 6.550 |
 
 Script 01–02 memakai langkah 1–4, script 03 langkah 5, script 04 langkah 6–7 dan 9, script 05 langkah 8–10.
-Langkah 6, 8 dan 9 membuat Credit Note dengan tangan (menu Credit Note).
+Langkah 6, 8 dan 9 memutuskan *Ganti Uang* di Keputusan Retur, lalu membuat Credit Note-nya dengan tangan. Contoh
+ganti barang dan dikembalikan ada di script 08.
 
-Semua rumus cerita ini, dari qty yang boleh diretur sampai cek ujung ke ujung, ada dalam satu workbook dengan rumus hidup: `07 Rumus dari Awal sampai Akhir.xlsx` (hijau = diketik, ubah angkanya dan semua ikut).
+Semua rumus cerita ini, dari qty yang boleh diretur sampai cek ujung ke ujung, ada dalam satu workbook dengan rumus hidup: `07 Rumus dari Awal sampai Akhir.xlsx` (hijau = diketik, ubah angkanya dan semua ikut). Angkanya tetap berlaku; sebutan *HPP* di workbook itu ditulis sebelum P413, sekarang nilainya melewati Barang Terkirim Belum Ditagih dan Penampung Retur Penjualan.

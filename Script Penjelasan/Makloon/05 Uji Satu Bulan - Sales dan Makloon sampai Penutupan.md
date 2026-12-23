@@ -40,7 +40,7 @@ node --env-file-if-exists=.env --conditions=react-server --import tsx --test --t
 | 18/03 | Sales Return 10 FGA1 (rusak), disetujui | — | tanpa jurnal |
 | 20/03 | Receipt Note `sales_return` 10 FGA1 | masuk, **nilai 0** | **tanpa jurnal** (P398) |
 | 21/03 | Credit Note Penjualan 6 dari Receipt Note itu (uang kembali) | — | Dr Retur Penjualan 90.000 · Dr PPN Keluaran 9.900 / Cr Piutang 99.900 |
-| 22/03 | Pengajuan Pengiriman Kembali + Delivery Note `return_redelivery` 4 FGA1 (barang pengganti) | keluar, nilai 0 | tanpa jurnal; **dihitung terjual** (SR30) |
+| 22/03 | Keputusan Retur (6 Ganti Uang, 4 Ganti Barang) + Delivery Note `return_redelivery` 4 FGA1 (barang pengganti) | keluar, nilai 0 | tanpa jurnal; **dihitung terjual** (SR30) |
 | 26/03 | QC Inspection 10 FGB Tersedia → Karantina | status saja | tanpa jurnal; qty dan nilai pool tetap |
 | 28/03 | Pemakaian Bahan B 1 kg, **Draft** | — | memblokir Penutupan, lalu dibatalkan |
 

@@ -109,6 +109,8 @@ describe("the settings catalogue lives in code", () => {
         "permit_cost_account",
         // The Delivery Note's (U12).
         "goods_delivered_account",
+        "return_holding_account",
+        "sales_return_difference_account",
         "cogs_account",
         "inventory_account",
         // The Stock Adjustment's (P318).

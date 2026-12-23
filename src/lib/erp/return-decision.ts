@@ -6,7 +6,7 @@ import { formatQty } from "@/lib/format";
 import { nextDocumentNumber } from "./document-number";
 import { lockCustomerOrder } from "./customer-order";
 import { deliveryNoteNumbersByIds } from "./delivery-note";
-import { creditableReturnReceipts, receiptNoteNumbersByIds } from "./receipt-note";
+import { creditableReturnReceipts, receiptNoteNumbersByIds, releaseHeldReturn, returnedLots } from "./receipt-note";
 import { addressesOf } from "./sales-order";
 import {
   RETURN_DECISION_HOLDS,
@@ -334,7 +334,9 @@ export async function transitionReturnDecision(
   action: ReturnDecisionAction,
   actorId: number,
   credited: CreditedOf,
-  reason?: string
+  reason?: string,
+  /** Why it may not be closed yet, or null: the action composes it from the documents that carry decisions out. */
+  guard?: (tx: Prisma.TransactionClient, id: number) => Promise<string | null>
 ): Promise<ReturnDecisionTransitionResult> {
   const row = await prisma.salReturnDecision.findUnique({ where: { id }, include: { lines: true } });
   if (!row) return { ok: false, errors: { _form: "Keputusan tidak ditemukan." } };
@@ -355,6 +357,8 @@ export async function transitionReturnDecision(
           throw new Refused({ _form: `Belum bisa diajukan: ${first}` });
         }
       }
+      const refused = await guard?.(tx, id);
+      if (refused) throw new Refused({ _form: refused });
       const done = await tx.salReturnDecision.updateMany({
         where: { id, status: row.status },
         data: { status: t.to, ...(why ? { status_reason: why } : {}), updated_by: actorId },
@@ -421,6 +425,140 @@ export async function getReturnDecision(id: number): Promise<ReturnDecisionView 
 export async function returnDecisionNumbersByIds(ids: number[]): Promise<Map<number, string>> {
   const rows = await prisma.salReturnDecision.findMany({ where: { id: { in: ids } }, select: { id: true, decision_no: true } });
   return new Map(rows.map((r) => [r.id, r.decision_no]));
+}
+
+// ---------------------------------------- carrying it out (SR41, SR42, SR47)
+
+/** A decision as the document carrying it out reads it: a Credit Note its `Refund` lines, a Delivery Note the others. */
+export type CarriedDecision = {
+  id: number;
+  decisionNo: string;
+  decisionDate: string;
+  status: ReturnDecisionStatus;
+  receiptNoteId: number;
+  rnNo: string;
+  rnDate: string;
+  returnNo: string;
+  salesReturnId: number;
+  customerReturnNo: string | null;
+  customerOrderId: number;
+  customerOrderNo: string;
+  customerId: number;
+  customerLabel: string;
+  customerName: string;
+  addressId: number | null;
+  addressText: string;
+  lines: {
+    id: number;
+    outcome: ReturnOutcome;
+    receiptNoteLineId: number;
+    deliveryNoteLineId: number;
+    itemId: number;
+    itemLabel: string;
+    itemName: string;
+    uomLabel: string;
+    qty: number;
+    settled: number;
+    /** Where the goods came back to, and the lots they came back as. */
+    warehouseId: number;
+    trackingIds: number[];
+  }[];
+};
+
+/** Open decisions, or the ones named whatever their status, with their lines of these outcomes; one without any is left out. */
+export async function decisionsToCarry(filter: { ids?: number[]; openOnly?: boolean }, outcomes: ReturnOutcome[], db: Db = prisma): Promise<CarriedDecision[]> {
+  const rows = await db.salReturnDecision.findMany({
+    where: { ...(filter.ids ? { id: { in: filter.ids } } : {}), ...(filter.openOnly ? { status: "Open" } : {}), lines: { some: { outcome: { in: outcomes } } } },
+    orderBy: [{ decision_date: "asc" }, { id: "asc" }],
+    include: { lines: { where: { outcome: { in: outcomes } }, orderBy: { line_no: "asc" } } },
+  });
+  if (!rows.length) return [];
+  const [receipts, lots, addresses] = await Promise.all([
+    creditableReturnReceipts({ ids: [...new Set(rows.map((r) => r.receipt_note_id))] }, db),
+    returnedLots(rows.flatMap((r) => r.lines.map((l) => l.receipt_note_line_id)), db),
+    addressesOf(db, [...new Set(rows.map((r) => r.customer_id))]),
+  ]);
+  const receiptOf = new Map(receipts.map((r) => [r.id, r]));
+  return rows.flatMap((r) => {
+    const rn = receiptOf.get(r.receipt_note_id);
+    if (!rn) return [];
+    const from = new Map(rn.lines.map((l) => [l.id, l]));
+    return [
+      {
+        id: r.id,
+        decisionNo: r.decision_no,
+        decisionDate: isoDay(r.decision_date),
+        status: r.status as ReturnDecisionStatus,
+        receiptNoteId: rn.id,
+        rnNo: rn.rnNo,
+        rnDate: rn.rnDate,
+        returnNo: rn.returnNo,
+        salesReturnId: rn.salesReturnId,
+        customerReturnNo: rn.customerReturnNo,
+        customerOrderId: r.customer_order_id,
+        customerOrderNo: rn.customerOrderNo,
+        customerId: r.customer_id,
+        customerLabel: rn.customerLabel,
+        customerName: rn.customerName,
+        addressId: r.address_id,
+        addressText: addresses.get(r.customer_id)?.find((a) => a.id === r.address_id)?.text ?? "",
+        lines: r.lines.flatMap((l) => {
+          const s = from.get(l.receipt_note_line_id);
+          if (!s) return [];
+          const at = lots.get(l.receipt_note_line_id);
+          return [
+            {
+              id: l.id,
+              outcome: l.outcome,
+              receiptNoteLineId: l.receipt_note_line_id,
+              deliveryNoteLineId: s.deliveryNoteLineId,
+              itemId: l.item_id,
+              itemLabel: s.itemLabel,
+              itemName: s.itemName,
+              uomLabel: s.uomLabel,
+              qty: l.base_qty.toNumber(),
+              settled: l.settled_qty.toNumber(),
+              warehouseId: at?.warehouseId ?? 0,
+              trackingIds: at?.trackingIds ?? [],
+            },
+          ];
+        }),
+      },
+    ];
+  });
+}
+
+/** The lock every document on a decision's goods takes: its PO Customer's. */
+export async function lockReturnDecision(tx: Prisma.TransactionClient, id: number): Promise<void> {
+  const row = await tx.salReturnDecision.findUnique({ where: { id }, select: { customer_order_id: true } });
+  if (row) await lockCustomerOrder(tx, row.customer_order_id);
+}
+
+/**
+ * What a posting Credit Note or Delivery Note carried out of these lines, inside
+ * its posting with `lockReturnDecision` held: the lines take the quantity, and
+ * what waited on Penampung Retur Penjualan for it is released — null for goods
+ * that never waited there. A decision carried out whole closes itself.
+ */
+export async function carryOutDecision(
+  tx: Prisma.TransactionClient,
+  id: number,
+  done: Map<number, number>,
+  actorId: number
+): Promise<{ released: Map<number, number | null>; closed: string[] }> {
+  const released = new Map<number, number | null>();
+  for (const [lineId, qty] of done) {
+    const line = await tx.salReturnDecisionLine.findUniqueOrThrow({ where: { id: lineId } });
+    // Every decision's part of the Receipt Note line, this one's other outcomes included.
+    const before = await tx.salReturnDecisionLine.aggregate({ where: { receipt_note_line_id: line.receipt_note_line_id }, _sum: { settled_qty: true } });
+    released.set(lineId, await releaseHeldReturn(tx, line.receipt_note_line_id, qty, before._sum.settled_qty?.toNumber() ?? 0));
+    await tx.salReturnDecisionLine.update({ where: { id: lineId }, data: { settled_qty: { increment: qty } } });
+  }
+  const now = await tx.salReturnDecision.findUniqueOrThrow({ where: { id }, include: { lines: true } });
+  if (!now.lines.every((l) => l.settled_qty.gte(l.base_qty))) return { released, closed: [] };
+  const shut = await tx.salReturnDecision.updateMany({ where: { id, status: "Open" }, data: { status: "Closed", updated_by: actorId } });
+  if (shut.count === 1) await audit(tx, id, "UPDATE", "fulfil", actorId);
+  return { released, closed: shut.count === 1 ? [now.decision_no] : [] };
 }
 
 // ------------------------------------------------- Posisi Retur (SR48)

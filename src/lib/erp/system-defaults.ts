@@ -68,6 +68,8 @@ export type SystemDefaultKey =
   | "permit_revenue_account"
   | "permit_cost_account"
   | "goods_delivered_account"
+  | "return_holding_account"
+  | "sales_return_difference_account"
   | "cogs_account"
   | "inventory_account"
   | "stock_difference_account"
@@ -734,6 +736,24 @@ export const SYSTEM_DEFAULTS = [
     help: "kliring antara Delivery Note dan Invoice Penjualan, per customer",
   },
   {
+    key: "return_holding_account",
+    name: "Account Penampung Retur Penjualan",
+    icon: "clip",
+    type: "ref",
+    ref: "acc_account",
+    group: "delivery",
+    help: "nilai barang yang kembali setelah ditagih, sampai Keputusan Retur dijalankan, per customer",
+  },
+  {
+    key: "sales_return_difference_account",
+    name: "Account Selisih Retur Penjualan",
+    icon: "scale",
+    type: "ref",
+    ref: "acc_account",
+    group: "delivery",
+    help: "selisih nilai barang yang dikirim atas Keputusan Retur dan nilai yang ditahan",
+  },
+  {
     key: "cogs_account",
     name: "Account HPP",
     icon: "trend",
@@ -1003,6 +1023,8 @@ export const EMPTY_SYSTEM_DEFAULTS: SystemDefaultValues = {
   permit_revenue_account: null,
   permit_cost_account: null,
   goods_delivered_account: null,
+  return_holding_account: null,
+  sales_return_difference_account: null,
   cogs_account: null,
   inventory_account: null,
   stock_difference_account: null,

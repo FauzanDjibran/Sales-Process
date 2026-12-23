@@ -46,7 +46,7 @@ export const CREDIT_NOTE_TRANSITIONS: Record<CreditNoteAction, CreditNoteTransit
     title: "Posting Credit Note Penjualan",
     body:
       "Penjualan dan PPN Keluaran atas barang yang kembali dikurangi, dan piutang customer turun dengan " +
-      "journal di bawah ini pada Tanggal Credit Note. Nilainya menjadi kredit customer yang terbuka; Invoice asal " +
+      "journal di bawah ini pada Tanggal Credit Note; nilai barangnya keluar dari Penampung Retur Penjualan dan mengurangi HPP. Nilainya menjadi kredit customer yang terbuka; Invoice asal " +
       "tidak terpotong. Credit Note yang sudah diposting tidak dapat diubah atau dibatalkan.",
     confirmLabel: "Ya, Posting",
     done: "Credit Note Penjualan diposting",
@@ -59,7 +59,7 @@ export const CREDIT_NOTE_TRANSITIONS: Record<CreditNoteAction, CreditNoteTransit
     icon: "block",
     tone: "danger",
     title: "Batalkan Credit Note Penjualan",
-    body: "Draft ditandai Dibatalkan; barang yang kembali dapat dikredit lagi. Tidak ada journal yang dibuat. Status ini final.",
+    body: "Draft ditandai Dibatalkan; Credit Note baru dapat dibuat dari Keputusan Returnya. Tidak ada journal yang dibuat. Status ini final.",
     confirmLabel: "Ya, Batalkan",
     reason: "Mengapa Credit Note ini dibatalkan…",
     done: "Credit Note Penjualan dibatalkan",

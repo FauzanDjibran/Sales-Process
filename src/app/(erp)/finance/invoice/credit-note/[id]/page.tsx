@@ -17,8 +17,8 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const note = await getCreditNote(Number(id));
   if (!note) notFound();
   // What used the credit, composed here from the modules that own it (§3.1, P335).
-  const [{ receipts }, applied, refunds] = await Promise.all([
-    creditNoteOptions({ id: note.id, receiptNoteId: note.header.receipt_note_id, invoiceId: Number(note.header.invoice_id) }),
+  const [{ decisions }, applied, refunds] = await Promise.all([
+    creditNoteOptions({ id: note.id, decisionId: note.header.return_decision_id, receiptNoteId: note.receiptNoteId, invoiceId: Number(note.header.invoice_id) }),
     note.status === "Posted" ? applicationsOfCreditNote(note.id) : Promise.resolve([]),
     note.status === "Posted" ? settlementsOfDocument("fin_ar_credit_note", note.id) : Promise.resolve([]),
   ]);
@@ -47,7 +47,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   ].sort((x, y) => (x.date === y.date ? x.no.localeCompare(y.no) : y.date.localeCompare(x.date)));
   return (
     <>
-      <CreditNoteForm mode="view" note={note} receipts={receipts} can={creditNoteAbilities(actor.permissions)} usage={usage} />
+      <CreditNoteForm mode="view" note={note} decisions={decisions} can={creditNoteAbilities(actor.permissions)} usage={usage} />
       <RecordHistoryCard entityKey="fin_ar_credit_note" rowId={note.id} />
     </>
   );

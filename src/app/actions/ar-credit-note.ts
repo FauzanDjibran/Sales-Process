@@ -10,7 +10,6 @@ import {
   transitionCreditNote,
   updateCreditNote,
   type CreditNoteHeaderInput,
-  type CreditNoteLineInput,
   type CreditNoteResult,
 } from "@/lib/erp/ar-credit-note";
 import { CREDIT_NOTE_TRANSITIONS, type CreditNoteAction } from "@/lib/erp/ar-credit-note-workflow";
@@ -39,20 +38,23 @@ function revalidate(id?: number) {
   if (id) revalidatePath(`/finance/invoice/credit-note/${id}`);
   // Posting lowers the Invoice's item, which its page and register read.
   revalidatePath("/finance/invoice/sales", "layout");
+  // And carries out its Keputusan Retur, which may close it.
+  revalidatePath("/sales/return-decision", "layout");
+  revalidatePath("/sales/return", "layout");
 }
 
-export async function createCreditNoteAction(header: CreditNoteHeaderInput, lines: CreditNoteLineInput[]): Promise<CreditNoteResult> {
+export async function createCreditNoteAction(header: CreditNoteHeaderInput): Promise<CreditNoteResult> {
   const g = await authorize("SALES_CREDIT_NOTE_CREATE");
   if (!g.ok) return g.denial;
-  const result = await createCreditNote(header, lines, g.actor.user.id);
+  const result = await createCreditNote(header, g.actor.user.id);
   if (result.ok) revalidate(result.id);
   return result;
 }
 
-export async function updateCreditNoteAction(id: number, header: CreditNoteHeaderInput, lines: CreditNoteLineInput[]): Promise<CreditNoteResult> {
+export async function updateCreditNoteAction(id: number, header: CreditNoteHeaderInput): Promise<CreditNoteResult> {
   const g = await authorize("SALES_CREDIT_NOTE_EDIT");
   if (!g.ok) return g.denial;
-  const result = await updateCreditNote(id, header, lines, g.actor.user.id);
+  const result = await updateCreditNote(id, header, g.actor.user.id);
   if (result.ok) revalidate(id);
   return result;
 }

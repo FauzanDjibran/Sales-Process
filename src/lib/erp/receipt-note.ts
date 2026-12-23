@@ -1001,14 +1001,13 @@ export async function checkReturnReceipt(
  * it left at — its cumulative share of the Delivery Note tracking row's cost
  * after what posted returns brought back of it (P112, P114). Dr Persediaan, dated
  * Tanggal Terima, against what those goods were booked to: Barang Terkirim Belum
- * Ditagih when not billed yet (P413, SR36), else HPP, per item's category
- * (Account Mapping's where none); then the Sales Return and the
- * Delivery Note are told what came back. No price, no PPN and no Piutang: those
- * are the Credit Note's, made by hand from this receipt when the customer is
- * refunded rather than sent goods again (P402, SR23).
+ * Ditagih when not billed yet (P413, SR36), else Penampung Retur Penjualan, where
+ * the value waits for its Keputusan Retur (SR37) — so neither HPP nor Piutang
+ * moves here; then the Sales Return and the Delivery Note are told what came
+ * back. No price, no PPN and no Piutang: those are the Credit Note's.
  */
 async function postReturnReceipt(note: StoredNote, actorId: number, options: ReceiptPostOptions): Promise<ReceiptNoteTransitionResult> {
-  const fallback = await fallbackAccounts(["inventory_account", "cogs_account", "goods_delivered_account"] as const);
+  const fallback = await fallbackAccounts(["inventory_account", "cogs_account", "goods_delivered_account", "return_holding_account"] as const);
   const byCategory = await accountsForItems([...new Set(note.lines.map((l) => l.item_id))]);
   const accounts = new Map<number, { debit: number; credit: number }>();
   for (const itemId of new Set(note.lines.map((l) => l.item_id))) {
@@ -1083,7 +1082,7 @@ async function postReturnReceipt(note: StoredNote, actorId: number, options: Rec
         }
         // A return is valued in base only, so its two measures are one (MC2).
         const at = clearing.get(sr.deliveryNoteLineId)!;
-        await tx.logReceiptNoteLine.update({ where: { id: stored.id }, data: { cost_amount: value, base_cost_amount: value, is_invoiced: at.billed } });
+        await tx.logReceiptNoteLine.update({ where: { id: stored.id }, data: { cost_amount: value, base_cost_amount: value, is_invoiced: at.billed, base_held_amount: at.billed ? value : null } });
         // Not billed yet: the goods leave the clearing account they wait on (SR36). A note
         // posted before P413 waits with nothing — it wrote HPP itself, so HPP is reversed.
         const cleared = !at.billed && at.unbilled > 0 ? value : 0;
@@ -1094,9 +1093,12 @@ async function postReturnReceipt(note: StoredNote, actorId: number, options: Rec
           const what = `${sr.itemLabel} · ${qtyText(line.qty)} ${sr.uomLabel}`;
           const acc = accounts.get(line.item_id)!;
           if (cleared && !fallback.goods_delivered_account) throw new Refused({ _form: "Lengkapi Account Mapping dulu: Account Barang Terkirim Belum Ditagih." });
+          if (at.billed && !fallback.return_holding_account) throw new Refused({ _form: "Lengkapi Account Mapping dulu: Account Penampung Retur Penjualan." });
           journalLines.push(
             { accountId: acc.debit, currencyId: baseCurrency.id, rate: 1, debit: value, credit: 0, description: `Retur masuk ${what}` },
-            cleared
+            at.billed
+              ? { accountId: fallback.return_holding_account!, partnerId: r.c.data.partner_id, currencyId: baseCurrency.id, rate: 1, debit: 0, credit: value, description: `Menunggu keputusan ${what}` }
+              : cleared
               ? { accountId: fallback.goods_delivered_account!, partnerId: r.c.data.partner_id, currencyId: baseCurrency.id, rate: 1, debit: 0, credit: value, description: `Batal ditagih ${what}` }
               : { accountId: acc.credit, currencyId: baseCurrency.id, rate: 1, debit: 0, credit: value, description: `HPP dibalik ${what}` }
           );
@@ -1119,6 +1121,32 @@ async function postReturnReceipt(note: StoredNote, actorId: number, options: Rec
     });
     return { ok: true as const, closed };
   });
+}
+
+/**
+ * What a Keputusan Retur's line takes off Penampung Retur Penjualan as it is
+ * carried out (SR37): its share of what still waits on the Receipt Note line,
+ * by what is left of it after `before`, the last one taking all of it (P114). Null when nothing ever waited there: that return reversed HPP itself.
+ * The caller holds the PO Customer's lock.
+ */
+export async function releaseHeldReturn(tx: Prisma.TransactionClient, lineId: number, qty: number, before: number): Promise<number | null> {
+  const row = await tx.logReceiptNoteLine.findUniqueOrThrow({ where: { id: lineId }, select: { base_held_amount: true, base_qty: true } });
+  if (row.base_held_amount === null) return null;
+  const held = row.base_held_amount.toNumber();
+  const left = units(row.base_qty.toNumber()) - units(before);
+  const out = units(qty) >= left ? held : Math.round((held * units(qty)) / left);
+  if (out) await tx.logReceiptNoteLine.update({ where: { id: lineId }, data: { base_held_amount: { decrement: out } } });
+  return out;
+}
+
+/** The lots posted return Receipt Note lines came back as, and the warehouse they came into: what `Dikembalikan` may send (SR47). */
+export async function returnedLots(lineIds: number[], db: Db = prisma): Promise<Map<number, { warehouseId: number; trackingIds: number[] }>> {
+  if (!lineIds.length) return new Map();
+  const rows = await db.logReceiptNoteLine.findMany({
+    where: { id: { in: lineIds }, receipt_note: { purpose: SALES_RETURN, status: "Posted" } },
+    select: { id: true, receipt_note: { select: { warehouse_id: true } }, trackings: { select: { tracking_id: true } } },
+  });
+  return new Map(rows.map((l) => [l.id, { warehouseId: l.receipt_note.warehouse_id ?? 0, trackingIds: l.trackings.flatMap((t) => (t.tracking_id ? [t.tracking_id] : [])) }]));
 }
 
 /** Why a Sales Return may not be closed yet: a Receipt Note on it is still Draft. */

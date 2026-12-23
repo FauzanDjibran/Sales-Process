@@ -7,7 +7,10 @@ import { deliveryNoteSources, deliveryOrderOptions } from "./delivery-order";
 import { SOON_DAYS, addDays, count, dueTag, hasRest, plural, qty } from "./purchasing-overview";
 import { salesOrderOptions } from "./sales-order";
 import { returnReceiptSources } from "./sales-return";
+import type { CnDecision } from "./ar-credit-note";
+import type { RedeliveryNoteSource } from "./delivery-note";
 import type { DecisionReceipt } from "./return-decision";
+import { RETURN_OUTCOME_TEXT } from "./return-decision-workflow";
 import type { requestsAwaitingRealization } from "./permit-realization";
 import type { unbilledRealizations } from "./permit-invoice";
 
@@ -312,6 +315,82 @@ export function returnDecisionTile(receipts: DecisionReceipt[], label: string): 
       ],
     })),
     empty: "Tidak ada barang retur yang menunggu keputusan.",
+  };
+}
+
+// ------------------------------------------------------------ Keputusan Retur → Credit Note, Delivery Note
+
+/** Ganti Uang lines of Open decisions no Credit Note takes yet (SR41). */
+export function decisionCreditTile(decisions: CnDecision[], label: string): QueueTileData {
+  const lines = decisions.flatMap((d) => d.invoices.flatMap((i) => i.lines.map((l) => ({ ...l, d, i }))));
+  return {
+    key: "decision-to-credit",
+    icon: "coin",
+    tone: "t-vio",
+    label,
+    value: count(lines.map((l) => l.d.id)),
+    unit: "keputusan",
+    detail: `${plural(count(lines.map((l) => l.i.customerId)), "customer")} · ${plural(lines.length, "baris")}`,
+    title: label,
+    subtitle: "Barang retur yang diputuskan Ganti Uang dan belum ada Credit Note-nya",
+    columns: [
+      { label: "Keputusan Retur", width: 170 },
+      { label: "Tanggal", width: 110 },
+      { label: "Invoice", width: 170 },
+      { label: "Customer", width: 170 },
+      { label: "Barang" },
+      { label: "Qty", num: true, width: 110 },
+    ],
+    rows: lines.map((l) => ({
+      key: String(l.credit!.decisionLineId),
+      cells: [
+        { text: l.d.decisionNo, href: `/sales/return-decision/${l.d.id}` },
+        { text: formatDate(l.d.decisionDate) },
+        { text: l.i.invoiceNo, href: `/finance/invoice/sales/${l.i.id}` },
+        custCell(l.i.customerLabel, l.i.customerName),
+        { text: l.itemLabel, sub: l.itemName },
+        qty(l.credit!.qty, l.uomLabel),
+      ],
+    })),
+    empty: "Tidak ada keputusan Ganti Uang yang menunggu Credit Note.",
+  };
+}
+
+/** Goods of Open decisions no Delivery Note takes yet, with their outcome (SR42, SR47). */
+export function decisionShipTile(decisions: RedeliveryNoteSource[], label: string): QueueTileData {
+  const lines = decisions.flatMap((d) => d.lines.filter((l) => hasRest(l.qty, l.held)).map((l) => ({ ...l, d })));
+  return {
+    key: "decision-to-ship",
+    icon: "truck",
+    tone: "t-vio",
+    label,
+    value: count(lines.map((l) => l.d.id)),
+    unit: "keputusan",
+    detail: `${plural(count(lines.map((l) => l.d.customerId)), "customer")} · ${plural(lines.length, "baris")}`,
+    title: label,
+    subtitle: "Barang pengganti dan barang yang dikembalikan, belum dibuatkan Delivery Note",
+    columns: [
+      { label: "Keputusan Retur", width: 170 },
+      { label: "Tanggal", width: 110 },
+      { label: "Customer", width: 170 },
+      { label: "Barang" },
+      { label: "Hasil", width: 130 },
+      { label: "Diputuskan", num: true, width: 110 },
+      { label: "Belum Dikirim", num: true, width: 130 },
+    ],
+    rows: lines.map((l) => ({
+      key: String(l.id),
+      cells: [
+        { text: l.d.decisionNo, href: `/sales/return-decision/${l.d.id}` },
+        { text: formatDate(l.d.decisionDate) },
+        custCell(l.d.customerLabel, l.d.customerName),
+        { text: l.itemLabel, sub: l.itemName },
+        { text: RETURN_OUTCOME_TEXT[l.outcome] },
+        qty(l.qty, l.uomLabel),
+        qty(l.qty - l.held, l.uomLabel),
+      ],
+    })),
+    empty: "Tidak ada barang dari Keputusan Retur yang menunggu dikirim.",
   };
 }
 

@@ -71,22 +71,23 @@ export const DELIVERY_NOTE_PURPOSES: readonly DeliveryNotePurpose[] = [
     key: "return_redelivery",
     name: "Pengiriman Kembali Retur",
     desc:
-      "Barang dikirim lagi ke customer sebagai pengganti barang retur, berdasarkan Pengajuan Pengiriman Kembali " +
-      "yang disetujui. Gudang dipilih di sini; tidak ada Invoice, sehingga Posting langsung mengakui HPP.",
-    sourceTable: "sal_return_redelivery",
-    sourceNoun: "Pengajuan Pengiriman Kembali",
+      "Barang dikirim ke customer berdasarkan Keputusan Retur yang disetujui: pengganti dari lot Tersedia, atau lot " +
+      "retur itu sendiri yang dikembalikan. Gudang dipilih di sini; nilainya keluar dari Penampung Retur Penjualan, tanpa Invoice.",
+    sourceTable: "sal_return_decision",
+    sourceNoun: "Keputusan Retur",
     partnerCategory: "Customer",
-    sourceLineNoun: "Pengajuan",
-    remainingLabel: "Sisa Pengajuan",
-    statusLabels: ["TERSEDIA"],
+    sourceLineNoun: "Hasil",
+    remainingLabel: "Sisa Keputusan",
+    // Dikembalikan takes its own lot in any status; Ganti Barang is narrowed to Tersedia per line (SR47).
+    statusLabels: ["TERSEDIA", "KARANTINA", "DIBLOKIR"],
     billed: false,
   },
 ];
 
 /**
  * The purposes whose goods count as sold to a customer: what Penutupan HPP
- * reads as quantity sold (P402 SR30). A redelivery replaces goods that came
- * back, so it counts like the sale it replaces.
+ * reads as quantity sold (P402 SR30). Goods sent on a Keputusan Retur stand in for
+ * goods that came back, so they count like the sale they replace.
  */
 export const SOLD_PURPOSES: DeliveryNotePurposeKey[] = ["sales_delivery", "return_redelivery"];
 

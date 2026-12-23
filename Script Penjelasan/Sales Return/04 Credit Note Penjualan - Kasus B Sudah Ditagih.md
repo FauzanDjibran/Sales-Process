@@ -8,18 +8,17 @@
 | Penerimaan membaca Invoice bersih | `postedCreditsByInvoices` (`ar-credit-note.ts`), `arReturnAppliedByDocument` (`ar-item.ts`) |
 | Form | `src/components/finance/credit-note-form.tsx` |
 
-Aturan: P292, P293, P329, P330, P335, P402, P404, P405, SR2, SR8, SR9, SR11, SR12, SR16. Angka contoh diuji
+Aturan: P292, P293, P329, P330, P335, P402, P404, P413, P421, SR2, SR41, SR8, SR9, SR11, SR12, SR16. Angka contoh diuji
 `tests/sales-return.test.ts`.
 
 ## 1. Yang perlu dipahami
 
-0. **Credit Note dibuat dengan tangan dari Receipt Note retur, hanya bila customer diganti uang** (P402,
-   P405, SR23–SR25). Pilih Receipt Note retur, lalu Invoice yang menagih barangnya, lalu qty per baris: tidak
-   melebihi yang diterima baris itu dikurangi Credit Note lain, dan hanya yang kembali sesudah ditagih.
-   Credit Note itulah nota returnya. Bila customer diganti barang, tidak ada Credit Note.
+0. **Credit Note dibuat dengan tangan dari Keputusan Retur yang Open, hanya untuk baris *Ganti Uang*** (SR41,
+   P421). Pilih Keputusan Retur, lalu Invoice yang menagih barangnya. Qty mengikuti keputusan, utuh, dan
+   tidak diketik di sini. Credit Note itulah nota returnya. Bila diganti barang, tidak ada Credit Note.
 1. **Satu Credit Note untuk satu Invoice Penjualan yang sudah diposting** (SR9). Nama *Credit Note*,
    bukan *Nota Retur*: di Indonesia Nota Retur adalah dokumen pajak buatan pembeli (SR8).
-2. **Barisnya baris Invoice**, bukan baris Receipt Note. Ruangnya hanya barang yang kembali
+2. **Angkanya dari baris Invoice** yang menagih barang itu. Ruangnya hanya barang yang kembali
    **sesudah** ditagih, dikurangi Credit Note hidup lain.
 3. **Angkanya bagian kumulatif baris Invoice** (P112), DPP dan PPN penuh. Tidak dihitung ulang dari harga.
 4. **Credit Note tidak pernah memotong Invoice-nya sendiri** (P330). Posting melahirkan AR item
@@ -33,7 +32,7 @@ kembali sesudah ditagih = returned_qty − (qty Delivery Note − qty ditagih)
 bisa dikredit           = kembali sesudah ditagih − Σ Credit Note hidup lain (Draft dan Diposting)
 ```
 
-Draft menahan qty-nya.
+Ruang ini pengaman; qty-nya sendiri dari keputusan. Satu baris keputusan paling banyak satu Credit Note hidup, Draft ikut menahan.
 
 ## 3. Angka
 
@@ -51,7 +50,12 @@ Total      = DPP + PPN
 Dr  Retur Penjualan (Account Mapping)     DPP
 Dr  PPN Keluaran                          PPN
     Cr  Piutang Usaha (customer)              Total
+Dr  Penampung Retur Penjualan (customer)  nilai barang yang ditahan
+    Cr  HPP                                   sama
 ```
+
+Dua baris terakhir dalam rupiah, tidak ada untuk Barang Jadi Makloon dan untuk retur yang diterima
+sebelum P421 (HPP-nya sudah dibalik saat diterima). Rumus pelepasannya di script 08.
 
 AR item *Retur* lahir sebesar Total (arah Decrease). Konfirmasi Posting memakai dry run (P103).
 Valas: base pada kurs Invoice.
@@ -59,13 +63,13 @@ Valas: base pada kurs Invoice.
 ## 5. Contoh
 
 Invoice menagih 30 PCS: DPP 30.000, PPN 3.300, total 33.300 (script 03). Lalu 5 PCS lagi kembali
-lewat Receipt Note. Ruang kredit: 15 − (40 − 30) = **5**.
+lewat Receipt Note, diputuskan *Ganti Uang* dalam dua keputusan, 2 lalu 3 PCS. Ruang kredit: 15 − (40 − 30) = **5**.
 
 | Kejadian | Hasil |
 | --- | --- |
-| Credit Note 6 PCS | ditolak, *Melebihi* |
-| Credit Note A 2 PCS (Draft) | sisa ruang 3; Credit Note 4 PCS ditolak |
-| Credit Note B 3 PCS (Draft) | sisa ruang 0 |
+| Credit Note tanpa keputusan | ditolak |
+| Credit Note A dari keputusan pertama, 2 PCS (Draft) | Credit Note kedua dari keputusan itu ditolak |
+| Credit Note B dari keputusan kedua, 3 PCS (Draft) | sisa ruang 0 |
 
 | Credit Note | DPP | PPN | Total |
 | --- | ---: | ---: | ---: |
@@ -77,6 +81,8 @@ lewat Receipt Note. Ruang kredit: 15 − (40 − 30) = **5**.
 | Retur Penjualan | 5.000 | |
 | PPN Keluaran | 550 | |
 | Piutang Usaha (customer) | | 5.550 |
+| Penampung Retur Penjualan (customer) | 50.000 | |
+| HPP | | 50.000 |
 
 Sesudah posting: item Invoice **tetap 33.300**, dua item Retur terbuka 2.220 dan 3.330.
 
@@ -87,8 +93,8 @@ kedua item Retur 0.
 
 Delivery Note kedua 10 PCS, Invoice kedua: DPP 10.000, PPN 1.100, total 11.100. Lima PCS kembali
 (Sales Return dengan No. Nota Retur `NR-0380`). Konfirmasi Posting Receipt Note menampilkan **dua baris
-jurnal** (Persediaan / HPP). Setelah Posting tidak ada Credit Note dan item Invoice tetap 11.100. Lalu
-Credit Note 5 PCS dibuat dan diposting dengan tangan:
+jurnal** (Persediaan / Penampung Retur). Setelah Posting tidak ada Credit Note dan item Invoice tetap 11.100. Lalu
+kelimanya diputuskan Ganti Uang, dan Credit Note 5 PCS dibuat dan diposting dengan tangan:
 
 | Hasil | Nilai |
 | --- | ---: |

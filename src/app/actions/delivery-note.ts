@@ -44,7 +44,8 @@ function revalidate(id?: number) {
   // may close them; both pages show it.
   revalidatePath("/sales/delivery-order", "layout");
   revalidatePath("/sales/order", "layout");
-  revalidatePath("/sales/redelivery", "layout");
+  revalidatePath("/sales/return-decision", "layout");
+  revalidatePath("/sales/return", "layout");
 }
 
 export async function createDeliveryNoteAction(

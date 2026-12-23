@@ -10,7 +10,6 @@ import { DateInput } from "@/components/ui/date-input";
 import { DocumentHeader } from "@/components/ui/document-header";
 import { JournalReference } from "@/components/ui/journal-reference";
 import { Field, FormBody, FormRow, FormSection } from "@/components/ui/form";
-import { MoneyInput } from "@/components/ui/money-input";
 import { useToast } from "@/components/ui/toast";
 import { CreditNoteActions } from "@/components/finance/credit-note-actions";
 import { createCreditNoteAction, updateCreditNoteAction } from "@/app/actions/ar-credit-note";
@@ -20,7 +19,7 @@ import {
   creditLine,
   type CreditNoteAbilities,
 } from "@/lib/erp/ar-credit-note-workflow";
-import type { CnReceipt, CnSource, CnSourceLine, CreditNoteHeaderInput, CreditNoteView } from "@/lib/erp/ar-credit-note";
+import type { CnDecision, CreditNoteHeaderInput, CreditNoteView } from "@/lib/erp/ar-credit-note";
 import { taxScale } from "@/lib/erp/sales-tax";
 import { formatDate, formatMoney, todayIso, formatQty } from "@/lib/format";
 import { FormTabs, tabHasError } from "@/components/ui/form-tabs";
@@ -30,12 +29,11 @@ import { CREDIT_NOTE_TRANSITIONS, availableCreditNoteActions } from "@/lib/erp/a
 /**
  * A Credit Note Penjualan in all three modes (P292, `Sales-Return-Plan.md` §6).
  *
- * It is made from one posted return Receipt Note (P402, SR24), then the one
- * posted Invoice Penjualan that billed its goods — chosen when there are
- * several — both locked once saved. Each line is a quantity of a Receipt Note
- * line, starting on all it received that is not yet credited; its figures are
- * the Invoice line's own by cumulative share, so the preview is what Posting
- * stores. Posting itself is the Credit Note's page.
+ * It carries out one Open Keputusan Retur (SR41): the decision, then the posted
+ * Invoice Penjualan that billed its Ganti Uang goods — chosen when there are
+ * several — both locked once saved. The lines follow whole from the two; each
+ * line's figures are the Invoice line's own by cumulative share, so the preview
+ * is what Posting stores. Posting itself is the Credit Note's page.
  */
 
 export type CreditNoteMode = "new" | "edit" | "view";
@@ -53,28 +51,18 @@ export type CreditUsage = {
 };
 const USAGE_STATUS: Record<string, [string, string]> = { Draft: ["Draft", "s-warn"], Posted: ["Diposting", "s-ok"], Cancelled: ["Dibatalkan", "s-mute"] };
 
-type LineState = { invoice_line_id: number; receipt_note_line_id: number | null; qty: string };
-
 const qtyText = formatQty;
-/** As the server's: of the Invoice line, and of what the Receipt Note line received. */
-const roomOf = (l: CnSourceLine) => {
-  const invoiceRoom = l.returnedAfter - l.held;
-  const room = l.receiptNoteLineId == null ? invoiceRoom : Math.min(invoiceRoom, l.received - l.rnHeld);
-  return Math.max(0, Math.round(room * 10_000) / 10_000);
-};
-const startLines = (inv: CnSource | undefined): LineState[] =>
-  (inv?.lines ?? []).filter((l) => roomOf(l) > 0).map((l) => ({ invoice_line_id: l.id, receipt_note_line_id: l.receiptNoteLineId, qty: String(roomOf(l)) }));
 
 export function CreditNoteForm({
   mode,
   note,
-  receipts,
+  decisions,
   can,
   usage = [],
 }: {
   mode: CreditNoteMode;
   note: CreditNoteView | null;
-  receipts: CnReceipt[];
+  decisions: CnDecision[];
   can: CreditNoteAbilities;
   usage?: CreditUsage[];
 }) {
@@ -83,17 +71,14 @@ export function CreditNoteForm({
   const editing = mode !== "view";
 
   const [header, setHeader] = useState<CreditNoteHeaderInput>(() =>
-    note ? { ...note.header } : { receipt_note_id: null, invoice_id: null, credit_date: todayIso(), customer_return_no: "", note: "" }
-  );
-  const [lines, setLines] = useState<LineState[]>(() =>
-    note ? note.lines.map((l) => ({ invoice_line_id: Number(l.invoice_line_id), receipt_note_line_id: l.receipt_note_line_id, qty: String(l.qty) })) : []
+    note ? { ...note.header } : { return_decision_id: null, invoice_id: null, credit_date: todayIso(), customer_return_no: "", note: "" }
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  const receipt = receipts.find((r) => r.id === (header.receipt_note_id ?? 0));
-  const invoices = receipt?.invoices ?? [];
+  const decision = decisions.find((d) => d.id === (header.return_decision_id ?? 0));
+  const invoices = decision?.invoices ?? [];
   const invoice = invoices.find((i) => i.id === header.invoice_id);
   const byId = new Map((invoice?.lines ?? []).map((l) => [l.id, l]));
   const currency = invoice?.currency ?? "IDR";
@@ -113,25 +98,23 @@ export function CreditNoteForm({
     touch(k);
   };
 
-  /** Each line's figures: stored once posted, else the share Posting would take now. */
-  const figures = lines.map((l, i) => {
-    const inv = byId.get(l.invoice_line_id);
-    if (!editing && note?.lineAmounts[i]) return note.lineAmounts[i];
-    const qty = Number(String(l.qty).replace(",", ".")) || 0;
-    if (!inv || !(qty > 0) || qty > roomOf(inv) + 1e-9) return { dpp: 0, ppn: 0 };
-    const f = creditLine(inv, inv.before, qty, scale);
-    return { dpp: f.dpp, ppn: f.ppn };
-  });
-  const dpp = editing ? figures.reduce((a, f) => a + f.dpp, 0) : (note?.dpp ?? 0);
-  const ppn = editing ? figures.reduce((a, f) => a + f.ppn, 0) : (note?.ppn ?? 0);
+  /** A page reads the stored figures; a form the share Posting would take now. */
+  const lines =
+    note && !editing
+      ? note.lines
+      : (invoice?.lines ?? []).map((l) => {
+          const f = creditLine(l, l.before, l.credit!.qty, scale);
+          return { invoiceLineId: l.id, qty: l.credit!.qty, dpp: f.dpp, ppn: f.ppn };
+        });
+  const dpp = editing ? lines.reduce((a, l) => a + l.dpp, 0) : (note?.dpp ?? 0);
+  const ppn = editing ? lines.reduce((a, l) => a + l.ppn, 0) : (note?.ppn ?? 0);
 
   // Every editable document is a Draft, so its next step is the Draft's (P309).
   const next = firstStep(availableCreditNoteActions("Draft", can), CREDIT_NOTE_TRANSITIONS);
 
   async function onSave(step?: string) {
     setSaving(true);
-    const payload = lines.map((l) => ({ receipt_note_line_id: l.receipt_note_line_id, invoice_line_id: l.invoice_line_id, qty: l.qty }));
-    const result = mode === "edit" ? await updateCreditNoteAction(note!.id, header, payload) : await createCreditNoteAction(header, payload);
+    const result = mode === "edit" ? await updateCreditNoteAction(note!.id, header) : await createCreditNoteAction(header);
     setSaving(false);
     if (!result.ok) {
       setErrors(result.errors);
@@ -155,32 +138,46 @@ export function CreditNoteForm({
   const headerCard = (
     <div className="card">
       <FormBody>
-        <FormSection title="Retur dan Invoice">
+        <FormSection title="Keputusan dan Invoice">
           <FormRow>
-            <Field label="Receipt Note Retur" span={3} required={mode === "new"} locked={mode === "edit"} error={errors.receipt_note_id}>
+            <Field label="Keputusan Retur" span={3} required={mode === "new"} locked={mode === "edit"} error={errors.return_decision_id}>
               {mode === "new" ? (
                 <Combobox
-                  value={header.receipt_note_id}
-                  options={receipts.map((r) => ({ id: r.id, label: r.rnNo, name: r.customerName, active: true }))}
-                  placeholder="Pilih Receipt Note retur…"
-                  emptyText="Belum ada barang retur yang sudah ditagih dan belum dikredit."
-                  invalid={Boolean(errors.receipt_note_id)}
+                  value={header.return_decision_id}
+                  options={decisions.map((d) => ({ id: d.id, label: d.decisionNo, name: d.customerName, active: true }))}
+                  placeholder="Pilih Keputusan Retur…"
+                  emptyText="Tidak ada keputusan Ganti Uang yang menunggu Credit Note."
+                  invalid={Boolean(errors.return_decision_id)}
                   onChange={(id) => {
-                    const r = receipts.find((x) => x.id === id);
-                    const only = r?.invoices.length === 1 ? r.invoices[0] : undefined;
-                    setHeader((x) => ({ ...x, receipt_note_id: id, invoice_id: only?.id ?? null, customer_return_no: x.customer_return_no || (r?.customerReturnNo ?? "") }));
-                    setLines(startLines(only));
-                    touch("receipt_note_id", "invoice_id", "_lines");
+                    const d = decisions.find((x) => x.id === id);
+                    setHeader((x) => ({
+                      ...x,
+                      return_decision_id: id,
+                      invoice_id: d?.invoices.length === 1 ? d.invoices[0].id : null,
+                      customer_return_no: d?.customerReturnNo ?? "",
+                    }));
+                    touch("return_decision_id", "invoice_id", "_lines");
                   }}
                 />
-              ) : receipt && receipt.id ? (
+              ) : decision?.id ? (
                 ro(
-                  <Link className="drl" href={`/inventory/receipt-note/${receipt.id}`}>
-                    <span className="mono">{receipt.rnNo}</span>
+                  <Link className="drl" href={`/sales/return-decision/${decision.id}`}>
+                    <span className="mono">{decision.decisionNo}</span>
                   </Link>
                 )
               ) : (
                 nil()
+              )}
+            </Field>
+            <Field label="Receipt Note Retur" span={3}>
+              {decision?.receiptNoteId ? (
+                ro(
+                  <Link className="drl" href={`/inventory/receipt-note/${decision.receiptNoteId}`}>
+                    <span className="mono">{decision.rnNo}</span>
+                  </Link>
+                )
+              ) : (
+                nil(editing ? "menunggu Keputusan Retur" : undefined)
               )}
             </Field>
             <Field label="Invoice Penjualan" span={3} required={mode === "new"} locked={mode === "edit"} error={errors.invoice_id}>
@@ -189,11 +186,10 @@ export function CreditNoteForm({
                   value={header.invoice_id}
                   options={invoices.map((i) => ({ id: i.id, label: i.invoiceNo, name: formatDate(i.invoiceDate), active: true }))}
                   placeholder="Pilih Invoice Penjualan…"
-                  waitingFor={receipt ? null : "Pilih Receipt Note retur dulu…"}
+                  waitingFor={decision ? null : "Pilih Keputusan Retur dulu…"}
                   invalid={Boolean(errors.invoice_id)}
                   onChange={(id) => {
                     set("invoice_id", id);
-                    setLines(startLines(invoices.find((i) => i.id === id)));
                     touch("_lines");
                   }}
                 />
@@ -207,7 +203,7 @@ export function CreditNoteForm({
                 nil()
               )}
             </Field>
-            <Field label="Customer" span={3}>
+            <Field label="Customer" span={6}>
               {invoice ? (
                 ro(
                   <>
@@ -286,9 +282,7 @@ export function CreditNoteForm({
         <div className="ct">
           <h3>Barang Dikredit</h3>
           <p>
-            {editing
-              ? "Setiap barang Receipt Note retur yang ditagih Invoice ini, terisi seluruh sisanya. Kurangi Qty atau hapus baris yang diganti barang."
-              : "DPP dan PPN adalah bagian baris Invoice untuk Qty yang dikredit."}
+            Qty dari Keputusan Retur. DPP dan PPN adalah bagian baris Invoice untuk Qty itu.
           </p>
         </div>
       </div>
@@ -305,8 +299,8 @@ export function CreditNoteForm({
           <div className="ic">
             <Icon name="box" size={18} />
           </div>
-          <h4>{invoice ? "Tidak ada baris" : receipt ? "Pilih Invoice dulu…" : "Pilih Receipt Note retur dulu…"}</h4>
-          <p>Barang yang dapat dikredit adalah yang diterima Receipt Note retur itu, sudah ditagih Invoice, dan belum dikredit.</p>
+          <h4>{invoice ? "Tidak ada baris" : decision ? "Pilih Invoice dulu…" : "Pilih Keputusan Retur dulu…"}</h4>
+          <p>Barang Ganti Uang dari keputusan itu yang ditagih Invoice ini akan tampil di sini.</p>
         </div>
       ) : (
         <div className="tw">
@@ -316,20 +310,16 @@ export function CreditNoteForm({
                 <th style={{ width: 40 }}>No</th>
                 <th style={{ width: 170 }}>Delivery Note</th>
                 <th>Barang</th>
-                <th style={{ width: editing ? 210 : 130 }}>Qty</th>
+                <th style={{ width: 130 }}>Qty</th>
                 <th className="num" style={{ width: 140 }}>DPP</th>
                 <th className="num" style={{ width: 120 }}>PPN</th>
-                {editing && <th style={{ width: 40 }} />}
               </tr>
             </thead>
             <tbody>
               {lines.map((l, i) => {
-                const inv = byId.get(l.invoice_line_id);
-                const room = inv ? roomOf(inv) : 0;
-                const over = (Number(l.qty) || 0) > room + 1e-9;
-                const lineError = errors[`lines.${i}.qty`] ?? errors[`lines.${i}.receipt_note_line_id`];
+                const inv = byId.get(l.invoiceLineId);
                 return (
-                  <tr key={l.invoice_line_id} className={lineError || (editing && over) ? "overrow" : undefined}>
+                  <tr key={l.invoiceLineId}>
                     <td className="no">{i + 1}</td>
                     <td>
                       {inv && (
@@ -343,54 +333,15 @@ export function CreditNoteForm({
                         <span className="lab">{inv?.itemLabel}</span>
                         <span className="nm">{inv?.itemName}</span>
                       </span>
-                      {lineError && <span className="overtag">{lineError}</span>}
                     </td>
                     <td>
-                      {editing ? (
-                        <>
-                          <div className="qcell">
-                            <MoneyInput
-                              size="sm"
-                              decimals={4}
-                              value={l.qty}
-                              over={over}
-                              ariaLabel={`Qty ${inv?.itemLabel ?? ""}`}
-                              onChange={(v) => {
-                                setLines((ls) => ls.map((x) => (x.invoice_line_id === l.invoice_line_id ? { ...x, qty: v } : x)));
-                                touch(`lines.${i}.qty`, "_lines");
-                              }}
-                            />
-                            <span className="qu">{inv?.uomLabel}</span>
-                          </div>
-                          {inv && (
-                            <span className="fulltag">
-                              maks. {qtyText(room)} {inv.uomLabel}
-                            </span>
-                          )}
-                        </>
-                      ) : (
-                        <span className="qview">
-                          <span className="mny">{qtyText(Number(l.qty))}</span>
-                          <span className="lab">{inv?.uomLabel}</span>
-                        </span>
-                      )}
+                      <span className="qview">
+                        <span className="mny">{qtyText(l.qty)}</span>
+                        <span className="lab">{inv?.uomLabel}</span>
+                      </span>
                     </td>
-                    <td className="num mny">{money(figures[i].dpp)}</td>
-                    <td className="num mny">{money(figures[i].ppn)}</td>
-                    {editing && (
-                      <td>
-                        <button
-                          className="iact del"
-                          title="Hapus baris"
-                          onClick={() => {
-                            setLines((ls) => ls.filter((x) => x.invoice_line_id !== l.invoice_line_id));
-                            touch("_lines");
-                          }}
-                        >
-                          <Icon name="trash" size={14} />
-                        </button>
-                      </td>
-                    )}
+                    <td className="num mny">{money(l.dpp)}</td>
+                    <td className="num mny">{money(l.ppn)}</td>
                   </tr>
                 );
               })}

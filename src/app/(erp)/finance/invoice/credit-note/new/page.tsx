@@ -5,9 +5,9 @@ import { creditNoteAbilities } from "@/lib/erp/ar-credit-note-workflow";
 
 export const dynamic = "force-dynamic";
 
-/** A new Credit Note: the posted return Receipt Notes with goods still to credit (P402). */
+/** A new Credit Note: the Open Keputusan Retur with money still to give back (SR41). */
 export default async function Page() {
   const actor = await requirePermission("SALES_CREDIT_NOTE_CREATE", "/finance/invoice/credit-note/new");
-  const { receipts } = await creditNoteOptions();
-  return <CreditNoteForm mode="new" note={null} receipts={receipts} can={creditNoteAbilities(actor.permissions)} />;
+  const { decisions } = await creditNoteOptions();
+  return <CreditNoteForm mode="new" note={null} decisions={decisions} can={creditNoteAbilities(actor.permissions)} />;
 }

@@ -11,7 +11,6 @@ import { createCreditNote, transitionCreditNote } from "../src/lib/erp/ar-credit
 import { createSalesReturn, transitionSalesReturn } from "../src/lib/erp/sales-return";
 import { createReceiptNote, transitionReceiptNote } from "../src/lib/erp/receipt-note";
 import { SALES_RETURN } from "../src/lib/erp/receipt-note-workflow";
-import { createRedelivery, transitionRedelivery } from "../src/lib/erp/sales-redelivery";
 import { createQcInspection, transitionQcInspection } from "../src/lib/erp/qc-inspection";
 import { createStockReceipt, receiveStockReceipt } from "../src/lib/erp/stock-receipt";
 import { openCashBankBook } from "../src/lib/erp/cash-bank";
@@ -23,6 +22,7 @@ import { createMakloonReceipt, transitionMakloonReceipt } from "../src/lib/erp/m
 import { CASH_BANK_SUBCATEGORY } from "../src/lib/erp/records";
 import { createTaxDocsForInvoice } from "../src/lib/erp/tax-document";
 import { FIXTURE_PREFIX, cleanupFiscalYear, cleanupFixtures, cleanupStock, disconnect, makeAccount, makePartner, openFiscalYear, prisma, stockIn, systemUserId } from "./helpers";
+import { cleanupDecisions, decide, ship } from "./sales-flow";
 
 /**
  * One month of sales and Makloon end to end, March 2019, against figures worked
@@ -60,21 +60,9 @@ async function receive(date: string, lines: [number, number][]) {
   const rows = await prisma.mklReceiptLine.findMany({ where: { receipt_id: r.id }, orderBy: { id: "asc" } });
   return rows.map((l) => l.tracking_id!);
 }
-/** Goods shipped again in place of returned ones: a Pengajuan Pengiriman Kembali and its Delivery Note `return_redelivery`. */
-async function redeliver(date: string, item: number, lot: number, qty: number) {
-  const p = await createRedelivery({ customer_id: f.customer, redelivery_date: date, ship_date: date, address_id: f.address, return_ref: "SR uji", note: "" }, [{ item_id: item, qty, note: "" }], f.actor);
-  assert.ok(p.ok, JSON.stringify(p));
-  assert.ok((await transitionRedelivery(p.id, "submit", f.actor)).ok);
-  assert.ok((await transitionRedelivery(p.id, "approve", f.actor)).ok);
-  const lineId = (await prisma.salRedeliveryLine.findFirstOrThrow({ where: { redelivery_id: p.id } })).id;
-  const dn = await createDeliveryNote(
-    { purpose: "return_redelivery", source_doc_id: p.id, warehouse_id: f.wh, dn_date: date, vehicle_no: "", driver_name: "", note: "" },
-    [{ source_doc_line_id: lineId, qty, note: "", picks: [{ tracking_id: lot, location_id: null, base_qty: qty }] }],
-    f.actor
-  );
-  assert.ok(dn.ok, JSON.stringify(dn));
-  return { dnId: dn.id, posted: await transitionDeliveryNote(dn.id, "post", f.actor) };
-}
+/** Finished goods sold on a day of their own, outside the month's main order. */
+const sellOn = (date: string, item: number, lot: number, qty: number) =>
+  ship({ customer: f.customer, address: f.address, term: f.term, uom: f.pcs, warehouse: f.wh, item, date, actor: f.actor }, [[lot, qty]]);
 const glBalance = async (account: number, upTo: string) => {
   const rows = await prisma.accJournalLine.findMany({ where: { account_id: account, journal: { status: "Posted", posting_date: { lte: day(upTo) } } }, select: { debit_amount: true, kredit_amount: true } });
   return rows.reduce((s, l) => s + l.debit_amount.toNumber() - l.kredit_amount.toNumber(), 0);
@@ -173,7 +161,6 @@ async function purge() {
   const inv = await ids(prisma.finArInvoice.findMany({ where: { customer_order_id: { in: co } }, select: { id: true } }));
   const cn = await ids(prisma.finArCreditNote.findMany({ where: { invoice_id: { in: inv } }, select: { id: true } }));
   const sr = await ids(prisma.salReturn.findMany({ where: { customer_order_id: { in: co } }, select: { id: true } }));
-  const red = await via(prisma.salRedeliveryLine.findMany({ where: it, select: { redelivery_id: true } }), "redelivery_id");
   const qc = await via(prisma.logQcInspectionLine.findMany({ where: it, select: { qc_inspection_id: true } }), "qc_inspection_id");
   const src = await via(prisma.logStockReceiptLine.findMany({ where: it, select: { stock_receipt_id: true } }), "stock_receipt_id");
   const mi = await via(prisma.mklIssueLine.findMany({ where: it, select: { issue_id: true } }), "issue_id");
@@ -196,6 +183,7 @@ async function purge() {
   await prisma.finArCreditNote.deleteMany({ where: { id: { in: cn } } });
   await prisma.finArInvoiceLine.deleteMany({ where: { invoice_id: { in: inv } } });
   await prisma.finArInvoice.deleteMany({ where: { id: { in: inv } } });
+  await cleanupDecisions(rn);
   await prisma.logReceiptNoteTracking.deleteMany({ where: { line: { receipt_note_id: { in: rn } } } });
   await prisma.logReceiptNoteLine.deleteMany({ where: { receipt_note_id: { in: rn } } });
   await prisma.logReceiptNote.deleteMany({ where: { id: { in: rn } } });
@@ -215,10 +203,8 @@ async function purge() {
   await prisma.salOrder.deleteMany({ where: { id: { in: so } } });
   await prisma.salCustomerOrderLine.deleteMany({ where: { order_id: { in: co } } });
   await prisma.salCustomerOrder.deleteMany({ where: { id: { in: co } } });
-  await prisma.salRedeliveryLine.deleteMany({ where: { redelivery_id: { in: red } } });
-  await prisma.salRedelivery.deleteMany({ where: { id: { in: red } } });
   const audited: [string, number[]][] = [
-    ["mkl_receipt", mr], ["mkl_issue", mi], ["mkl_cost_payment", mp], ["log_delivery_note", dn], ["sal_return_redelivery", red], ["sal_customer_order", co], ["sal_order", so],
+    ["mkl_receipt", mr], ["mkl_issue", mi], ["mkl_cost_payment", mp], ["log_delivery_note", dn], ["sal_customer_order", co], ["sal_order", so],
     ["sal_delivery_order", dOrder], ["fin_ar_invoice", inv], ["fin_ar_credit_note", cn], ["sal_return", sr], ["log_receipt_note", rn], ["log_qc_inspection", qc], ["log_stock_receipt", src],
   ];
   for (const [table, list] of audited) await prisma.auditLog.deleteMany({ where: { entity_key: table, row_id: { in: list } } });
@@ -334,7 +320,7 @@ describe("Sales and Makloon over March 2019", () => {
     assert.equal(await glBalance(f.sent, "2019-03-31"), 0, "nor Barang Terkirim Belum Ditagih: Makloon goods have no stock journal (SR34)");
   });
 
-  test("18–22/03: 10 FGA1 come back; 6 are credited, 4 shipped again", async () => {
+  test("18–22/03: 10 FGA1 come back; the decision credits 6 and ships 4 again", async () => {
     const sr = await createSalesReturn(
       { customer_order_id: f.co, return_date: "2019-03-18", address_id: f.address, reason: "damaged", reason_note: "", customer_return_no: "NR-01", customer_return_date: "2019-03-18", note: "" },
       [{ delivery_note_line_id: f.dnLineA, qty: 10, note: "" }],
@@ -355,15 +341,24 @@ describe("Sales and Makloon over March 2019", () => {
     assert.equal(receipt.journal_id, null, "returned finished goods come back at 0 with no journal (P398)");
 
     const rnLine = (await prisma.logReceiptNoteLine.findFirstOrThrow({ where: { receipt_note_id: rn.id } })).id;
-    const cn = await createCreditNote({ receipt_note_id: rn.id, invoice_id: f.inv, credit_date: "2019-03-21", customer_return_no: "NR-01", note: "" }, [{ receipt_note_line_id: rnLine, qty: 6 }], f.actor);
+    const krt = await decide(rn.id, "2019-03-20", f.address, [[rnLine, "Refund", 6], [rnLine, "Replacement", 4]], f.actor);
+    const cn = await createCreditNote({ return_decision_id: krt.id, invoice_id: f.inv, credit_date: "2019-03-21", customer_return_no: "NR-01", note: "" }, f.actor);
     assert.ok(cn.ok, JSON.stringify(cn));
     assert.ok((await transitionCreditNote(cn.id, "post", f.actor)).ok);
     const c = await prisma.finArCreditNote.findUniqueOrThrow({ where: { id: cn.id } });
     // 6 × 15.000 = 90.000; PPN round(12 % × 82.500) = 9.900.
     assert.deepEqual([n(c.dpp_amount), n(c.ppn_amount), n(c.total_amount)], [90_000, 9_900, 99_900]);
 
-    const { posted } = await redeliver("2019-03-22", f.fgA1, f.lotA1, 4);
+    const dn = await createDeliveryNote(
+      { purpose: "return_redelivery", source_doc_id: krt.id, warehouse_id: f.wh, dn_date: "2019-03-22", vehicle_no: "", driver_name: "", note: "" },
+      [{ source_doc_line_id: krt.lines[1], qty: 4, note: "", picks: [{ tracking_id: f.lotA1, location_id: null, base_qty: 4 }] }],
+      f.actor
+    );
+    assert.ok(dn.ok, JSON.stringify(dn));
+    const posted = await transitionDeliveryNote(dn.id, "post", f.actor);
     assert.ok(posted.ok, JSON.stringify(posted));
+    assert.equal((await prisma.logDeliveryNote.findUniqueOrThrow({ where: { id: dn.id } })).journal_id, null, "Barang Jadi Makloon wait with nothing, so nothing is written");
+    assert.equal((await prisma.salReturnDecision.findUniqueOrThrow({ where: { id: krt.id } })).status, "Closed");
   });
 
   test("26/03: a QC Inspection moves 10 FGB to Karantina, quantity and value unchanged", async () => {
@@ -438,7 +433,7 @@ describe("Sales and Makloon over March 2019", () => {
   });
 
   test("closed March refuses a finished good shipped or an accrual on a locked account dated in it", async () => {
-    const { posted } = await redeliver("2019-03-30", f.fgA1, f.lotA1, 1);
+    const { posted } = await sellOn("2019-03-30", f.fgA1, f.lotA1, 1);
     assert.ok(!posted.ok && /ditutup HPP Makloon/.test(JSON.stringify(posted)), JSON.stringify(posted));
     await assert.rejects(
       prisma.$transaction((tx) =>
@@ -458,7 +453,7 @@ describe("Sales and Makloon over March 2019", () => {
 
 describe("Gaps found by the month, as the application behaves today", () => {
   test("GAP-1: a month with sales but no Penerimaan Barang Jadi cannot close, and blocks the next month", async () => {
-    const { posted } = await redeliver("2019-04-05", f.fgB, f.lotB, 5);
+    const { posted } = await sellOn("2019-04-05", f.fgB, f.lotB, 5);
     assert.ok(posted.ok, JSON.stringify(posted));
     const april = await getMakloonClosePage(f.april);
     assert.equal(april!.checks!.find((c) => c.t === "Ada barang jadi yang diterima")!.ok, false, "April sold 5 FGB but received nothing");

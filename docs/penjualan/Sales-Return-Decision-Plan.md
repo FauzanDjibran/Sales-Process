@@ -1,6 +1,6 @@
 # Keputusan Retur Penjualan — Plan
 
-> **Disepakati 23/12/2026 (P413, P418). Langkah 15 dan 16 dibangun 23/12/2026 (P419, P420); 17–18 belum.** Menggantikan §15
+> **Disepakati 23/12/2026 (P413, P418). Langkah 15–18 dibangun 23/12/2026 (P419–P422); plan ini selesai.** Menggantikan §15
 > `Sales-Return-Plan.md`, yang isinya dipindah ke sini. Nomor keputusan (SR33–SR48) dan
 > nomor langkah (15–18) melanjutkan plan itu. Tandai setiap langkah di sini saat selesai.
 
@@ -155,7 +155,7 @@ Contoh §2.2 saat Nota Kredit sudah diposting dan barang belum dikirim:
 | Tabel | Perubahan |
 | --- | --- |
 | `log_delivery_note_line` | `base_unbilled_amount`: nilai yang masih di Barang Terkirim Belum Ditagih. **0 untuk Delivery Note lama dan Barang Jadi Makloon.** `billed_qty`: qty yang sudah ditagih, ditulis Invoice lewat modul Delivery Note, karena modul gudang tidak membaca tabel Finance. |
-| `log_receipt_note_line` | `is_invoiced`: ditagih atau belum saat diposting (null selain `sales_return`). `base_held_amount`: nilai yang masih di akun Retur. |
+| `log_receipt_note_line` | `is_invoiced`: ditagih atau belum saat diposting (null selain `sales_return`). `base_held_amount`: nilai yang masih di akun Retur; **null** bila tidak pernah ditahan (pembelian, belum ditagih, atau diterima sebelum langkah 17). |
 | `sal_return_decision` | `decision_no`, `decision_date`, `status`, `receipt_note_id` (lemah), `customer_order_id`, `customer_id`, `address_id`, `note`, `status_reason` |
 | `sal_return_decision_line` | `receipt_note_line_id` (lemah), `outcome` (`Refund` / `Replacement` / `SentBack`), `item_id`, `base_qty`, `settled_qty`; CHECK 0 ≤ settled ≤ qty; unik per keputusan, baris Receipt Note dan hasil |
 | `fin_ar_credit_note(_line)` | `return_decision_id`, `return_decision_line_id` (lemah) |
@@ -166,7 +166,7 @@ Contoh §2.2 saat Nota Kredit sudah diposting dan barang belum dikirim:
 - **Invoice hanya memindahkan isi `base_unbilled_amount`**, jadi Delivery Note lama yang sudah
   menulis HPP tidak dibukukan dua kali. Retur atas baris lama itu tetap Cr HPP.
 - **Retur sudah ditagih yang diterima sebelum langkah 17 sudah mengurangi HPP**, jadi nilai
-  tertahannya 0: Nota Kreditnya tidak menulis Dr Retur / Cr HPP lagi, dan barang yang dikirim
+  tertahannya null (bukan 0, yang berarti ditahan tanpa nilai: Barang Jadi Makloon): Nota Kreditnya tidak menulis Dr Retur / Cr HPP lagi, dan barang yang dikirim
   atasnya Dr HPP / Cr Persediaan seperti sekarang, bukan ke Selisih Retur.
 
 | Kunci Account Mapping | Nama | Sifat |
@@ -184,9 +184,9 @@ Contoh §2.2 saat Nota Kredit sudah diposting dan barang belum dikirim:
 | Baris Delivery Note penjualan diposting, bernilai, belum ditagih | 0 | 6 | Saldo perantara 0; Invoice-nya tidak menulis HPP lagi |
 | Receipt Note retur diposting | 0 | 9 | `is_invoiced` diisi migrasi, nilai tertahan 0 |
 | – sudah ditagih, belum dikredit penuh | 0 | RN/2026/12/0017–0019: 720 pcs kembali, 250 dikredit | 470 pcs bisa diputuskan; nilainya 0, jadi tanpa jurnal stok |
-| Credit Note Draft | 0 | 1 (CNS/2026/12/0003, 20 pcs) | **Diposting atau dibatalkan sebelum langkah 17** |
+| Credit Note Draft | 0 | 1 (CNS/2026/12/0003, 20 pcs) | Dibuat tanpa keputusan: sesudah langkah 17 hanya bisa **dibatalkan**, lalu barangnya diputuskan |
 | Credit Note tanpa Receipt Note | 0 | 2 (CNS/2026/12/0001, 0002) | Migrasi mengisi Receipt Note-nya; masing-masing hanya punya satu |
-| Pengajuan Pengiriman Kembali | 1 (PPK/2026/12/0001, Ditutup) | 0 | **Lokal perlu keputusan sebelum langkah 18**: Delivery Note-nya sudah diposting |
+| Pengajuan Pengiriman Kembali | 1 (PPK/2026/12/0001, Ditutup) | 0 | Migrasi langkah 18 menolak database lokal itu sampai dokumennya dihapus atau databasenya direset |
 
 Aturan migrasi `is_invoiced`: *ditagih* bila Invoice diposting menagih seluruh qty kirim baris
 Delivery Note itu; *belum* bila tidak ada Invoice yang menagihnya, atau Invoice-nya menagih sisa
@@ -194,10 +194,10 @@ sesudah retur. Baris yang diretur sebelum **dan** sesudah Invoice ditolak migras
 
 ### 5.2 Daftar persiapan
 
-- [ ] CNS/2026/12/0003 di Neon diposting atau dibatalkan (user).
+- [ ] CNS/2026/12/0003 di Neon dibatalkan (user); tidak menahan migrasi.
 - [ ] Keputusan atas PPK/2026/12/0001 di database lokal: direset atau dipindah ke keputusan (user).
-- [ ] (belum selesai; langkah 15 dibangun di worktree terpisah) Perubahan `src/lib/erp/system-defaults.ts` yang belum di-commit diselesaikan pemiliknya; langkah 15 menambah tiga kunci di file yang sama.
-- [ ] Hitung ulang §5.1 tepat sebelum langkah 15 dan 17.
+- [ ] (belum selesai; langkah 15–18 dibangun di worktree terpisah) Perubahan `src/lib/erp/system-defaults.ts` yang belum di-commit diselesaikan pemiliknya; langkah 15 menambah tiga kunci di file yang sama.
+- [x] Hitung ulang §5.1 tepat sebelum langkah 15 dan 17.
 - [ ] `npm test`, `npm run lint`, `npm run build` dan `npm run db:reconcile` hijau sebagai titik awal.
 
 ## 6. Langkah build
@@ -220,24 +220,23 @@ Berurutan. Masing-masing berhenti untuk review di Neon.
 - [x] Tiap baris memilih hasil; tombol *Bagi* memecah satu barang ke beberapa hasil.
 - [x] Ubin register *Retur Menunggu Keputusan*, menggantikan *Retur Diterima, Belum Dikredit* (P405).
 - [x] Tab *Posisi Retur* di Sales Return, disusun halaman dari modul pemiliknya.
-- Sampai langkah 17, Nota Kredit masih dibuat dari Receipt Note dan memakai saldo yang sama; keputusan belum dijalankan dokumen mana pun, jadi keluarnya dari Open hanya lewat *Tutup*.
 - **Selesai bila** 30 diterima bisa diputuskan 15 / 10 / 5, juga bertahap, dan yang ke-31 ditolak.
 
 ### Langkah 17 — Hilir memakai keputusan (SR37, SR41, SR42, SR44, SR47)
 
 Satu langkah, karena akun *Retur* harus punya pelepasnya sejak pertama diisi.
 
-- [ ] Migrasi `base_held_amount` dan dua kolom keputusan di Credit Note; akun *Penampung Retur Penjualan* dan *Selisih Retur Penjualan* di Account Mapping dan starter chart.
-- [ ] `receipt-note.ts`: baris sudah ditagih Cr akun Retur (S3).
-- [ ] `ar-credit-note.ts`: sumber keputusan Open, lalu Invoice; qty hanya baca; tambah Dr Retur / Cr HPP (S4); tulis `settled_qty`. Ubin *Keputusan Ganti Uang, Belum Dibuat Nota Kredit*.
-- [ ] `delivery-note.ts` dan `delivery-note-purposes.ts`: sumber `return_redelivery` menjadi keputusan; Dr Retur ± Selisih / Cr Persediaan (S7, S8); pilihan lot dan status mengikuti hasil barisnya, diperiksa di server. Ubin *Keputusan Retur, Belum Dikirim* menyebut hasilnya per baris.
-- [ ] Setelah seluruh baris dijalankan, keputusan menutup sendiri.
-- [ ] `db:reconcile`: Σ `base_held_amount` = General Ledger per customer; `settled_qty` = Nota Kredit dan Delivery Note diposting; keputusan hidup ≤ qty diterima; lot baris Dikembalikan adalah lot Receipt Note-nya.
+- [x] Migrasi `return_holding`: `base_held_amount` dan dua kolom keputusan di Credit Note; akun *Penampung Retur Penjualan* dan *Selisih Retur Penjualan* di Account Mapping dan starter chart.
+- [x] `receipt-note.ts`: baris sudah ditagih Cr akun Retur (S3).
+- [x] `ar-credit-note.ts`: sumber keputusan Open, lalu Invoice; qty hanya baca; tambah Dr Retur / Cr HPP (S4); tulis `settled_qty`. Ubin *Ganti Uang, Belum Dibuat Credit Note*.
+- [x] `delivery-note.ts` dan `delivery-note-purposes.ts`: sumber `return_redelivery` menjadi keputusan; Dr Retur ± Selisih / Cr Persediaan (S7, S8); pilihan lot dan status mengikuti hasil barisnya, diperiksa di server. Ubin *Keputusan Retur, Belum Dikirim* menyebut hasilnya per baris.
+- [x] Setelah seluruh baris dijalankan, keputusan menutup sendiri; *Tutup* ditolak selama ada Nota Kredit atau Delivery Note Draft atasnya. Tab *Dokumen Terkait* di keputusan menyebut keduanya.
+- [x] `db:reconcile`: Σ `base_held_amount` = General Ledger per customer; `settled_qty` = Nota Kredit dan Delivery Note diposting; keputusan hidup ≤ qty diterima; lot baris Dikembalikan adalah lot Receipt Note-nya.
 - **Selesai bila** contoh §2.2 cocok sampai rupiah, lot lain ditolak untuk Dikembalikan, lot *Diblokir* ditolak untuk Ganti Barang, dan Makloon hanya menggerakkan qty.
 
 ### Langkah 18 — Hapus Pengajuan Pengiriman Kembali
 
-- [ ] Hapus menu, modul, action, izin, tipe dokumen, tabel, test dan cek `sal_return_redelivery`. Migrasi **menolak** bila masih ada dokumennya.
+- [x] Migrasi `drop_redelivery`. Hapus menu, modul, action, izin, tipe dokumen, tabel, test dan cek `sal_return_redelivery`. Migrasi **menolak** bila masih ada dokumennya.
 - **Selesai bila** test, lint, build dan `db:reconcile` hijau tanpa sisa rujukan.
 
 **Setiap langkah juga:** `DBML/erp.dbml.md` dan `npm run db:map` bila ada migrasi,

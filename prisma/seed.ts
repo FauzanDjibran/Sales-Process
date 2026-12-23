@@ -198,8 +198,6 @@ const DOC_TYPES: [label: string, table: string][] = [
   ["Pemakaian Bahan", "mkl_issue"],
   ["Pengeluaran Biaya Makloon", "mkl_cost_payment"],
   ["Penutupan HPP Makloon", "mkl_close"],
-  // Goods sent again in place of returned ones (P402); a Delivery Note return_redelivery names it.
-  ["Pengajuan Pengiriman Kembali", "sal_return_redelivery"],
   // What becomes of goods returned after billing (P413); its Credit Note and Delivery Note name it.
   ["Keputusan Retur", "sal_return_decision"],
 ];

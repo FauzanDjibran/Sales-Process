@@ -18,11 +18,12 @@ import {
   type DeliveryNoteSourceLine,
 } from "./delivery-order";
 import { DEFAULT_DELIVERY_NOTE_PURPOSE, SOLD_PURPOSES, deliveryNotePurpose } from "./delivery-note-purposes";
-import { lockRedelivery, recordRedeliveryDelivered, shippableRedeliveries, type ShippableRedelivery } from "./sales-redelivery";
+import { carryOutDecision, decisionsToCarry, lockReturnDecision, type CarriedDecision } from "./return-decision";
+import { RETURN_OUTCOMES, RETURN_OUTCOME_TEXT, outcomeShips } from "./return-decision-workflow";
 import { lockReturnOrder, recordPurchaseReturnShipped, shippableReturns, type ShippableReturn } from "./purchase-return";
 import { addressesOf } from "./sales-order";
 import { returnReceiptDetails, type ReturnReceiptDetail } from "./receipt-note";
-import { InventoryRefusal, issueStock, locationLabelsByIds, lotOptions, lotTrackedItems, type LotOption } from "./inventory";
+import { AVAILABLE_STATUS, InventoryRefusal, issueStock, locationLabelsByIds, lotOptions, lotTrackedItems, type LotOption } from "./inventory";
 import { fallbackAccounts, transitWarehouseId } from "./system-settings";
 import { accountsForItems } from "./item-account";
 import {
@@ -71,6 +72,8 @@ type Db = Prisma.TransactionClient | typeof prisma;
 const SALES_DELIVERY = "sales_delivery";
 const PURCHASE_RETURN = "purchase_return";
 const RETURN_REDELIVERY = "return_redelivery";
+/** The outcomes of a Keputusan Retur this note carries out. */
+const SHIPPED_OUTCOMES = RETURN_OUTCOMES.filter(outcomeShips);
 
 // ------------------------------------------------------------------ input
 
@@ -258,7 +261,7 @@ type Checked = {
   /** A sale's Delivery Order; absent on a purchase return, which carries `ret`. */
   source?: DnSourceOption;
   ret?: ReturnContext;
-  redelivery?: ShippableRedelivery;
+  decision?: CarriedDecision;
   data: {
     purpose: string;
     source_doc_type_id: number;
@@ -393,7 +396,8 @@ function checkPicks(
   line: DnSourceLine,
   lots: LotOption[],
   lineBaseQty: number,
-  forPosting: boolean
+  forPosting: boolean,
+  noLot = `Lot tidak ada di gudang ini untuk ${line.itemLabel}. Pilih ulang lotnya.`
 ): { ok: true; picks: CheckedPick[] } | { ok: false; error: string } {
   const list = Array.isArray(raw) ? raw : [];
   if (!line.lotTracked) {
@@ -415,7 +419,7 @@ function checkPicks(
         o.locationId === (Number(p.location_id) || null) &&
         (p.stock_status_id == null || o.statusId === Number(p.stock_status_id))
     );
-    if (!lot) return { ok: false, error: `Lot tidak ada di gudang ini untuk ${line.itemLabel}. Pilih ulang lotnya.` };
+    if (!lot) return { ok: false, error: noLot };
     const where = lot.locationLabel ? ` di ${lot.locationLabel}` : "";
     if (seen.has(lot.key)) return { ok: false, error: `Lot ${lot.lotNo}${where} dipilih lebih dari sekali.` };
     seen.add(lot.key);
@@ -563,42 +567,53 @@ async function checkReturnNote(
   };
 }
 
-// ---------------------------------------------- return redelivery (P402 step 14)
+// ------------------------------------------- goods sent on a Keputusan Retur (SR42, SR47)
 
-/** A Pengajuan as the note's form reads it: each line with what other notes hold of it. */
-export type RedeliveryNoteSource = Omit<ShippableRedelivery, "lines"> & {
-  lines: (ShippableRedelivery["lines"][number] & { held: number })[];
+/** A Keputusan Retur as the note's form reads it: each line with what other notes hold of it. */
+export type RedeliveryNoteSource = Omit<CarriedDecision, "lines"> & {
+  lines: (CarriedDecision["lines"][number] & { held: number })[];
 };
 
 export type RedeliveryNoteOptions = {
-  redeliveries: RedeliveryNoteSource[];
+  decisions: RedeliveryNoteSource[];
   warehouses: { id: number; label: string; name: string }[];
-  /** Warehouse → item → the Tersedia buckets it holds. */
+  /** Warehouse → decision line → the buckets it may be sent from. */
   lots: Record<number, Record<number, LotOption[]>>;
 };
 
+/** Which buckets a decision line may leave from: another good one for *Ganti Barang*, only the returned lots for *Dikembalikan*. */
+function lotsForDecisionLine(l: CarriedDecision["lines"][number], held: LotOption[]): LotOption[] {
+  if (l.outcome === "SentBack") return held.filter((o) => l.trackingIds.includes(o.id));
+  return held.filter((o) => o.statusLabel === AVAILABLE_STATUS);
+}
+
+/** Open decisions with goods still to send, each line with what other notes, Draft or Posted, hold of it. */
+export async function decisionsToShip(current: { id: number; sourceId: number } | null = null): Promise<RedeliveryNoteSource[]> {
+  const list = await decisionsToCarry(current ? { ids: [current.sourceId] } : { openOnly: true }, SHIPPED_OUTCOMES);
+  const held = await heldByLines(prisma, RETURN_REDELIVERY, list.flatMap((r) => r.lines.map((l) => l.id)), current?.id ?? null);
+  return list
+    .map((r) => ({ ...r, lines: r.lines.map((l) => ({ ...l, held: held.get(l.id) ?? 0 })) }))
+    .filter((r) => current || r.lines.some((l) => units(l.qty) > units(l.held)));
+}
+
 /**
- * Open Pengajuan with something left to send (or the note's own), the warehouses
- * goods may leave from, and the lots each holds of their items.
+ * Those decisions (or the note's own), the warehouses goods may leave from, and
+ * the lots each may send per line.
  * shortcut: reads lots of every warehouse at once; load them per warehouse when there are many.
  */
 export async function redeliveryNoteOptions(current: { id: number; sourceId: number } | null = null): Promise<RedeliveryNoteOptions> {
-  const list = await shippableRedeliveries(current ? { ids: [current.sourceId] } : { openOnly: true });
-  const held = await heldByLines(prisma, RETURN_REDELIVERY, list.flatMap((r) => r.lines.map((l) => l.id)), current?.id ?? null);
-  const redeliveries = list
-    .map((r) => ({ ...r, lines: r.lines.map((l) => ({ ...l, held: held.get(l.id) ?? 0 })) }))
-    .filter((r) => current || r.lines.some((l) => units(l.baseQty) > units(l.held)));
+  const decisions = await decisionsToShip(current);
   const transit = await transitWarehouseId();
   const whs = await prisma.refWarehouse.findMany({
     where: { status: "Active", ...(transit ? { id: { not: transit } } : {}) },
     orderBy: { warehouse_label: "asc" },
     select: { id: true, warehouse_label: true, warehouse_name: true },
   });
-  const itemIds = [...new Set(redeliveries.flatMap((r) => r.lines.map((l) => l.itemId)))];
-  const byWh = await lotOptions(itemIds, whs.map((w) => w.id), prisma, [], deliveryNotePurpose(RETURN_REDELIVERY)!.statusLabels);
+  const lines = decisions.flatMap((r) => r.lines);
+  const byWh = await lotOptions([...new Set(lines.map((l) => l.itemId))], whs.map((w) => w.id), prisma, [], deliveryNotePurpose(RETURN_REDELIVERY)!.statusLabels);
   const lots: RedeliveryNoteOptions["lots"] = {};
-  for (const [wh, items] of byWh) lots[wh] = Object.fromEntries(items);
-  return { redeliveries, warehouses: whs.map((w) => ({ id: w.id, label: w.warehouse_label, name: w.warehouse_name })), lots };
+  for (const [wh, items] of byWh) lots[wh] = Object.fromEntries(lines.map((l) => [l.id, lotsForDecisionLine(l, items.get(l.itemId) ?? [])]));
+  return { decisions, warehouses: whs.map((w) => ({ id: w.id, label: w.warehouse_label, name: w.warehouse_name })), lots };
 }
 
 async function checkRedeliveryNote(
@@ -610,10 +625,10 @@ async function checkRedeliveryNote(
 ): Promise<{ ok: true; c: Checked } | { ok: false; errors: Record<string, string> }> {
   const errors: Record<string, string> = {};
   const srcId = Number(header.source_doc_id) || null;
-  const [src] = srcId ? await shippableRedeliveries({ ids: [srcId] }, db) : [];
-  if (!srcId) errors.source_doc_id = "Pilih Pengajuan Pengiriman Kembali.";
-  else if (!src) errors.source_doc_id = "Pengajuan tidak ditemukan.";
-  else if (src.status !== "Open") errors.source_doc_id = "Pengajuan harus berstatus Open.";
+  const [src] = srcId ? await decisionsToCarry({ ids: [srcId] }, SHIPPED_OUTCOMES, db) : [];
+  if (!srcId) errors.source_doc_id = "Pilih Keputusan Retur.";
+  else if (!src) errors.source_doc_id = "Keputusan ini tidak punya barang yang dikirim.";
+  else if (src.status !== "Open") errors.source_doc_id = "Keputusan Retur harus berstatus Open.";
 
   const warehouseId = Number(header.warehouse_id) || null;
   const transit = await transitWarehouseId(db);
@@ -624,7 +639,7 @@ async function checkRedeliveryNote(
 
   const dnDate = String(header.dn_date ?? "").trim();
   if (!DAY.test(dnDate)) errors.dn_date = "Tanggal kirim wajib diisi.";
-  else if (src && dnDate < src.redeliveryDate) errors.dn_date = "Tidak boleh sebelum tanggal Pengajuan.";
+  else if (src && dnDate < src.decisionDate) errors.dn_date = "Tidak boleh sebelum tanggal Keputusan Retur.";
 
   const held = src ? await heldByLines(db, RETURN_REDELIVERY, src.lines.map((l) => l.id), selfId) : new Map<number, number>();
   const lotsBy = src && warehouseId && !errors.warehouse_id ? await lotOptions(src.lines.map((l) => l.itemId), [warehouseId], db, [], deliveryNotePurpose(RETURN_REDELIVERY)!.statusLabels) : new Map();
@@ -636,38 +651,43 @@ async function checkRedeliveryNote(
   const seen = new Set<number>();
   for (const [i, l] of raw.entries()) {
     const lineId = Number(l.source_doc_line_id) || null;
-    const rl = lineId ? byId.get(lineId) : undefined;
+    const d = lineId ? byId.get(lineId) : undefined;
     if (!lineId) { errors[lineKey(i, "source_doc_line_id")] = "Pilih barang."; continue; }
-    if (!rl) { if (src) errors[lineKey(i, "source_doc_line_id")] = "Barang bukan bagian Pengajuan ini."; continue; }
-    if (seen.has(lineId)) { errors[lineKey(i, "source_doc_line_id")] = `${rl.itemLabel} dipilih lebih dari sekali.`; continue; }
+    if (!d) { if (src) errors[lineKey(i, "source_doc_line_id")] = "Barang bukan bagian Keputusan Retur ini."; continue; }
+    if (seen.has(lineId)) { errors[lineKey(i, "source_doc_line_id")] = `${d.itemLabel} (${RETURN_OUTCOME_TEXT[d.outcome]}) dipilih lebih dari sekali.`; continue; }
     seen.add(lineId);
-    // What a Pengajuan line still has to send: other notes, Draft or Posted, hold their part.
-    const left = fromUnits(units(rl.baseQty) - units(held.get(lineId) ?? 0));
+    // What the decision still has to send: other notes, Draft or Posted, hold their part.
+    const left = fromUnits(units(d.qty) - units(held.get(lineId) ?? 0));
     const qty = Number(String(l.qty ?? "").replace(",", "."));
     if (!Number.isFinite(qty) || !(qty > 0)) errors[lineKey(i, "qty")] = "Isi jumlah lebih dari 0.";
     else if (Math.abs(qty * QTY_SCALE - units(qty)) > 1e-6) errors[lineKey(i, "qty")] = "Paling banyak 4 angka desimal.";
-    else if (units(qty) > units(left)) errors[lineKey(i, "qty")] = `Melebihi sisa Pengajuan (${qtyText(left)} ${rl.baseUomLabel}).`;
+    else if (units(qty) > units(left)) errors[lineKey(i, "qty")] = `Melebihi sisa keputusan (${qtyText(left)} ${d.uomLabel}).`;
     else if (!warehouseId) continue;
     else {
       const baseQty = fromUnits(units(qty));
-      const lots = ((lotsBy.get(warehouseId)?.get(rl.itemId) ?? []) as LotOption[]);
-      const picks = checkPicks(l.picks, { itemLabel: rl.itemLabel, lotTracked: true, baseUomLabel: rl.baseUomLabel } as DnSourceLine, lots, baseQty, forPosting);
+      const lots = lotsForDecisionLine(d, (lotsBy.get(warehouseId)?.get(d.itemId) ?? []) as LotOption[]);
+      const noLot =
+        d.outcome === "SentBack"
+          ? `${d.itemLabel} dikembalikan hanya dari lot yang diterima ${src!.rnNo} dan masih ada di gudang ini.`
+          : `${d.itemLabel} diganti hanya dari lot berstatus Tersedia di gudang ini.`;
+      const picks = checkPicks(l.picks, { itemLabel: d.itemLabel, lotTracked: true, baseUomLabel: d.uomLabel } as DnSourceLine, lots, baseQty, forPosting, noLot);
       if (!picks.ok) { errors[lineKey(i, "picks")] = picks.error; continue; }
-      const uom = await db.mItem.findUniqueOrThrow({ where: { id: rl.itemId }, select: { base_uom_id: true } });
-      out.push({ line_no: out.length + 1, source_doc_line_id: lineId, item_id: rl.itemId, uom_id: uom.base_uom_id, uom_factor: 1, qty: baseQty, base_qty: baseQty, note: text(l.note), picks: picks.picks });
+      const uom = await db.mItem.findUniqueOrThrow({ where: { id: d.itemId }, select: { base_uom_id: true } });
+      out.push({ line_no: out.length + 1, source_doc_line_id: lineId, item_id: d.itemId, uom_id: uom.base_uom_id, uom_factor: 1, qty: baseQty, base_qty: baseQty, note: text(l.note), picks: picks.picks });
     }
   }
   if (!errors._lines && Object.keys(errors).some((k) => k.startsWith("lines."))) errors._lines = "Ada baris yang perlu diperbaiki.";
-  if (Object.keys(errors).length || !src || !warehouseId) return { ok: false, errors };
+  // A decision that sends goods always names an address (checked when it was made).
+  if (Object.keys(errors).length || !src || !warehouseId || !src.addressId) return { ok: false, errors };
   return {
     ok: true,
     c: {
-      redelivery: src,
+      decision: src,
       data: {
         purpose: RETURN_REDELIVERY,
-        source_doc_type_id: await docTypeId(db, "sal_return_redelivery"),
+        source_doc_type_id: await docTypeId(db, "sal_return_decision"),
         source_doc_id: src.id,
-        source_no: src.redeliveryNo,
+        source_no: src.decisionNo,
         partner_id: src.customerId,
         warehouse_id: warehouseId,
         address_id: src.addressId,
@@ -733,8 +753,8 @@ export async function createDeliveryNote(
         data: {
           ...r.c.data,
           // A sale's note follows its PO Customer's series (P109).
-          // A redelivery carries no tax, so it takes the plain series.
-          dn_no: await nextDnNo(tx, r.c.data.dn_date, (r.c.source?.isTaxable ?? r.c.ret?.ret.isTaxable ?? Boolean(r.c.redelivery))!),
+          // Goods sent on a Keputusan Retur carry no tax, so they take the plain series.
+          dn_no: await nextDnNo(tx, r.c.data.dn_date, (r.c.source?.isTaxable ?? r.c.ret?.ret.isTaxable ?? Boolean(r.c.decision))!),
           created_by: actorId,
           lines: { create: r.c.lines.map(({ picks, ...l }) => ({ ...l, trackings: { create: picks } })) },
         },
@@ -763,7 +783,7 @@ export async function updateDeliveryNote(
   if (Number(header.source_doc_id) !== current.source_doc_id || (header.purpose ?? current.purpose) !== current.purpose) {
     return {
       ok: false,
-      errors: { source_doc_id: "Delivery Order tidak dapat diganti. Buat Delivery Note baru untuk Delivery Order lain." },
+      errors: { source_doc_id: "Dokumen sumber tidak dapat diganti. Buat Delivery Note baru." },
     };
   }
   return refusable(async () => {
@@ -957,7 +977,8 @@ export async function transitionDeliveryNote(
       const total = issued.reduce((s, l) => s + l.cost, 0);
 
       // The purpose's own books: its journal and what it writes back to its source.
-      const booked = posting.journal({ checked: r.c, issued, dnNo: note.dn_no, accounts: ready.accounts });
+      const settled = await posting.settle?.(tx, { issued, sourceId: note.source_doc_id, actorId });
+      const booked = posting.journal({ checked: r.c, issued, dnNo: note.dn_no, accounts: ready.accounts, released: settled?.released });
       // Stock carried at no value leaves with no journal: nothing moves in the books.
       const journal = !booked.lines.length
         ? null
@@ -971,7 +992,7 @@ export async function transitionDeliveryNote(
           });
       await tx.logDeliveryNote.update({ where: { id }, data: { journal_id: journal?.id ?? null, base_cost_amount: total } });
       await audit(tx, id, "UPDATE", "post", actorId);
-      const closed = await posting.writeBack(tx, { checked: r.c, issued, sourceId: note.source_doc_id, actorId });
+      const closed = settled?.closed ?? await posting.writeBack?.(tx, { checked: r.c, issued, sourceId: note.source_doc_id, actorId });
       // Goods sent back after they were invoiced are credited at once (PD2).
       const ret = note.purpose === PURCHASE_RETURN ? r.c.ret : undefined;
       const credit =
@@ -996,7 +1017,7 @@ export async function transitionDeliveryNote(
 /** One line as it left: its checked content and what its tracking rows released. */
 type IssuedLine = { line: CheckedLine; cost: number };
 
-type ItemAccounts = Map<number, { debit: number; credit: number; diff?: number | null }>;
+type ItemAccounts = Map<number, { debit: number; credit: number; diff?: number | null; holding?: number | null }>;
 
 /**
  * What one purpose does at Posting (P268). The stock leaving is the same for
@@ -1010,11 +1031,13 @@ type PurposePosting = {
   prepare(itemIds: number[]): Promise<{ ok: true; accounts: ItemAccounts } | { ok: false; error: string }>;
   /** The lock every document on the source takes. */
   lock(tx: Prisma.TransactionClient, sourceId: number): Promise<void>;
-  journal(c: { checked: Checked; issued: IssuedLine[]; dnNo: string; accounts: ItemAccounts }): {
+  /** For a source whose waiting value the journal needs: what left is told to it first, and what that released. */
+  settle?(tx: Prisma.TransactionClient, c: { issued: IssuedLine[]; sourceId: number; actorId: number }): Promise<{ released: Map<number, number | null>; closed: string[] }>;
+  journal(c: { checked: Checked; issued: IssuedLine[]; dnNo: string; accounts: ItemAccounts; released?: Map<number, number | null> }): {
     description: string;
     lines: JournalLineInput[];
   };
-  writeBack(tx: Prisma.TransactionClient, c: { checked: Checked; issued: IssuedLine[]; sourceId: number; actorId: number }): Promise<string[] | undefined>;
+  writeBack?(tx: Prisma.TransactionClient, c: { checked: Checked; issued: IssuedLine[]; sourceId: number; actorId: number }): Promise<string[] | undefined>;
 };
 
 let baseCurrencyId: number | null = null;
@@ -1026,7 +1049,7 @@ async function baseCurrency(): Promise<number | null> {
 /**
  * Goods leaving to a customer: Persediaan per item from its Kategori Item, or
  * Account Mapping where the category names none (P122), against the clearing
- * account of a sale or, for a redelivery, the item's HPP.
+ * account of a sale or, for goods sent on a Keputusan Retur, the item's HPP.
  */
 async function prepareCustomerIssue(itemIds: number[], against: "clearing" | "cogs"): ReturnType<PurposePosting["prepare"]> {
   const fallback = await fallbackAccounts(["goods_delivered_account", "cogs_account", "inventory_account"] as const);
@@ -1116,30 +1139,46 @@ const PURCHASE_RETURN_POSTING: PurposePosting = {
 };
 
 /**
- * Goods sent again in place of returned ones (P402 SR29), with no Invoice to
- * wait for: Dr HPP / Cr Persediaan at what the stock released, nothing for
- * goods carried at no value — and told to its Pengajuan, which may close.
+ * Goods sent on a Keputusan Retur (SR42, SR44, SR47), with no Invoice: Dr
+ * Penampung Retur Penjualan at what waited there / Cr Persediaan at what the
+ * stock released, the difference to Selisih Retur Penjualan. Goods whose return
+ * reversed HPP itself (before the account existed) are Dr HPP instead. A Barang
+ * Jadi Makloon moves at no value and writes nothing.
  */
 const REDELIVERY_POSTING: PurposePosting = {
-  prepare: (itemIds) => prepareCustomerIssue(itemIds, "cogs"),
-  lock: (tx, sourceId) => lockRedelivery(tx, sourceId),
-  journal({ checked, issued, dnNo, accounts }) {
-    const r = checked.redelivery!;
+  prepare: async (itemIds) => {
+    const r = await prepareCustomerIssue(itemIds, "cogs");
+    if (!r.ok) return r;
+    const fallback = await fallbackAccounts(["return_holding_account", "sales_return_difference_account"] as const);
+    for (const a of r.accounts.values()) Object.assign(a, { holding: fallback.return_holding_account, diff: fallback.sales_return_difference_account });
+    return r;
+  },
+  lock: (tx, sourceId) => lockReturnDecision(tx, sourceId),
+  settle: (tx, { issued, sourceId, actorId }) => carryOutDecision(tx, sourceId, new Map(issued.map(({ line }) => [line.source_doc_line_id, line.base_qty])), actorId),
+  journal({ checked, issued, dnNo, accounts, released }) {
+    const r = checked.decision!;
     const byId = new Map(r.lines.map((l) => [l.id, l]));
     const currencyId = baseCurrencyId!;
     const lines = issued.flatMap(({ line, cost }) => {
-      if (cost <= 0) return [];
       const d = byId.get(line.source_doc_line_id)!;
       const a = accounts.get(line.item_id)!;
-      const what = `${d.itemLabel} · ${qtyText(line.qty)} ${d.baseUomLabel}`;
-      return [
-        { accountId: a.debit, currencyId, rate: 1, debit: cost, credit: 0, description: `HPP pengiriman kembali ${what}` },
-        { accountId: a.credit, currencyId, rate: 1, debit: 0, credit: cost, description: `Keluar ${what}` },
-      ];
+      const held = released?.get(line.source_doc_line_id) ?? null;
+      const what = `${RETURN_OUTCOME_TEXT[d.outcome]} ${d.itemLabel} · ${qtyText(line.qty)} ${d.uomLabel}`;
+      const out: JournalLineInput[] = [];
+      if (held === null) {
+        if (cost > 0) out.push({ accountId: a.debit, currencyId, rate: 1, debit: cost, credit: 0, description: `HPP ${what}` });
+      } else {
+        const diff = cost - held;
+        const missing = [held > 0 && !a.holding && "Account Penampung Retur Penjualan", diff !== 0 && !a.diff && "Account Selisih Retur Penjualan"].filter(Boolean);
+        if (missing.length) throw new Refused({ _form: `Lengkapi Account Mapping dulu: ${missing.join(", ")}.` });
+        if (held > 0) out.push({ accountId: a.holding!, partnerId: checked.data.partner_id, currencyId, rate: 1, debit: held, credit: 0, description: what });
+        if (diff !== 0) out.push({ accountId: a.diff!, currencyId, rate: 1, debit: diff > 0 ? diff : 0, credit: diff < 0 ? -diff : 0, description: `Selisih ${what}` });
+      }
+      if (cost > 0) out.push({ accountId: a.credit, currencyId, rate: 1, debit: 0, credit: cost, description: `Keluar ${what}` });
+      return out;
     });
-    return { description: `${dnNo} · Pengiriman Kembali ${r.redeliveryNo} — ${r.customerName}`, lines };
+    return { description: `${dnNo} · Keputusan Retur ${r.decisionNo} — ${r.customerName}`, lines };
   },
-  writeBack: (tx, { issued, actorId }) => recordRedeliveryDelivered(tx, new Map(issued.map(({ line }) => [line.source_doc_line_id, line.base_qty])), actorId),
 };
 
 const PURPOSE_POSTING: Record<string, PurposePosting> = {
@@ -1151,7 +1190,7 @@ const PURPOSE_POSTING: Record<string, PurposePosting> = {
 /** The lock every document on a purpose's source takes. */
 function lockSource(tx: Prisma.TransactionClient, purpose: string | undefined, sourceId: number): Promise<void> {
   if (purpose === PURCHASE_RETURN) return lockReturnOrder(tx, sourceId);
-  if (purpose === RETURN_REDELIVERY) return lockRedelivery(tx, sourceId);
+  if (purpose === RETURN_REDELIVERY) return lockReturnDecision(tx, sourceId);
   return lockDeliveryOrderScope(tx, sourceId);
 }
 
@@ -1186,12 +1225,18 @@ export async function liveReturnNoteRefusal(tx: Prisma.TransactionClient, return
   return `Masih ada Delivery Note Draft: ${names.slice(0, 3).join(", ")}${names.length > 3 ? ` dan ${names.length - 3} lainnya` : ""}. Posting atau batalkan dulu.`;
 }
 
-/** Why a Pengajuan Pengiriman Kembali may not be closed yet, or null: a Delivery Note on it is still Draft. Handed to its Tutup by the action. */
-export async function liveRedeliveryNoteRefusal(tx: Prisma.TransactionClient, redeliveryId: number): Promise<string | null> {
-  const live = await tx.logDeliveryNote.findMany({ where: { purpose: RETURN_REDELIVERY, source_doc_id: redeliveryId, status: "Draft" }, orderBy: { id: "asc" }, select: { dn_no: true } });
+/** Why a Keputusan Retur may not be closed yet, or null: a Delivery Note on it is still Draft. Handed to its Tutup by the action. */
+export async function liveDecisionNoteRefusal(tx: Prisma.TransactionClient, decisionId: number): Promise<string | null> {
+  const live = await tx.logDeliveryNote.findMany({ where: { purpose: RETURN_REDELIVERY, source_doc_id: decisionId, status: "Draft" }, orderBy: { id: "asc" }, select: { dn_no: true } });
   if (!live.length) return null;
   const names = live.map((n) => n.dn_no);
   return `Masih ada Delivery Note Draft: ${names.slice(0, 3).join(", ")}${names.length > 3 ? ` dan ${names.length - 3} lainnya` : ""}. Posting atau batalkan dulu.`;
+}
+
+/** The Delivery Notes made from a Keputusan Retur, for its own page. */
+export async function decisionDeliveryNotes(decisionId: number): Promise<{ id: number; dnNo: string; dnDate: string; status: DeliveryNoteStatus }[]> {
+  const rows = await prisma.logDeliveryNote.findMany({ where: { purpose: RETURN_REDELIVERY, source_doc_id: decisionId }, orderBy: [{ dn_date: "asc" }, { id: "asc" }] });
+  return rows.map((r) => ({ id: r.id, dnNo: r.dn_no, dnDate: isoDay(r.dn_date), status: r.status as DeliveryNoteStatus }));
 }
 
 // ------------------------------------------------------------------- reads

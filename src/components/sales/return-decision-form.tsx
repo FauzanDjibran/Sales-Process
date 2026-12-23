@@ -29,7 +29,7 @@ import {
 } from "@/lib/erp/return-decision-workflow";
 import type { DecisionReceipt, ReturnDecisionHeaderInput, ReturnDecisionView } from "@/lib/erp/return-decision";
 import { formatDate, formatQty, todayIso } from "@/lib/format";
-import { FormTabs, tabHasError } from "@/components/ui/form-tabs";
+import { FormTabs, tabHasError, type FormTab } from "@/components/ui/form-tabs";
 import { SaveButtons, firstStep, withStep } from "@/components/ui/save-buttons";
 
 /**
@@ -54,11 +54,13 @@ export function ReturnDecisionForm({
   doc,
   receipts,
   can,
+  extraTabs = [],
 }: {
   mode: ReturnDecisionMode;
   doc: ReturnDecisionView | null;
   receipts: DecisionReceipt[];
   can: ReturnDecisionAbilities;
+  extraTabs?: FormTab[];
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -445,7 +447,7 @@ export function ReturnDecisionForm({
       <div className="fgrid solo">
         <div>
           {headerCard}
-          <FormTabs tabs={[{ key: "lines", label: "Barang", icon: "box", count: lines.length, bad: tabHasError(errors, "_lines", "lines."), content: linesCard }]} />
+          <FormTabs tabs={[{ key: "lines", label: "Barang", icon: "box", count: lines.length, bad: tabHasError(errors, "_lines", "lines."), content: linesCard }, ...extraTabs]} />
         </div>
       </div>
 

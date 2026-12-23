@@ -13,11 +13,12 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const actor = await requirePermission("SALES_CREDIT_NOTE_EDIT", `/finance/invoice/credit-note/${id}/edit`);
   const note = await getCreditNote(Number(id));
   if (!note) notFound();
-  if (!creditNoteIsEditable(note.status)) redirect(`/finance/invoice/credit-note/${note.id}`);
-  const { receipts } = await creditNoteOptions({ id: note.id, receiptNoteId: note.header.receipt_note_id, invoiceId: Number(note.header.invoice_id) });
+  // A Draft made before Keputusan Retur existed can only be cancelled (SR41).
+  if (!creditNoteIsEditable(note.status) || !note.header.return_decision_id) redirect(`/finance/invoice/credit-note/${note.id}`);
+  const { decisions } = await creditNoteOptions({ id: note.id, decisionId: note.header.return_decision_id, receiptNoteId: note.receiptNoteId, invoiceId: Number(note.header.invoice_id) });
   return (
     <>
-      <CreditNoteForm mode="edit" note={note} receipts={receipts} can={creditNoteAbilities(actor.permissions)} />
+      <CreditNoteForm mode="edit" note={note} decisions={decisions} can={creditNoteAbilities(actor.permissions)} />
       <RecordHistoryCard entityKey="fin_ar_credit_note" rowId={note.id} />
     </>
   );

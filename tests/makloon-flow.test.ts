@@ -3,16 +3,15 @@ import assert from "node:assert/strict";
 
 import { CHECKS } from "../scripts/reconcile";
 import { openCashBankBook } from "../src/lib/erp/cash-bank";
-import { createDeliveryNote, transitionDeliveryNote } from "../src/lib/erp/delivery-note";
 import { MAKLOON_GOODS_REFUSED } from "../src/lib/erp/inventory";
 import { getMakloonClosePage, runMakloonClose } from "../src/lib/erp/makloon-close";
 import { createMakloonCostPayment, transitionMakloonCostPayment } from "../src/lib/erp/makloon-cost-payment";
 import { createMakloonIssue, transitionMakloonIssue } from "../src/lib/erp/makloon-issue";
 import { createMakloonReceipt, transitionMakloonReceipt } from "../src/lib/erp/makloon-receipt";
-import { createRedelivery, transitionRedelivery } from "../src/lib/erp/sales-redelivery";
 import { createStockIssue } from "../src/lib/erp/stock-issue";
 import { CASH_BANK_SUBCATEGORY } from "../src/lib/erp/records";
 import { FIXTURE_PREFIX, cleanupFiscalYear, cleanupFixtures, cleanupStock, disconnect, makeAccount, makePartner, openFiscalYear, prisma, stockIn, systemUserId } from "./helpers";
+import { cleanupSales, saleDocs, ship } from "./sales-flow";
 
 /**
  * Makloon over two fiscal periods (Makloon-Plan.md step 7), June and July 2018,
@@ -25,7 +24,8 @@ import { FIXTURE_PREFIX, cleanupFiscalYear, cleanupFixtures, cleanupStock, disco
 const stamp = String(Date.now() % 100000);
 const key = (s: string) => `${FIXTURE_PREFIX}${s}${stamp}`;
 const f = {} as Record<string, number>;
-const docs = { receipt: [] as number[], issue: [] as number[], pay: [] as number[], redelivery: [] as number[], dn: [] as number[] };
+const docs = { receipt: [] as number[], issue: [] as number[], pay: [] as number[], };
+const sales = saleDocs();
 const SETTINGS = ["inventory_account", "cogs_account", "goods_delivered_account", "makloon_bop_applied_account"] as const;
 const saved: Record<string, string | null> = {};
 const JUNE = { day: "2018-06-15", sale: "2018-06-20" };
@@ -52,25 +52,11 @@ async function pay(date: string, lines: [number, number][]) {
   docs.pay.push(r.id);
   assert.ok((await transitionMakloonCostPayment(r.id, "step", f.actor)).ok);
 }
-/** A sale of finished goods: a Pengajuan Pengiriman Kembali shipped by its Delivery Note, which the close counts as sold (SR30). */
+/** A sale of finished goods, which the close counts as sold (SR30). */
 async function sell(date: string, lots: [number, number][]) {
-  const qty = lots.reduce((s, [, q]) => s + q, 0);
-  const p = await createRedelivery({ customer_id: f.customer, redelivery_date: date, ship_date: date, address_id: f.address, return_ref: "uji", note: "" }, [{ item_id: f.fgA, qty, note: "" }], f.actor);
-  assert.ok(p.ok, JSON.stringify(p));
-  docs.redelivery.push(p.id);
-  assert.ok((await transitionRedelivery(p.id, "submit", f.actor)).ok);
-  assert.ok((await transitionRedelivery(p.id, "approve", f.actor)).ok);
-  const lineId = (await prisma.salRedeliveryLine.findFirstOrThrow({ where: { redelivery_id: p.id } })).id;
-  const dn = await createDeliveryNote(
-    { purpose: "return_redelivery", source_doc_id: p.id, warehouse_id: f.wh, dn_date: date, vehicle_no: "", driver_name: "", note: "" },
-    [{ source_doc_line_id: lineId, qty, note: "", picks: lots.map(([tracking_id, base_qty]) => ({ tracking_id, location_id: null, base_qty })) }],
-    f.actor
-  );
-  assert.ok(dn.ok, JSON.stringify(dn));
-  docs.dn.push(dn.id);
-  const posted = await transitionDeliveryNote(dn.id, "post", f.actor);
+  const { dnId, posted } = await ship({ customer: f.customer, address: f.address, term: f.term, uom: f.pcs, warehouse: f.wh, item: f.fgA, date, actor: f.actor }, lots, sales);
   assert.ok(posted.ok, JSON.stringify(posted));
-  return dn.id;
+  return dnId;
 }
 
 before(async () => {
@@ -120,6 +106,8 @@ before(async () => {
   f.customer = await makePartner({ categoryLabel: "Customer" });
   const village = await prisma.sysRegionVillage.findFirstOrThrow({ orderBy: { code: "asc" } });
   f.address = (await prisma.mPartnerAddress.create({ data: { partner_id: f.customer, village_id: village.id, street: "Gudang Customer", created_by: f.actor } })).id;
+  await prisma.mPartner.update({ where: { id: f.customer }, data: { taxpayer_type: "Badan", tax_id_type: "NPWP", tax_id: "0987654321098765", tax_name: "PT FIXTURE", is_pkp: true } });
+  f.term = (await prisma.refPaymentTerm.create({ data: { term_code: `test.${key("T")}`, term_label: key("T"), term_name: "Net 30", due_days: 30, created_by: f.actor } })).id;
 });
 
 after(async () => {
@@ -129,12 +117,9 @@ after(async () => {
   await prisma.mklClose.deleteMany({ where: { fiscal_period_id: { in: periods } } });
   await prisma.accFiscalPeriodLock.deleteMany({ where: { period_id: { in: periods } } });
   await prisma.accFiscalPeriod.updateMany({ where: { id: { in: periods } }, data: { makloon_closed_at: null, makloon_closed_by: null } });
-  await prisma.logDeliveryNoteTracking.deleteMany({ where: { line: { delivery_note_id: { in: docs.dn } } } });
-  await prisma.logDeliveryNoteLine.deleteMany({ where: { delivery_note_id: { in: docs.dn } } });
-  await prisma.logDeliveryNote.deleteMany({ where: { id: { in: docs.dn } } });
-  await prisma.salRedeliveryLine.deleteMany({ where: { redelivery_id: { in: docs.redelivery } } });
-  await prisma.salRedelivery.deleteMany({ where: { id: { in: docs.redelivery } } });
-  for (const [table, ids] of [["mkl_receipt", docs.receipt], ["mkl_issue", docs.issue], ["mkl_cost_payment", docs.pay], ["log_delivery_note", docs.dn], ["sal_return_redelivery", docs.redelivery]] as const)
+  await cleanupSales(sales);
+  await prisma.refPaymentTerm.deleteMany({ where: { id: { in: f.term ? [f.term] : [] } } });
+  for (const [table, ids] of [["mkl_receipt", docs.receipt], ["mkl_issue", docs.issue], ["mkl_cost_payment", docs.pay]] as const)
     await prisma.auditLog.deleteMany({ where: { entity_key: table, row_id: { in: ids } } });
   await prisma.mklReceipt.deleteMany({ where: { id: { in: docs.receipt } } });
   await prisma.mklIssue.deleteMany({ where: { id: { in: docs.issue } } });
@@ -236,7 +221,7 @@ describe("Makloon over June and July 2018", () => {
     const tampers: string[] = [
       `UPDATE mkl_issue SET base_cost_amount = base_cost_amount + 1 WHERE id = ${juneIssue}`,
       `UPDATE mkl_receipt_line SET base_qty = base_qty + 1 WHERE receipt_id = ${juneReceipt}`,
-      `UPDATE log_delivery_note_tracking SET base_cost_amount = 1 WHERE delivery_note_line_id IN (SELECT id FROM log_delivery_note_line WHERE delivery_note_id = ${docs.dn[0]})`,
+      `UPDATE log_delivery_note_tracking SET base_cost_amount = 1 WHERE delivery_note_line_id IN (SELECT id FROM log_delivery_note_line WHERE delivery_note_id = ${sales.dn[0]})`,
       `UPDATE log_stock_valuation_ledger SET value_change = 1 WHERE item_id = ${f.fgB} AND source_doc_type_id = (SELECT id FROM sys_doc_type WHERE doc_table = 'mkl_receipt')`,
       `UPDATE mkl_cost_payment SET fee_amount = fee_amount + 1 WHERE id = ${docs.pay[0]}`,
       `UPDATE mkl_close_item SET base_end_amount = base_end_amount + 1 WHERE close_id = ${juneClose} AND item_id = ${f.fgA}`,

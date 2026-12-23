@@ -12,7 +12,9 @@ import {
   type ReturnDecisionLineInput,
   type ReturnDecisionResult,
 } from "@/lib/erp/return-decision";
-import { creditedOnReceiptLines } from "@/lib/erp/ar-credit-note";
+import { creditedOnReceiptLines, liveDecisionCreditRefusal } from "@/lib/erp/ar-credit-note";
+import { liveDecisionNoteRefusal } from "@/lib/erp/delivery-note";
+import type { Prisma } from "@/generated/prisma/client";
 import { RETURN_DECISION_TRANSITIONS, type ReturnDecisionAction } from "@/lib/erp/return-decision-workflow";
 
 /**
@@ -37,6 +39,9 @@ function revalidate(id?: number) {
   if (id) revalidatePath(`/sales/return-decision/${id}`);
   // The Sales Return shows where its goods stand.
   revalidatePath("/sales/return", "layout");
+  // An Open one is what a Credit Note and a Delivery Note are made from.
+  revalidatePath("/finance/invoice/credit-note", "layout");
+  revalidatePath("/inventory/delivery-note", "layout");
 }
 
 export async function createReturnDecisionAction(header: ReturnDecisionHeaderInput, lines: ReturnDecisionLineInput[]): Promise<ReturnDecisionResult> {
@@ -55,6 +60,9 @@ export async function updateReturnDecisionAction(id: number, header: ReturnDecis
   return result;
 }
 
+/** A Draft carrying it out would take what Tutup gives back. */
+const closeGuard = async (tx: Prisma.TransactionClient, id: number) => (await liveDecisionCreditRefusal(tx, id)) ?? liveDecisionNoteRefusal(tx, id);
+
 export type ReturnDecisionTransitionActionResult = { ok: true; message: string } | { ok: false; errors: Record<string, string> };
 
 export async function transitionReturnDecisionAction(id: number, action: ReturnDecisionAction, reason?: string): Promise<ReturnDecisionTransitionActionResult> {
@@ -63,7 +71,7 @@ export async function transitionReturnDecisionAction(id: number, action: ReturnD
   const g = await authorize(transition.permission);
   if (!g.ok) return g.denial;
   try {
-    const result = await transitionReturnDecision(id, action, g.actor.user.id, creditedOnReceiptLines, reason);
+    const result = await transitionReturnDecision(id, action, g.actor.user.id, creditedOnReceiptLines, reason, action === "close" ? closeGuard : undefined);
     if (!result.ok) return result;
   } catch (error) {
     return { ok: false, errors: { _form: error instanceof Error ? error.message : "Gagal diproses." } };

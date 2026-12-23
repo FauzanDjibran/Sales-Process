@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { createCustomerOrder, transitionCustomerOrder } from "../src/lib/erp/customer-order";
 import { createSalesOrder, transitionSalesOrder } from "../src/lib/erp/sales-order";
 import { createDeliveryOrder, transitionDeliveryOrder } from "../src/lib/erp/delivery-order";
-import { createDeliveryNote, invoiceSourceLines, transitionDeliveryNote } from "../src/lib/erp/delivery-note";
+import { createDeliveryNote, decisionDeliveryNotes, deliveryNotePreview, invoiceSourceLines, liveDecisionNoteRefusal, redeliveryNoteOptions, transitionDeliveryNote } from "../src/lib/erp/delivery-note";
 import { createInvoice, invoiceOptions, invoicePayStates, transitionInvoice, unpaidSalesInvoiceIds } from "../src/lib/erp/ar-invoice";
 import { cashReceiptOptions, createCashReceipt, transitionCashReceipt } from "../src/lib/erp/cash-bank-tx";
 import { cashPaymentOptions, createCashPayment, draftRefundsByCreditNotes, transitionCashPayment } from "../src/lib/erp/cash-payment";
@@ -19,7 +19,7 @@ import {
   updateCreditApplication,
 } from "../src/lib/erp/ar-credit-application";
 import { foldAging } from "../src/lib/erp/ar-aging";
-import { createCreditNote, creditedOnReceiptLines, creditNoteOptions, creditNotePreview, transitionCreditNote, updateCreditNote } from "../src/lib/erp/ar-credit-note";
+import { createCreditNote, creditedOnReceiptLines, creditNoteOptions, decisionCreditNotes, liveDecisionCreditRefusal, creditNotePreview, transitionCreditNote, updateCreditNote } from "../src/lib/erp/ar-credit-note";
 import {
   checkSalesReturn,
   createSalesReturn,
@@ -47,6 +47,8 @@ import {
   stockIn,
   systemUserId,
 } from "./helpers";
+import { transitionReturnDecision } from "../src/lib/erp/return-decision";
+import { cleanupDecisions, decide } from "./sales-flow";
 
 /**
  * The Sales Return (P287, `Sales-Return-Plan.md` §4): goods of one Customer
@@ -60,6 +62,9 @@ const today = new Date().toISOString().slice(0, 10);
 let actor = 0;
 const f = {} as Record<string, number>;
 const ids = { co: [] as number[], so: [] as number[], do: [] as number[], dn: [] as number[], sr: [] as number[], rn: [] as number[], inv: [] as number[], cn: [] as number[], rc: [] as number[], ca: [] as number[] };
+/** Money back for goods of one Receipt Note line: the decision, and the header of its Credit Note. */
+const refundDecision = async (rnId: number, rnLine: number, qty: number) => (await decide(rnId, today, flow.address, [[rnLine, "Refund", qty]], actor)).id;
+const cnHead = (return_decision_id: number | null, invoice_id: number, over = {}) => ({ return_decision_id, invoice_id, credit_date: today, customer_return_no: "", note: "", ...over });
 const cleanups: (() => Promise<unknown>)[] = [];
 const savedSettings = new Map<string, string | null>();
 const stamp = String(Date.now() % 100000);
@@ -120,6 +125,8 @@ before(async () => {
   await setMapping("cogs_account", String(await makeAccount({ subcategoryLabel: await sub("5") })));
   await setMapping("inventory_account", String(await makeAccount({ subcategoryLabel: await sub("1") })));
   await setMapping("goods_delivered_account", String(await makeAccount({ subcategoryLabel: await sub("1"), partnerCategoryLabel: "Customer" })));
+  await setMapping("return_holding_account", String(await makeAccount({ subcategoryLabel: await sub("2"), normalBalance: "Kredit", partnerCategoryLabel: "Customer" })));
+  await setMapping("sales_return_difference_account", String(await makeAccount({ subcategoryLabel: await sub("5") })));
   const catAccounts = await prisma.accItemCategoryAccount.findUnique({ where: { category_id: cat } });
   if (catAccounts) {
     await prisma.accItemCategoryAccount.update({ where: { category_id: cat }, data: { inventory_account_id: null, cogs_account_id: null } });
@@ -204,6 +211,7 @@ after(async () => {
   for (const [k, list] of Object.entries({ fin_ar_credit_application: ids.ca, fin_ar_credit_note: ids.cn, fin_ar_invoice: ids.inv, fin_cash_bank_tx: ids.rc })) {
     await prisma.auditLog.deleteMany({ where: { entity_key: k, row_id: { in: list } } });
   }
+  await cleanupDecisions(ids.rn);
   await prisma.logReceiptNote.deleteMany({ where: { id: { in: ids.rn } } });
   await prisma.auditLog.deleteMany({ where: { entity_key: "log_receipt_note", row_id: { in: ids.rn } } });
   await prisma.salReturnLine.deleteMany({ where: { return_id: { in: ids.sr } } });
@@ -426,8 +434,7 @@ describe("a Credit Note credits what came back after the Invoice", () => {
   let rnId = 0;
   let rnLine = 0;
   const acc = {} as Record<string, number>;
-  const cnHeader = (over = {}) => ({ receipt_note_id: rnId, invoice_id: invId, credit_date: today, customer_return_no: "NR-1", note: "", ...over });
-  const cnLine = (qty: number) => ({ receipt_note_line_id: rnLine, qty });
+  const krt: number[] = [];
 
   before(async () => {
     const sub = async (label: string) =>
@@ -486,21 +493,23 @@ describe("a Credit Note credits what came back after the Invoice", () => {
     rnLine = (await prisma.logReceiptNoteLine.findFirstOrThrow({ where: { receipt_note_id: rn.id } })).id;
   });
 
-  test("the Invoice booked HPP for the 30 it billed and emptied the clearing account; a return after it reverses HPP (P413)", async () => {
+  test("the Invoice booked HPP for the 30 it billed and emptied the clearing account; a return after it waits in Penampung Retur, HPP untouched (P413)", async () => {
     assert.deepEqual([f.hppAfterInvoice, f.sentAfterInvoice], [300_000, 0]);
     const dn = await prisma.logDeliveryNoteLine.findUniqueOrThrow({ where: { id: flow.dnLine } });
     assert.deepEqual([dn.billed_qty.toNumber(), dn.base_unbilled_amount.toNumber()], [30, 0]);
     assert.equal((await prisma.logReceiptNoteLine.findUniqueOrThrow({ where: { id: rnLine } })).is_invoiced, true);
-    assert.deepEqual([await glBalance(await mapped("cogs_account")), await glBalance(await mapped("goods_delivered_account"))], [250_000, 0]);
+    assert.deepEqual([await glBalance(await mapped("cogs_account")), await glBalance(await mapped("goods_delivered_account")), await glBalance(await mapped("return_holding_account"))], [300_000, 0, -50_000]);
+    assert.equal((await prisma.logReceiptNoteLine.findUniqueOrThrow({ where: { id: rnLine } })).base_held_amount?.toNumber(), 50_000);
   });
 
   test("db:reconcile proves the clearing account against the note lines, and catches a tampered one", async () => {
     const checks = CHECKS.filter((c) => c.area === "billing" && /P413/.test(c.name));
-    assert.equal(checks.length, 2);
+    assert.equal(checks.length, 3);
     const rows = async (db: Pick<typeof prisma, "$queryRawUnsafe">, i: number) => ((await db.$queryRawUnsafe(checks[i].sql)) as unknown[]).length;
-    const base = [await rows(prisma, 0), await rows(prisma, 1)];
+    const base = [await rows(prisma, 0), await rows(prisma, 1), await rows(prisma, 2)];
     for (const [i, sql] of [
       `UPDATE log_delivery_note_line SET base_unbilled_amount = 1 WHERE id = ${flow.dnLine}`,
+      `UPDATE log_receipt_note_line SET base_held_amount = 1 WHERE id = ${rnLine}`,
       `UPDATE log_delivery_note_line SET billed_qty = 29 WHERE id = ${flow.dnLine}`,
     ].entries()) {
       await assert.rejects(
@@ -514,31 +523,47 @@ describe("a Credit Note credits what came back after the Invoice", () => {
     }
   });
 
-  test("offers the return Receipt Note with the Invoice that billed its 5 (P402)", async () => {
-    const receipt = (await creditNoteOptions()).receipts.find((r) => r.id === rnId);
-    const mine = receipt?.invoices.find((i) => i.id === invId);
-    assert.deepEqual(mine?.lines.map((l) => [l.id, l.receiptNoteLineId, l.received, l.returnedAfter, l.held]), [[invLine, rnLine, 5, 5, 0]]);
+  test("offers an Open Keputusan Retur with the Invoice that billed its Ganti Uang goods (SR41)", async () => {
+    assert.ok(!(await creditNoteOptions()).decisions.some((d) => d.receiptNoteId === rnId), "nothing before it is decided");
+    // Decided in two parts, 2 then 3.
+    for (const q of [2, 3]) krt.push(await refundDecision(rnId, rnLine, q));
+    const mine = (await creditNoteOptions()).decisions.find((d) => d.id === krt[0])?.invoices.find((i) => i.id === invId);
+    assert.deepEqual(mine?.lines.map((l) => [l.id, l.credit?.receiptNoteLineId, l.credit?.qty, l.returnedAfter, l.held]), [[invLine, rnLine, 2, 5, 0]]);
   });
 
-  test("refuses a missing Receipt Note, and a line not of it", async () => {
-    const none = await createCreditNote(cnHeader({ receipt_note_id: null }), [cnLine(1)], actor);
-    assert.ok(!none.ok && none.errors.receipt_note_id);
-    const stranger = await createCreditNote(cnHeader(), [{ receipt_note_line_id: rnLine + 999_999, qty: 1 }], actor);
-    assert.ok(!stranger.ok && stranger.errors["lines.0.receipt_note_line_id"]);
-  });
-
-  test("refuses more than came back, and a Draft holds what it credits", async () => {
-    const over = await createCreditNote(cnHeader(), [cnLine(6)], actor);
-    assert.ok(!over.ok && /Melebihi/.test(over.errors["lines.0.qty"]));
-    const a = await createCreditNote(cnHeader(), [cnLine(2)], actor);
+  test("a decision is required, and each of its lines goes whole into one Credit Note", async () => {
+    const none = await createCreditNote(cnHead(null, invId), actor);
+    assert.ok(!none.ok && none.errors.return_decision_id);
+    const a = await createCreditNote(cnHead(krt[0], invId, { customer_return_no: "NR-1" }), actor);
     assert.ok(a.ok, JSON.stringify(a));
     ids.cn.push(a.id);
     assert.match(a.creditNo, /^CNS\/\d{4}\/\d{2}\/\d{4,}$/);
-    assert.ok(!(await createCreditNote(cnHeader(), [cnLine(4)], actor)).ok, "the Draft holds 2 of the 5");
-    const b = await createCreditNote(cnHeader(), [cnLine(3)], actor);
+    const again = await createCreditNote(cnHead(krt[0], invId), actor);
+    assert.ok(!again.ok && again.errors.invoice_id, "the Draft already takes the line");
+    const b = await createCreditNote(cnHead(krt[1], invId), actor);
     assert.ok(b.ok, JSON.stringify(b));
     ids.cn.push(b.id);
-    assert.ok((await updateCreditNote(b.id, cnHeader({ note: "x" }), [cnLine(3)], actor)).ok);
+    assert.ok((await updateCreditNote(b.id, cnHead(krt[1], invId, { note: "x" }), actor)).ok);
+    assert.ok(!(await updateCreditNote(b.id, cnHead(krt[0], invId), actor)).ok, "its decision is locked");
+    const guard = await transitionReturnDecision(krt[0], "close", actor, creditedOnReceiptLines, "x", liveDecisionCreditRefusal);
+    assert.ok(!guard.ok && /Credit Note Draft/.test(guard.errors._form), JSON.stringify(guard));
+  });
+
+  test("a Draft made before Keputusan Retur can only be cancelled", async () => {
+    const c = await prisma.finArCreditNote.findUniqueOrThrow({ where: { id: ids.cn[0] } });
+    await prisma.finArCreditNote.update({ where: { id: c.id }, data: { return_decision_id: null } });
+    const edit = await updateCreditNote(c.id, cnHead(null, invId), actor);
+    assert.ok(!edit.ok && /Keputusan Retur/.test(edit.errors._form));
+    const post = await transitionCreditNote(c.id, "post", actor);
+    assert.ok(!post.ok && /Keputusan Retur/.test(post.errors._form));
+    await prisma.finArCreditNote.update({ where: { id: c.id }, data: { return_decision_id: c.return_decision_id } });
+  });
+
+  test("goods whose return reversed HPP itself (before Penampung Retur) are credited without touching either", async () => {
+    await prisma.logReceiptNoteLine.update({ where: { id: rnLine }, data: { base_held_amount: null } });
+    const p = await creditNotePreview(ids.cn[0], actor);
+    await prisma.logReceiptNoteLine.update({ where: { id: rnLine }, data: { base_held_amount: 50_000 } });
+    assert.ok(p.ok && p.lines.length === 3, JSON.stringify(p));
   });
 
   test("posting reverses revenue and PPN, and leaves the Invoice whole until the credit is applied", async () => {
@@ -547,7 +572,9 @@ describe("a Credit Note credits what came back after the Invoice", () => {
     assert.ok(preview.ok, JSON.stringify(preview));
     assert.ok((await transitionCreditNote(a, "post", actor)).ok);
     assert.ok((await transitionCreditNote(b, "post", actor)).ok);
-    assert.deepEqual((await creditedOnReceiptLines(prisma, [rnLine])).get(rnLine), { held: 5, posted: 5 }, "what a Keputusan Retur finds already credited");
+    assert.equal((await creditedOnReceiptLines(prisma, [rnLine])).get(rnLine)?.held ?? 0, 0, "a note made from a decision is the decision's to count");
+    for (const id of krt) assert.equal((await prisma.salReturnDecision.findUniqueOrThrow({ where: { id } })).status, "Closed", "carried out whole, it closes itself");
+    assert.deepEqual((await decisionCreditNotes(krt[0])).map((n) => [n.id, n.status]), [[a, "Posted"]]);
     const notes = await prisma.finArCreditNote.findMany({ where: { id: { in: [a, b] } }, orderBy: { id: "asc" } });
     // 2/30, then 2..5 of 30, of 30.000 and 3.300 — each rounded once, cumulatively.
     assert.deepEqual(
@@ -560,6 +587,9 @@ describe("a Credit Note credits what came back after the Invoice", () => {
     const lines = await prisma.accJournalLine.findMany({ where: { journal_id: { in: notes.map((n) => n.journal_id!) } } });
     const sum = (id: number, side: "debit_amount" | "kredit_amount") => lines.filter((l) => l.account_id === id).reduce((x, l) => x + l[side].toNumber(), 0);
     assert.deepEqual([sum(acc.ret, "debit_amount"), sum(acc.vat, "debit_amount"), sum(acc.ar, "kredit_amount")], [5_000, 550, 5_550]);
+    const [hold, hpp] = [await mapped("return_holding_account"), await mapped("cogs_account")];
+    assert.deepEqual([sum(hold, "debit_amount"), sum(hpp, "kredit_amount")], [50_000, 50_000], "what waited becomes the HPP given back");
+    assert.deepEqual([await glBalance(hold), await glBalance(hpp)], [0, 250_000]);
     const where = { item_type: "Invoice", source_doc_id: invId, partner_id: f.customer } as const;
     const whole = await prisma.finArItem.findFirstOrThrow({ where });
     assert.equal(whole.current_balance.toNumber(), 33_300, "posting a Credit Note never lowers its Invoice (P330)");
@@ -590,7 +620,7 @@ describe("a Credit Note credits what came back after the Invoice", () => {
       ],
       "used up against the Invoice"
     );
-    assert.equal((await creditNoteOptions()).receipts.find((r) => r.id === rnId), undefined, "nothing left to credit");
+    assert.ok(!(await creditNoteOptions()).decisions.some((d) => krt.includes(d.id)), "nothing left to credit");
     const stored = await prisma.finArCreditNoteLine.findMany({ where: { credit_note_id: { in: [a, b] } } });
     assert.ok(stored.every((l) => l.receipt_note_line_id === rnLine), "each line names the Receipt Note line it credits");
     assert.ok(!(await transitionCreditNote(a, "cancel", actor, "x")).ok, "a posted Credit Note is final");
@@ -674,7 +704,7 @@ describe("customer credit left on a Credit Note is refunded or used by the next 
     ids.rn.push(rn.id);
     assert.ok((await transitionReceiptNote(rn.id, "post", actor)).ok);
     const rnLine = (await prisma.logReceiptNoteLine.findFirstOrThrow({ where: { receipt_note_id: rn.id } })).id;
-    const cn = await createCreditNote({ receipt_note_id: rn.id, invoice_id: ids.inv[0], credit_date: today, customer_return_no: "", note: "" }, [{ receipt_note_line_id: rnLine, qty: 5 }], actor);
+    const cn = await createCreditNote(cnHead(await refundDecision(rn.id, rnLine, 5), ids.inv[0]), actor);
     assert.ok(cn.ok, JSON.stringify(cn));
     ids.cn.push(cn.id);
     cnId = cn.id;
@@ -722,7 +752,7 @@ describe("customer credit left on a Credit Note is refunded or used by the next 
     assert.deepEqual([item.current_balance.toNumber(), item.paid_amount.toNumber()], [3_550, 2_000]);
   });
 
-  test("receiving goods already billed posts no Credit Note; it is made by hand and left open (P402)", async () => {
+  test("receiving goods already billed posts no Credit Note; it is made by hand from the decision and left open (P402, P413)", async () => {
     // Ten more leave on a new Delivery Note, billed by a new Invoice: DPP 10.000, PPN 1.100. Five come back.
     const doLine = await prisma.salDeliveryOrderLine.findFirstOrThrow({ where: { delivery_order_id: ids.do[0] } });
     const dn = await createDeliveryNote(
@@ -751,26 +781,26 @@ describe("customer credit left on a Credit Note is refunded or used by the next 
     );
     assert.ok(rn.ok, JSON.stringify(rn));
     ids.rn.push(rn.id);
-    // The confirmation shows the stock journal only: HPP reversed, nothing on Penjualan or Piutang (SR23).
+    // The confirmation shows the stock journal only: nothing on Penjualan, HPP or Piutang (SR23, SR37).
     const preview = await receiptNotePreview(rn.id, actor);
     assert.ok(preview.ok, JSON.stringify(preview));
-    assert.equal(preview.lines.length, 2, "Persediaan / HPP only");
+    assert.equal(preview.lines.length, 2, "Persediaan / Penampung Retur only");
     const posted = await transitionReceiptNote(rn.id, "post", actor);
     assert.ok(posted.ok, JSON.stringify(posted));
     assert.equal(await prisma.finArCreditNote.count({ where: { invoice_id: inv.id } }), 0, "receiving credits nothing");
     const invoiceItem = await prisma.finArItem.findFirstOrThrow({ where: { item_type: "Invoice", source_doc_id: inv.id } });
     assert.equal(invoiceItem.current_balance.toNumber(), 11_100, "Piutang is untouched by the receipt");
 
-    // Money back: the Credit Note is made by hand from the receipt (P402).
+    // Money back: the Credit Note is made by hand from the decision (SR41).
     const rnLine = (await prisma.logReceiptNoteLine.findFirstOrThrow({ where: { receipt_note_id: rn.id } })).id;
-    const made = await createCreditNote({ receipt_note_id: rn.id, invoice_id: inv.id, credit_date: today, customer_return_no: "NR-0380", note: "" }, [{ receipt_note_line_id: rnLine, qty: 5 }], actor);
+    const krt = await refundDecision(rn.id, rnLine, 5);
+    const made = await createCreditNote(cnHead(krt, inv.id, { customer_return_no: "NR-0380" }), actor);
     assert.ok(made.ok, JSON.stringify(made));
     ids.cn.push(made.id);
     assert.ok((await transitionCreditNote(made.id, "post", actor)).ok);
     const n = await prisma.finArCreditNote.findUniqueOrThrow({ where: { id: made.id } });
     assert.deepEqual([n.status, n.customer_return_no, n.total_amount.toNumber(), n.dpp_amount.toNumber()], ["Posted", "NR-0380", 5_550, 5_000]);
-    const again = await createCreditNote({ receipt_note_id: rn.id, invoice_id: inv.id, credit_date: today, customer_return_no: "", note: "" }, [{ receipt_note_line_id: rnLine, qty: 1 }], actor);
-    assert.ok(!again.ok, "nothing more on the receipt to credit");
+    assert.ok(!(await createCreditNote(cnHead(krt, inv.id), actor)).ok, "nothing more in the decision to credit");
     assert.equal((await prisma.finArItem.findUniqueOrThrow({ where: { id: n.ar_item_id! } })).current_balance.toNumber(), 5_550, "the whole credit is open");
     // The receipt still asks for the whole Invoice; its DPP and PPh base fell with the credit (SR16).
     const bill = (await cashReceiptOptions()).bills.find((b) => b.kind === "fin_ar_invoice" && b.id === inv.id)!;
@@ -904,5 +934,129 @@ describe("a Penerapan Kredit takes open credit off an open Invoice", () => {
     assert.equal(jl[2].account_id, fxAcc);
     const items = await prisma.finArItem.findMany({ where: { id: { in: [retItem, invItem] } }, orderBy: { id: "asc" } });
     assert.deepEqual(items.map((x) => [x.current_balance.toNumber(), x.base_current_balance.toNumber()]), [[69.5, 1_112_000], [9.5, 142_500]]);
+  });
+});
+
+// --------------------------- step 17: the decision tree carried out (P413 §2.2)
+
+describe("30 come back after the Invoice: 15 Ganti Uang, 10 Ganti Barang, 5 Dikembalikan", () => {
+  let krt = { id: 0, lines: [] as number[] };
+  let other = 0;
+  const acc = {} as Record<string, number>;
+  const start = {} as Record<string, number>;
+  const moved = async (k: string) => (await glBalance(acc[k])) - start[k];
+  const note = (lines: { source_doc_line_id: number; qty: number; picks: { tracking_id: number; stock_status_id?: number; base_qty: number }[] }[]) =>
+    createDeliveryNote({ purpose: "return_redelivery", source_doc_id: krt.id, warehouse_id: f.warehouse, dn_date: today, vehicle_no: "", driver_name: "", note: "" }, lines.map((l) => ({ note: "", ...l, picks: l.picks.map((p) => ({ location_id: null, ...p })) })), actor);
+
+  before(async () => {
+    const doLine = await prisma.salDeliveryOrderLine.findFirstOrThrow({ where: { delivery_order_id: ids.do[0] } });
+    const dn = await createDeliveryNote({ source_doc_id: ids.do[0], dn_date: today, vehicle_no: "", driver_name: "", note: "" }, [{ source_doc_line_id: doLine.id, qty: 30, note: "", picks: [{ tracking_id: f.lot, base_qty: 30 }] }], actor);
+    assert.ok(dn.ok, JSON.stringify(dn));
+    ids.dn.push(dn.id);
+    assert.ok((await transitionDeliveryNote(dn.id, "post", actor)).ok);
+    const dnLine = (await prisma.logDeliveryNoteLine.findFirstOrThrow({ where: { delivery_note_id: dn.id } })).id;
+    const inv = await createInvoice({ customer_order_id: flow.coId, invoice_date: today, address_id: flow.address, cash_bank_id: f.bank, note: "" }, [{ delivery_note_line_id: dnLine }], [], actor);
+    assert.ok(inv.ok, JSON.stringify(inv));
+    ids.inv.push(inv.id);
+    f.inv30 = inv.id;
+    assert.ok((await transitionInvoice(inv.id, "post", actor)).ok);
+    for (const [k, s] of [["hold", "return_holding_account"], ["diff", "sales_return_difference_account"], ["hpp", "cogs_account"], ["stock", "inventory_account"]] as const) {
+      acc[k] = await mapped(s);
+      start[k] = await glBalance(acc[k]);
+    }
+    const r = await create(header(), [{ ...line(30), delivery_note_line_id: dnLine }]);
+    assert.ok(r.ok, JSON.stringify(r));
+    for (const a of ["submit", "approve"] as const) await transitionSalesReturn(r.id, a, actor);
+    const srLine = (await prisma.salReturnLine.findFirstOrThrow({ where: { return_id: r.id } })).id;
+    const dnTracking = (await prisma.logDeliveryNoteTracking.findFirstOrThrow({ where: { delivery_note_line_id: dnLine } })).id;
+    const rn = await createReceiptNote(
+      { purpose: SALES_RETURN, source_doc_id: r.id, rn_date: today, warehouse_id: f.warehouse, supplier_dn_no: "", note: "" },
+      [{ source_doc_line_id: srLine, qty: 30, note: "", lots: [{ tracking_no: "", expiry_date: "", source_tracking_id: dnTracking, qty: 30, location_id: null, stock_status_id: f.blocked }] }],
+      actor
+    );
+    assert.ok(rn.ok, JSON.stringify(rn));
+    ids.rn.push(rn.id);
+    assert.ok((await transitionReceiptNote(rn.id, "post", actor)).ok);
+    const rnLine = (await prisma.logReceiptNoteLine.findFirstOrThrow({ where: { receipt_note_id: rn.id } })).id;
+    // A new lot at another price moves the average, so what leaves again no longer costs what came back.
+    other = await stockIn(f.goods, f.warehouse, key("G2"), 50, 777_777);
+    krt = await decide(rn.id, today, flow.address, [[rnLine, "Refund", 15], [rnLine, "Replacement", 10], [rnLine, "SentBack", 5]], actor);
+  });
+
+  test("the receipt holds all 300.000, and nothing touches HPP", async () => {
+    assert.deepEqual([await moved("hold"), await moved("hpp"), await moved("stock")], [-300_000, 0, 300_000]);
+  });
+
+  test("Ganti Barang takes only a Tersedia lot, Dikembalikan only the lot that came back", async () => {
+    const o = await redeliveryNoteOptions();
+    const mine = o.decisions.find((d) => d.id === krt.id)!;
+    assert.deepEqual(mine.lines.map((l) => [l.outcome, l.qty, l.held]), [["Replacement", 10, 0], ["SentBack", 5, 0]], "Ganti Uang is not shipped");
+    const lots = o.lots[f.warehouse];
+    assert.ok(lots[krt.lines[1]].every((l) => l.statusLabel === "TERSEDIA"));
+    assert.ok(lots[krt.lines[2]].length > 0 && lots[krt.lines[2]].every((l) => l.id === f.lot));
+    const bad = await note([{ source_doc_line_id: krt.lines[1], qty: 1, picks: [{ tracking_id: f.lot, stock_status_id: f.blocked, base_qty: 1 }] }]);
+    assert.ok(!bad.ok && /Tersedia/.test(bad.errors["lines.0.picks"]), JSON.stringify(bad));
+    const wrong = await note([{ source_doc_line_id: krt.lines[2], qty: 1, picks: [{ tracking_id: other, base_qty: 1 }] }]);
+    assert.ok(!wrong.ok && /hanya dari lot/.test(wrong.errors["lines.0.picks"]), JSON.stringify(wrong));
+    const over = await note([{ source_doc_line_id: krt.lines[1], qty: 11, picks: [{ tracking_id: other, base_qty: 11 }] }]);
+    assert.ok(!over.ok && /Melebihi sisa keputusan/.test(over.errors["lines.0.qty"]));
+    const money = await note([{ source_doc_line_id: krt.lines[0], qty: 1, picks: [{ tracking_id: other, base_qty: 1 }] }]);
+    assert.ok(!money.ok && money.errors["lines.0.source_doc_line_id"]);
+  });
+
+  test("sent in two notes: Penampung falls by its share, Persediaan by the average, the rest is Selisih Retur", async () => {
+    const a = await note([{ source_doc_line_id: krt.lines[1], qty: 4, picks: [{ tracking_id: other, base_qty: 4 }] }]);
+    assert.ok(a.ok, JSON.stringify(a));
+    ids.dn.push(a.id);
+    const guard = await transitionReturnDecision(krt.id, "close", actor, creditedOnReceiptLines, "x", liveDecisionNoteRefusal);
+    assert.ok(!guard.ok && /Draft/.test(guard.errors._form), JSON.stringify(guard));
+    const p = await deliveryNotePreview(a.id, actor);
+    assert.ok(p.ok && p.lines.length === 3, JSON.stringify(p));
+    assert.equal(await moved("hold"), -300_000, "the preview writes nothing");
+    const posted = await transitionDeliveryNote(a.id, "post", actor);
+    assert.ok(posted.ok && !posted.closed?.length, JSON.stringify(posted));
+    assert.equal(await moved("hold"), -260_000);
+    const b = await note([
+      { source_doc_line_id: krt.lines[1], qty: 6, picks: [{ tracking_id: other, base_qty: 6 }] },
+      { source_doc_line_id: krt.lines[2], qty: 5, picks: [{ tracking_id: f.lot, stock_status_id: f.blocked, base_qty: 5 }] },
+    ]);
+    assert.ok(b.ok, JSON.stringify(b));
+    ids.dn.push(b.id);
+    assert.ok((await transitionDeliveryNote(b.id, "post", actor)).ok);
+    const cost = (await prisma.logDeliveryNote.findMany({ where: { id: { in: [a.id, b.id] } } })).reduce((s, n) => s + n.base_cost_amount.toNumber(), 0);
+    assert.notEqual(cost, 150_000, "the average moved");
+    assert.deepEqual([await moved("hold"), await moved("stock"), await moved("diff"), await moved("hpp")], [-150_000, 300_000 - cost, cost - 150_000, 0]);
+    assert.deepEqual((await decisionDeliveryNotes(krt.id)).map((n) => n.status), ["Posted", "Posted"]);
+  });
+
+  test("the Credit Note takes the last 15, HPP falls by them, Penampung is empty and the decision closes itself", async () => {
+    const cn = await createCreditNote(cnHead(krt.id, f.inv30), actor);
+    assert.ok(cn.ok, JSON.stringify(cn));
+    ids.cn.push(cn.id);
+    assert.ok((await transitionCreditNote(cn.id, "post", actor)).ok);
+    assert.deepEqual([await moved("hold"), await moved("hpp")], [0, -150_000]);
+    assert.equal((await prisma.finArCreditNote.findUniqueOrThrow({ where: { id: cn.id } })).dpp_amount.toNumber(), 15_000);
+    assert.equal((await prisma.salReturnDecision.findUniqueOrThrow({ where: { id: krt.id } })).status, "Closed");
+  });
+
+  test("db:reconcile catches a decision line, a second Credit Note and a lot that do not agree", async () => {
+    const [settled, once] = CHECKS.filter((c) => /line carried out = its posted|taken by at most one live/.test(c.name));
+    const rows = async (db: Pick<typeof prisma, "$queryRawUnsafe">, c: (typeof CHECKS)[number]) => ((await db.$queryRawUnsafe(c.sql)) as unknown[]).length;
+    const base = [await rows(prisma, settled), await rows(prisma, once)];
+    for (const [c, was, sql] of [
+      [settled, base[0], `UPDATE sal_return_decision_line SET settled_qty = 9 WHERE id = ${krt.lines[1]}`],
+      [settled, base[0], `UPDATE sal_return_decision SET status = 'Open' WHERE id = ${krt.id}`],
+      [once, base[1], `UPDATE fin_ar_credit_note_line SET return_decision_line_id = ${krt.lines[0]} WHERE credit_note_id = ${ids.cn[0]}`],
+      [once, base[1], `UPDATE log_delivery_note_tracking SET tracking_id = ${other} WHERE delivery_note_line_id IN (SELECT id FROM log_delivery_note_line WHERE source_doc_line_id = ${krt.lines[2]})`],
+    ] as const) {
+      await assert.rejects(
+        prisma.$transaction(async (tx) => {
+          await tx.$executeRawUnsafe(sql);
+          assert.ok((await rows(tx, c)) > was, c.name);
+          throw new Error("rollback");
+        }),
+        /rollback/
+      );
+    }
   });
 });

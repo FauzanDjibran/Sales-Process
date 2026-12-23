@@ -5,9 +5,9 @@
 | Tahap | Dari mana nilainya | Account |
 | --- | --- | --- |
 | Delivery Note | rata-rata bergerak saat keluar, disimpan per lot | Dr Barang Terkirim Belum Ditagih / Cr Persediaan |
-| Receipt Note retur | bagian kumulatif biaya keluar lot itu | Dr Persediaan / Cr Barang Terkirim Belum Ditagih (belum ditagih) atau HPP (sudah ditagih) |
+| Receipt Note retur | bagian kumulatif biaya keluar lot itu | Dr Persediaan / Cr Barang Terkirim Belum Ditagih (belum ditagih) atau Penampung Retur Penjualan (sudah ditagih) |
 | Invoice (Kasus A) | harga PO Customer untuk qty kirim − retur | Dr Piutang / Cr Penjualan · PPN Keluaran; Dr HPP / Cr Barang Terkirim Belum Ditagih |
-| Credit Note (Kasus B), dibuat dengan tangan bila ganti uang (P402) | bagian kumulatif baris Invoice | Dr Retur Penjualan · PPN Keluaran / Cr Piutang |
+| Credit Note (Kasus B), dari Keputusan Retur *Ganti Uang* (P421) | bagian kumulatif baris Invoice | Dr Retur Penjualan · PPN Keluaran / Cr Piutang; Dr Penampung Retur Penjualan / Cr HPP |
 | Penerapan Kredit | nilai yang dipotong | rupiah: tanpa jurnal |
 | Pengembalian Dana | nilai yang dikembalikan | Dr Piutang / Cr Kas & Bank |
 

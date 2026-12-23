@@ -1,4 +1,4 @@
-# Receipt Note retur — barang kembali ke stok dan HPP dibalik
+# Receipt Note retur — barang kembali ke stok dan ditahan
 
 | Bagian | File |
 | --- | --- |
@@ -8,7 +8,7 @@
 | Form | `ReceiptNoteForm` (satu form untuk semua purpose, P373), dialog lot `ReturnLotDialog` |
 | Perilaku per purpose | `src/lib/erp/receipt-note-purposes.ts` |
 
-Aturan: P413 (SR33–SR36), P289, P290, P114, P268, P402, P404, SR7, SR23. Angka contoh diuji `tests/sales-return.test.ts`.
+Aturan: P413 (SR33–SR37), P421, P289, P290, P114, P268, P402, P404, SR7, SR23. Angka contoh diuji `tests/sales-return.test.ts`.
 
 ## 1. Yang perlu dipahami
 
@@ -42,12 +42,14 @@ Retur penuh berjumlah **tepat** biaya keluarnya, berapa kali pun dicicil.
 ```
 Dr  Persediaan (Kategori Item, else Account Mapping)   nilai kembali
     Cr  Barang Terkirim Belum Ditagih (customer)           nilai kembali   ← baris BELUM ditagih
-    Cr  HPP (Kategori Item, else Account Mapping)          nilai kembali   ← baris SUDAH ditagih
+    Cr  Penampung Retur Penjualan (customer)               nilai kembali   ← baris SUDAH ditagih
 ```
 
 Sudah atau belum ditagih dinilai **per baris saat Receipt Note diposting** dan disimpan di
 `log_receipt_note_line.is_invoiced`. Baris Delivery Note yang diposting sebelum P413 sudah menulis HPP
-sendiri, jadi returnya selalu Cr HPP. Konfirmasi Posting menampilkan jurnal ini
+sendiri, jadi returnya dianggap sudah ditagih. Nilai yang ditahan disimpan di
+`log_receipt_note_line.base_held_amount` dan dilepas saat Keputusan Returnya dijalankan (script 08). HPP dan
+laba tidak berubah saat barang diterima. Konfirmasi Posting menampilkan jurnal ini
 lewat dry run (P103).
 
 ## 3a. Barang yang sudah ditagih: tidak ada Credit Note (P402)
@@ -59,8 +61,9 @@ ulang lalu dikirim lagi, sehingga saat diterima belum diketahui apakah penjualan
 | Hal | Aturan |
 | --- | --- |
 | Posting Receipt Note retur | hanya stok (§3); penjualan, PPN dan piutang tetap |
-| Ganti uang | Credit Note Penjualan dibuat dengan tangan (script 04) |
-| Ganti barang | tidak ada Credit Note; dikirim ulang lewat Pengajuan Pengiriman Kembali (belum dibangun, P402) |
+| Diputuskan | Keputusan Retur: Ganti Uang, Ganti Barang atau Dikembalikan (script 09) |
+| Ganti uang | Credit Note Penjualan dibuat dengan tangan dari keputusan (script 04) |
+| Ganti barang, dikembalikan | tidak ada Credit Note; Delivery Note dari keputusan (script 08) |
 | Konfirmasi Posting | dry run satu jurnal (§3) |
 
 ## 4. Contoh

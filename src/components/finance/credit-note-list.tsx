@@ -35,7 +35,7 @@ export function CreditNoteList({ rows, can, banner }: { rows: CreditNoteListRow[
       sourceLabel="Invoice"
       columns={[{ key: "lines", label: "Baris", width: 54, num: true }]}
       valueLabel="Nilai"
-      empty="Credit Note dibuat dari Receipt Note retur atas barang yang sudah ditagih, bila customer diganti uang."
+      empty="Credit Note dibuat dari Keputusan Retur, untuk barang yang diganti uang."
       rows={rows.map((o) => ({
         id: o.id,
         no: o.creditNo,

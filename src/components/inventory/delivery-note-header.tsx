@@ -21,7 +21,6 @@ export type DnSourceView = {
   href: string;
   /** The agreement behind it: a PO Customer or a Purchase Order. */
   referenceNo: string;
-  /** Empty when the reference is only text (a redelivery's return, P402). */
   referenceHref: string;
   partnerLabel: string;
   partnerName: string;
@@ -99,7 +98,7 @@ export function DeliveryNoteHeaderCard({
               )}
             </Field>
             <Field label="No. Referensi" span={4}>
-              {source ? (source.referenceHref ? ro(<Link className="drl" href={source.referenceHref}><span className="mono">{source.referenceNo}</span></Link>) : source.referenceNo ? ro(<span className="mono">{source.referenceNo}</span>) : nil()) : nil(wait)}
+              {source ? ro(<Link className="drl" href={source.referenceHref}><span className="mono">{source.referenceNo}</span></Link>) : nil(wait)}
             </Field>
             <Field label="Partner" span={12}>
               {source ? ro(<><span className="lab">{source.partnerLabel}</span><span>{source.partnerName}</span></>) : nil(wait)}

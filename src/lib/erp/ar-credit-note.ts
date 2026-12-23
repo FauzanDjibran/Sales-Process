@@ -8,9 +8,12 @@ import { checkTransactionDate, holdPostingPeriod, PeriodShut } from "./fiscal";
 import { PostingDryRun, describeJournalLines, journalNumbersByIds, postJournal, type JournalLineInput, type JournalPreviewResult } from "./journal";
 import { lockCustomerOrder } from "./customer-order";
 import { creditSourceInvoices, type CreditSourceInvoice } from "./ar-invoice";
-import { creditableReturnReceipts } from "./receipt-note";
+import { carryOutDecision, decisionsToCarry, type CarriedDecision } from "./return-decision";
+import { receiptNoteNumbersByIds } from "./receipt-note";
+import { accountsForItems } from "./item-account";
+import { BASE_CURRENCY_LABEL } from "./currency";
 import { ArItemOverdrawn, arItemBalances, createArItem } from "./ar-item";
-import { postingAccounts } from "./system-settings";
+import { fallbackAccounts, postingAccounts } from "./system-settings";
 import { taxScale } from "./sales-tax";
 import {
   CREDIT_NOTE_HOLDS,
@@ -27,17 +30,16 @@ import {
  * §6): its tables are `fin_ar_credit_note` and `fin_ar_credit_note_line`, and
  * nothing else names them.
  *
- * One Credit Note credits one posted Invoice Penjualan for goods one posted
- * return Receipt Note brought back after they were billed (P402, SR24, SR25):
- * each line a quantity of a Receipt Note line, credited on the Invoice line
- * that billed its Delivery Note line. It never takes more than the Receipt
- * Note line received less other live Credit Notes on it, nor more than came
- * back of the Invoice line beyond what it was already billed net of (P291). It reverses the Invoice's own
- * figures by cumulative share, so revenue and PPN Keluaran fall by exactly what
- * the Invoice reported for those goods (P113, `tax_concept.md` §5.3).
+ * One Credit Note carries out the Ganti Uang lines of one Open Keputusan Retur
+ * that one posted Invoice Penjualan billed (SR41): each line taken whole, its
+ * quantity decided there and never typed here, by at most one live note. It
+ * reverses the Invoice's own figures by cumulative share, so revenue and PPN
+ * Keluaran fall by exactly what the Invoice reported for those goods (P113,
+ * `tax_concept.md` §5.3).
  *
  * Posting, under the PO Customer's lock, writes Dr Retur Penjualan · Dr PPN
- * Keluaran / Cr Piutang Usaha and a **Retur** AR item (P287 SR2): born at the
+ * Keluaran / Cr Piutang Usaha, moves what the goods wait with from Penampung
+ * Retur Penjualan to HPP (SR37), tells the decision, and creates a **Retur** AR item (P287 SR2): born at the
  * credit's total, an open customer credit (SR11). Posting never lowers the
  * Invoice: only a document that applies the credit does (P330). The Invoice is
  * read through `creditSourceInvoices`.
@@ -46,19 +48,17 @@ import {
 type Db = Prisma.TransactionClient | typeof prisma;
 
 export type CreditNoteHeaderInput = {
-  receipt_note_id: number | null;
+  return_decision_id: number | null;
   invoice_id: number | null;
   credit_date: string;
   customer_return_no: string;
   note: string;
 };
-export type CreditNoteLineInput = { receipt_note_line_id: number | null; invoice_line_id?: number | null; qty: number | string };
 export type CreditNoteResult = { ok: true; id: number; creditNo: string } | { ok: false; errors: Record<string, string> };
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const asDate = (d: string) => new Date(`${d}T00:00:00Z`);
 const isoDay = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : "");
-const lineKey = (i: number, f: string) => `lines.${i}.${f}`;
 const text = (v: string | null | undefined) => String(v ?? "").trim() || null;
 const units = (n: number) => Math.round(n * 10_000);
 const fromUnits = (u: number) => u / 10_000;
@@ -85,24 +85,24 @@ async function creditedByLines(db: Db, lineIds: number[], exceptId: number | nul
   return new Map(rows.map((r) => [r.invoice_line_id, r._sum?.qty?.toNumber() ?? 0]));
 }
 
-/** What live Credit Notes credit of each return Receipt Note line (P402). */
-async function creditedByReceiptLines(db: Db, lineIds: number[], exceptId: number | null, postedOnly = false): Promise<Map<number, number>> {
+/** What live Credit Notes made without a Keputusan Retur credit of each return Receipt Note line (P402). */
+async function creditedByReceiptLines(db: Db, lineIds: number[], postedOnly: boolean): Promise<Map<number, number>> {
   if (!lineIds.length) return new Map();
   const rows = await db.finArCreditNoteLine.groupBy({
     by: ["receipt_note_line_id"],
-    where: { receipt_note_line_id: { in: lineIds }, credit_note: { status: postedOnly ? "Posted" : { in: CREDIT_NOTE_HOLDS }, ...(exceptId ? { id: { not: exceptId } } : {}) } },
+    where: { receipt_note_line_id: { in: lineIds }, credit_note: { return_decision_id: null, status: postedOnly ? "Posted" : { in: CREDIT_NOTE_HOLDS } } },
     _sum: { qty: true },
   });
   return new Map(rows.map((r) => [r.receipt_note_line_id ?? 0, r._sum?.qty?.toNumber() ?? 0]));
 }
 
 /**
- * What Credit Notes took of return Receipt Note lines, for the Keputusan Retur
- * (SR39): quantity credited is no longer waiting for a decision.
- * shortcut: every Credit Note counts; step 17 leaves out those made from a decision, which the decision holds.
+ * What Credit Notes took of return Receipt Note lines without a decision, for the
+ * Keputusan Retur (SR39): those goods no longer wait for one. What a note made
+ * from a decision takes is the decision's own to say.
  */
 export async function creditedOnReceiptLines(db: Db, lineIds: number[]): Promise<Map<number, { held: number; posted: number }>> {
-  const [held, posted] = await Promise.all([creditedByReceiptLines(db, lineIds, null), creditedByReceiptLines(db, lineIds, null, true)]);
+  const [held, posted] = await Promise.all([creditedByReceiptLines(db, lineIds, false), creditedByReceiptLines(db, lineIds, true)]);
   return new Map([...held].map(([id, q]) => [id, { held: q, posted: posted.get(id) ?? 0 }]));
 }
 
@@ -113,11 +113,8 @@ export type CnSourceLine = CreditSourceInvoice["lines"][number] & {
   held: number;
   /** What posted ones credited — where this one's share starts. */
   before: number;
-  /** The return Receipt Note line it is credited from; null on notes made before P402. */
-  receiptNoteLineId: number | null;
-  /** What that line received, and what other live Credit Notes credit of it. */
-  received: number;
-  rnHeld: number;
+  /** The Ganti Uang line credited on it, and its quantity; null on a note made without a decision. */
+  credit: { decisionLineId: number; receiptNoteLineId: number; qty: number } | null;
 };
 export type CnSource = Omit<CreditSourceInvoice, "lines"> & { lines: CnSourceLine[] };
 
@@ -125,70 +122,77 @@ async function sourceOptions(db: Db, filter: { ids?: number[]; deliveryNoteLineI
   const invoices = await creditSourceInvoices(filter, db);
   const ids = invoices.flatMap((i) => i.lines.map((l) => l.id));
   const [held, before] = await Promise.all([creditedByLines(db, ids, exceptId, false), creditedByLines(db, ids, exceptId, true)]);
-  return invoices.map((i) => ({
-    ...i,
-    lines: i.lines.map((l) => ({ ...l, held: held.get(l.id) ?? 0, before: before.get(l.id) ?? 0, receiptNoteLineId: null, received: 0, rnHeld: 0 })),
-  }));
+  return invoices.map((i) => ({ ...i, lines: i.lines.map((l) => ({ ...l, held: held.get(l.id) ?? 0, before: before.get(l.id) ?? 0, credit: null })) }));
 }
 
-/** What a line may still credit: of the Invoice line, and — from a Receipt Note — of what that line received. */
-export const creditRoom = (l: CnSourceLine) => {
-  const invoiceRoom = units(l.returnedAfter) - units(l.held);
-  return fromUnits(l.receiptNoteLineId == null ? invoiceRoom : Math.min(invoiceRoom, units(l.received) - units(l.rnHeld)));
-};
-const roomOf = creditRoom;
-
-/** A posted return Receipt Note as the Credit Note form offers it: each Invoice billing its goods, with only those lines. */
-export type CnReceipt = {
+/** An Open Keputusan Retur as the Credit Note form offers it: each Invoice that billed its Ganti Uang goods, with only those lines. */
+export type CnDecision = {
   id: number;
+  decisionNo: string;
+  decisionDate: string;
+  receiptNoteId: number | null;
   rnNo: string;
-  rnDate: string;
-  returnNo: string;
   customerReturnNo: string | null;
   customerName: string;
   invoices: CnSource[];
 };
 
-async function receiptOptions(db: Db, filter: { ids?: number[] }, exceptId: number | null): Promise<CnReceipt[]> {
-  const receipts = await creditableReturnReceipts(filter, db);
-  const dnIds = [...new Set(receipts.flatMap((r) => r.lines.map((l) => l.deliveryNoteLineId)))];
-  const rnLineIds = receipts.flatMap((r) => r.lines.map((l) => l.id));
-  const [invoices, rnHeld] = await Promise.all([sourceOptions(db, { deliveryNoteLineIds: dnIds }, exceptId), creditedByReceiptLines(db, rnLineIds, exceptId)]);
-  return receipts.map((r) => {
-    const byDn = new Map(r.lines.map((l) => [l.deliveryNoteLineId, l]));
-    const own = invoices
-      .filter((i) => i.customerId === r.customerId && i.status === "Posted")
-      .map((i) => ({
-        ...i,
-        lines: i.lines
-          .filter((l) => byDn.has(l.deliveryNoteLineId))
-          .map((l) => {
-            const rl = byDn.get(l.deliveryNoteLineId)!;
-            return { ...l, receiptNoteLineId: rl.id, received: rl.baseQty, rnHeld: rnHeld.get(rl.id) ?? 0 };
+/** The Ganti Uang lines another live Credit Note already takes: a line goes whole, once (SR41). */
+async function takenLines(db: Db, lineIds: number[], exceptId: number | null): Promise<Set<number>> {
+  if (!lineIds.length) return new Set();
+  const rows = await db.finArCreditNoteLine.findMany({
+    where: { return_decision_line_id: { in: lineIds }, credit_note: { status: { in: CREDIT_NOTE_HOLDS }, ...(exceptId ? { id: { not: exceptId } } : {}) } },
+    select: { return_decision_line_id: true },
+  });
+  return new Set(rows.map((r) => r.return_decision_line_id!));
+}
+
+async function decisionOptions(db: Db, decisions: CarriedDecision[], exceptId: number | null): Promise<CnDecision[]> {
+  const taken = await takenLines(db, decisions.flatMap((d) => d.lines.map((l) => l.id)), exceptId);
+  const open = decisions.map((d) => ({ ...d, lines: d.lines.filter((l) => !taken.has(l.id)) }));
+  const invoices = await sourceOptions(db, { deliveryNoteLineIds: [...new Set(open.flatMap((d) => d.lines.map((l) => l.deliveryNoteLineId)))] }, exceptId);
+  return open.map((d) => {
+    const byDn = new Map(d.lines.map((l) => [l.deliveryNoteLineId, l]));
+    return {
+      id: d.id,
+      decisionNo: d.decisionNo,
+      decisionDate: d.decisionDate,
+      receiptNoteId: d.receiptNoteId,
+      rnNo: d.rnNo,
+      customerReturnNo: d.customerReturnNo,
+      customerName: d.customerName,
+      invoices: invoices
+        .filter((i) => i.customerId === d.customerId && i.status === "Posted")
+        .map((i) => ({
+          ...i,
+          lines: i.lines.flatMap((l) => {
+            const c = byDn.get(l.deliveryNoteLineId);
+            return c ? [{ ...l, credit: { decisionLineId: c.id, receiptNoteLineId: c.receiptNoteLineId, qty: c.qty } }] : [];
           }),
-      }))
-      .filter((i) => i.lines.length);
-    return { id: r.id, rnNo: r.rnNo, rnDate: r.rnDate, returnNo: r.returnNo, customerReturnNo: r.customerReturnNo, customerName: own[0]?.customerName ?? "", invoices: own };
+        }))
+        .filter((i) => i.lines.length),
+    };
   });
 }
 
 /**
- * Return Receipt Notes with something left to credit, or the one a stored
- * Credit Note names. A note made before P402 names none: it is offered its
- * Invoice alone, under a receipt of id 0.
+ * Open decisions with money still to give back, or the one a stored Credit Note
+ * carries out. A note made before decisions existed names none: it is shown
+ * with its Invoice alone, under a decision of id 0.
  */
-export async function creditNoteOptions(current: { id: number; receiptNoteId: number | null; invoiceId: number } | null = null): Promise<{ receipts: CnReceipt[] }> {
-  if (current?.receiptNoteId) return { receipts: await receiptOptions(prisma, { ids: [current.receiptNoteId] }, current.id) };
+export async function creditNoteOptions(
+  current: { id: number; decisionId: number | null; receiptNoteId: number | null; invoiceId: number } | null = null
+): Promise<{ decisions: CnDecision[] }> {
+  if (current?.decisionId) return { decisions: await decisionOptions(prisma, await decisionsToCarry({ ids: [current.decisionId] }, ["Refund"]), current.id) };
   if (current) {
-    const invoices = await sourceOptions(prisma, { ids: [current.invoiceId] }, current.id);
-    return { receipts: [{ id: 0, rnNo: "", rnDate: "", returnNo: "", customerReturnNo: null, customerName: invoices[0]?.customerName ?? "", invoices }] };
+    const [invoices, rnNos] = await Promise.all([
+      sourceOptions(prisma, { ids: [current.invoiceId] }, current.id),
+      receiptNoteNumbersByIds(current.receiptNoteId ? [current.receiptNoteId] : []),
+    ]);
+    const rnNo = rnNos.get(current.receiptNoteId ?? 0) ?? "";
+    return { decisions: [{ id: 0, decisionNo: "", decisionDate: "", receiptNoteId: current.receiptNoteId, rnNo, customerReturnNo: null, customerName: invoices[0]?.customerName ?? "", invoices }] };
   }
-  const all = await receiptOptions(prisma, {}, null);
-  return {
-    receipts: all
-      .map((r) => ({ ...r, invoices: r.invoices.filter((i) => i.lines.some((l) => roomOf(l) > 0)) }))
-      .filter((r) => r.invoices.length),
-  };
+  return { decisions: (await decisionOptions(prisma, await decisionsToCarry({ openOnly: true }, ["Refund"]), null)).filter((d) => d.invoices.length) };
 }
 
 // ------------------------------------------------------------- validation
@@ -197,6 +201,7 @@ type CheckedLine = {
   line_no: number;
   invoice_line_id: number;
   receipt_note_line_id: number;
+  return_decision_line_id: number;
   item_id: number;
   qty: number;
   gross_amount: number;
@@ -210,7 +215,8 @@ type CheckedLine = {
 type Checked = {
   source: CnSource;
   data: {
-    receipt_note_id: number;
+    receipt_note_id: number | null;
+    return_decision_id: number;
     invoice_id: number;
     customer_order_id: number;
     customer_id: number;
@@ -233,70 +239,56 @@ type Checked = {
   lines: CheckedLine[];
 };
 
-/** Every rule a Credit Note must satisfy to be saved, and — run again under the lock — to be posted. */
+/** Every rule a Credit Note must satisfy to be saved, and — run again under the lock — to be posted. Its lines follow from the decision and the Invoice. */
 export async function checkCreditNote(
   db: Db,
   header: CreditNoteHeaderInput,
-  lines: CreditNoteLineInput[],
   selfId: number | null
 ): Promise<{ ok: true; c: Checked } | { ok: false; errors: Record<string, string> }> {
   const errors: Record<string, string> = {};
-  const rnId = Number(header.receipt_note_id) || null;
-  const receipt = rnId ? (await receiptOptions(db, { ids: [rnId] }, selfId))[0] : undefined;
-  if (!rnId) errors.receipt_note_id = "Pilih Receipt Note retur.";
-  else if (!receipt) errors.receipt_note_id = "Receipt Note retur tidak ditemukan atau belum diposting.";
+  const decisionId = Number(header.return_decision_id) || null;
+  const [found] = decisionId ? await decisionsToCarry({ ids: [decisionId] }, ["Refund"], db) : [];
+  if (!decisionId) errors.return_decision_id = "Pilih Keputusan Retur.";
+  else if (!found) errors.return_decision_id = "Keputusan ini tidak punya barang yang diganti uang.";
+  else if (found.status !== "Open") errors.return_decision_id = "Keputusan Retur harus berstatus Open.";
+  const decision = found ? (await decisionOptions(db, [found], selfId))[0] : undefined;
   const invoiceId = Number(header.invoice_id) || null;
-  const source = receipt?.invoices.find((i) => i.id === invoiceId);
+  const source = decision?.invoices.find((i) => i.id === invoiceId);
   if (!invoiceId) errors.invoice_id = "Pilih Invoice Penjualan.";
-  else if (receipt && !source) errors.invoice_id = "Invoice ini tidak menagih barang dari Receipt Note tersebut.";
+  else if (decision && !source) errors.invoice_id = "Tidak ada barang Ganti Uang dari keputusan ini di Invoice itu, atau sudah ada Credit Note-nya.";
 
   const date = String(header.credit_date ?? "").trim();
   if (!DAY.test(date)) errors.credit_date = "Tanggal wajib diisi.";
   else if (source && date < source.invoiceDate) errors.credit_date = "Tidak boleh sebelum tanggal Invoice.";
-  else if (receipt && date < receipt.rnDate) errors.credit_date = "Tidak boleh sebelum barang diterima kembali.";
+  else if (decision && date < decision.decisionDate) errors.credit_date = "Tidak boleh sebelum tanggal Keputusan Retur.";
 
-  const raw = Array.isArray(lines) ? lines : [];
-  if (!raw.length) errors._lines = "Tambahkan minimal satu baris.";
-  const byRn = new Map((source?.lines ?? []).map((l) => [l.receiptNoteLineId, l]));
   const scale = taxScale(source?.currency);
-  const seen = new Set<number>();
   const out: CheckedLine[] = [];
-  for (const [i, l] of raw.entries()) {
-    const inv = byRn.get(Number(l.receipt_note_line_id) || 0);
-    if (!inv) {
-      if (source) errors[lineKey(i, "receipt_note_line_id")] = "Baris bukan barang Receipt Note ini yang ditagih Invoice tersebut.";
+  for (const inv of source?.lines ?? []) {
+    const c = inv.credit!;
+    const room = fromUnits(units(inv.returnedAfter) - units(inv.held));
+    if (units(c.qty) > units(room)) {
+      errors._lines = `${inv.itemLabel}: hanya ${qtyText(room)} ${inv.uomLabel} yang kembali dan belum dikredit di Invoice ini.`;
       continue;
     }
-    if (seen.has(inv.id)) {
-      errors[lineKey(i, "receipt_note_line_id")] = `${inv.itemLabel} dipilih lebih dari sekali.`;
-      continue;
-    }
-    seen.add(inv.id);
-    const qty = Number(String(l.qty ?? "").replace(",", "."));
-    const room = roomOf(inv);
-    if (!Number.isFinite(qty) || !(qty > 0)) errors[lineKey(i, "qty")] = "Isi jumlah lebih dari 0.";
-    else if (Math.abs(qty * 10_000 - units(qty)) > 1e-6) errors[lineKey(i, "qty")] = "Paling banyak 4 angka desimal.";
-    else if (units(qty) > units(room)) errors[lineKey(i, "qty")] = `Melebihi barang yang kembali dan belum dikredit (${qtyText(room)} ${inv.uomLabel}).`;
-    else {
-      const f = creditLine(inv, inv.before, fromUnits(units(qty)), scale);
-      out.push({
-        line_no: out.length + 1,
-        invoice_line_id: inv.id,
-        receipt_note_line_id: inv.receiptNoteLineId!,
-        item_id: inv.itemId,
-        qty: fromUnits(units(qty)),
-        gross_amount: f.gross,
-        discount_amount: f.discount,
-        dpp_amount: f.dpp,
-        dpp_other_amount: f.dppOther,
-        ppn_amount: f.ppn,
-        base_dpp_amount: f.baseDpp,
-        base_ppn_amount: f.basePpn,
-      });
-    }
+    const f = creditLine(inv, inv.before, c.qty, scale);
+    out.push({
+      line_no: out.length + 1,
+      invoice_line_id: inv.id,
+      receipt_note_line_id: c.receiptNoteLineId,
+      return_decision_line_id: c.decisionLineId,
+      item_id: inv.itemId,
+      qty: c.qty,
+      gross_amount: f.gross,
+      discount_amount: f.discount,
+      dpp_amount: f.dpp,
+      dpp_other_amount: f.dppOther,
+      ppn_amount: f.ppn,
+      base_dpp_amount: f.baseDpp,
+      base_ppn_amount: f.basePpn,
+    });
   }
-  if (!errors._lines && Object.keys(errors).some((k) => k.startsWith("lines."))) errors._lines = "Ada baris yang perlu diperbaiki.";
-  if (Object.keys(errors).length || !source || !receipt) return { ok: false, errors };
+  if (Object.keys(errors).length || !source || !decision) return { ok: false, errors };
   const sum = (k: keyof CheckedLine) => out.reduce((a, l) => a + cents(l[k] as number), 0) / 100;
   const dpp = sum("dpp_amount");
   const ppn = sum("ppn_amount");
@@ -307,7 +299,8 @@ export async function checkCreditNote(
     c: {
       source,
       data: {
-        receipt_note_id: receipt.id,
+        receipt_note_id: decision.receiptNoteId,
+        return_decision_id: decision.id,
         invoice_id: source.id,
         customer_order_id: source.customerOrderId,
         customer_id: source.customerId,
@@ -345,6 +338,9 @@ async function audit(db: Db, id: number, action: "TAMBAH" | "UPDATE", event: str
   await db.auditLog.create({ data: { entity_key: "fin_ar_credit_note", row_id: id, action, event, by } });
 }
 
+/** A Draft made before Keputusan Retur existed can only be cancelled: its goods are decided there first. */
+const NO_DECISION = "Credit Note ini dibuat sebelum ada Keputusan Retur. Batalkan, lalu putuskan barangnya di Penjualan › Keputusan Retur.";
+
 class Refused extends Error {
   constructor(readonly errors: Record<string, string>) {
     super("refused");
@@ -370,12 +366,12 @@ async function lockOf(db: Db, invoiceId: number | null): Promise<number | null> 
   return i?.customerOrderId ?? null;
 }
 
-export async function createCreditNote(header: CreditNoteHeaderInput, lines: CreditNoteLineInput[], actorId: number): Promise<CreditNoteResult> {
+export async function createCreditNote(header: CreditNoteHeaderInput, actorId: number): Promise<CreditNoteResult> {
   return refusable(async () => {
     const made = await prisma.$transaction(async (tx) => {
       const co = await lockOf(tx, Number(header.invoice_id) || null);
       if (co) await lockCustomerOrder(tx, co);
-      const r = await checkCreditNote(tx, header, lines, null);
+      const r = await checkCreditNote(tx, header, null);
       if (!r.ok) throw new Refused(r.errors);
       const row = await tx.finArCreditNote.create({
         data: {
@@ -392,17 +388,18 @@ export async function createCreditNote(header: CreditNoteHeaderInput, lines: Cre
   });
 }
 
-export async function updateCreditNote(id: number, header: CreditNoteHeaderInput, lines: CreditNoteLineInput[], actorId: number): Promise<CreditNoteResult> {
-  const current = await prisma.finArCreditNote.findUnique({ where: { id }, select: { status: true, credit_no: true, receipt_note_id: true, invoice_id: true, customer_order_id: true } });
+export async function updateCreditNote(id: number, header: CreditNoteHeaderInput, actorId: number): Promise<CreditNoteResult> {
+  const current = await prisma.finArCreditNote.findUnique({ where: { id }, select: { status: true, credit_no: true, return_decision_id: true, invoice_id: true, customer_order_id: true } });
   if (!current) return { ok: false, errors: { _form: "Credit Note tidak ditemukan." } };
   if (!creditNoteIsEditable(current.status as CreditNoteStatus)) return { ok: false, errors: { _form: "Credit Note yang sudah diposting atau dibatalkan tidak dapat diubah." } };
-  if (Number(header.invoice_id) !== current.invoice_id || (Number(header.receipt_note_id) || null) !== current.receipt_note_id) {
-    return { ok: false, errors: { invoice_id: "Receipt Note dan Invoice tidak dapat diganti. Buat Credit Note baru." } };
+  if (!current.return_decision_id) return { ok: false, errors: { _form: NO_DECISION } };
+  if (Number(header.invoice_id) !== current.invoice_id || Number(header.return_decision_id) !== current.return_decision_id) {
+    return { ok: false, errors: { invoice_id: "Keputusan Retur dan Invoice tidak dapat diganti. Buat Credit Note baru." } };
   }
   return refusable(async () => {
     await prisma.$transaction(async (tx) => {
       await lockCustomerOrder(tx, current.customer_order_id);
-      const r = await checkCreditNote(tx, header, lines, id);
+      const r = await checkCreditNote(tx, header, id);
       if (!r.ok) throw new Refused(r.errors);
       const done = await tx.finArCreditNote.updateMany({ where: { id, status: "Draft" }, data: { ...r.c.data, updated_by: actorId } });
       if (done.count !== 1) throw new Refused({ _form: "Credit Note berubah saat diproses. Muat ulang halaman." });
@@ -416,16 +413,13 @@ export async function updateCreditNote(id: number, header: CreditNoteHeaderInput
 
 type Stored = Prisma.FinArCreditNoteGetPayload<{ include: { lines: true } }>;
 
-function asInput(n: Stored): { header: CreditNoteHeaderInput; lines: CreditNoteLineInput[] } {
+function headerOf(n: Stored): CreditNoteHeaderInput {
   return {
-    header: {
-      receipt_note_id: n.receipt_note_id,
-      invoice_id: n.invoice_id,
-      credit_date: isoDay(n.credit_date),
-      customer_return_no: n.customer_return_no ?? "",
-      note: n.note ?? "",
-    },
-    lines: [...n.lines].sort((a, b) => a.line_no - b.line_no).map((l) => ({ receipt_note_line_id: l.receipt_note_line_id, invoice_line_id: l.invoice_line_id, qty: l.qty.toNumber() })),
+    return_decision_id: n.return_decision_id,
+    invoice_id: n.invoice_id,
+    credit_date: isoDay(n.credit_date),
+    customer_return_no: n.customer_return_no ?? "",
+    note: n.note ?? "",
   };
 }
 
@@ -492,8 +486,8 @@ async function postStoredCreditNote(tx: Prisma.TransactionClient, n: Stored, act
   const id = n.id;
   const moved = "Credit Note berubah saat diproses. Muat ulang halaman.";
   await lockCustomerOrder(tx, n.customer_order_id);
-  const input = asInput(n);
-  const r = await checkCreditNote(tx, input.header, input.lines, id);
+  if (!n.return_decision_id) throw new Refused({ _form: NO_DECISION });
+  const r = await checkCreditNote(tx, headerOf(n), id);
   if (!r.ok) {
     const first = Object.entries(r.errors).find(([k]) => !k.startsWith("_"))?.[1] ?? Object.values(r.errors)[0];
     throw new Refused({ _form: `Belum bisa diposting: ${first}` });
@@ -526,6 +520,8 @@ async function postStoredCreditNote(tx: Prisma.TransactionClient, n: Stored, act
     note: `Credit Note ${n.credit_no} atas ${r.c.source.invoiceNo}`,
     actorId,
   });
+  // The goods stop waiting: what they wait with becomes the HPP the refund reverses (SR37).
+  const { released } = await carryOutDecision(tx, n.return_decision_id, new Map(r.c.lines.map((l) => [l.return_decision_line_id, l.qty])), actorId);
   const cur = r.c.source.currency;
   const fmtQty = r.c.lines.map((l) => {
     const s = r.c.source.lines.find((x) => x.id === l.invoice_line_id)!;
@@ -545,6 +541,7 @@ async function postStoredCreditNote(tx: Prisma.TransactionClient, n: Stored, act
     line(ids.sales_return_account, f.dpp_amount, 0, f.base_dpp_amount, `Retur penjualan ${fmtQty.join(", ")} (${r.c.source.invoiceNo})`),
     ...(f.ppn_amount > 0 ? [line(ids.output_vat_account, f.ppn_amount, 0, f.base_ppn_amount, `PPN atas retur — ${n.credit_no}`)] : []),
     line(ids.receivable_account, 0, f.total_amount, f.base_total_amount, `Piutang turun — ${n.credit_no} atas ${r.c.source.invoiceNo}`, f.customer_id),
+    ...(await costReversed(tx, r.c, released)),
   ];
   const journal = await postJournal(tx, {
     description: `${n.credit_no} · Credit Note ${r.c.source.invoiceNo} — ${r.c.source.customerName} (${formatMoney(f.total_amount, cur)})`,
@@ -559,7 +556,40 @@ async function postStoredCreditNote(tx: Prisma.TransactionClient, n: Stored, act
   return journalLines;
 }
 
+/** Dr Penampung Retur Penjualan / Cr HPP per line, in rupiah: nothing for goods that never waited there. */
+async function costReversed(tx: Prisma.TransactionClient, c: Checked, released: Map<number, number | null>): Promise<JournalLineInput[]> {
+  const waiting = c.lines.map((l) => ({ l, value: released.get(l.return_decision_line_id) ?? 0 })).filter((x) => x.value > 0);
+  if (!waiting.length) return [];
+  const fallback = await fallbackAccounts(["cogs_account", "return_holding_account"] as const);
+  const byItem = await accountsForItems([...new Set(waiting.map((x) => x.l.item_id))]);
+  const cogsOf = (itemId: number) => byItem.get(itemId)?.cogs ?? fallback.cogs_account;
+  const missing = [!fallback.return_holding_account && "Account Penampung Retur Penjualan", waiting.some((x) => !cogsOf(x.l.item_id)) && "Account HPP"].filter(Boolean);
+  if (missing.length) throw new Refused({ _form: `Lengkapi Account Mapping atau Account Kategori Item dulu: ${missing.join(", ")}.` });
+  const base = await tx.refCurrency.findFirstOrThrow({ where: { currency_label: BASE_CURRENCY_LABEL }, select: { id: true } });
+  return waiting.flatMap(({ l, value }) => {
+    const s = c.source.lines.find((x) => x.id === l.invoice_line_id)!;
+    const what = `${s.itemLabel} · ${qtyText(l.qty)} ${s.uomLabel}`;
+    return [
+      { accountId: fallback.return_holding_account!, partnerId: c.data.customer_id, currencyId: base.id, rate: 1, debit: value, credit: 0, description: `Diganti uang ${what}` },
+      { accountId: cogsOf(l.item_id)!, currencyId: base.id, rate: 1, debit: 0, credit: value, description: `HPP dibalik ${what}` },
+    ];
+  });
+}
+
+/** Why a Keputusan Retur may not be closed yet, or null: a Credit Note on it is still Draft. Handed to its Tutup by the action. */
+export async function liveDecisionCreditRefusal(tx: Prisma.TransactionClient, decisionId: number): Promise<string | null> {
+  const live = await tx.finArCreditNote.findMany({ where: { return_decision_id: decisionId, status: "Draft" }, orderBy: { id: "asc" }, select: { credit_no: true } });
+  return live.length ? `Masih ada Credit Note Draft: ${live.map((n) => n.credit_no).join(", ")}. Posting atau batalkan dulu.` : null;
+}
+
 // ------------------------------------------------------------------- reads
+
+/** The Credit Notes made from a Keputusan Retur, for its own page. */
+export async function decisionCreditNotes(decisionId: number): Promise<{ id: number; creditNo: string; creditDate: string; status: CreditNoteStatus }[]> {
+  const rows = await prisma.finArCreditNote.findMany({ where: { return_decision_id: decisionId }, orderBy: [{ credit_date: "asc" }, { id: "asc" }] });
+  return rows.map((r) => ({ id: r.id, creditNo: r.credit_no, creditDate: isoDay(r.credit_date), status: r.status as CreditNoteStatus }));
+}
+
 
 export type CreditNoteListRow = {
   id: number;
@@ -600,9 +630,9 @@ export type CreditNoteView = {
   creditNo: string;
   status: CreditNoteStatus;
   header: CreditNoteHeaderInput;
-  lines: CreditNoteLineInput[];
-  /** Stored figures — final once posted; per line in the order of `lines`. */
-  lineAmounts: { dpp: number; ppn: number }[];
+  receiptNoteId: number | null;
+  /** As stored — final once posted. */
+  lines: { invoiceLineId: number; qty: number; dpp: number; ppn: number }[];
   dpp: number;
   ppn: number;
   total: number;
@@ -616,14 +646,13 @@ export type CreditNoteView = {
 export async function getCreditNote(id: number): Promise<CreditNoteView | null> {
   const n = await prisma.finArCreditNote.findUnique({ where: { id }, include: { lines: true } });
   if (!n) return null;
-  const input = asInput(n);
   return {
     id: n.id,
     creditNo: n.credit_no,
     status: n.status as CreditNoteStatus,
-    header: input.header,
-    lines: input.lines,
-    lineAmounts: [...n.lines].sort((a, b) => a.line_no - b.line_no).map((l) => ({ dpp: l.dpp_amount.toNumber(), ppn: l.ppn_amount.toNumber() })),
+    header: headerOf(n),
+    receiptNoteId: n.receipt_note_id,
+    lines: [...n.lines].sort((a, b) => a.line_no - b.line_no).map((l) => ({ invoiceLineId: l.invoice_line_id, qty: l.qty.toNumber(), dpp: l.dpp_amount.toNumber(), ppn: l.ppn_amount.toNumber() })),
     dpp: n.dpp_amount.toNumber(),
     ppn: n.ppn_amount.toNumber(),
     total: n.total_amount.toNumber(),

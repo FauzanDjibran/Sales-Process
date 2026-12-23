@@ -29,7 +29,7 @@ Tanda ✱ = berubah dari yang sekarang.
 | --- | --- |
 | **Dokumen**: PO Customer, Sales Order, Delivery Order, Sales Return, Pengajuan Pengiriman Kembali | ✱ **Pesanan**: PO Customer, Sales Order |
 | | ✱ **Pengiriman**: Delivery Order |
-| | ✱ **Retur**: Sales Return, Pengajuan Pengiriman Kembali |
+| | ✱ **Retur**: Sales Return, Keputusan Retur (Pengajuan Pengiriman Kembali dihapus, P422) |
 | **Perizinan**: Pengajuan, Realisasi | **Perizinan** (tetap) |
 
 Dengan begitu bentuknya sejajar dengan Pembelian (Permintaan · Pesanan · Retur).

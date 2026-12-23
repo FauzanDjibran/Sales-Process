@@ -620,7 +620,6 @@ model RefUom {
   customer_order_lines  SalCustomerOrderLine[]
   delivery_note_lines   LogDeliveryNoteLine[]
   sales_return_lines    SalReturnLine[]
-  redelivery_lines      SalRedeliveryLine[]
   purchase_return_lines PurReturnLine[]
 
   purchase_request_lines  PurRequestLine[]           @relation("PurRequestLineUom")
@@ -765,7 +764,6 @@ model MItem {
   credit_note_lines            FinArCreditNoteLine[]         @relation("CreditNoteLineItem")
   ap_credit_note_lines         FinApCreditNoteLine[]         @relation("ApCreditNoteLineItem")
   sales_return_lines           SalReturnLine[]
-  redelivery_lines             SalRedeliveryLine[]
   return_decision_lines        SalReturnDecisionLine[]
   purchase_return_lines        PurReturnLine[]
   stock_issue_lines            LogStockIssueLine[]
@@ -1505,7 +1503,6 @@ model MPartner {
   ap_charges          FinApCharge[]            @relation("ApChargeSupplier")
   sales_orders        SalOrder[]
   sales_returns       SalReturn[]
-  redeliveries        SalRedelivery[]
   return_decisions    SalReturnDecision[]
   purchase_returns    PurReturn[]
   credit_notes        FinArCreditNote[]        @relation("CreditNoteCustomer")
@@ -1568,7 +1565,6 @@ model MPartnerAddress {
   customer_orders  SalCustomerOrder[]
   sales_orders     SalOrder[]
   sales_returns    SalReturn[]
-  redeliveries     SalRedelivery[]
   return_decisions SalReturnDecision[]
   delivery_orders  SalDeliveryOrder[]
   delivery_notes   LogDeliveryNote[]
@@ -2759,15 +2755,6 @@ enum SalesReturnStatus {
   Rejected
 }
 
-enum RedeliveryStatus {
-  Draft
-  Submitted
-  Open
-  Closed
-  Cancelled
-  Rejected
-}
-
 /// A Sales Return (P287, `Sales-Return-Plan.md`): goods of one Customer Order
 /// the customer sends back, taken from that order's posted Delivery Notes. It
 /// posts nothing — the Receipt Note `sales_return` brings the goods in, and a
@@ -2809,64 +2796,6 @@ model SalReturn {
   @@index([customer_order_id])
   @@index([status, return_date])
   @@map("sal_return")
-}
-
-/// A Pengajuan Pengiriman Kembali, `PPK/YYYY/MM/NNNN` (P402 SR27, SR28): goods
-/// sent to a customer again in place of returned ones, with a life of its own.
-/// It names no return or receipt — the return is only mentioned, as text —
-/// carries no price or tax, posts nothing, and is approved like a Sales Return.
-/// A Delivery Note `return_redelivery` ships it.
-model SalRedelivery {
-  id              Int              @id @default(autoincrement())
-  redelivery_no   String           @unique
-  redelivery_date DateTime         @db.Date
-  status          RedeliveryStatus @default(Draft)
-
-  customer_id   Int
-  /// Where the goods go: any of the customer's addresses.
-  address_id    Int
-  /// When the goods are to leave.
-  ship_date     DateTime @db.Date
-  /// The return it answers, as the user writes it; never checked.
-  return_ref    String?
-  note          String?
-  /// Why it was cancelled, rejected or closed by hand.
-  status_reason String?
-
-  created_by Int
-  updated_by Int?
-  created_at DateTime @default(now()) @db.Timestamptz(6)
-  updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
-
-  customer MPartner            @relation(fields: [customer_id], references: [id])
-  address  MPartnerAddress     @relation(fields: [address_id], references: [id])
-  lines    SalRedeliveryLine[]
-
-  @@index([customer_id])
-  @@index([status, redelivery_date])
-  @@map("sal_return_redelivery")
-}
-
-/// One item of a Pengajuan Pengiriman Kembali, in its base unit, and what
-/// posted Delivery Notes have sent of it.
-model SalRedeliveryLine {
-  id            Int     @id @default(autoincrement())
-  redelivery_id Int
-  line_no       Int
-  item_id       Int
-  uom_id        Int
-  base_qty      Decimal @db.Decimal(18, 4)
-  delivered_qty Decimal @default(0) @db.Decimal(18, 4)
-  note          String?
-
-  redelivery SalRedelivery @relation(fields: [redelivery_id], references: [id])
-  item       MItem         @relation(fields: [item_id], references: [id])
-  uom        RefUom        @relation(fields: [uom_id], references: [id])
-
-  @@unique([redelivery_id, line_no])
-  @@unique([redelivery_id, item_id])
-  @@index([item_id])
-  @@map("sal_return_redelivery_line")
 }
 
 enum ReturnDecisionStatus {
@@ -3002,6 +2931,8 @@ model FinArCreditNote {
   invoice_id         Int
   /// The return Receipt Note it credits from (weak, P402 SR24); empty on notes made before.
   receipt_note_id    Int?
+  /// The Keputusan Retur it carries out (weak, SR41); empty on notes made before.
+  return_decision_id Int?
   /// The Invoice's Customer Order (weak): the lock and the AR scope.
   customer_order_id  Int
   customer_id        Int
@@ -3039,6 +2970,7 @@ model FinArCreditNote {
 
   @@index([invoice_id])
   @@index([status, credit_date])
+  @@index([return_decision_id])
   @@map("fin_ar_credit_note")
 }
 
@@ -3099,21 +3031,23 @@ model FinArCreditApplicationLine {
 /// One credited quantity of one Invoice line, at its cumulative share of the
 /// line (P112): the credits of a line never add up to more than the line.
 model FinArCreditNoteLine {
-  id                   Int     @id @default(autoincrement())
-  credit_note_id       Int
-  line_no              Int
-  invoice_line_id      Int
+  id                      Int     @id @default(autoincrement())
+  credit_note_id          Int
+  line_no                 Int
+  invoice_line_id         Int
   /// The return Receipt Note line it credits (weak, P402 SR24); empty on notes made before.
-  receipt_note_line_id Int?
-  item_id              Int
-  qty                  Decimal @db.Decimal(18, 4)
-  gross_amount         Decimal @default(0) @db.Decimal(18, 2)
-  discount_amount      Decimal @default(0) @db.Decimal(18, 2)
-  dpp_amount           Decimal @default(0) @db.Decimal(18, 2)
-  dpp_other_amount     Decimal @default(0) @db.Decimal(18, 2)
-  ppn_amount           Decimal @default(0) @db.Decimal(18, 2)
-  base_dpp_amount      Decimal @default(0) @db.Decimal(18, 2)
-  base_ppn_amount      Decimal @default(0) @db.Decimal(18, 2)
+  receipt_note_line_id    Int?
+  /// The Ganti Uang line it carries out whole (weak, SR41); empty on notes made before.
+  return_decision_line_id Int?
+  item_id                 Int
+  qty                     Decimal @db.Decimal(18, 4)
+  gross_amount            Decimal @default(0) @db.Decimal(18, 2)
+  discount_amount         Decimal @default(0) @db.Decimal(18, 2)
+  dpp_amount              Decimal @default(0) @db.Decimal(18, 2)
+  dpp_other_amount        Decimal @default(0) @db.Decimal(18, 2)
+  ppn_amount              Decimal @default(0) @db.Decimal(18, 2)
+  base_dpp_amount         Decimal @default(0) @db.Decimal(18, 2)
+  base_ppn_amount         Decimal @default(0) @db.Decimal(18, 2)
 
   credit_note  FinArCreditNote  @relation(fields: [credit_note_id], references: [id], onDelete: Cascade)
   invoice_line FinArInvoiceLine @relation("CreditNoteInvoiceLine", fields: [invoice_line_id], references: [id])
@@ -3123,6 +3057,7 @@ model FinArCreditNoteLine {
   @@unique([credit_note_id, invoice_line_id])
   @@index([invoice_line_id])
   @@index([receipt_note_line_id])
+  @@index([return_decision_line_id])
   @@index([item_id])
   @@map("fin_ar_credit_note_line")
 }
@@ -4864,6 +4799,9 @@ model LogReceiptNoteLine {
   base_cost_amount Decimal  @default(0) @db.Decimal(18, 2)
   /// For `sales_return`: whether the goods were billed when this was posted (SR35).
   is_invoiced      Boolean?
+  /// Of a billed return's value, what still waits on Penampung Retur Penjualan for its
+  /// Keputusan Retur (SR37). Null: nothing ever waited there.
+  base_held_amount Decimal? @db.Decimal(18, 2)
   note             String?
 
   receipt_note LogReceiptNote           @relation(fields: [receipt_note_id], references: [id], onDelete: Cascade)

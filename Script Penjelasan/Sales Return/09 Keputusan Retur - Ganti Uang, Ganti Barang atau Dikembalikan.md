@@ -14,7 +14,7 @@ Barang retur sudah diterima gudang **dan sudah ditagih saat kembali**. Barang ya
 
 *Ditolak* adalah status dokumen (persetujuannya ditolak), bukan hasil.
 
-**Dokumen ini tidak memposting apa pun.** Dokumen yang menjalankannya dibangun di langkah 17. Sampai itu, Credit Note masih dibuat dari Receipt Note (script 04) dan memakai saldo yang sama.
+**Dokumen ini tidak memposting apa pun.** Yang memposting adalah dokumen yang menjalankannya: Credit Note atau Delivery Note (script 08).
 
 ## 2. Isi dokumen
 
@@ -31,7 +31,7 @@ Barang retur sudah diterima gudang **dan sudah ditagih saat kembali**. Barang ya
 sisa = qty diterima
      − keputusan Draft, Diajukan, Open (qty baris)
      − keputusan Ditutup (hanya settled_qty)
-     − Credit Note Draft dan Diposting atas baris itu
+     − Credit Note lama yang dibuat tanpa keputusan
 ```
 
 Contoh, 30 pcs diterima:
@@ -48,10 +48,10 @@ Saldo diperiksa saat simpan dan saat Ajukan, dengan PO Customer-nya dikunci, seh
 ## 4. Status
 
 Draft → **Ajukan** → Diajukan → **Setujui** → Open → **Tutup** (dengan alasan) → Ditutup.
-Batalkan (Draft) dan Tolak (Diajukan) final dengan alasan, dan mengembalikan seluruh qty ke saldo.
+Batalkan (Draft) dan Tolak (Diajukan) final dengan alasan, dan mengembalikan seluruh qty ke saldo. Keputusan **menutup sendiri** setelah semua barisnya dijalankan.
 
 ## 5. Di mana terlihat
 
 - **Ubin *Retur Menunggu Keputusan*** di register: semua barang yang belum dipegang keputusan atau Credit Note mana pun.
 - **Tab *Posisi Retur*** di Sales Return, satu baris per barang: Diterima · Sebelum Invoice · Belum Diputuskan · tiap hasil *dijalankan / diputuskan*. Hanya keputusan yang **disetujui** dihitung; Draft masih *Belum Diputuskan*. Credit Note lama tanpa keputusan terbaca sebagai Ganti Uang.
-- **`db:reconcile`**: keputusan hidup ditambah Credit Note tidak melebihi qty diterima, dan hanya atas baris yang sudah ditagih.
+- **`db:reconcile`**: keputusan hidup ditambah Credit Note tanpa keputusan tidak melebihi qty diterima, dan hanya atas baris yang sudah ditagih.

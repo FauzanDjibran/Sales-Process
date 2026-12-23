@@ -125,14 +125,6 @@ export const MODULES: NavModule[] = [
             desc: "Hasil barang retur yang diterima setelah ditagih: ganti uang, ganti barang, atau dikembalikan. Tidak memposting apa pun.",
             permission: "SALES_RETURN_DECISION_VIEW",
           },
-          {
-            key: "sal_return_redelivery",
-            slug: "redelivery",
-            name: "Pengajuan Pengiriman Kembali",
-            icon: "truck",
-            desc: "Barang yang dikirim lagi kepada customer sebagai pengganti barang retur, dengan persetujuan. Tidak memposting apa pun; gudang mengirimnya dengan Delivery Note.",
-            permission: "SALES_REDELIVERY_VIEW",
-          },
         ],
       },
       {

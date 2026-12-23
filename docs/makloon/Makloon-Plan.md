@@ -438,8 +438,8 @@ tertutup ditolak; Stock Issue barang jadi makloon ditolak.
   HPP +HPP dicek, ditambah baris nilai persediaan = modal − HPP.
 - "Tidak ada dokumen di period tertutup" berarti tidak ada yang **diposting
   sesudah** penutupannya (waktu baris stok, `received_at`, waktu journal).
-- Penjualan di test memakai Pengajuan Pengiriman Kembali + Delivery Note
-  `return_redelivery` (dihitung terjual, SR30), bukan rantai PO Customer.
+- Penjualan di test memakai rantai PO Customer → Delivery Note (P422; sebelumnya
+  Pengajuan Pengiriman Kembali, yang sudah dihapus).
 - Ditemukan: Stock Issue menolak barang jadi makloon dengan pesan "Hanya Barang
   dengan Kelola Stok"; ceknya kini sebelum cek barang, pesannya benar.
 - **Script Penjelasan belum dibuat.**
