@@ -34,7 +34,7 @@ in **Note** to stay on an older version on purpose.
 | accounting/multi-currency | 1.1 | core | knowledge/multi_currency_concept.md | P13, P37 (moving average = core pool) |
 | accounting/open-items | 2.3 | settlement=in-posting | knowledge/ar_ap_open_item_concept.md | P71–P74, P96; main path since 2.2 (R4); 2.3 is P330, P332 |
 | accounting/tax-indonesia | 3.0 | settlement-ppn=full-less-advance | knowledge/tax_concept.md | **Living copy**: ERP edits it first, then harvests. P113: full PPN less the advances' PPN, assuming 12 % and 11/12 do not change (refused if they differ); P118: the advance's PPN recalculated by the chain |
-| sales/order-to-cash | 4.0 | core | — | Reference implementation: Sales-Process-Concept.md; P93–P99, P107, P112, P117, P137–P143 harvested. 4.0 is P413, agreed but not yet built: the code still posts HPP at the delivery until `Sales-Return-Plan.md` steps 15–18 |
+| sales/order-to-cash | 4.0 | core | — | Reference implementation: Sales-Process-Concept.md; P93–P99, P107, P112, P117, P137–P143 harvested. 4.0 is P413, agreed but not yet built: the code still posts HPP at the delivery until `Sales-Return-Decision-Plan.md` steps 15–18 |
 | inventory/stock-books | 1.0 | core | — | P95, P114, P120, P135, P136 |
 | purchasing/procure-to-pay | 1.0 | core | — | Reference implementation: Purchasing-Concept.md; P121–P129 |
 | ui/design-convention | 2.0 | form-layout=header-tabs | knowledge/design-convention.md | P3, P38; 2.0 is P308 |
@@ -67,6 +67,7 @@ Project decisions that look reusable and are waiting to be folded into the KB
 | P338 | `purchasing/procure-to-pay` §4 | Lots are typed in the unit bought, so a lot matches the order and the supplier's delivery note; each lot's stock quantity is the line's base quantity shared cumulatively by lot quantity, never typed and never by the unit factor | Offered |
 | P367 | `ui/design-convention` | A new pattern, the *Alur Proses* panel: for one object whose contents move through ordered stages worked one at a time, the stages down a left card (names and a count only, a group holding its steps and never chosen, folding to 64 px) beside the chosen stage's table — instead of tabs (the user's answer B, 03/12/2026; `docs/produksi/Workspace-Alur-Proses-Plan.md` §6.2) | Offered |
 | P245, P254, P259 | `ui/design-convention` (and `engineering/security-rbac`) | Several applications behind one sign-in: a picker after login, a derived app access (no app table), one shell per application with modules on its rail, and the *Pilih aplikasi* icon in the topbar — offered once it has been used in ERP for a while (the user, 11/11/2026) | Waiting |
+| P418 | `sales/order-to-cash` §5 rule 7 | A third result of a return decision beside money and goods: the claim is refused and the same goods are sent back, only from the lots that return brought in, in any stock status, booked as a replacement | Offered |
 
 Processed 23/12/2026: P413 → `sales/order-to-cash` 4.0 (deviation check, the user's answer B).
 
