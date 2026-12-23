@@ -1922,7 +1922,7 @@ const costsOf = (p, st) => {
   const f = FACTOR[p]; if (!f) return [];
   return COSTS.map((c) => ({ ...c, date: pend(p), no: c.no.replace("/11/", `/${p.slice(5, 7)}/`), amt: Math.round((c.amt * f) / 1000) * 1000, draft: Boolean(c.draft) && p === "2026-11" && !st.posted }));
 };
-/** Value flow of the month per Line, from the production book. outQty: gram the warehouse received (BSTB ke Finish Goods). */
+/** Value flow of the month per Line, from the production book. outQty: gram sent by Production Issue ke Finish Goods. */
 const FLOW = {
   REG: { open: 40000000, issued: 510000000, out: 520000000, outQty: 40000, scrap: 0 },
   MIE: { open: 10000000, issued: 172000000, out: 176000000, outQty: 22000, scrap: 1000000 },
@@ -2043,7 +2043,7 @@ function WipFlow({ f }) {
     ${row("", "WIP awal", both(f, "open"))}
     ${row("", "Bahan masuk produksi (Stock Issue)", both(f, "issued"))}
     ${row("", "Biaya standar dibebankan", both(f, "std"))}
-    ${row("", "Keluar ke gudang (BSTB ke Finish Goods)", both(f, "out"))}
+    ${row("", "Hasil (Production Issue ke Finish Goods)", both(f, "out"))}
     ${row("", "Beban Pemusnahan Produksi", both(f, "scrap"))}
     ${row("totrow st-res", "WIP akhir", both(f, "close"), "")}
     ${step("2 · Nilai bahan untuk hasil", 4)}
@@ -2077,7 +2077,7 @@ function ClosePage({ p, st, close, post }) {
   const f = figures(p, st), checks = c ? null : checklist(p, st), can = checks?.every((x) => x.ok);
   return html`<${DocumentHeader} module=${M} trail=${[{ label: "Penutupan Biaya Produksi", href: "tutup" }]} icon="lock" title=${pname(p)} current=${pname(p)} tags=${html`<${Badge} s=${s} />`}>${can ? html`<button className="btn primary" onClick=${() => setAsk(true)}><${Icon} name="lock" size=${15} /> Tutup Biaya Produksi</button>` : null}<//>
   ${checks ? card(can ? "check" : "warn", "Syarat penutupan", `${checks.filter((x) => x.ok).length}/${checks.length} terpenuhi${pend(p) >= TODAY ? " · angka di bawah adalah proyeksi" : ""}`, html`<div className="tw"><table className="grid"><thead><tr><th style=${{ width: 40 }} /><th style=${{ width: 340 }}>Syarat</th><th>Hasil pemeriksaan</th></tr></thead><tbody>${checks.map((x) => html`<tr key=${x.t}><td><span className=${"mi sm " + (x.ok ? "t-ok" : "t-bad")}><${Icon} name=${x.ok ? "check" : "block"} size=${14} /></span></td><td className="pri">${x.t}</td><td className="mut">${x.d}</td></tr>`)}</tbody></table></div>`) : null}
-  ${card("layers", "HPP per Gram tiap Line", "(nilai bahan + nilai biaya) ÷ qty hasil. Hasil = barang yang sudah diterima gudang.", html`<${HppTable} f=${f} />`)}
+  ${card("layers", "HPP per Gram tiap Line", "(nilai bahan + nilai biaya) ÷ qty hasil. Hasil = barang yang sudah dikirim lewat Production Issue.", html`<${HppTable} f=${f} />`)}
   ${card("calc", "Alur Penutupan", c ? `Ditutup ${fd(c.at)} · journal ${c.jv}` : "Standar dari dokumen produksi, aktual dari akun biaya.", html`<${CloseFlow} f=${f} />`)}
   ${card("book", c ? "Journal Penutupan" : "Journal yang akan dibuat", c ? c.no : `bertanggal ${fd(pend(p))}`, html`<div className="card-b"><${JournalTable} lines=${journalOf(f)} /></div>`)}
   <${FormTabs} tabs=${[
@@ -2085,7 +2085,7 @@ function ClosePage({ p, st, close, post }) {
     { key: "d", label: "Dokumen Produksi", icon: "file", count: f.docs.length, content: html`<${DocTab} f=${f} />` },
     { key: "b", label: "Biaya Aktual", icon: "coin", count: f.costs.length, content: html`<${CostTab} f=${f} post=${post} />` },
   ]} />
-  ${ask ? html`<${ConfirmDialog} wide icon="lock" tone="ok" title=${`Tutup Biaya Produksi ${pname(p)}?`} subject=${pname(p)} body=${`Varians ${rp(f.V)} dibebankan ke Varians Produksi. Nilai WIP, persediaan dan HPP yang sudah dijurnal tidak berubah. Setelah ini dokumen produksi dan biaya bertanggal ${pname(p)} tidak bisa diposting, dan penutupan tidak bisa dibatalkan.`} confirmLabel="Ya, Tutup" onCancel=${() => setAsk(false)} onConfirm=${() => { close(p); setAsk(false); }}><${JournalTable} lines=${journalOf(f)} /><//>` : null}`;
+  ${ask ? html`<${ConfirmDialog} wide icon="lock" tone="ok" title=${`Tutup Biaya Produksi ${pname(p)}?`} subject=${pname(p)} body=${`Varians ${rp(f.V)} dibebankan ke Varians Produksi. Nilai WIP, persediaan dan HPP yang sudah dijurnal tidak berubah. Stok tidak dikunci. Setelah ini dokumen produksi dan biaya bertanggal ${pname(p)} tidak bisa diposting, dan penutupan tidak bisa dibatalkan.`} confirmLabel="Ya, Tutup" onCancel=${() => setAsk(false)} onConfirm=${() => { close(p); setAsk(false); }}><${JournalTable} lines=${journalOf(f)} /><//>` : null}`;
 }
 
 // ================================================================ shell

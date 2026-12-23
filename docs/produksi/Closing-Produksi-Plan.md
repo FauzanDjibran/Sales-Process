@@ -1,6 +1,6 @@
 # Closing Produksi: HPP Standar vs Aktual per Line
 
-**Arah disepakati 23/12/2026 (P415, W171), belum dibangun**; yang masih terbuka ada di §8.
+**Disepakati 23/12/2026 (P415, P416, W171), belum dibangun**; yang ditunda ada di §8.
 Dasarnya [Produksi Walet (Real).md](<Produksi Walet (Real).md>) §10; bentuk menunya mengikuti
 Penutupan HPP Makloon (P403). Simulasi: artifact "Closing Biaya Produksi"
 (<https://claude.ai/artifact/LMsnnNQ1fvJBu7n1HzM36S>), sumber di
@@ -12,12 +12,15 @@ Penutupan HPP Makloon (P403). Simulasi: artifact "Closing Biaya Produksi"
 | --- | --- |
 | CP1 | Penutupan **per akhir bulan**, satu fiscal period satu penutupan. Bukan per partai |
 | CP2 | Setiap Line punya **dua HPP per gram**: dari biaya standar dan dari biaya aktual, supaya selisihnya terlihat |
-| CP3 | **Hasil** = barang yang kembali dari produksi dan sudah diterima gudang (BSTB ke Finish Goods). Satu Line dianggap satu satuan. Penjualan dan Delivery Note tidak dibaca |
+| CP3 | **Hasil** = barang yang sudah dikirim produksi lewat **Production Issue ke Finish Goods**, menurut tanggal Kirim. Belum diterima gudang pun sudah dianggap selesai. Satu Line dianggap satu satuan. Penjualan dan Delivery Note tidak dibaca |
 | CP4 | **WIP dipisah**: barang yang belum jadi tetap di WIP dan tidak ditanggung hasil bulan itu |
 | CP5 | Biaya aktual dibagi ke Line menurut **porsi biaya standar, untuk sementara**. Cara ini akan diganti, jadi disiapkan supaya mudah diganti (§5) |
 | CP6 | Varians per Line saja, tidak per Unit |
 | CP7 | **Satu-satunya jurnal adalah varians.** Nilai WIP, persediaan dan HPP yang sudah dijurnal tidak berubah |
 | CP8 | Rate Standard Cost adalah **per gram yang masuk Unit**. Finance memberi angka akhirnya; cara menurunkannya di luar sistem |
+| CP9 | Penutupan **tidak mengunci stok**. Tugasnya hanya membentuk varians dan menyelesaikan biaya bulan itu |
+| CP10 | Barang yang menunggu QC atau masih di perjalanan **tidak menghalangi** penutupan |
+| CP11 | **Akun biaya Produksi dan Makloon dipisah**, supaya biaya Makloon tidak masuk biaya aktual produksi |
 
 ## 2. Menu
 
@@ -59,12 +62,22 @@ biaya, jadi di perhitungan ini ia bagian dari nilai bahan.
 | Nilai bahan | WIP awal + bahan masuk − pemusnahan − WIP akhir | Buku produksi, Line dari No. Stok |
 | Biaya standar `S_L` | Σ `base_process_amount` yang posting-nya di period itu | `connect_prd_posting_cost` |
 | Biaya aktual `A_L` | `A` dibagi menurut cara di §5 | `A` = debit bersih period pada akun Jenis Biaya (Tagihan Biaya dan jurnal manual) |
-| Qty hasil | Qty BSTB ke Finish Goods yang diterima di period itu | Stock Receipt dari produksi |
-| **HPP standar** | (nilai bahan + `S_L`) ÷ qty hasil | Sama dengan nilai per gram barang yang masuk gudang |
+| Qty hasil | Σ `base_qty` Production Issue ke Finish Goods yang Kirim-nya di period itu | `connect_prd_issue_line` |
+| Nilai hasil | Σ `base_cost_amount` baris yang sama, dikunci saat Kirim | `connect_prd_issue_line` |
+| **HPP standar** | (nilai bahan + `S_L`) ÷ qty hasil | Sama dengan nilai hasil ÷ qty hasil |
 | **HPP aktual** | (nilai bahan + `A_L`) ÷ qty hasil | Angka pembanding, tidak dibukukan |
 | **Varians** `V_L` | `A_L − S_L` | |
 
 - **Alat cek:** (HPP aktual − HPP standar) × qty hasil = `V_L`.
+- **WIP akhir di sini tidak memuat barang Production Issue yang belum diterima gudang**, karena
+  sudah dihitung sebagai hasil. Akun WIP di General Ledger masih memuatnya sampai gudang Terima,
+  jadi keduanya berbeda sebesar barang di perjalanan itu.
+- BSTB Pengeluaran bukan hasil: nilainya dikurangkan dari nilai bahan, seperti pemusnahan.
+- **Jalan pintas yang sama hasilnya:** nilai bahan = nilai hasil − `S_L`, dan HPP aktual =
+  (nilai hasil + `V_L`) ÷ qty hasil. Penutupan cukup membaca salinan `connect_`, tanpa menghitung
+  WIP. Arus WIP tinggal menjadi rincian untuk dicocokkan.
+- Bila hasil sebulan jauh lebih kecil daripada yang diproses, baris nilai bahan bisa menjadi
+  negatif. HPP standarnya tetap benar.
 - **WIP akhir adalah gabungan bahan dan biaya**, karena buku tidak menyimpannya terpisah.
   Seluruhnya dikurangkan di baris nilai bahan. HPP per gramnya benar, tetapi rincian bahan dan
   biayanya bukan pemisahan murni.
@@ -109,23 +122,39 @@ V < 0:  Dr Biaya Produksi Dibebankan               / Cr Varians Produksi (per Li
 ```
 
 Jurnal bertanggal akhir period. Akunnya tetap satu; nama Line ada di keterangan baris.
-Penutupan menyimpan `S`, `A`, `V` dan rincian per Line, lalu mengunci period. Final.
+Penutupan menyimpan `S`, `A`, `V` dan rincian per Line. Final.
+
+**Syarat:** period sudah berakhir; period sebelumnya sudah ditutup; tidak ada Tagihan Biaya atau
+jurnal biaya Draft; tidak ada Grading, Assign, Mixing, Packing Draft di period itu; akun sudah
+di-mapping.
+
+**Sesudahnya**, yang ditolak pada tanggal di period itu hanya dokumen produksi dan akun biaya
+(Jenis Biaya, Biaya Produksi Dibebankan), karena keduanya mengubah varians yang sudah dijurnal.
+Penjualan, penerimaan dan pergerakan stok lain tetap jalan, termasuk gudang menerima barang
+Production Issue.
 
 ## 7. Yang akan dibangun
 
 `prd_cost_close` + rincian per Line (migrasi, DBML), menu di atas, satu fungsi hitung untuk
-proyeksi dan tutup (`accountNetMovements`, `costPoolAccountIds` sudah ada), kunci period
-(`period-lock.ts` sudah ada), cek `db:reconcile`, tes. Tutup Fiscal Year yang sekarang tertahan
+proyeksi dan tutup (`accountNetMovements`, `costPoolAccountIds` sudah ada), cek
+`db:reconcile`, tes. Yang harus ikut diubah:
+
+- `inventory.ts` memanggil `costedPeriodRefusal` di dua tempat, jadi period yang ditutup kini
+  mengunci stok. Keduanya dilepas (CP9).
+- Terima gudang atas Production Issue mengeluarkan barang dari buku produksi, dan buku itu menolak
+  period yang sudah ditutup. Gerakan ini dikecualikan, karena hasilnya sudah dihitung saat Kirim.
+- `connect_prd_issue_line` mendapat `line_id`.
+- Akun beban sendiri untuk Jenis Biaya Makloon di `db:seed-accounts` dan `db:seed-makloon`; satu
+  akun tidak boleh dipakai Jenis Biaya Produksi dan Makloon sekaligus (CP11).
+
+Tutup Fiscal Year yang sekarang tertahan
 (P218) jadi bisa jalan.
 
-## 8. Yang masih terbuka
+## 8. Ditunda
 
-| # | Pertanyaan | Usulan |
+| # | Hal | Catatan |
 | --- | --- | --- |
-| Q1 | Closing juga mengunci stok (penjualan, penerimaan)? Kunci yang ada sekarang ikut menolak pergerakan stok | **Tidak**, cukup produksi dan akun biaya |
-| Q2 | Checklist W90 menolak juga barang menunggu QC dan BSTB yang belum Terima | **Longgarkan**: barang itu masih WIP dan sudah dipisah |
-| Q3 | Pisahkan akun biaya Produksi dan Makloon? Seed Makloon memakai akun beban yang sama, jadi biayanya ikut masuk `A` | **Ya** |
-| Q4 | Rambang dan Finish Goods punya rate di Excel, tetapi tidak ada Unit-nya. Biayanya akan selalu muncul sebagai varians | Buat Unit, atau gabungkan ke rate Unit lain |
-| Q5 | S-MK menjadi Line sendiri? | Ya, bila HPP-nya ingin dilihat terpisah |
+| Q4 | Rambang dan Finish Goods punya rate di Excel, tetapi tidak ada Unit-nya | Selama itu biayanya muncul sebagai varians |
+| Q5 | S-MK menjadi Line sendiri? | Hanya data master |
 
 **HPP per partai** (cara `HPPunit ws` di Excel) dibahas dan tidak diambil untuk sekarang.
