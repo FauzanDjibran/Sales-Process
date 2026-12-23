@@ -60,9 +60,9 @@ memakai hasil langkah sebelumnya.
 
 | Langkah | Isi | Hasil langkah | Sumber |
 | --- | --- | --- | --- |
-| 1 · Bahan | WIP awal + bahan masuk + bahan penolong dipakai | Total bahan | WIP akhir penutupan sebelumnya; Stock Issue menurut tanggal Kirim |
+| 1 · Bahan dipakai bulan ini | Bahan masuk + bahan penolong dipakai. **WIP awal tidak dipakai dulu** (user, 23/12/2026) | Total bahan dipakai | Stock Issue menurut tanggal Kirim |
 | 2 · Biaya standar | Per Unit: gram masuk × rate | Total biaya standar `S_L` | `connect_prd_posting_cost` |
-| 3 · Barang jadi | Total bahan + biaya standar − pemusnahan − BSTB Pengeluaran − WIP akhir | Nilai dan qty barang jadi | Production Issue ke Finish Goods menurut tanggal Kirim, nilai dikunci saat itu |
+| 3 · Barang jadi | Total bahan + biaya standar − pemusnahan − BSTB Pengeluaran − yang belum jadi | Nilai dan qty barang jadi | Production Issue ke Finish Goods menurut tanggal Kirim, nilai dikunci saat itu |
 | 4 · HPP standar | Nilai barang jadi ÷ qty | **HPP standar per gram** | |
 | 5 · Biaya aktual | Per Jenis Biaya, dibagi ke Line (§5) | Total biaya aktual `A_L` | Debit bersih period pada akun Jenis Biaya |
 | 6 · HPP aktual | (Nilai barang jadi − `S_L` + `A_L`) ÷ qty | **HPP aktual per gram** | |
@@ -84,6 +84,10 @@ Contoh sederhana:
 | 7 | Selisih per gram | 100 | 75 |
 | | **Varians** | **60.000** | **30.000** |
 
+- **Tanpa WIP awal, HPP dan varians tetap benar**, karena nilai dan qty barang jadi diambil dari
+  Production Issue, bukan dihitung dari bahan. Baris *yang belum jadi* adalah sisanya, dan hanya
+  dari bahan bulan ini. Bila barang jadi bulan ini banyak berasal dari bahan bulan lalu, baris itu
+  menjadi negatif; itulah saatnya WIP awal ditampilkan.
 - **Seluruh varians ditanggung barang jadi bulan itu**, tidak ada yang tinggal di WIP. Bulan
   dengan hasil sedikit dan WIP besar menunjukkan HPP aktual yang lebih jauh dari standar.
 - **WIP akhir di sini tidak memuat barang Production Issue yang belum diterima gudang.** Akun WIP

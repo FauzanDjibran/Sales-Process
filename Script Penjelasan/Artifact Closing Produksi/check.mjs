@@ -9,7 +9,7 @@ for (const p of ["2026-10", "2026-11", "2026-12"]) {
   assert.equal(f.lines.reduce((a, l) => a + l.std, 0), f.S);
   assert.equal(f.lines.reduce((a, l) => a + l.variance, 0), f.V);
   assert.equal(j.reduce((a, l) => a + l.d - l.c, 0), 0);
-  for (const l of f.lines) assert.equal(l.close, l.open + l.issued + l.aux + l.std - l.out - l.scrap);
+  for (const l of f.lines) assert.equal(l.close, l.issued + l.aux + l.std - l.out - l.scrap);
   for (const l of f.lines) {
     assert.equal(l.modal - l.scrap - l.close, l.out);
     assert.ok(Math.abs((l.hppAct - l.hppStd) * l.outQty - l.variance) < 0.01); // selisih × qty = varians

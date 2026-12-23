@@ -67,8 +67,8 @@ const costsOf = (p, st) => {
 };
 /** Value flow of the month per Line, from the production book. outQty: gram sent by Production Issue ke Finish Goods. */
 const FLOW = {
-  REG: { open: 40000000, issued: 506000000, aux: 4000000, out: 520000000, outQty: 40000, scrap: 0 },
-  MIE: { open: 10000000, issued: 170500000, aux: 1500000, out: 176000000, outQty: 22000, scrap: 1000000 },
+  REG: { issued: 506000000, aux: 4000000, out: 520000000, outQty: 40000, scrap: 0 },
+  MIE: { issued: 170500000, aux: 1500000, out: 176000000, outQty: 22000, scrap: 1000000 },
 };
 
 // ================================================================ the calculation (the same one Tutup posts from)
@@ -87,14 +87,6 @@ function share(total, weights) {
  */
 const ALLOC = { label: "porsi biaya standar", weights: (stds) => stds };
 const splitActual = (total, stds) => share(total, ALLOC.weights(stds));
-/** WIP awal of a month is the month before's WIP akhir. */
-function wipOpen(p, i) {
-  const x = FLOW[LINES[i].id];
-  return PERIODS.filter((m) => m < p && FACTOR[m]).reduce((w, m) => {
-    const f = FACTOR[m], std = sum(docsOf(m).filter((d) => d.line === LINES[i].id), stdOf);
-    return w + Math.round(x.issued * f) + Math.round(x.aux * f) + std - Math.round(x.out * f) - Math.round(x.scrap * f);
-  }, x.open);
-}
 function figures(p, st) {
   const docs = docsOf(p), costs = costsOf(p, st);
   const S = sum(docs, stdOf), A = sum(costs.filter((c) => !c.draft), (c) => c.amt), V = A - S;
@@ -102,10 +94,10 @@ function figures(p, st) {
   const acts = splitActual(A, perLine);
   const f = FACTOR[p] || 0;
   const lines = LINES.map((l, i) => {
-    const x = FLOW[l.id], s = perLine[i], open = wipOpen(p, i), issued = Math.round(x.issued * f), aux = Math.round(x.aux * f), out = Math.round(x.out * f), scrap = Math.round(x.scrap * f), outQty = Math.round(x.outQty * f);
-    const goods = open + issued + aux, close = goods + s - out - scrap, actual = acts[i], outAct = out - s + actual;
+    const x = FLOW[l.id], s = perLine[i], issued = Math.round(x.issued * f), aux = Math.round(x.aux * f), out = Math.round(x.out * f), scrap = Math.round(x.scrap * f), outQty = Math.round(x.outQty * f);
+    const goods = issued + aux, close = goods + s - out - scrap, actual = acts[i], outAct = out - s + actual;
     const hppStd = outQty ? out / outQty : null, hppAct = outQty ? outAct / outQty : null;
-    return { ...l, std: s, pct: A ? actual / A : 0, variance: actual - s, actual, open, issued, aux, goods, modal: goods + s, out, outAct, scrap, close, outQty, hppStd, hppAct };
+    return { ...l, std: s, pct: A ? actual / A : 0, variance: actual - s, actual, issued, aux, goods, modal: goods + s, out, outAct, scrap, close, outQty, hppStd, hppAct };
   });
   return { p, docs, costs, S, A, V, lines };
 }
@@ -173,18 +165,17 @@ function CloseFlow({ f }) {
   const grams = [...f.lines.map((l) => html`<span className="mono">${qty(l.outQty)} gr</span>`), html`<span className="mono">${qty(sum(f.lines, (l) => l.outQty))} gr</span>`];
   const totalOnly = (n) => [...f.lines.map(() => ""), html`<${Mny} n=${n} />`];
   return linesTable(f, html`
-    ${step("1 · Bahan", 4)}
-    ${row("", "WIP awal", both(f, "open"))}
+    ${step("1 · Bahan dipakai bulan ini", 4)}
     ${row("", "Bahan masuk (Stock Issue)", both(f, "issued"))}
     ${row("", "Bahan penolong dipakai", both(f, "aux"))}
-    ${row("totrow st-res", "Total bahan", both(f, "goods"), "")}
+    ${row("totrow st-res", "Total bahan dipakai", both(f, "goods"), "")}
     ${step("2 · Biaya standar (gram masuk Unit × rate)", 4)}
     ${Object.entries(UNITS).map(([u, x]) => { const c = [...f.lines.map((l) => sum(f.docs.filter((d) => d.unit === u && d.line === l.id), stdOf)), sum(f.docs.filter((d) => d.unit === u), stdOf)]; return c[c.length - 1] ? html`<${Fragment} key=${u}>${row("", `${u} · ${x.n}`, c.map((v) => (v ? html`<${Mny} n=${v} />` : html`<${Dash} />`)))}<//>` : null; })}
     ${row("totrow st-res", "Total biaya standar", both(f, "std"), "")}
     ${step("3 · Barang jadi", 4)}
     ${row("", "Total bahan + biaya standar", both(f, "modal"))}
     ${sum(f.lines, (l) => l.scrap) ? row("", "Dikurangi pemusnahan", less("scrap")) : null}
-    ${row("", "Dikurangi WIP akhir (belum jadi)", less("close"))}
+    ${row("", "Dikurangi yang belum jadi", less("close"))}
     ${row("totrow st-res", "Nilai barang jadi", both(f, "out"), "")}
     ${row("", "Qty barang jadi (Production Issue)", grams)}
     ${step("4 · HPP standar = nilai barang jadi ÷ qty", 4)}
