@@ -127,6 +127,7 @@ before(async () => {
   f.vatAcc = await makeAccount({ subcategoryLabel: await sub("2"), normalBalance: "Kredit" });
   f.revAcc = await makeAccount({ subcategoryLabel: await sub("4"), normalBalance: "Kredit" });
   f.cogsAcc = await makeAccount({ subcategoryLabel: await sub("5") });
+  f.sentAcc = await makeAccount({ subcategoryLabel: await sub("1"), partnerCategoryLabel: "Customer" });
   f.invAcc = await makeAccount({ subcategoryLabel: await sub("1") });
   f.feeAcc = await makeAccount({ subcategoryLabel: await sub("5") });
   f.wht = (await prisma.refWithholdingTax.create({ data: { wht_code: `test.${key("WHT")}`, wht_label: key("WHT"), wht_name: "PPh Uji", rate: 1.5, account_id: f.pphAcc, created_by: actor } })).id;
@@ -137,9 +138,21 @@ before(async () => {
     ["output_vat_account", f.vatAcc],
     ["bank_charge_account", f.feeAcc],
     ["cogs_account", f.cogsAcc],
+    ["goods_delivered_account", f.sentAcc],
     ["inventory_account", f.invAcc],
   ] as const) {
     await setMapping(k, String(v));
+  }
+  // The goods' HPP reads Account Mapping alone, not an account their Kategori Item names here.
+  const catAccounts = await prisma.accItemCategoryAccount.findUnique({ where: { category_id: cat } });
+  if (catAccounts) {
+    await prisma.accItemCategoryAccount.update({ where: { category_id: cat }, data: { inventory_account_id: null, cogs_account_id: null } });
+    cleanups.push(() =>
+      prisma.accItemCategoryAccount.update({
+        where: { category_id: cat },
+        data: { inventory_account_id: catAccounts.inventory_account_id, cogs_account_id: catAccounts.cogs_account_id },
+      })
+    );
   }
   const bankAcc = await makeAccount({ subcategoryLabel: await sub("1") });
   const idr = (await prisma.refCurrency.findFirstOrThrow({ where: { currency_label: "IDR" } })).id;
@@ -477,6 +490,10 @@ describe("Posting recognises Piutang, revenue and PPN once", () => {
         [f.advAcc, f.customer, 100_000, 0],
         [f.vatAcc, null, 11_000, 0],
         [f.arAcc, f.customer, 0, 111_000],
+        // The goods billed leave Barang Terkirim Belum Ditagih for HPP (P413): 4 A at 40.000, 4 B at 20.000.
+        [f.cogsAcc, null, 160_000, 0],
+        [f.cogsAcc, null, 80_000, 0],
+        [f.sentAcc, f.customer, 0, 240_000],
       ]
     );
     const net = (acc: number) => jl.filter((l) => l.account_id === acc).reduce((a, l) => a + l.debit_amount.toNumber() - l.kredit_amount.toNumber(), 0);

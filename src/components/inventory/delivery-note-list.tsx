@@ -15,7 +15,7 @@ import {
 
 const STATUSES: DeliveryNoteStatus[] = ["Draft", "Posted", "Cancelled"];
 
-/** The Delivery Note register (C28). The HPP is what a posted note recognised. */
+/** The Delivery Note register (C28). Nilai Pokok is what the stock released for a posted note. */
 export function DeliveryNoteList({ orders, can, banner }: { orders: DeliveryNoteListRow[]; can: DeliveryNoteAbilities; banner?: React.ReactNode }) {
   return (
     <DocumentRegister
@@ -37,7 +37,7 @@ export function DeliveryNoteList({ orders, can, banner }: { orders: DeliveryNote
         { key: "warehouse", label: "Gudang", width: 90 },
         { key: "lines", label: "Baris", width: 54, num: true },
       ]}
-      valueLabel="HPP"
+      valueLabel="Nilai Pokok"
       empty="Delivery Note dibuat dari Delivery Order yang sudah diterbitkan."
       rows={orders.map((o) => ({
         id: o.id,

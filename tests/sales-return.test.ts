@@ -33,6 +33,7 @@ import {
 import { availableSalesReturnActions, salesReturnAbilities } from "../src/lib/erp/sales-return-workflow";
 import { createReceiptNote, liveReturnReceiptRefusal, receiptNotePreview, returnReceiptOptions, transitionReceiptNote, updateReceiptNote } from "../src/lib/erp/receipt-note";
 import { SALES_RETURN } from "../src/lib/erp/receipt-note-workflow";
+import { CHECKS } from "../scripts/reconcile";
 import {
   FIXTURE_PREFIX,
   cleanupFiscalYear,
@@ -118,6 +119,7 @@ before(async () => {
     (await prisma.accAccountSubcategory.findFirstOrThrow({ where: { subcategory_label: { startsWith: label } }, orderBy: { id: "asc" } })).subcategory_label;
   await setMapping("cogs_account", String(await makeAccount({ subcategoryLabel: await sub("5") })));
   await setMapping("inventory_account", String(await makeAccount({ subcategoryLabel: await sub("1") })));
+  await setMapping("goods_delivered_account", String(await makeAccount({ subcategoryLabel: await sub("1"), partnerCategoryLabel: "Customer" })));
   const catAccounts = await prisma.accItemCategoryAccount.findUnique({ where: { category_id: cat } });
   if (catAccounts) {
     await prisma.accItemCategoryAccount.update({ where: { category_id: cat }, data: { inventory_account_id: null, cogs_account_id: null } });
@@ -369,7 +371,7 @@ describe("a Receipt Note sales_return brings the goods back", () => {
     assert.ok((await updateReceiptNote(rest.id, head(), [{ source_doc_line_id: srLine, qty: 6, note: "", lots: [lot(6, f.available)] }], actor)).ok);
   });
 
-  test("posting returns the stock at the value it left at, reverses HPP and closes the return", async () => {
+  test("not billed yet: posting returns the stock at the value it left at, out of Barang Terkirim Belum Ditagih, and closes the return (P413)", async () => {
     const [first, second] = ids.rn;
     const firstNote = await prisma.logReceiptNote.findUniqueOrThrow({ where: { id: first }, include: { lines: { include: { trackings: true } } } });
     assert.equal(firstNote.base_cost_amount.toNumber(), 40_000, "4 of the 40 that left at 400.000");
@@ -381,10 +383,13 @@ describe("a Receipt Note sales_return brings the goods back", () => {
     const noteLine = await prisma.logReceiptNoteLine.findFirstOrThrow({ where: { receipt_note_id: second } });
     assert.equal(noteLine.cost_amount.toNumber(), 60_000, "a return has one measure (MC2)");
     const lines = await prisma.accJournalLine.findMany({ where: { journal_id: note.journal_id! } });
-    const cogs = Number((await prisma.sysSetting.findUniqueOrThrow({ where: { setting_key: "cogs_account" } })).setting_value);
+    const sent = await mapped("goods_delivered_account");
     const inv = Number((await prisma.sysSetting.findUniqueOrThrow({ where: { setting_key: "inventory_account" } })).setting_value);
     assert.equal(lines.filter((l) => l.account_id === inv).reduce((a, l) => a + l.debit_amount.toNumber(), 0), 60_000);
-    assert.equal(lines.filter((l) => l.account_id === cogs).reduce((a, l) => a + l.kredit_amount.toNumber(), 0), 60_000);
+    assert.deepEqual(lines.filter((l) => l.kredit_amount.toNumber() > 0).map((l) => [l.account_id, l.partner_id, l.kredit_amount.toNumber()]), [[sent, f.customer, 60_000]], "HPP was never booked, so none is reversed");
+    assert.equal(noteLine.is_invoiced, false);
+    assert.equal(await glBalance(sent), 300_000, "30 of the 40 still wait for their Invoice");
+    assert.equal(await waiting(), 300_000);
     const back = await prisma.logStockBalance.findMany({ where: { item_id: f.goods, warehouse_id: f.warehouse, tracking_id: f.lot } });
     assert.equal(back.find((b) => b.stock_status_id === f.available)?.qty_balance.toNumber(), 60 + 10, "the same lot, Tersedia");
     assert.equal((await prisma.salReturnLine.findUniqueOrThrow({ where: { id: srLine } })).received_qty.toNumber(), 10);
@@ -393,6 +398,13 @@ describe("a Receipt Note sales_return brings the goods back", () => {
 });
 
 // ------------------------------------- step 3: the Invoice bills what is left (P287)
+
+const mapped = async (k: string) => Number((await prisma.sysSetting.findUniqueOrThrow({ where: { setting_key: k } })).setting_value);
+const glBalance = async (accountId: number) => {
+  const s = await prisma.accJournalLine.aggregate({ where: { account_id: accountId }, _sum: { debit_amount: true, kredit_amount: true } });
+  return (s._sum.debit_amount?.toNumber() ?? 0) - (s._sum.kredit_amount?.toNumber() ?? 0);
+};
+const waiting = async () => (await prisma.logDeliveryNoteLine.findUniqueOrThrow({ where: { id: flow.dnLine } })).base_unbilled_amount.toNumber();
 
 describe("the Invoice bills what is left after returns", () => {
   test("a note line with 10 of its 40 back offers 30 to bill, and says what came back", async () => {
@@ -451,6 +463,8 @@ describe("a Credit Note credits what came back after the Invoice", () => {
     invId = inv.id;
     const posted = await transitionInvoice(inv.id, "post", actor);
     assert.ok(posted.ok, JSON.stringify(posted));
+    f.hppAfterInvoice = await glBalance(await mapped("cogs_account"));
+    f.sentAfterInvoice = await glBalance(await mapped("goods_delivered_account"));
     invLine = (await prisma.finArInvoiceLine.findFirstOrThrow({ where: { invoice_id: inv.id } })).id;
     // Then 5 more come back.
     const r = await create(header(), [line(5)]);
@@ -470,6 +484,34 @@ describe("a Credit Note credits what came back after the Invoice", () => {
     assert.ok((await transitionReceiptNote(rn.id, "post", actor)).ok);
     rnId = rn.id;
     rnLine = (await prisma.logReceiptNoteLine.findFirstOrThrow({ where: { receipt_note_id: rn.id } })).id;
+  });
+
+  test("the Invoice booked HPP for the 30 it billed and emptied the clearing account; a return after it reverses HPP (P413)", async () => {
+    assert.deepEqual([f.hppAfterInvoice, f.sentAfterInvoice], [300_000, 0]);
+    const dn = await prisma.logDeliveryNoteLine.findUniqueOrThrow({ where: { id: flow.dnLine } });
+    assert.deepEqual([dn.billed_qty.toNumber(), dn.base_unbilled_amount.toNumber()], [30, 0]);
+    assert.equal((await prisma.logReceiptNoteLine.findUniqueOrThrow({ where: { id: rnLine } })).is_invoiced, true);
+    assert.deepEqual([await glBalance(await mapped("cogs_account")), await glBalance(await mapped("goods_delivered_account"))], [250_000, 0]);
+  });
+
+  test("db:reconcile proves the clearing account against the note lines, and catches a tampered one", async () => {
+    const checks = CHECKS.filter((c) => c.area === "billing" && /P413/.test(c.name));
+    assert.equal(checks.length, 2);
+    const rows = async (db: Pick<typeof prisma, "$queryRawUnsafe">, i: number) => ((await db.$queryRawUnsafe(checks[i].sql)) as unknown[]).length;
+    const base = [await rows(prisma, 0), await rows(prisma, 1)];
+    for (const [i, sql] of [
+      `UPDATE log_delivery_note_line SET base_unbilled_amount = 1 WHERE id = ${flow.dnLine}`,
+      `UPDATE log_delivery_note_line SET billed_qty = 29 WHERE id = ${flow.dnLine}`,
+    ].entries()) {
+      await assert.rejects(
+        prisma.$transaction(async (tx) => {
+          await tx.$executeRawUnsafe(sql);
+          assert.ok((await rows(tx, i)) > base[i], checks[i].name);
+          throw new Error("rollback");
+        }),
+        /rollback/
+      );
+    }
   });
 
   test("offers the return Receipt Note with the Invoice that billed its 5 (P402)", async () => {

@@ -8,7 +8,7 @@
 | Form | `ReceiptNoteForm` (satu form untuk semua purpose, P373), dialog lot `ReturnLotDialog` |
 | Perilaku per purpose | `src/lib/erp/receipt-note-purposes.ts` |
 
-Aturan: P289, P290, P114, P268, P402, P404, SR7, SR23. Angka contoh diuji `tests/sales-return.test.ts`.
+Aturan: P413 (SR33–SR36), P289, P290, P114, P268, P402, P404, SR7, SR23. Angka contoh diuji `tests/sales-return.test.ts`.
 
 ## 1. Yang perlu dipahami
 
@@ -41,10 +41,13 @@ Retur penuh berjumlah **tepat** biaya keluarnya, berapa kali pun dicicil.
 
 ```
 Dr  Persediaan (Kategori Item, else Account Mapping)   nilai kembali
-    Cr  HPP (Kategori Item, else Account Mapping)          nilai kembali
+    Cr  Barang Terkirim Belum Ditagih (customer)           nilai kembali   ← baris BELUM ditagih
+    Cr  HPP (Kategori Item, else Account Mapping)          nilai kembali   ← baris SUDAH ditagih
 ```
 
-Persis kebalikan jurnal Delivery Note. Tanpa partner. Konfirmasi Posting menampilkan jurnal ini
+Sudah atau belum ditagih dinilai **per baris saat Receipt Note diposting** dan disimpan di
+`log_receipt_note_line.is_invoiced`. Baris Delivery Note yang diposting sebelum P413 sudah menulis HPP
+sendiri, jadi returnya selalu Cr HPP. Konfirmasi Posting menampilkan jurnal ini
 lewat dry run (P103).
 
 ## 3a. Barang yang sudah ditagih: tidak ada Credit Note (P402)
@@ -55,14 +58,14 @@ ulang lalu dikirim lagi, sehingga saat diterima belum diketahui apakah penjualan
 
 | Hal | Aturan |
 | --- | --- |
-| Posting Receipt Note retur | hanya stok: Dr Persediaan / Cr HPP; penjualan, PPN dan piutang tetap |
+| Posting Receipt Note retur | hanya stok (§3); penjualan, PPN dan piutang tetap |
 | Ganti uang | Credit Note Penjualan dibuat dengan tangan (script 04) |
 | Ganti barang | tidak ada Credit Note; dikirim ulang lewat Pengajuan Pengiriman Kembali (belum dibangun, P402) |
-| Konfirmasi Posting | dry run satu jurnal: Persediaan / HPP |
+| Konfirmasi Posting | dry run satu jurnal (§3) |
 
 ## 4. Contoh
 
-Lot G1 100 PCS senilai Rp1.000.000. Delivery Note mengirim 40 PCS: HPP Rp400.000.
+Lot G1 100 PCS senilai Rp1.000.000. Delivery Note mengirim 40 PCS senilai Rp400.000, belum ditagih.
 Sales Return 10 PCS disetujui, diterima dua kali.
 
 | Receipt Note | Qty | Status | Nilai |
@@ -73,7 +76,7 @@ Sales Return 10 PCS disetujui, diterima dua kali.
 | Jurnal RN kedua | Debit | Kredit |
 | --- | ---: | ---: |
 | Persediaan | 60.000 | |
-| HPP | | 60.000 |
+| Barang Terkirim Belum Ditagih (customer) | | 60.000 |
 
 Setelah RN kedua:
 
@@ -102,6 +105,6 @@ atau lokasi lain.
 
 ## 7. Cek
 
-`npm run db:reconcile`: Receipt Note retur yang diposting bernilai Σ lotnya, dan jurnalnya membalik
-HPP tepat sebesar itu; lot tidak kembali melebihi qty atau nilai keluarnya; `returned_qty` = Σ
+`npm run db:reconcile`: Receipt Note retur yang diposting bernilai Σ lotnya, dan jurnalnya
+tepat sebesar itu; lot tidak kembali melebihi qty atau nilai keluarnya; `returned_qty` = Σ
 Receipt Note retur posted, di Sales Return dan di Delivery Note.

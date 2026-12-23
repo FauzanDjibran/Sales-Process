@@ -351,7 +351,7 @@ export function DeliveryNoteForm({
                       Harga Pokok
                     </th>
                     <th className="num" style={{ width: 130 }}>
-                      HPP
+                      Nilai Pokok
                     </th>
                   </>
                 )}
@@ -467,7 +467,7 @@ export function DeliveryNoteForm({
               <tfoot>
                 <tr className="totrow">
                   <td colSpan={columns - 1 - (billed ? 1 : 0)} style={{ textAlign: "right" }}>
-                    Total HPP
+                    Total Nilai Pokok
                   </td>
                   <td className="num">
                     <Amount value={note?.cost ?? 0} big />

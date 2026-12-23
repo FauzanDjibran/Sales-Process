@@ -67,6 +67,7 @@ export type SystemDefaultKey =
   | "permit_advance_account"
   | "permit_revenue_account"
   | "permit_cost_account"
+  | "goods_delivered_account"
   | "cogs_account"
   | "inventory_account"
   | "stock_difference_account"
@@ -271,9 +272,9 @@ export const SYSTEM_DEFAULT_GROUPS = [
     page: "account",
     name: "Pengiriman Barang",
     desc:
-      "Account yang dipakai saat Delivery Note diposting: harga pokok barang " +
-      "yang keluar dibebankan ke HPP dan mengurangi Persediaan. Dipakai untuk " +
-      "barang yang Kategori Item-nya tidak menyebut account sendiri.",
+      "Saat Delivery Note diposting, Persediaan pindah ke Barang Terkirim Belum " +
+      "Ditagih; saat Invoice Penjualan diposting, nilainya menjadi HPP. Persediaan " +
+      "dan HPP dipakai untuk barang yang Kategori Item-nya tidak menyebut account sendiri.",
     icon: "truck",
   },
   {
@@ -724,13 +725,22 @@ export const SYSTEM_DEFAULTS = [
   // Added with the Delivery Note (U12), one each for the company until the
   // Kategori Item mapping (C25) names them per category.
   {
+    key: "goods_delivered_account",
+    name: "Account Barang Terkirim Belum Ditagih",
+    icon: "truck",
+    type: "ref",
+    ref: "acc_account",
+    group: "delivery",
+    help: "kliring antara Delivery Note dan Invoice Penjualan, per customer",
+  },
+  {
     key: "cogs_account",
     name: "Account HPP",
     icon: "trend",
     type: "ref",
     ref: "acc_account",
     group: "delivery",
-    help: "harga pokok barang yang dikirim",
+    help: "harga pokok barang yang ditagih",
   },
   {
     key: "inventory_account",
@@ -992,6 +1002,7 @@ export const EMPTY_SYSTEM_DEFAULTS: SystemDefaultValues = {
   permit_advance_account: null,
   permit_revenue_account: null,
   permit_cost_account: null,
+  goods_delivered_account: null,
   cogs_account: null,
   inventory_account: null,
   stock_difference_account: null,

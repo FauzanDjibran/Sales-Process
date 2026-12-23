@@ -3109,6 +3109,7 @@ table log_receipt_note_line {
   is_stock                    boolean [not null, default: false] // Barang with Kelola Stok
   cost_amount                 decimal(18,2) [not null, default: 0] // the PO line DPP for this quantity, in the PO currency (MC7)
   base_cost_amount            decimal(18,2) [not null, default: 0] // cumulative share of the PO line's base DPP (B20, MC7)
+  is_invoiced                 boolean // sales_return only: whether the goods were billed when it posted (SR35, P413)
   note                        varchar
 
   indexes {
@@ -3218,6 +3219,8 @@ table log_delivery_note_line {
   base_qty                    decimal(18,6) [not null, default: 0] // qty x uom_factor = Σ its tracking rows' base_qty
   returned_qty                decimal(18,6) [not null, default: 0] // base qty brought back by posted Receipt Notes sales_return; CHECK 0 ≤ returned ≤ base_qty (P289)
   base_cost_amount            decimal(18,2) [not null, default: 0] // Σ its tracking rows' base_cost_amount
+  billed_qty                  decimal(18,6) [not null, default: 0] // base qty a posted Invoice billed; CHECK 0 ≤ billed ≤ base_qty (P413)
+  base_unbilled_amount        decimal(18,2) [not null, default: 0] // still on Barang Terkirim Belum Ditagih; CHECK 0 ≤ unbilled ≤ base_cost_amount (P413)
 
   note                        varchar
 

@@ -3,12 +3,12 @@
 Dokumen ini menjelaskan dua dokumen yang berurutan:
 
 1. **Delivery Note** (`SJ/…`, Persediaan › Delivery Note) — barang keluar dari
-   gudang. Ia menghitung **berapa nilai stok yang keluar** dan menulis jurnal
-   HPP.
+   gudang. Ia menghitung **berapa nilai stok yang keluar** dan memindahkannya
+   ke *Barang Terkirim Belum Ditagih* (P413).
 2. **Invoice Penjualan** (`INV/…`, Finance › Invoice › Invoice Penjualan) —
    tagihan ke customer. Ia **mengambil baris Delivery Note**, memberi harga dari
-   Customer Order, **memotong Uang Muka**, lalu menulis jurnal Piutang dan
-   AR item.
+   Customer Order, **memotong Uang Muka**, lalu menulis jurnal Piutang,
+   HPP barang yang ditagih, dan AR item.
 
 Kodenya:
 
@@ -55,7 +55,7 @@ Alurnya:
 ```
 Customer Order ──► Sales Order ──► Delivery Order ──► Delivery Note ──► Invoice Penjualan ──► Penerimaan
  (harga, PPN)      (jadwal)        (perintah kirim,   (barang keluar,   (Piutang, Penjualan,   (bayar
-                                     gudang)            HPP/Persediaan)   PPN, potong UM)        Piutang)
+                                     gudang)            belum ditagih)    PPN, HPP, potong UM)       Piutang)
       │
       └──► Uang Muka Penjualan ──► Penerimaan ──► AR item Uang Muka ──┘ (dipotong di Invoice)
 ```
@@ -176,10 +176,12 @@ baris Delivery Note**:
 
 | Account | Debit | Kredit |
 | --- | --- | --- |
-| HPP (Kategori Item barang itu, kalau kosong Account Mapping *Account HPP*) | `base_cost_amount` baris | |
+| Barang Terkirim Belum Ditagih (Account Mapping), menyebut customer | `base_cost_amount` baris | |
 | Persediaan (Kategori Item, kalau kosong Account Mapping *Account Persediaan*) | | `base_cost_amount` baris |
 
-- **Tidak ada Piutang, Penjualan atau PPN** di sini.
+- **Tidak ada HPP, Piutang, Penjualan atau PPN** di sini; semuanya di Invoice (§8). Nilai yang
+  masih menunggu disimpan di `base_unbilled_amount` tiap baris.
+- Barang Jadi Makloon bernilai 0, jadi tidak menulis jurnal ini.
 - Baris dengan `base_cost_amount` = 0 tidak menulis jurnal; kalau semua 0, Delivery
   Note diposting tanpa jurnal (`journal_id` kosong).
 - Account yang kosong menolak Posting dengan pesan
@@ -189,9 +191,9 @@ Delivery Note 1 contoh (A 4 PCS = 167.500, B 4 PCS = 80.000):
 
 | Keterangan | Debit | Kredit |
 | --- | ---: | ---: |
-| HPP A · 4 PCS | 167.500 | |
+| Terkirim, belum ditagih A · 4 PCS | 167.500 | |
 | Keluar Gudang · A · 4 PCS (Persediaan) | | 167.500 |
-| HPP B · 4 PCS | 80.000 | |
+| Terkirim, belum ditagih B · 4 PCS | 80.000 | |
 | Keluar Gudang · B · 4 PCS (Persediaan) | | 80.000 |
 | **Total** | **247.500** | **247.500** |
 
@@ -418,6 +420,12 @@ Cek cepat: `face − total = UM dipakai + PPN UM`.
 
 ## 8. Invoice — jurnal
 
+> **HPP (P413).** Jurnal yang sama juga memuat, dalam rupiah, **Dr HPP** per baris (Kategori Item, kalau
+> kosong Account Mapping) **/ Cr Barang Terkirim Belum Ditagih** (customer), sebesar `base_unbilled_amount`
+> baris Delivery Note yang ditagih, yang lalu menjadi 0. Contoh §10: Invoice 1 membukukan HPP 247.500,
+> Invoice 2 membukukan 251.250. Tabel jurnal di bawah hanya sisi penjualannya. Delivery Note yang diposting
+> sebelum P413 sudah menulis HPP sendiri, jadi Invoice-nya tidak menulis HPP lagi.
+
 Satu jurnal per Invoice, tanggal = **Tanggal Invoice**. Pertama Invoice di
 nilai penuh, lalu per uang muka yang dipakai:
 
@@ -487,11 +495,11 @@ Dialog Posting memakai *dry run* yang sama (P103).
 | Tabel | Kolom penting | Kapan |
 | --- | --- | --- |
 | `log_delivery_note` | `source_doc_id` (DO), `warehouse_id`, `dn_date`, `status`, `base_cost_amount`, `journal_id` | Simpan; cost & journal saat Posting |
-| `log_delivery_note_line` | `source_doc_line_id` (baris DO), `item_id`, `uom_id`, `uom_factor`, `qty`, `base_qty`, `base_cost_amount` | Simpan; cost saat Posting |
+| `log_delivery_note_line` | `source_doc_line_id` (baris DO), `item_id`, `uom_id`, `uom_factor`, `qty`, `base_qty`, `base_cost_amount`, `base_unbilled_amount`, `billed_qty` | Simpan; cost saat Posting; `billed_qty` dari Invoice |
 | `log_delivery_note_tracking` | `tracking_id`, `location_id`, `stock_status_id`, `tracking_no`, `expiry_date`, `base_qty`, `base_cost_amount` | Simpan; cost saat Posting |
 | `log_stock_ledger` / `_balance` | qty per bucket | Posting |
 | `log_stock_valuation_ledger` / `_balance` | nilai per barang | Posting |
-| `acc_journal(_line)` | Dr HPP / Cr Persediaan | Posting |
+| `acc_journal(_line)` | Dr Barang Terkirim Belum Ditagih / Cr Persediaan | Posting |
 | `sal_delivery_order_line` / `sal_order_line` / `sal_customer_order_line` | `delivered_qty` | Posting |
 
 ### Invoice Penjualan
@@ -529,8 +537,8 @@ dibayar penuh. AR item Uang Muka `ARI/…/0001`: original 300.000, saldo 300.000
 | | | | header | **247.500** |
 | SJ/…/0002 | A 6 | LA1 3 · LA2 3 | 6 | 125.625 + 125.625 = **251.250** |
 
-Jurnal SJ/…/0001: Dr HPP 167.500 + 80.000 / Cr Persediaan 167.500 + 80.000
-(§4.1). Jurnal SJ/…/0002: Dr HPP 251.250 / Cr Persediaan 251.250.
+Jurnal SJ/…/0001: Dr Barang Terkirim Belum Ditagih 167.500 + 80.000 / Cr Persediaan 167.500 + 80.000
+(§4.1). Jurnal SJ/…/0002: Dr Barang Terkirim Belum Ditagih 251.250 / Cr Persediaan 251.250.
 
 Sesudah SJ/…/0002 semua terkirim: Delivery Order, Sales Order dan Customer
 Order **Ditutup sendiri**.
@@ -629,7 +637,8 @@ mukanya (DPP + PPN); saldonya dalam DPP. Saldo Invoice = `total_amount`-nya.
 | --- | --- |
 | Baris DN = lot-lotnya | `line.base_qty = Σ tracking.base_qty`, `line.base_cost_amount = Σ tracking.base_cost_amount` |
 | Header DN = barisnya | `log_delivery_note.base_cost_amount = Σ line.base_cost_amount` |
-| Jurnal DN = nilai keluar | Σ debit HPP = Σ kredit Persediaan = `base_cost_amount` header |
+| Barang Terkirim Belum Ditagih | saldo GL per customer = Σ `base_unbilled_amount` (`db:reconcile`) |
+| Jurnal DN = nilai keluar | Σ debit Barang Terkirim Belum Ditagih = Σ kredit Persediaan = `base_cost_amount` header |
 | Buku stok = DN | Σ `value_change` valuasi dari DN = − `base_cost_amount` header |
 | Baris CO tertagih penuh | Σ bruto / diskon / jumlah Invoice Posted = angka baris CO |
 | Header Invoice | `total = net_dpp + ppn`, `ppn = Σ ppn baris − advance_ppn`, `net_dpp = dpp − advance_dpp` |

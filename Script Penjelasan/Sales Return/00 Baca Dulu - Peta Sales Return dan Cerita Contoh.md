@@ -11,7 +11,7 @@ Delivery Note (diposting)
       ▼
 Sales Return ──► Receipt Note sales_return ──┬─► (belum ditagih) Invoice menagih qty bersih      — Kasus A
  (permintaan,     (barang kembali ke stok,    │
-  persetujuan)     Dr Persediaan / Cr HPP)    └─► (sudah ditagih) Credit Note Penjualan          — Kasus B
+  persetujuan)     jurnal lihat script 02)    └─► (sudah ditagih) Credit Note Penjualan          — Kasus B
                                                    (Dr Retur Penjualan · PPN / Cr Piutang,
                                                     AR item Retur = kredit customer;
                                                     dibuat dengan tangan bila ganti uang, P402)
@@ -23,7 +23,7 @@ Sales Return ──► Receipt Note sales_return ──┬─► (belum ditagih)
 | # | Dokumen | Menu | Tabel | Posting |
 | --: | --- | --- | --- | --- |
 | 01 | Sales Return `SR/…` | Penjualan › Sales Return | `sal_return(_line)` | tidak ada |
-| 02 | Receipt Note `RN/…` purpose `sales_return` | Persediaan › Operasi Gudang | `log_receipt_note(_line, _tracking)` | stok; Dr Persediaan / Cr HPP |
+| 02 | Receipt Note `RN/…` purpose `sales_return` | Persediaan › Operasi Gudang | `log_receipt_note(_line, _tracking)` | stok; Dr Persediaan / Cr Barang Terkirim Belum Ditagih (belum ditagih) atau Cr HPP (sudah ditagih) |
 | 03 | Invoice Penjualan `INV/…` | Finance › Invoice | `fin_ar_invoice(_line)` | menagih qty kirim − retur |
 | 04 | Credit Note Penjualan `CNS/…` | Finance › Invoice | `fin_ar_credit_note(_line)` | jurnal, AR item *Retur* |
 | 05 | Penerapan Kredit `PKR/…` | Finance › Invoice | `fin_ar_credit_application(_line)` | AR item; jurnal hanya valas |
@@ -47,7 +47,7 @@ Dokumen yang sudah diposting tidak bisa diubah atau dibatalkan. Koreksinya dokum
 
 1. **Retur selalu berasal dari Delivery Note yang sudah diposting**, dalam satu PO Customer.
    Total retur hidup atas satu baris Delivery Note tidak pernah melebihi yang keluar.
-2. **Barang kembali senilai saat keluar**, bukan rata-rata hari ini. HPP dibalik tepat.
+2. **Barang kembali senilai saat keluar**, bukan rata-rata hari ini.
 3. **Retur sebelum ditagih tidak menyentuh piutang** (Kasus A). Invoice cukup menagih sisanya.
    **Retur sesudah ditagih** (Kasus B): Receipt Note **hanya mengurus stok**. Piutang baru dipotong bila
    customer diganti uang, lewat Credit Note yang dibuat dengan tangan (P402, SR23). Bila diganti barang,
@@ -77,7 +77,7 @@ Semua script di folder ini memakai satu cerita. **Angkanya dijalankan kode asli 
 | --: | --- | --- |
 | 1 | Stok lot G1: 100 PCS senilai Rp1.000.000 (Rp10.000/PCS) | |
 | 2 | PO Customer 100 PCS @ Rp1.000, Kena PPN, Exclude | DPP 100.000 |
-| 3 | Delivery Note 40 PCS dari lot G1 | HPP 400.000 |
+| 3 | Delivery Note 40 PCS dari lot G1 | Barang Terkirim Belum Ditagih 400.000 |
 | 4 | Sales Return 10 PCS (barang rusak), diterima dua kali: 4, lalu 6 (5 Tersedia, 1 Diblokir) | stok kembali 40.000 + 60.000 |
 | 5 | Invoice menagih 30 PCS (Kasus A) | DPP 30.000, PPN 3.300, total 33.300 |
 | 6 | 5 PCS lagi kembali setelah ditagih; Credit Note 2 PCS lalu 3 PCS (Kasus B) | 2.220 + 3.330 = 5.550 |

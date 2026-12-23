@@ -10,7 +10,7 @@ import { PostingDryRun, describeJournalLines, journalNumbersByIds, postJournal, 
 import { checkAccountIsLeaf } from "./records";
 import { formatAddress } from "./partner-shape";
 import { customerOrderNumbersByIds, invoiceSourceOrders, lockCustomerOrder, type InvoiceSourceOrder } from "./customer-order";
-import { invoiceSourceLines, postedNoteLineIds, returnedNoteLineIds, type InvoiceSourceLine } from "./delivery-note";
+import { billDeliveryNoteLines, invoiceSourceLines, postedNoteLineIds, returnedNoteLineIds, type InvoiceSourceLine } from "./delivery-note";
 import {
   ArItemOverdrawn,
   advanceItemsForInvoice,
@@ -23,7 +23,8 @@ import {
 } from "./ar-item";
 import { advancePpnUsed, computeInvoice, withholdingsOf, type InvoiceFigures, type InvoiceLineInput as TaxLine } from "./sales-tax";
 import { advanceRatesByIds } from "./ar-advance";
-import { postingAccounts } from "./system-settings";
+import { fallbackAccounts, postingAccounts } from "./system-settings";
+import { accountsForItems } from "./item-account";
 import { carryingRate, relieve, roundBase, sumBase, withBaseOf } from "./fx";
 import { isBaseCurrency } from "./currency";
 import { taxScale } from "./sales-tax";
@@ -85,8 +86,8 @@ import {
  *
  * Posting, in one transaction under the order's lock, writes Dr Piutang Usaha
  * (net) · Dr Uang Muka Penjualan (DPP used) / Cr Penjualan (full DPP) · Cr PPN
- * Keluaran (on the net DPP), creates the Invoice AR item and lowers each Uang
- * Muka item used. It never reads a receipt (U7).
+ * Keluaran (on the net DPP), books the goods' HPP out of Barang Terkirim Belum
+ * Ditagih (P413), creates the Invoice AR item and lowers each Uang Muka item used. It never reads a receipt (U7).
  *
  * The order is read through `invoiceSourceOrders`, the notes through
  * `invoiceSourceLines`, the Uang Muka through `advanceItemsForInvoice`.
@@ -787,6 +788,28 @@ async function buildPosting(db: Db, invoiceNo: string, c: CheckedInvoice, b: Pos
   return { ok: true, description: `${invoiceNo} · Invoice Penjualan ${c.order.orderNo} — ${c.order.customerName}`, lines: out };
 }
 
+/**
+ * The cost of the goods billed (P413, SR33): Dr HPP per note line — the item's
+ * Kategori Item account, else Account Mapping's — / Cr Barang Terkirim Belum
+ * Ditagih for the customer. Always in base: stock is valued in it, whatever the
+ * Invoice's currency.
+ */
+async function costOfGoods(tx: Prisma.TransactionClient, c: CheckedInvoice, invoiceNo: string, baseCurrencyId: number): Promise<JournalLineInput[]> {
+  const billed = await billDeliveryNoteLines(tx, c.lines.map((l) => l.delivery_note_line_id));
+  if (!billed.length) return [];
+  const fallback = await fallbackAccounts(["cogs_account", "goods_delivered_account"] as const);
+  const byItem = await accountsForItems([...new Set(billed.map((b) => b.itemId))]);
+  const clearing = fallback.goods_delivered_account;
+  const cogsOf = (itemId: number) => byItem.get(itemId)?.cogs ?? fallback.cogs_account;
+  const missing = [!clearing && "Account Barang Terkirim Belum Ditagih", billed.some((b) => !cogsOf(b.itemId)) && "Account HPP"].filter(Boolean);
+  if (missing.length) throw new Refused({ _form: `Lengkapi Account Mapping atau Account Kategori Item dulu: ${missing.join(", ")}.` });
+  const total = billed.reduce((s, b) => s + b.cost, 0);
+  return [
+    ...billed.map((b) => ({ accountId: cogsOf(b.itemId)!, currencyId: baseCurrencyId, rate: 1, debit: b.cost, credit: 0, description: `HPP ${b.what}` })),
+    { accountId: clearing!, partnerId: c.order.customerId, currencyId: baseCurrencyId, rate: 1, debit: 0, credit: total, description: `Ditagih ${invoiceNo}` },
+  ];
+}
+
 /** What an Invoice is born at in Piutang (P117): its full DPP and full PPN. */
 function invoiceFace(f: InvoiceFigures): number {
   return (cents(f.dpp) + cents(f.fullPpn)) / 100;
@@ -962,6 +985,7 @@ export async function transitionInvoice(
           description: l.description,
         })
       );
+      journalLines.push(...(await costOfGoods(tx, r.c, n.invoice_no, baseCurrency.id)));
       const journal = await postJournal(tx, {
         description: p.description,
         sourceDocTypeId: typeId,

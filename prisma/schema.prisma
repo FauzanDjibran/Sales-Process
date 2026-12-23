@@ -2818,14 +2818,14 @@ model SalRedelivery {
   redelivery_date DateTime         @db.Date
   status          RedeliveryStatus @default(Draft)
 
-  customer_id Int
+  customer_id   Int
   /// Where the goods go: any of the customer's addresses.
-  address_id  Int
+  address_id    Int
   /// When the goods are to leave.
-  ship_date   DateTime @db.Date
+  ship_date     DateTime @db.Date
   /// The return it answers, as the user writes it; never checked.
-  return_ref  String?
-  note        String?
+  return_ref    String?
+  note          String?
   /// Why it was cancelled, rejected or closed by hand.
   status_reason String?
 
@@ -3018,21 +3018,21 @@ model FinArCreditApplicationLine {
 /// One credited quantity of one Invoice line, at its cumulative share of the
 /// line (P112): the credits of a line never add up to more than the line.
 model FinArCreditNoteLine {
-  id               Int     @id @default(autoincrement())
-  credit_note_id   Int
-  line_no          Int
-  invoice_line_id  Int
+  id                   Int     @id @default(autoincrement())
+  credit_note_id       Int
+  line_no              Int
+  invoice_line_id      Int
   /// The return Receipt Note line it credits (weak, P402 SR24); empty on notes made before.
   receipt_note_line_id Int?
-  item_id          Int
-  qty              Decimal @db.Decimal(18, 4)
-  gross_amount     Decimal @default(0) @db.Decimal(18, 2)
-  discount_amount  Decimal @default(0) @db.Decimal(18, 2)
-  dpp_amount       Decimal @default(0) @db.Decimal(18, 2)
-  dpp_other_amount Decimal @default(0) @db.Decimal(18, 2)
-  ppn_amount       Decimal @default(0) @db.Decimal(18, 2)
-  base_dpp_amount  Decimal @default(0) @db.Decimal(18, 2)
-  base_ppn_amount  Decimal @default(0) @db.Decimal(18, 2)
+  item_id              Int
+  qty                  Decimal @db.Decimal(18, 4)
+  gross_amount         Decimal @default(0) @db.Decimal(18, 2)
+  discount_amount      Decimal @default(0) @db.Decimal(18, 2)
+  dpp_amount           Decimal @default(0) @db.Decimal(18, 2)
+  dpp_other_amount     Decimal @default(0) @db.Decimal(18, 2)
+  ppn_amount           Decimal @default(0) @db.Decimal(18, 2)
+  base_dpp_amount      Decimal @default(0) @db.Decimal(18, 2)
+  base_ppn_amount      Decimal @default(0) @db.Decimal(18, 2)
 
   credit_note  FinArCreditNote  @relation(fields: [credit_note_id], references: [id], onDelete: Cascade)
   invoice_line FinArInvoiceLine @relation("CreditNoteInvoiceLine", fields: [invoice_line_id], references: [id])
@@ -3109,24 +3109,30 @@ model LogDeliveryNote {
 /// another source. Its cost is fixed at Posting from what the inventory module
 /// returned.
 model LogDeliveryNoteLine {
-  id                 Int     @id @default(autoincrement())
-  delivery_note_id   Int
-  line_no            Int
+  id                   Int     @id @default(autoincrement())
+  delivery_note_id     Int
+  line_no              Int
   /// The source line, weak: for `sales_delivery` a Delivery Order line.
-  source_doc_line_id Int
-  item_id            Int
-  uom_id             Int
+  source_doc_line_id   Int
+  item_id              Int
+  uom_id               Int
   /// Base units in one `uom_id`, copied from the source at save.
-  uom_factor         Decimal @default(1) @db.Decimal(18, 4)
-  qty                Decimal @db.Decimal(18, 4)
+  uom_factor           Decimal @default(1) @db.Decimal(18, 4)
+  qty                  Decimal @db.Decimal(18, 4)
   /// qty × uom_factor; equals Σ its trackings' base_qty for a lot-tracked item.
-  base_qty           Decimal @default(0) @db.Decimal(18, 6)
+  base_qty             Decimal @default(0) @db.Decimal(18, 6)
   /// Σ its trackings' cost at Posting — a summary; the value is the stock's (P268).
-  base_cost_amount   Decimal @default(0) @db.Decimal(18, 2)
+  base_cost_amount     Decimal @default(0) @db.Decimal(18, 2)
   /// What posted Receipt Notes `sales_return` brought back of this line (P288),
   /// written through this module; the Invoice bills what is left.
-  returned_qty       Decimal @default(0) @db.Decimal(18, 6)
-  note               String?
+  returned_qty         Decimal @default(0) @db.Decimal(18, 6)
+  /// What a posted Invoice billed of it, in base units: 0 until then (P413).
+  billed_qty           Decimal @default(0) @db.Decimal(18, 6)
+  /// What of its cost still waits on Barang Terkirim Belum Ditagih (P413): set at
+  /// Posting of a sale, lowered by returns before the Invoice, emptied by it.
+  /// 0 on notes posted before P413 and for goods carried at no value.
+  base_unbilled_amount Decimal @default(0) @db.Decimal(18, 2)
+  note                 String?
 
   delivery_note LogDeliveryNote           @relation(fields: [delivery_note_id], references: [id])
   item          MItem                     @relation(fields: [item_id], references: [id])
@@ -4765,16 +4771,18 @@ model LogReceiptNoteLine {
 
   item_id          Int
   uom_id           Int
-  uom_factor       Decimal @db.Decimal(18, 4)
+  uom_factor       Decimal  @db.Decimal(18, 4)
   /// In the source line's unit: what is valued and billed (P320).
-  qty              Decimal @db.Decimal(18, 6)
-  base_qty         Decimal @db.Decimal(18, 6)
+  qty              Decimal  @db.Decimal(18, 6)
+  base_qty         Decimal  @db.Decimal(18, 6)
   /// Enters the stock books (Barang with Kelola Stok); otherwise an expense.
-  is_stock         Boolean @default(false)
+  is_stock         Boolean  @default(false)
   /// The PO line DPP for this quantity, in the PO currency: what the Invoice Pembelian bills (MC7).
-  cost_amount      Decimal @default(0) @db.Decimal(18, 2)
+  cost_amount      Decimal  @default(0) @db.Decimal(18, 2)
   /// Its share of the source line's DPP, cumulative (B20); set at Posting.
-  base_cost_amount Decimal @default(0) @db.Decimal(18, 2)
+  base_cost_amount Decimal  @default(0) @db.Decimal(18, 2)
+  /// For `sales_return`: whether the goods were billed when this was posted (SR35).
+  is_invoiced      Boolean?
   note             String?
 
   receipt_note LogReceiptNote           @relation(fields: [receipt_note_id], references: [id], onDelete: Cascade)

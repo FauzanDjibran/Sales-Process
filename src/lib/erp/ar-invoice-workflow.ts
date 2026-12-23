@@ -47,7 +47,7 @@ export const INVOICE_TRANSITIONS: Record<InvoiceAction, InvoiceTransition> = {
     tone: "primary",
     title: "Posting Invoice Penjualan",
     body:
-      "Piutang, penjualan dan PPN Keluaran diakui dengan journal di bawah ini pada Tanggal " +
+      "Piutang, penjualan, PPN Keluaran dan HPP barang yang ditagih diakui dengan journal di bawah ini pada Tanggal " +
       "Invoice, uang muka yang dipilih dipakai, dan piutangnya menjadi invoice yang dapat " +
       "dilunasi. Invoice yang sudah diposting tidak dapat diubah atau dibatalkan.",
     confirmLabel: "Ya, Posting",

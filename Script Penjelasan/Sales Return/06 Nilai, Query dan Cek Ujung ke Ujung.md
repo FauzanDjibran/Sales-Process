@@ -4,14 +4,14 @@
 
 | Tahap | Dari mana nilainya | Account |
 | --- | --- | --- |
-| Delivery Note | rata-rata bergerak saat keluar, disimpan per lot | Dr HPP / Cr Persediaan |
-| Receipt Note retur | bagian kumulatif biaya keluar lot itu | Dr Persediaan / Cr HPP |
-| Invoice (Kasus A) | harga PO Customer untuk qty kirim − retur | Dr Piutang / Cr Penjualan · PPN Keluaran |
+| Delivery Note | rata-rata bergerak saat keluar, disimpan per lot | Dr Barang Terkirim Belum Ditagih / Cr Persediaan |
+| Receipt Note retur | bagian kumulatif biaya keluar lot itu | Dr Persediaan / Cr Barang Terkirim Belum Ditagih (belum ditagih) atau HPP (sudah ditagih) |
+| Invoice (Kasus A) | harga PO Customer untuk qty kirim − retur | Dr Piutang / Cr Penjualan · PPN Keluaran; Dr HPP / Cr Barang Terkirim Belum Ditagih |
 | Credit Note (Kasus B), dibuat dengan tangan bila ganti uang (P402) | bagian kumulatif baris Invoice | Dr Retur Penjualan · PPN Keluaran / Cr Piutang |
 | Penerapan Kredit | nilai yang dipotong | rupiah: tanpa jurnal |
 | Pengembalian Dana | nilai yang dikembalikan | Dr Piutang / Cr Kas & Bank |
 
-Dua sisi yang terpisah: **stok dan HPP** digerakkan Receipt Note, **pendapatan, PPN dan piutang**
+Dua sisi yang terpisah: **stok dan nilainya** digerakkan Receipt Note, **pendapatan, PPN dan piutang**
 digerakkan Credit Note. Barang yang kembali sebelum ditagih hanya menyentuh sisi pertama.
 
 ## 2. Keadaan satu Sales Return
@@ -102,8 +102,8 @@ Sales Return tanpa No. Nota Retur tidak muncul di sini; cari lewat tanggal dan C
 | Retur hidup ≤ yang keluar; Ditutup hanya memegang yang diterima | script 01 |
 | Sales Return Open yang semuanya kembali sudah Ditutup | tutup otomatis jalan |
 | `received_qty` dan `returned_qty` = Σ Receipt Note retur posted | tidak ada penerimaan yang hilang |
-| Lot tidak kembali melebihi qty atau nilai keluarnya | HPP dibalik tidak berlebih |
-| Receipt Note retur = Σ lot = jurnal Persediaan / HPP | script 02 |
+| Lot tidak kembali melebihi qty atau nilai keluarnya | nilai yang kembali tidak berlebih |
+| Receipt Note retur = Σ lot = jurnalnya | script 02 |
 | Qty Invoice di antara kirim − retur dan kirim | script 03 |
 | Credit Note hanya mengkredit yang kembali sesudah ditagih, ≤ baris Invoice, header = Σ baris | script 04 |
 | Credit Note posted punya item Retur sebesar total dan jurnal | script 04 |

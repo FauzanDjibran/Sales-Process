@@ -123,6 +123,7 @@ before(async () => {
   f.vatAcc = await makeAccount({ subcategoryLabel: await sub("2"), normalBalance: "Kredit" });
   f.revAcc = await makeAccount({ subcategoryLabel: await sub("4"), normalBalance: "Kredit" });
   f.cogsAcc = await makeAccount({ subcategoryLabel: await sub("5") });
+  f.sentAcc = await makeAccount({ subcategoryLabel: await sub("1"), partnerCategoryLabel: "Customer" });
   f.invAcc = await makeAccount({ subcategoryLabel: await sub("1") });
   f.wht = (await prisma.refWithholdingTax.create({ data: { wht_code: `test.${key("WHT")}`, wht_label: key("WHT"), wht_name: "PPh Uji", rate: 1.5, account_id: f.pphAcc, created_by: actor } })).id;
   for (const [k, v] of [
@@ -131,6 +132,7 @@ before(async () => {
     ["sales_advance_account", f.advAcc],
     ["output_vat_account", f.vatAcc],
     ["cogs_account", f.cogsAcc],
+    ["goods_delivered_account", f.sentAcc],
     ["inventory_account", f.invAcc],
   ] as const) {
     await setMapping(k, String(v));
@@ -200,10 +202,11 @@ after(async () => {
   })) {
     await prisma.auditLog.deleteMany({ where: { entity_key: k, row_id: { in: list } } });
   }
-  for (const [k, v] of saved) await prisma.sysSetting.update({ where: { setting_key: k }, data: { setting_value: v } });
   await prisma.refWithholdingTax.update({ where: { id: f.wht }, data: { account_id: null } });
   await prisma.refWithholdingTax.update({ where: { id: w.f.wht }, data: { account_id: null } });
   await w.teardown();
+  // Last: the purchasing world saved some of these after this test had set them.
+  for (const [k, v] of saved) await prisma.sysSetting.update({ where: { setting_key: k }, data: { setting_value: v } });
   await cleanupStock([f.item]);
   await prisma.mItem.deleteMany({ where: { id: f.item } });
   await prisma.refWithholdingTax.deleteMany({ where: { id: f.wht } });

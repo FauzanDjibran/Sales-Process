@@ -47,9 +47,11 @@ Delivery Note 40 PCS, 10 sudah kembali (script 02). Harga Rp1.000, Kena PPN, Exc
 | Piutang Usaha (customer) | 33.300 | |
 | Penjualan | | 30.000 |
 | PPN Keluaran | | 3.300 |
+| HPP | 300.000 | |
+| Barang Terkirim Belum Ditagih (customer) | | 300.000 |
 
-Jurnal HPP-nya sudah 400.000 di Delivery Note dan dibalik 100.000 oleh dua Receipt Note, jadi HPP
-bersih = 300.000 untuk 30 PCS yang ditagih.
+Delivery Note menaruh 400.000 di Barang Terkirim Belum Ditagih, dua Receipt Note mengambil 100.000, dan
+Invoice memindahkan sisanya ke HPP. Akun perantara kembali nol (P413).
 
 ## 4. Cek
 

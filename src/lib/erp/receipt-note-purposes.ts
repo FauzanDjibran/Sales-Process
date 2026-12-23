@@ -72,9 +72,9 @@ export const RECEIPT_NOTE_PURPOSES: Record<ReceiptNotePurposeKey, ReceiptNotePur
     lotMode: "from_source",
     choosesStatus: true,
     linesTitle: "Barang Diterima Kembali",
-    linesHelp: "Per lot yang dulu dikirim. Nilainya mengikuti nilai saat barang keluar, sehingga HPP dibalik tepat.",
+    linesHelp: "Per lot yang dulu dikirim. Nilainya mengikuti nilai saat barang keluar.",
     valueTitle: "Nilai Retur · nilai saat barang keluar",
-    draftNote: "Posting membawa barang kembali ke stok per lot senilai saat keluar dan membalik HPP.",
+    draftNote: "Posting membawa barang kembali ke stok per lot senilai saat keluar.",
   },
 };
 

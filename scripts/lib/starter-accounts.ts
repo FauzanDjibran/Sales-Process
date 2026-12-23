@@ -36,6 +36,7 @@ const S = SUPPLIER_CATEGORY;
 export const STARTER_ACCOUNTS: AccountSpec[] = [
   // ---- assets
   { key: "ar", sub: "1.1.3", name: "Piutang Usaha", normal: "Debit", partner: C, control: true, note: "Tagihan invoice penjualan yang belum dibayar, per customer" },
+  { key: "goodsDelivered", sub: "1.1.5", name: "Barang Terkirim Belum Ditagih", normal: "Debit", partner: C, control: true, note: "Kliring antara Delivery Note dan Invoice Penjualan, per customer" },
   { key: "invRaw", sub: "1.1.5", name: "Persediaan Bahan Baku", normal: "Debit", control: true },
   { key: "invPack", sub: "1.1.5", name: "Persediaan Bahan Kemas", normal: "Debit", control: true },
   { key: "invWip", sub: "1.1.5", name: "Persediaan Barang Setengah Jadi", normal: "Debit", control: true },
@@ -115,6 +116,7 @@ export const STARTER_MAPPINGS: [setting: string, account: string][] = [
   ["sales_advance_account", "advance"],
   ["output_vat_account", "vat"],
   ["bank_charge_account", "bankFee"],
+  ["goods_delivered_account", "goodsDelivered"],
   ["cogs_account", "cogs"],
   ["inventory_account", "inventory"],
   ["stock_difference_account", "stockDifference"],

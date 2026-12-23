@@ -26,7 +26,7 @@ const stamp = String(Date.now() % 100000);
 const key = (s: string) => `${FIXTURE_PREFIX}${s}${stamp}`;
 const f = {} as Record<string, number>;
 const docs = { receipt: [] as number[], issue: [] as number[], pay: [] as number[], redelivery: [] as number[], dn: [] as number[] };
-const SETTINGS = ["inventory_account", "cogs_account", "makloon_bop_applied_account"] as const;
+const SETTINGS = ["inventory_account", "cogs_account", "goods_delivered_account", "makloon_bop_applied_account"] as const;
 const saved: Record<string, string | null> = {};
 const JUNE = { day: "2018-06-15", sale: "2018-06-20" };
 const JULY = { day: "2018-07-10", sale: "2018-07-20" };
@@ -86,6 +86,7 @@ before(async () => {
   const put = (k: string, v: number) => prisma.sysSetting.upsert({ where: { setting_key: k }, update: { setting_value: String(v) }, create: { setting_key: k, setting_value: String(v), updated_by: f.actor } });
   await put("inventory_account", f.inv);
   await put("cogs_account", f.cogs);
+  await put("goods_delivered_account", await makeAccount({ subcategoryLabel: "1.1.5", partnerCategoryLabel: "Customer" }));
   await put("makloon_bop_applied_account", f.bop);
   const group = async (l: string, wip: number, hpp: number) =>
     (await prisma.mklHppGroup.create({ data: { hpp_group_code: `test.${key(l)}`, hpp_group_label: key(l), hpp_group_name: l, uom_id: f.pcs, wip_account_id: wip, hpp_account_id: hpp, created_by: f.actor } })).id;

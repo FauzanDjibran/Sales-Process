@@ -34,7 +34,7 @@ in **Note** to stay on an older version on purpose.
 | accounting/multi-currency | 1.1 | core | knowledge/multi_currency_concept.md | P13, P37 (moving average = core pool) |
 | accounting/open-items | 2.3 | settlement=in-posting | knowledge/ar_ap_open_item_concept.md | P71–P74, P96; main path since 2.2 (R4); 2.3 is P330, P332 |
 | accounting/tax-indonesia | 3.0 | settlement-ppn=full-less-advance | knowledge/tax_concept.md | **Living copy**: ERP edits it first, then harvests. P113: full PPN less the advances' PPN, assuming 12 % and 11/12 do not change (refused if they differ); P118: the advance's PPN recalculated by the chain |
-| sales/order-to-cash | 4.0 | core | — | Reference implementation: Sales-Process-Concept.md; P93–P99, P107, P112, P117, P137–P143 harvested. 4.0 is P413, agreed but not yet built: the code still posts HPP at the delivery until `Sales-Return-Decision-Plan.md` steps 15–18 |
+| sales/order-to-cash | 4.0 | core | — | Reference implementation: Sales-Process-Concept.md; P93–P99, P107, P112, P117, P137–P143 harvested. 4.0 is P413, the clearing account is built (P419); the return decision waits for `Sales-Return-Decision-Plan.md` steps 16–18 |
 | inventory/stock-books | 1.0 | core | — | P95, P114, P120, P135, P136 |
 | purchasing/procure-to-pay | 1.0 | core | — | Reference implementation: Purchasing-Concept.md; P121–P129 |
 | ui/design-convention | 2.0 | form-layout=header-tabs | knowledge/design-convention.md | P3, P38; 2.0 is P308 |

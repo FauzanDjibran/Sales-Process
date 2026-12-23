@@ -10,7 +10,7 @@ import { checkAccountIsLeaf } from "./records";
  * (SAP's valuation class, Odoo's product category accounts).
  *
  * - **Persediaan** and **HPP** apply to a Barang category: a Barang with Kelola
- *   Stok is valued in Persediaan and issued to HPP.
+ *   Stok is valued in Persediaan and becomes HPP when it is billed (P413).
  * - **WIP** applies to a Barang category: its value while in production. It has
  *   no fallback (R16) — a production posting is refused naming the category.
  * - **Beban** applies to every category: a Barang without Kelola Stok, and a

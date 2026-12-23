@@ -127,8 +127,9 @@ export const CHECKS: Check[] = [
           FROM log_delivery_note n JOIN acc_journal_line l ON l.journal_id = n.journal_id
           WHERE n.status = 'Posted' GROUP BY n.id HAVING SUM(l.debit_amount) <> n.base_cost_amount
           UNION ALL
+          -- Its HPP side (P413) is the goods' figure, checked under billing.
           SELECT 'invoice', v.invoice_no, v.dpp_amount + v.ppn_amount + CASE WHEN ${applied("v")} <> 0 THEN v.advance_ppn_amount + ${applied("v")} ELSE 0 END, SUM(l.kredit_amount)
-          FROM fin_ar_invoice v JOIN acc_journal_line l ON l.journal_id = v.journal_id
+          FROM fin_ar_invoice v JOIN acc_journal_line l ON l.journal_id = v.journal_id AND l.account_id <> ${acc("goods_delivered_account")}
           WHERE v.status = 'Posted' GROUP BY v.id
           HAVING SUM(l.kredit_amount) <> v.dpp_amount + v.ppn_amount + CASE WHEN ${applied("v")} <> 0 THEN v.advance_ppn_amount + ${applied("v")} ELSE 0 END`,
   },
@@ -417,7 +418,7 @@ export const CHECKS: Check[] = [
   },
   {
     area: "goods",
-    name: "each posted return receipt is worth its lots, and its journal reverses HPP by exactly that (P289)",
+    name: "each posted return receipt is worth its lots, its journal carries exactly that, and each line says whether it was billed (P289, P413)",
     sql: `SELECT r.rn_no, r.base_cost_amount, lots.v AS lots, COALESCE(j.dr, 0) AS debit, COALESCE(j.cr, 0) AS credit
           FROM log_receipt_note r
           LEFT JOIN (SELECT rl.receipt_note_id, SUM(rt.base_cost_amount) AS v FROM log_receipt_note_line rl
@@ -425,7 +426,8 @@ export const CHECKS: Check[] = [
           LEFT JOIN (SELECT journal_id, SUM(debit_amount) AS dr, SUM(kredit_amount) AS cr FROM acc_journal_line GROUP BY journal_id) j ON j.journal_id = r.journal_id
           WHERE r.purpose = 'sales_return' AND r.status = 'Posted'
             AND (r.base_cost_amount <> COALESCE(lots.v, 0)
-                 OR (r.base_cost_amount <> 0 AND (r.journal_id IS NULL OR COALESCE(j.dr, 0) <> r.base_cost_amount OR COALESCE(j.cr, 0) <> r.base_cost_amount)))`,
+                 OR (r.base_cost_amount <> 0 AND (r.journal_id IS NULL OR COALESCE(j.dr, 0) <> r.base_cost_amount OR COALESCE(j.cr, 0) <> r.base_cost_amount))
+                 OR EXISTS (SELECT 1 FROM log_receipt_note_line x WHERE x.receipt_note_id = r.id AND x.is_invoiced IS NULL))`,
   },
   {
     area: "goods",
@@ -478,6 +480,29 @@ export const CHECKS: Check[] = [
           WHERE n.status <> 'Posted' OR d.customer_order_id IS DISTINCT FROM v.customer_order_id
             -- What was left after returns when it was billed: a later return lowers the floor (P287).
             OR il.qty > nl.qty OR il.qty < nl.qty - nl.returned_qty`,
+  },
+  {
+    area: "billing",
+    name: "Barang Terkirim Belum Ditagih equals what posted sales Delivery Notes still wait to bill, per customer (P413)",
+    sql: `SELECT p.partner_label, COALESCE(w.v, 0) AS waiting, COALESCE(gl.bal, 0) AS gl FROM m_partner p
+          LEFT JOIN (SELECT n.partner_id, SUM(l.base_unbilled_amount) AS v FROM log_delivery_note_line l
+                     JOIN log_delivery_note n ON n.id = l.delivery_note_id GROUP BY n.partner_id) w ON w.partner_id = p.id
+          LEFT JOIN (${glByPartner(acc("goods_delivered_account"))}) gl ON gl.partner_id = p.id
+          WHERE COALESCE(w.v, 0) <> COALESCE(gl.bal, 0)`,
+  },
+  {
+    area: "billing",
+    name: "a note line's billed quantity is its posted invoice's; what it still waits with is its cost less what came back, and nothing once billed (P413)",
+    sql: `SELECT n.dn_no, l.id AS line, l.billed_qty, COALESCE(b.q, 0) AS invoiced, l.base_cost_amount AS cost, COALESCE(r.v, 0) AS returned, l.base_unbilled_amount AS waiting
+          FROM log_delivery_note_line l JOIN log_delivery_note n ON n.id = l.delivery_note_id
+          LEFT JOIN (SELECT il.delivery_note_line_id AS id, SUM(il.qty) AS q FROM fin_ar_invoice_line il
+                     JOIN fin_ar_invoice v ON v.id = il.invoice_id AND v.status = 'Posted' GROUP BY il.delivery_note_line_id) b ON b.id = l.id
+          LEFT JOIN (SELECT sl.delivery_note_line_id AS id, SUM(rl.base_cost_amount) AS v FROM log_receipt_note_line rl
+                     JOIN log_receipt_note rn ON rn.id = rl.receipt_note_id AND rn.purpose = 'sales_return' AND rn.status = 'Posted'
+                     JOIN sal_return_line sl ON sl.id = rl.source_doc_line_id GROUP BY sl.delivery_note_line_id) r ON r.id = l.id
+          WHERE l.billed_qty <> COALESCE(b.q, 0)
+             OR (l.base_unbilled_amount <> 0 AND (l.billed_qty > 0 OR n.status <> 'Posted' OR n.purpose <> 'sales_delivery'
+                 OR l.base_unbilled_amount <> l.base_cost_amount - COALESCE(r.v, 0)))`,
   },
   {
     area: "billing",

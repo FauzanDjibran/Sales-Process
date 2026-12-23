@@ -28,8 +28,7 @@ const LOCK_TEXT: Partial<Record<DeliveryNoteStatus, string>> = {
 /**
  * A Delivery Note's lifecycle as buttons in the page header: Ubah (Draft only),
  * Batalkan and Posting. Posting's confirmation shows the journal it will write
- * — HPP debited, Persediaan credited, per item at the cost the inventory module
- * returns — from the posting itself run as a dry run and rolled back (P103). A
+ * — Persediaan credited per item at the cost the inventory module returns — from the posting itself run as a dry run and rolled back (P103). A
  * note that cannot post (short stock, lots not picked in full, Account
  * Mapping incomplete) says why there, with *Ya, Posting* disabled.
  */

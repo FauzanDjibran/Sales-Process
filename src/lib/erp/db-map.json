@@ -2065,6 +2065,7 @@
     "fin_ar_invoice_line",
     "fin_ar_item",
     "fin_ar_ledger",
+    "log_delivery_note_line",
     "mkl_close",
     "sys_role_permission",
     "tax_faktur",
@@ -2077,12 +2078,12 @@
     "acc_fiscal_period",
     "acc_fiscal_period_lock",
     "acc_fiscal_year",
+    "acc_item_category_account",
     "fin_ar_advance",
     "fin_ar_permit_advance",
     "fin_cash_bank_tx",
     "fin_cash_bank_tx_line",
     "log_delivery_note",
-    "log_delivery_note_line",
     "log_delivery_note_tracking",
     "m_cash_bank",
     "m_item",
@@ -2105,6 +2106,7 @@
     "sal_permit_realization",
     "sal_permit_realization_line",
     "sys_doc_type",
+    "sys_item_category",
     "sys_partner_category",
     "sys_region_city",
     "sys_region_district",
@@ -2133,6 +2135,7 @@
     "acc_fiscal_period",
     "acc_fiscal_period_lock",
     "acc_fiscal_year",
+    "acc_item_category_account",
     "m_cash_bank",
     "m_partner",
     "m_partner_address",
@@ -2142,6 +2145,7 @@
     "ref_permit_type",
     "ref_withholding_tax",
     "sys_doc_type",
+    "sys_item_category",
     "sys_partner_category",
     "sys_region_city",
     "sys_region_district",
@@ -2301,6 +2305,7 @@
     "acc_fiscal_period",
     "acc_fiscal_period_lock",
     "acc_fiscal_year",
+    "acc_item_category_account",
     "fin_ar_advance",
     "fin_ar_permit_advance",
     "fin_cash_bank_tx",
@@ -2323,6 +2328,7 @@
     "sal_permit_realization_line",
     "sal_permit_request_line",
     "sys_doc_type",
+    "sys_item_category",
     "sys_partner_category",
     "sys_region_city",
     "sys_region_district",
@@ -2413,6 +2419,7 @@
     "acc_fiscal_period",
     "acc_fiscal_period_lock",
     "acc_fiscal_year",
+    "acc_item_category_account",
     "m_partner",
     "ref_charge_type",
     "ref_currency",
@@ -2420,6 +2427,7 @@
     "ref_permit_type",
     "ref_withholding_tax",
     "sys_doc_type",
+    "sys_item_category",
     "sys_partner_category",
     "sys_setting"
    ]
@@ -2899,7 +2907,9 @@
    "main": "sys_setting",
    "w": [
     "audit_log",
-    "sys_setting"
+    "sys_file",
+    "sys_setting",
+    "sys_signer"
    ],
    "r": [
     "acc_account",
@@ -3127,7 +3137,9 @@
    "main": "sys_setting",
    "w": [
     "audit_log",
-    "sys_setting"
+    "sys_file",
+    "sys_setting",
+    "sys_signer"
    ],
    "r": [
     "acc_account",
@@ -3141,7 +3153,9 @@
    "main": "sys_setting",
    "w": [
     "audit_log",
-    "sys_setting"
+    "sys_file",
+    "sys_setting",
+    "sys_signer"
    ],
    "r": [
     "acc_account",
@@ -3154,7 +3168,9 @@
    "main": "sys_setting",
    "w": [
     "audit_log",
-    "sys_setting"
+    "sys_file",
+    "sys_setting",
+    "sys_signer"
    ],
    "r": [
     "acc_account",

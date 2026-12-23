@@ -409,7 +409,7 @@ export const PERMISSIONS = [
   { code: "DELIVERY_NOTE_VIEW", name: "Lihat Delivery Note", module: "inventory", description: "Termasuk yang masih Draft dan yang dibatalkan." },
   { code: "DELIVERY_NOTE_CREATE", name: "Buat Delivery Note", module: "inventory", description: "Membuat Draft dari dokumen sumber tujuannya — untuk penjualan, Delivery Order yang sudah diterbitkan." },
   { code: "DELIVERY_NOTE_EDIT", name: "Ubah Delivery Note", module: "inventory", description: "Hanya selama masih Draft." },
-  { code: "DELIVERY_NOTE_POST", name: "Posting Delivery Note", module: "inventory", description: "Mencatat barang keluar dan menjurnal HPP / Persediaan." },
+  { code: "DELIVERY_NOTE_POST", name: "Posting Delivery Note", module: "inventory", description: "Mencatat barang keluar dan menjurnal Persediaan." },
   { code: "DELIVERY_NOTE_CANCEL", name: "Batalkan Delivery Note", module: "inventory", description: "Hanya Draft, dengan alasan." },
   { code: "RECEIPT_NOTE_VIEW", name: "Lihat Receipt Note", module: "inventory", description: "Termasuk yang masih Draft dan yang dibatalkan." },
   { code: "RECEIPT_NOTE_CREATE", name: "Buat Receipt Note", module: "inventory", description: "Membuat Draft dari Purchase Order yang Open." },

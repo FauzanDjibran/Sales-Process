@@ -13,7 +13,7 @@ import { AVAILABLE_STATUS, InventoryRefusal, assertNewTrackingNo, receiveStock, 
 import { fallbackAccounts, isTransitWarehouse, notTransitWarehouse, TRANSIT_WAREHOUSE_REFUSED } from "./system-settings";
 import { accountsForItems } from "./item-account";
 import { lockSalesReturn, recordSalesReturnReceived, returnReceiptSources, type ReturnReceiptSource } from "./sales-return";
-import { recordDeliveryNoteReturned, returnSourceTrackings, type ReturnSourceTracking } from "./delivery-note";
+import { noteLineClearing, recordDeliveryNoteReturned, returnSourceTrackings, type ReturnSourceTracking } from "./delivery-note";
 import {
   PURCHASE_RECEIPT,
   SALES_RETURN,
@@ -999,15 +999,16 @@ export async function checkReturnReceipt(
  * Posting a return (P288), in one transaction under the PO Customer's lock:
  * each lot comes back into the stock books under its own No. Stok at the value
  * it left at — its cumulative share of the Delivery Note tracking row's cost
- * after what posted returns brought back of it (P112, P114) — so HPP is
- * reversed exactly; Dr Persediaan / Cr HPP per item's category (Account
- * Mapping's where none), dated Tanggal Terima; then the Sales Return and the
+ * after what posted returns brought back of it (P112, P114). Dr Persediaan, dated
+ * Tanggal Terima, against what those goods were booked to: Barang Terkirim Belum
+ * Ditagih when not billed yet (P413, SR36), else HPP, per item's category
+ * (Account Mapping's where none); then the Sales Return and the
  * Delivery Note are told what came back. No price, no PPN and no Piutang: those
  * are the Credit Note's, made by hand from this receipt when the customer is
  * refunded rather than sent goods again (P402, SR23).
  */
 async function postReturnReceipt(note: StoredNote, actorId: number, options: ReceiptPostOptions): Promise<ReceiptNoteTransitionResult> {
-  const fallback = await fallbackAccounts(["inventory_account", "cogs_account"] as const);
+  const fallback = await fallbackAccounts(["inventory_account", "cogs_account", "goods_delivered_account"] as const);
   const byCategory = await accountsForItems([...new Set(note.lines.map((l) => l.item_id))]);
   const accounts = new Map<number, { debit: number; credit: number }>();
   for (const itemId of new Set(note.lines.map((l) => l.item_id))) {
@@ -1044,7 +1045,9 @@ async function postReturnReceipt(note: StoredNote, actorId: number, options: Rec
       const before = await heldByTrackings(tx, [...allTracks.keys()], id, true);
       const journalLines: JournalLineInput[] = [];
       const backSr = new Map<number, number>();
-      const backDn = new Map<number, number>();
+      const backDn = new Map<number, { qty: number; cleared: number }>();
+      // Billed or not is judged per line, here and now (SR35).
+      const clearing = await noteLineClearing(tx, r.c.lines.map((l) => byLine.get(l.source_doc_line_id)!.deliveryNoteLineId));
       let total = 0;
       for (const line of r.c.lines) {
         const sr = byLine.get(line.source_doc_line_id)!;
@@ -1079,16 +1082,23 @@ async function postReturnReceipt(note: StoredNote, actorId: number, options: Rec
           value += lotValue;
         }
         // A return is valued in base only, so its two measures are one (MC2).
-        await tx.logReceiptNoteLine.update({ where: { id: stored.id }, data: { cost_amount: value, base_cost_amount: value } });
+        const at = clearing.get(sr.deliveryNoteLineId)!;
+        await tx.logReceiptNoteLine.update({ where: { id: stored.id }, data: { cost_amount: value, base_cost_amount: value, is_invoiced: at.billed } });
+        // Not billed yet: the goods leave the clearing account they wait on (SR36). A note
+        // posted before P413 waits with nothing — it wrote HPP itself, so HPP is reversed.
+        const cleared = !at.billed && at.unbilled > 0 ? value : 0;
         backSr.set(sr.id, line.qty);
-        backDn.set(sr.deliveryNoteLineId, (backDn.get(sr.deliveryNoteLineId) ?? 0) + line.qty);
+        backDn.set(sr.deliveryNoteLineId, { qty: line.qty, cleared });
         total += value;
         if (value > 0) {
           const what = `${sr.itemLabel} · ${qtyText(line.qty)} ${sr.uomLabel}`;
           const acc = accounts.get(line.item_id)!;
+          if (cleared && !fallback.goods_delivered_account) throw new Refused({ _form: "Lengkapi Account Mapping dulu: Account Barang Terkirim Belum Ditagih." });
           journalLines.push(
             { accountId: acc.debit, currencyId: baseCurrency.id, rate: 1, debit: value, credit: 0, description: `Retur masuk ${what}` },
-            { accountId: acc.credit, currencyId: baseCurrency.id, rate: 1, debit: 0, credit: value, description: `HPP dibalik ${what}` }
+            cleared
+              ? { accountId: fallback.goods_delivered_account!, partnerId: r.c.data.partner_id, currencyId: baseCurrency.id, rate: 1, debit: 0, credit: value, description: `Batal ditagih ${what}` }
+              : { accountId: acc.credit, currencyId: baseCurrency.id, rate: 1, debit: 0, credit: value, description: `HPP dibalik ${what}` }
           );
         }
       }

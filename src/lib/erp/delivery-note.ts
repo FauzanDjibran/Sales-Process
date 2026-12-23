@@ -56,7 +56,8 @@ import {
  * what each bucket released is stored on its tracking row and the line keeps
  * only the sum. Posting issues every tracking row through the inventory module,
  * then runs **its purpose's own posting** (`PURPOSE_POSTING`): for a sale,
- * Dr HPP / Cr Persediaan and what left written back to the Delivery Order.
+ * Dr Barang Terkirim Belum Ditagih / Cr Persediaan and what left written back to
+ * the Delivery Order; its Invoice books HPP out of that account (P413).
  * **Cost of goods only** — Piutang is born at the Invoice, which will take this
  * note's lines whole.
  *
@@ -862,8 +863,8 @@ export type DeliveryNoteTransitionResult =
  * **Posting**, in one transaction with the PO Customer locked: checks the
  * stored note again (Delivery Order still issued, quantities still within
  * what is left), issues every line through the inventory module and stores the
- * cost it returns, writes the journal Dr HPP / Cr Persediaan dated Tanggal
- * Kirim, and tells the Delivery Order what left — which may close it and its
+ * cost it returns, writes the purpose's journal dated Tanggal Kirim — for a sale
+ * Dr Barang Terkirim Belum Ditagih / Cr Persediaan (P413) — and tells the Delivery Order what left — which may close it and its
  * Sales Orders. **Batalkan** (Draft only) asks for a reason and writes nothing
  * else. Every step is conditional on the status just read.
  */
@@ -944,7 +945,13 @@ export async function transitionDeliveryNote(
           });
           cost += out.cost;
         }
-        await tx.logDeliveryNoteLine.update({ where, data: { base_qty: line.base_qty, base_cost_amount: cost } });
+        await tx.logDeliveryNoteLine.update({ where, data: {
+            base_qty: line.base_qty,
+            base_cost_amount: cost,
+            // A sale waits on Barang Terkirim Belum Ditagih until its Invoice (P413).
+            ...(note.purpose === SALES_DELIVERY ? { base_unbilled_amount: cost } : {}),
+          },
+        });
         issued.push({ line, cost });
       }
       const total = issued.reduce((s, l) => s + l.cost, 0);
@@ -994,8 +1001,8 @@ type ItemAccounts = Map<number, { debit: number; credit: number; diff?: number |
 /**
  * What one purpose does at Posting (P268). The stock leaving is the same for
  * every purpose; what it is booked against and what it tells its source is
- * not — a sale books HPP and tells its Delivery Order what left, a purchase
- * return will book against the supplier at its receipt's value. So each
+ * not — a sale books its clearing account and tells its Delivery Order what
+ * left, a purchase return books against the supplier at its receipt's value. So each
  * purpose brings its own posting rather than sharing one forced logic.
  */
 type PurposePosting = {
@@ -1016,28 +1023,33 @@ async function baseCurrency(): Promise<number | null> {
   return baseCurrencyId;
 }
 
-const SALES_DELIVERY_POSTING: PurposePosting = {
-  // Each item posts to its Kategori Item's HPP and Persediaan, or to Account
-  // Mapping's where the category names none (P122).
-  async prepare(itemIds) {
-    const fallback = await fallbackAccounts(["cogs_account", "inventory_account"] as const);
-    const byCategory = await accountsForItems(itemIds);
-    const accounts: ItemAccounts = new Map();
-    for (const itemId of byCategory.keys()) {
-      const c = byCategory.get(itemId)!;
-      const cogs = c.cogs ?? fallback.cogs_account;
-      const inventory = c.inventory ?? fallback.inventory_account;
-      if (!cogs || !inventory) {
-        const missing = [!cogs && "Account HPP", !inventory && "Account Persediaan"].filter(Boolean).join(", ");
-        return { ok: false, error: `Lengkapi Account Mapping atau Account Kategori Item dulu: ${missing}.` };
-      }
-      accounts.set(itemId, { debit: cogs, credit: inventory });
+/**
+ * Goods leaving to a customer: Persediaan per item from its Kategori Item, or
+ * Account Mapping where the category names none (P122), against the clearing
+ * account of a sale or, for a redelivery, the item's HPP.
+ */
+async function prepareCustomerIssue(itemIds: number[], against: "clearing" | "cogs"): ReturnType<PurposePosting["prepare"]> {
+  const fallback = await fallbackAccounts(["goods_delivered_account", "cogs_account", "inventory_account"] as const);
+  const byCategory = await accountsForItems(itemIds);
+  const accounts: ItemAccounts = new Map();
+  for (const [itemId, c] of byCategory) {
+    const debit = against === "clearing" ? fallback.goods_delivered_account : (c.cogs ?? fallback.cogs_account);
+    const inventory = c.inventory ?? fallback.inventory_account;
+    if (!debit || !inventory) {
+      const missing = [!debit && (against === "clearing" ? "Account Barang Terkirim Belum Ditagih" : "Account HPP"), !inventory && "Account Persediaan"];
+      return { ok: false, error: `Lengkapi Account Mapping atau Account Kategori Item dulu: ${missing.filter(Boolean).join(", ")}.` };
     }
-    if (!(await baseCurrency())) return { ok: false, error: "Mata uang dasar tidak ditemukan." };
-    return { ok: true, accounts };
-  },
+    accounts.set(itemId, { debit, credit: inventory });
+  }
+  if (!(await baseCurrency())) return { ok: false, error: "Mata uang dasar tidak ditemukan." };
+  return { ok: true, accounts };
+}
+
+const SALES_DELIVERY_POSTING: PurposePosting = {
+  prepare: (itemIds) => prepareCustomerIssue(itemIds, "clearing"),
   lock: (tx, sourceId) => lockDeliveryOrderScope(tx, sourceId),
-  // Dr HPP / Cr Persediaan per line, at what its tracking rows released.
+  // Dr Barang Terkirim Belum Ditagih (the customer) / Cr Persediaan per line, at what
+  // its tracking rows released; HPP waits for the Invoice (P413, SR33).
   journal({ checked, issued, dnNo, accounts }) {
     const source = checked.source!;
     const byId = new Map(source.lines.map((l) => [l.id, l]));
@@ -1048,7 +1060,7 @@ const SALES_DELIVERY_POSTING: PurposePosting = {
       const a = accounts.get(line.item_id)!;
       const what = `${d.itemLabel} · ${qtyText(line.qty)} ${d.uomLabel}`;
       return [
-        { accountId: a.debit, currencyId, rate: 1, debit: cost, credit: 0, description: `HPP ${what}` },
+        { accountId: a.debit, partnerId: checked.data.partner_id, currencyId, rate: 1, debit: cost, credit: 0, description: `Terkirim, belum ditagih ${what}` },
         { accountId: a.credit, currencyId, rate: 1, debit: 0, credit: cost, description: `Keluar ${source.warehouseLabel} · ${what}` },
       ];
     });
@@ -1104,12 +1116,12 @@ const PURCHASE_RETURN_POSTING: PurposePosting = {
 };
 
 /**
- * Goods sent again in place of returned ones (P402 SR29): booked as the sale it
- * replaces — Dr HPP / Cr Persediaan at what the stock released, nothing for
+ * Goods sent again in place of returned ones (P402 SR29), with no Invoice to
+ * wait for: Dr HPP / Cr Persediaan at what the stock released, nothing for
  * goods carried at no value — and told to its Pengajuan, which may close.
  */
 const REDELIVERY_POSTING: PurposePosting = {
-  prepare: (itemIds) => SALES_DELIVERY_POSTING.prepare(itemIds),
+  prepare: (itemIds) => prepareCustomerIssue(itemIds, "cogs"),
   lock: (tx, sourceId) => lockRedelivery(tx, sourceId),
   journal({ checked, issued, dnNo, accounts }) {
     const r = checked.redelivery!;
@@ -1487,13 +1499,52 @@ export async function returnSourceTrackings(
 }
 
 /**
- * Records what a posted return brought back of these note lines (P288), inside
- * its posting transaction; the CHECK keeps it within what left.
+ * Whether these note lines were billed, and what of their cost still waits on
+ * Barang Terkirim Belum Ditagih (P413) — read inside a return's posting, the PO
+ * Customer locked, so an Invoice cannot land in between.
  */
-export async function recordDeliveryNoteReturned(tx: Prisma.TransactionClient, back: Map<number, number>): Promise<void> {
-  for (const [lineId, qty] of back) {
-    await tx.logDeliveryNoteLine.update({ where: { id: lineId }, data: { returned_qty: { increment: qty } } });
+export async function noteLineClearing(tx: Prisma.TransactionClient, lineIds: number[]): Promise<Map<number, { billed: boolean; unbilled: number }>> {
+  const rows = await tx.logDeliveryNoteLine.findMany({ where: { id: { in: lineIds } }, select: { id: true, billed_qty: true, base_unbilled_amount: true } });
+  return new Map(rows.map((r) => [r.id, { billed: r.billed_qty.toNumber() > 0, unbilled: r.base_unbilled_amount.toNumber() }]));
+}
+
+/**
+ * Records what a posted return brought back of these note lines (P288), inside
+ * its posting transaction, with the value it took off the clearing account
+ * (`cleared`, 0 for goods already billed); the CHECKs keep both within what left.
+ */
+export async function recordDeliveryNoteReturned(tx: Prisma.TransactionClient, back: Map<number, { qty: number; cleared: number }>): Promise<void> {
+  for (const [lineId, b] of back) {
+    await tx.logDeliveryNoteLine.update({
+      where: { id: lineId },
+      data: { returned_qty: { increment: b.qty }, base_unbilled_amount: { decrement: b.cleared } },
+    });
   }
+}
+
+/** What an Invoice takes off the clearing account for one note line: its HPP (P413). */
+export type BilledNoteLine = { itemId: number; what: string; cost: number };
+
+/**
+ * An Invoice posting bills these note lines (P413, SR33): what is left of each
+ * after returns is billed, and whatever still waits on Barang Terkirim Belum
+ * Ditagih is released whole for the Invoice to book as HPP. A line posted before
+ * P413, or carried at no value, waits with nothing and releases nothing.
+ */
+export async function billDeliveryNoteLines(tx: Prisma.TransactionClient, lineIds: number[]): Promise<BilledNoteLine[]> {
+  const rows = await tx.logDeliveryNoteLine.findMany({
+    where: { id: { in: lineIds } },
+    orderBy: { id: "asc" },
+    include: { item: { select: { item_label: true, base_uom: { select: { uom_label: true } } } } },
+  });
+  const out: BilledNoteLine[] = [];
+  for (const r of rows) {
+    const left = r.base_qty.minus(r.returned_qty);
+    await tx.logDeliveryNoteLine.update({ where: { id: r.id }, data: { billed_qty: left, base_unbilled_amount: 0 } });
+    const cost = r.base_unbilled_amount.toNumber();
+    if (cost > 0) out.push({ itemId: r.item_id, what: `${r.item.item_label} · ${qtyText(left.toNumber())} ${r.item.base_uom.uom_label}`, cost });
+  }
+  return out;
 }
 
 /** Posted note lines some of which came back (P292): where a Credit Note may start. */

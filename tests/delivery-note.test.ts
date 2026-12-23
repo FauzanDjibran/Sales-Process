@@ -37,7 +37,7 @@ import {
  * The Delivery Note (C28, U11–U14): the document the goods leave on, made from
  * one issued Delivery Order. What may be saved; that the notes on a Delivery
  * Order line never take more than the line; that Posting issues the goods
- * through the stock books (P120) and writes Dr HPP / Cr Persediaan at the
+ * through the stock books (P120) and writes Dr Barang Terkirim Belum Ditagih / Cr Persediaan at the
  * moving average (P114), cost of goods only, refusing short stock; that it records what left on the Delivery
  * Order and Sales Order, which close themselves once fully delivered; and that
  * closing either by hand releases only what never left. And the stock picking
@@ -210,6 +210,8 @@ before(async () => {
   f.invAcc = await makeAccount({ subcategoryLabel: await sub("1") });
   await setMapping("cogs_account", String(f.cogsAcc));
   await setMapping("inventory_account", String(f.invAcc));
+  f.sentAcc = await makeAccount({ subcategoryLabel: await sub("1"), partnerCategoryLabel: "Customer" });
+  await setMapping("goods_delivered_account", String(f.sentAcc));
   // The items' category may carry its own accounts (db:seed-accounts fills
   // them); cleared here so the postings below fall back to Account Mapping.
   const catAccounts = await prisma.accItemCategoryAccount.findUnique({ where: { category_id: cat } });
@@ -317,7 +319,7 @@ describe("Delivery Notes split a Delivery Order", () => {
 
 // ----------------------------------------------------------------- posting
 
-describe("Posting issues the goods and books HPP only", () => {
+describe("Posting issues the goods; HPP waits for the Invoice (P413)", () => {
   test("refused while the lot holds less than it takes, naming the lot and both figures", async () => {
     const [first] = ids.dn;
     const preview = await deliveryNotePreview(first, actor);
@@ -327,16 +329,16 @@ describe("Posting issues the goods and books HPP only", () => {
     assert.equal((await getDeliveryNote(first))!.status, "Draft", "nothing was written");
   });
 
-  test("refused while Account Mapping lacks HPP or Persediaan", async () => {
+  test("refused while Account Mapping lacks Barang Terkirim Belum Ditagih or Persediaan", async () => {
     // The rest of the lot arrives: 1.000 PCS worth 30.000.000 in all, 30.000 each.
     await stockIn(f.goods, f.warehouse, key("G1"), 990, 29_700_000);
-    await setMapping("cogs_account", null);
+    await setMapping("goods_delivered_account", null);
     const refused = await transitionDeliveryNote(ids.dn[0], "post", actor);
-    await setMapping("cogs_account", String(f.cogsAcc));
+    await setMapping("goods_delivered_account", String(f.sentAcc));
     assert.ok(!refused.ok && /Account Mapping/.test(refused.errors._form));
   });
 
-  test("40 PCS at an average of 30.000: Dr HPP 1.200.000 / Cr Persediaan 1.200.000, dated Tanggal Kirim", async () => {
+  test("40 PCS at an average of 30.000: Dr Barang Terkirim Belum Ditagih 1.200.000 / Cr Persediaan 1.200.000, dated Tanggal Kirim", async () => {
     const [first] = ids.dn;
     const movesBefore = await prisma.logStockLedger.count();
     const preview = await deliveryNotePreview(first, actor);
@@ -353,10 +355,10 @@ describe("Posting issues the goods and books HPP only", () => {
     assert.equal(note.cost, 1_200_000);
     const journalLines = await prisma.accJournalLine.findMany({ where: { journal_id: note.journalId! }, orderBy: { sequence_no: "asc" } });
     assert.deepEqual(
-      journalLines.map((l) => [l.account_id, l.debit_amount.toNumber(), l.kredit_amount.toNumber()]),
+      journalLines.map((l) => [l.account_id, l.partner_id !== null, l.debit_amount.toNumber(), l.kredit_amount.toNumber()]),
       [
-        [f.cogsAcc, 1_200_000, 0],
-        [f.invAcc, 0, 1_200_000],
+        [f.sentAcc, true, 1_200_000, 0],
+        [f.invAcc, false, 0, 1_200_000],
       ]
     );
     assert.deepEqual(
@@ -585,7 +587,7 @@ describe("a Barang with Kelola Stok leaves lot by lot (U15, P120)", () => {
     assert.equal(Math.round((note.lines[0].cost / note.lines[0].baseQty) * 1e6) / 1e6, 1_489.714286, "10.428 ÷ 7, a description of the line");
   });
 
-  test("an item's Kategori Item names its own HPP; Persediaan left empty falls back to Account Mapping (P122)", async () => {
+  test("Persediaan left empty on the Kategori Item falls back to Account Mapping (P122); its own HPP waits for the Invoice (P413)", async () => {
     const cat = (await prisma.mItem.findUniqueOrThrow({ where: { id: f.lotted } })).category_id;
     const before = await prisma.accItemCategoryAccount.findUnique({ where: { category_id: cat } });
     const sub = (await prisma.accAccountSubcategory.findFirstOrThrow({ where: { subcategory_label: { startsWith: "5" } }, orderBy: { id: "asc" } })).subcategory_label;
@@ -603,7 +605,7 @@ describe("a Barang with Kelola Stok leaves lot by lot (U15, P120)", () => {
       assert.ok(r.ok && (await transitionDeliveryNote(r.id, "post", actor)).ok);
       const note = (await getDeliveryNote(r.id))!;
       const lines = await prisma.accJournalLine.findMany({ where: { journal_id: note.journalId! }, orderBy: { sequence_no: "asc" } });
-      assert.deepEqual(lines.map((l) => l.account_id), [ownCogs, f.invAcc]);
+      assert.deepEqual(lines.map((l) => l.account_id), [f.sentAcc, f.invAcc]);
     } finally {
       if (before) await prisma.accItemCategoryAccount.update({ where: { category_id: cat }, data: { cogs_account_id: before.cogs_account_id, inventory_account_id: before.inventory_account_id } });
       else await prisma.accItemCategoryAccount.deleteMany({ where: { category_id: cat } });

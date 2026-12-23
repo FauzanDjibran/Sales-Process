@@ -39,7 +39,7 @@ import { FIXTURE_PREFIX, cleanupFiscalYear, cleanupFixtures, cleanupStock, disco
 const stamp = String(Date.now() % 100000);
 const key = (s: string) => `${FIXTURE_PREFIX}${s}${stamp}`;
 const f = {} as Record<string, number>;
-const SETTINGS = ["inventory_account", "cogs_account", "makloon_bop_applied_account", "receivable_account", "sales_revenue_account", "output_vat_account", "sales_return_account", "bank_charge_account", "stock_other_receipt_account"] as const;
+const SETTINGS = ["inventory_account", "cogs_account", "goods_delivered_account", "makloon_bop_applied_account", "receivable_account", "sales_revenue_account", "output_vat_account", "sales_return_account", "bank_charge_account", "stock_other_receipt_account"] as const;
 const saved: Record<string, string | null> = {};
 let savedCategory: { inventory_account_id: number | null; cogs_account_id: number | null } | null = null;
 const day = (d: string) => new Date(`${d}T00:00:00Z`);
@@ -93,6 +93,7 @@ before(async () => {
   for (const k of ["wipA", "wipB", "inv", "fgInv"]) f[k] = await makeAccount({ subcategoryLabel: "1.1.5" });
   for (const k of ["hppA", "hppB", "bop", "gaji", "listrik", "cogs", "bankFee"]) f[k] = await makeAccount({ subcategoryLabel: "5.1.1" });
   f.receivable = await makeAccount({ subcategoryLabel: "1.1.3", partnerCategoryLabel: "Customer" });
+  f.sent = await makeAccount({ subcategoryLabel: "1.1.5", partnerCategoryLabel: "Customer" });
   f.sales = await makeAccount({ subcategoryLabel: "4.1.1", normalBalance: "Kredit" });
   f.salesReturn = await makeAccount({ subcategoryLabel: "4.1.8" });
   f.vat = await makeAccount({ subcategoryLabel: "2.1.2", normalBalance: "Kredit" });
@@ -101,7 +102,7 @@ before(async () => {
   for (const s of SETTINGS) saved[s] = (await prisma.sysSetting.findUnique({ where: { setting_key: s } }))?.setting_value ?? null;
   const put = (k: string, v: number) => prisma.sysSetting.upsert({ where: { setting_key: k }, update: { setting_value: String(v) }, create: { setting_key: k, setting_value: String(v), updated_by: f.actor } });
   const map: Record<(typeof SETTINGS)[number], number> = {
-    inventory_account: f.fgInv, cogs_account: f.cogs, makloon_bop_applied_account: f.bop, receivable_account: f.receivable, sales_revenue_account: f.sales,
+    inventory_account: f.fgInv, cogs_account: f.cogs, goods_delivered_account: f.sent, makloon_bop_applied_account: f.bop, receivable_account: f.receivable, sales_revenue_account: f.sales,
     output_vat_account: f.vat, sales_return_account: f.salesReturn, bank_charge_account: f.bankFee, stock_other_receipt_account: f.otherIn,
   };
   for (const s of SETTINGS) await put(s, map[s]);
@@ -330,6 +331,7 @@ describe("Sales and Makloon over March 2019", () => {
     // DPP 900.000 + 600.000; PPN per line round(12 % × 825.000) + round(12 % × 550.000) = 99.000 + 66.000.
     assert.deepEqual([n(i.dpp_amount), n(i.ppn_amount), n(i.total_amount)], [1_500_000, 165_000, 1_665_000]);
     assert.equal(await glBalance(f.cogs, "2019-03-31"), 0, "nothing reaches HPP before the close");
+    assert.equal(await glBalance(f.sent, "2019-03-31"), 0, "nor Barang Terkirim Belum Ditagih: Makloon goods have no stock journal (SR34)");
   });
 
   test("18–22/03: 10 FGA1 come back; 6 are credited, 4 shipped again", async () => {

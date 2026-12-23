@@ -1,6 +1,6 @@
 # Keputusan Retur Penjualan — Plan
 
-> **Disepakati 23/12/2026 (P413, P418), belum dibangun.** Menggantikan §15
+> **Disepakati 23/12/2026 (P413, P418). Langkah 15 dibangun 23/12/2026 (P419); 16–18 belum.** Menggantikan §15
 > `Sales-Return-Plan.md`, yang isinya dipindah ke sini. Nomor keputusan (SR33–SR48) dan
 > nomor langkah (15–18) melanjutkan plan itu. Tandai setiap langkah di sini saat selesai.
 
@@ -154,7 +154,7 @@ Contoh §2.2 saat Nota Kredit sudah diposting dan barang belum dikirim:
 
 | Tabel | Perubahan |
 | --- | --- |
-| `log_delivery_note_line` | `base_unbilled_amount`: nilai yang masih di Barang Terkirim Belum Ditagih. **0 untuk Delivery Note lama dan Barang Jadi Makloon.** |
+| `log_delivery_note_line` | `base_unbilled_amount`: nilai yang masih di Barang Terkirim Belum Ditagih. **0 untuk Delivery Note lama dan Barang Jadi Makloon.** `billed_qty`: qty yang sudah ditagih, ditulis Invoice lewat modul Delivery Note, karena modul gudang tidak membaca tabel Finance. |
 | `log_receipt_note_line` | `is_invoiced`: ditagih atau belum saat diposting (null selain `sales_return`). `base_held_amount`: nilai yang masih di akun Retur. |
 | `sal_return_decision` | `decision_no`, `decision_date`, `status`, `receipt_note_id` (lemah), `customer_order_id`, `customer_id`, `address_id`, `note`, `status_reason` |
 | `sal_return_decision_line` | `receipt_note_line_id` (lemah), `outcome` (`Refund` / `Replacement` / `SentBack`), `item_id`, `base_qty`, `settled_qty`; CHECK 0 ≤ settled ≤ qty; unik per keputusan, baris Receipt Note dan hasil |
@@ -189,14 +189,14 @@ Contoh §2.2 saat Nota Kredit sudah diposting dan barang belum dikirim:
 | Pengajuan Pengiriman Kembali | 1 (PPK/2026/12/0001, Ditutup) | 0 | **Lokal perlu keputusan sebelum langkah 18**: Delivery Note-nya sudah diposting |
 
 Aturan migrasi `is_invoiced`: *ditagih* bila Invoice diposting menagih seluruh qty kirim baris
-Delivery Note itu; *belum* bila tidak ada Invoice yang menagihnya. Kasus di antaranya ditolak
-migrasi untuk diperiksa. Semua baris di Neon saat ini masuk salah satu dari dua kasus pertama.
+Delivery Note itu; *belum* bila tidak ada Invoice yang menagihnya, atau Invoice-nya menagih sisa
+sesudah retur. Baris yang diretur sebelum **dan** sesudah Invoice ditolak migrasi untuk diperiksa. Semua baris di Neon saat ini masuk salah satu dari dua kasus pertama.
 
 ### 5.2 Daftar persiapan
 
 - [ ] CNS/2026/12/0003 di Neon diposting atau dibatalkan (user).
 - [ ] Keputusan atas PPK/2026/12/0001 di database lokal: direset atau dipindah ke keputusan (user).
-- [ ] Perubahan `src/lib/erp/system-defaults.ts` yang belum di-commit diselesaikan pemiliknya; langkah 15 menambah tiga kunci di file yang sama.
+- [ ] (belum selesai; langkah 15 dibangun di worktree terpisah) Perubahan `src/lib/erp/system-defaults.ts` yang belum di-commit diselesaikan pemiliknya; langkah 15 menambah tiga kunci di file yang sama.
 - [ ] Hitung ulang §5.1 tepat sebelum langkah 15 dan 17.
 - [ ] `npm test`, `npm run lint`, `npm run build` dan `npm run db:reconcile` hijau sebagai titik awal.
 
@@ -206,11 +206,11 @@ Berurutan. Masing-masing berhenti untuk review di Neon.
 
 ### Langkah 15 — Akun perantara (SR33–SR36)
 
-- [ ] Migrasi `base_unbilled_amount` dan `is_invoiced` dengan pengisian data lama (§5.1); tiga akun di Account Mapping dan starter chart; `db:seed-accounts` di Neon.
-- [ ] `delivery-note.ts`: `sales_delivery` Dr Barang Terkirim Belum Ditagih (customer) / Cr Persediaan.
-- [ ] `ar-invoice.ts`: Dr HPP (Kategori Item, lalu Account Mapping) / Cr Barang Terkirim Belum Ditagih di jurnal yang sama; Invoice valas menulisnya dalam rupiah; pratinjau ikut (P103).
-- [ ] `receipt-note.ts`: isi `is_invoiced`; baris belum ditagih Cr Barang Terkirim Belum Ditagih. Baris sudah ditagih masih Cr HPP sampai langkah 17.
-- [ ] `db:reconcile`: Σ `base_unbilled_amount` = General Ledger per customer; cek jurnal Delivery Note dan retur disesuaikan.
+- [x] Migrasi `goods_delivered_clearing`: `base_unbilled_amount`, `billed_qty` dan `is_invoiced` dengan pengisian data lama (§5.1); akun *Barang Terkirim Belum Ditagih* di Account Mapping dan starter chart. Dua akun lain menyusul di langkah 17, bersama dokumen yang memakainya (P61).
+- [x] `delivery-note.ts`: `sales_delivery` Dr Barang Terkirim Belum Ditagih (customer) / Cr Persediaan.
+- [x] `ar-invoice.ts`: Dr HPP (Kategori Item, lalu Account Mapping) / Cr Barang Terkirim Belum Ditagih di jurnal yang sama; Invoice valas menulisnya dalam rupiah; pratinjau ikut (P103).
+- [x] `receipt-note.ts`: isi `is_invoiced`; baris belum ditagih Cr Barang Terkirim Belum Ditagih. Baris sudah ditagih masih Cr HPP sampai langkah 17.
+- [x] `db:reconcile`: Σ `base_unbilled_amount` = General Ledger per customer; cek jurnal Delivery Note dan retur disesuaikan.
 - **Selesai bila** contoh §2.3 cocok sampai rupiah, Makloon tanpa jurnal stok, dan Delivery Note lama tidak menulis HPP dua kali.
 
 ### Langkah 16 — Dokumen Keputusan (SR38–SR40, SR45, SR48)
@@ -226,7 +226,7 @@ Berurutan. Masing-masing berhenti untuk review di Neon.
 
 Satu langkah, karena akun *Retur* harus punya pelepasnya sejak pertama diisi.
 
-- [ ] Migrasi `base_held_amount` dan dua kolom keputusan di Credit Note.
+- [ ] Migrasi `base_held_amount` dan dua kolom keputusan di Credit Note; akun *Penampung Retur Penjualan* dan *Selisih Retur Penjualan* di Account Mapping dan starter chart.
 - [ ] `receipt-note.ts`: baris sudah ditagih Cr akun Retur (S3).
 - [ ] `ar-credit-note.ts`: sumber keputusan Open, lalu Invoice; qty hanya baca; tambah Dr Retur / Cr HPP (S4); tulis `settled_qty`. Ubin *Keputusan Ganti Uang, Belum Dibuat Nota Kredit*.
 - [ ] `delivery-note.ts` dan `delivery-note-purposes.ts`: sumber `return_redelivery` menjadi keputusan; Dr Retur ± Selisih / Cr Persediaan (S7, S8); pilihan lot dan status mengikuti hasil barisnya, diperiksa di server. Ubin *Keputusan Retur, Belum Dikirim* menyebut hasilnya per baris.

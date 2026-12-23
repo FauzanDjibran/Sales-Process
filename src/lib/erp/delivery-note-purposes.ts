@@ -41,8 +41,8 @@ export const DELIVERY_NOTE_PURPOSES: readonly DeliveryNotePurpose[] = [
     key: "sales_delivery",
     name: "Pengiriman Penjualan",
     desc:
-      "Barang keluar ke customer berdasarkan Delivery Order yang diterbitkan. Posting mengakui " +
-      "HPP; piutang dan pajaknya diakui di Invoice Penjualan.",
+      "Barang keluar ke customer berdasarkan Delivery Order yang diterbitkan. Nilainya menunggu di " +
+      "Barang Terkirim Belum Ditagih; HPP, piutang dan pajaknya diakui di Invoice Penjualan.",
     sourceTable: "sal_delivery_order",
     sourceNoun: "Delivery Order",
     partnerCategory: "Customer",
@@ -72,7 +72,7 @@ export const DELIVERY_NOTE_PURPOSES: readonly DeliveryNotePurpose[] = [
     name: "Pengiriman Kembali Retur",
     desc:
       "Barang dikirim lagi ke customer sebagai pengganti barang retur, berdasarkan Pengajuan Pengiriman Kembali " +
-      "yang disetujui. Gudang dipilih di sini; tidak ada Invoice. Posting sama dengan pengiriman penjualan.",
+      "yang disetujui. Gudang dipilih di sini; tidak ada Invoice, sehingga Posting langsung mengakui HPP.",
     sourceTable: "sal_return_redelivery",
     sourceNoun: "Pengajuan Pengiriman Kembali",
     partnerCategory: "Customer",

@@ -7,7 +7,8 @@
  *     └──cancel──> Cancelled
  *
  * Posting is the moment the goods leave: it issues them through the inventory
- * module and writes one journal, Dr HPP / Cr Persediaan. A posted note is final
+ * module and writes one journal by its purpose; a sale's HPP waits for the Invoice
+ * (P413). A posted note is final
  * — never edited, never cancelled; a return will be its own document. Batalkan
  * is for a Draft only, with a reason, and gives the quantity back to the
  * Delivery Order.

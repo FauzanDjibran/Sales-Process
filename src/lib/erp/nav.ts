@@ -540,7 +540,7 @@ export const MODULES: NavModule[] = [
             slug: "delivery-note",
             name: "Delivery Note",
             icon: "truck",
-            desc: "Surat jalan: barang keluar dari gudang menurut tujuannya — untuk penjualan, dari Delivery Order. Posting mengakui HPP; piutang diakui di Invoice.",
+            desc: "Surat jalan: barang keluar dari gudang menurut tujuannya — untuk penjualan, dari Delivery Order. HPP dan piutang diakui di Invoice.",
             permission: "DELIVERY_NOTE_VIEW",
           },
           {
