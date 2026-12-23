@@ -1,5 +1,7 @@
 # Purchase Return — Plan & Outline Implementasi
 
+> **§13 (P417, 23/12/2026): retur dimulai dari karantina; disepakati, belum dibangun.**
+>
 > Status: **usulan; keputusan 10/12/2026 ada di §12 dan menggantikan teks di bawahnya
 > bila berbeda. Belum ada yang dibangun.**
 > Titik keputusan diberi nomor **PRx** dan pertanyaan terbuka **QP1…**.
@@ -336,3 +338,89 @@ Rencana di atas ditulis sebelum P329–P332 dan P381. Keputusan user:
 | PD3 | **PR4 opsi A dengan akun baru** *Selisih Retur Pembelian* (Account Mapping kartu Pembelian, starter chart). |
 | PD4 | **Cakupan build sekarang:** langkah 1 (Purchase Return), 2 (Delivery Note `purchase_return`), 3 (Invoice Pembelian menagih qty bersih) dan 4 (Credit Note Pembelian, termasuk AP item *Retur* terbuka, jurnal, Pengeluaran dan laporan Hutang membaca retur). **Ditunda:** Penerapan Kredit Pembelian dan Pengembalian Dana Supplier (langkah 5–6). Kredit hanya terbuka; tidak pernah memotong Invoice otomatis (P330). |
 | PD5 | PR2, PR3, PR5, PR7, PR8, PR9 dan QP1–QP4 **tetap seperti rekomendasi** kecuali dikoreksi user; prefiks Purchase Return `RTB/…` dan Delivery Note memakai seri `SJ/…`. |
+
+---
+
+## 13. Karantina sebelum retur (P417)
+
+> **Disepakati 23/12/2026 (user), belum dibangun.** Mengubah §1–§6 dan §12: retur
+> dimulai dari barang yang **sudah ada di karantina**, bukan dari gudang. PD2 tetap
+> (Credit Note terbit dari pengiriman untuk barang yang sudah ditagih).
+
+### 13.1 Karantina
+
+- **Kotak terpisah dari gudang**, dengan buku sendiri: **tiap bucket punya qty dan
+  nilainya sendiri**, seperti buku produksi. Mengambil q melepas round(V × q ÷ Q),
+  V utuh bila bucket habis. Rata-rata gudang tidak terpengaruh selama barang di sana.
+- **QC Inspection tetap hanya mengubah status** (tanpa jurnal). Barang baru pindah
+  lewat dokumen **Issue Karantina**, dari status stok apa pun (biasanya *Diblokir*),
+  keluar gudang pada rata-rata saat itu.
+- Akun sendiri, **Persediaan Karantina**, sehingga GL = Σ bucket.
+- **Kembali ke gudang** pada nilai bucketnya saat itu, seperti penerimaan, sehingga
+  rata-rata gudang berubah. Tidak ada selisih yang dijurnal.
+- Supplier, harga beli dan status invoice dibaca dari No. Stok lewat Receipt Note asal.
+
+### 13.2 Alur
+
+```
+QC Inspection (status saja)
+Issue Karantina ................................... [J1]
+├─ Lolos, kembali ke gudang ....................... [J9]
+├─ Dimusnahkan tanpa retur ........................ [J8]
+└─ Purchase Return (disetujui): dipecah jadi bucket retur, tanpa jurnal
+     ├─ Ganti barang, barang belum dikirim ........ [J2]
+     ├─ Surat Jalan: bucket retur → KLAIM ......... [J3]
+     │    ├─ Ganti uang (Credit Note) ............. [J4]
+     │    ├─ Ganti barang ......................... [J5]
+     │    └─ Ditolak: dikirim balik [J6] / direlakan [J7]
+     ├─ Musnahkan: tanpa ganti [J8] / tetap diganti [J3]
+     └─ Batal: sisa kembali ke bucket karantina ... tanpa jurnal
+```
+
+Keputusan atas retur dicatat di **Dokumen Keputusan**, bertahap. Dua hal berjalan
+sendiri-sendiri: nasib barang (di karantina, dikirim, dimusnahkan) dan ganti rugi
+(belum, barang, uang, tidak diganti). Ganti uang hanya untuk qty yang sudah di Klaim.
+Pengganti diterima sendiri, **bukan penerimaan PO**: tidak menambah qty diterima dan
+tidak bisa ditagih.
+
+### 13.3 Jurnal
+
+| Kode | Kejadian | Debit | Kredit |
+| --- | --- | --- | --- |
+| J1 | Issue Karantina | Persediaan Karantina | Persediaan |
+| J2 | Pengganti diterima, barang masih di karantina | Persediaan | Persediaan Karantina |
+| J3 | Surat jalan | Klaim Retur Supplier | Persediaan Karantina |
+| J4 | Credit Note | Hutang Usaha | Klaim Retur Supplier, PPN Masukan (± Selisih Retur Pembelian) |
+| J5 | Pengganti diterima, barang sudah dikirim | Persediaan | Klaim Retur Supplier |
+| J6 | Barang dikirim balik | Persediaan Karantina | Klaim Retur Supplier |
+| J7 | Klaim direlakan | Beban Retur | Klaim Retur Supplier |
+| J8 | Musnah | Beban Pemusnahan | Persediaan Karantina |
+| J9 | Kembali ke gudang | Persediaan | Persediaan Karantina |
+
+Purchase Return dan Dokumen Keputusan tidak menjurnal, kecuali ganti uang **sebelum
+ditagih**: Dr Barang Diterima Belum Ditagih / Cr Klaim, dan Invoice menagih qty bersih.
+
+### 13.4 Contoh
+
+Beli 1.000 pcs × 10.000, sudah ditagih, PPN 11 %. 150 pcs masuk karantina, 100 diretur.
+
+| Langkah | Karantina: qty / nilai | Retur: fisik / belum diganti / nilai | Klaim: belum diganti / nilai |
+| --- | --- | --- | --- |
+| Issue 150 pcs (J1) | 150 / 1.500.000 | – | – |
+| Retur 100 pcs | 50 / 500.000 | 100 / 100 / 1.000.000 | – |
+| Pengganti 20 (J2) | 50 / 500.000 | 100 / 80 / 800.000 | – |
+| Surat jalan 50 (J3) | 50 / 500.000 | 50 / 40 / 400.000 | 40 / 400.000 |
+| Ganti uang 30 (J4: 333.000 / 300.000 + 33.000) | 50 / 500.000 | 50 / 40 / 400.000 | 10 / 100.000 |
+| Ganti barang 10 (J5) | 50 / 500.000 | 50 / 40 / 400.000 | 0 / 0 |
+| Musnah sisa retur (J8) | 50 / 500.000 | 0 / 0 / 0 | 0 / 0 |
+| 50 pcs lolos (J9) | 0 / 0 | – | – |
+
+Akhir 1.500.000 = barang pengganti 300.000 + lolos 500.000 + potong hutang 300.000
++ beban pemusnahan 400.000.
+
+### 13.5 Belum dibahas (sebelum dibangun)
+
+Skema tabel, nama dan nomor dokumen, izin, langkah build, data retur yang sudah
+dibangun (P384–P393), multi-currency, barang tanpa Kelola Stok, dan penerapan cara
+yang sama di luar pembelian. §15.5 `Sales-Return-Plan.md` ("pembelian tidak disentuh")
+tidak lagi berlaku untuk bagian ini.
