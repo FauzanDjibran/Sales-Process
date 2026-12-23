@@ -26,7 +26,7 @@ Penutupan HPP Makloon (P403). Simulasi: artifact "Closing Biaya Produksi"
 
 ERP › Produksi › Biaya › **Penutupan Biaya Produksi**. Satu baris per fiscal period: Status,
 Biaya Standar, Biaya Aktual, Varians, Journal. Membuka period menampilkan syarat penutupan,
-**HPP per Gram tiap Line**, Alur Penutupan, jurnal yang akan dibuat, dan tab rinciannya. Period
+**Alur Penutupan** (§4), jurnal yang akan dibuat, dan tab rinciannya. Period
 yang masih berjalan menampilkan angka yang sama sebagai proyeksi.
 
 ## 3. Angka yang diambil dari tiap proses
@@ -53,51 +53,44 @@ rate version yang berlaku di tanggal posting.
 Bahan penolong tidak masuk standar: nilainya masuk WIP sebesar moving average, bukan lewat akun
 biaya, jadi di perhitungan ini ia bagian dari nilai bahan.
 
-## 4. Perhitungan
+## 4. Alur Penutupan
 
-> **HPP per gram = (nilai bahan + nilai biaya) ÷ qty hasil**
+Satu tabel yang mengalir dari atas ke bawah, satu kolom per Line dan satu Total. Setiap langkah
+memakai hasil langkah sebelumnya.
 
-| Angka per Line | Rumus | Sumber |
-| --- | --- | --- |
-| Nilai bahan | WIP awal + bahan masuk − pemusnahan − WIP akhir | Buku produksi, Line dari No. Stok |
-| Biaya standar `S_L` | Σ `base_process_amount` yang posting-nya di period itu | `connect_prd_posting_cost` |
-| Biaya aktual `A_L` | `A` dibagi menurut cara di §5 | `A` = debit bersih period pada akun Jenis Biaya (Tagihan Biaya dan jurnal manual) |
-| Qty hasil | Σ `base_qty` Production Issue ke Finish Goods yang Kirim-nya di period itu | `connect_prd_issue_line` |
-| Nilai hasil | Σ `base_cost_amount` baris yang sama, dikunci saat Kirim | `connect_prd_issue_line` |
-| **HPP standar** | (nilai bahan + `S_L`) ÷ qty hasil | Sama dengan nilai hasil ÷ qty hasil |
-| **HPP aktual** | (nilai bahan + `A_L`) ÷ qty hasil | Angka pembanding, tidak dibukukan |
-| **Varians** `V_L` | `A_L − S_L` | |
-
-- **Alat cek:** (HPP aktual − HPP standar) × qty hasil = `V_L`.
-- **WIP akhir di sini tidak memuat barang Production Issue yang belum diterima gudang**, karena
-  sudah dihitung sebagai hasil. Akun WIP di General Ledger masih memuatnya sampai gudang Terima,
-  jadi keduanya berbeda sebesar barang di perjalanan itu.
-- BSTB Pengeluaran bukan hasil: nilainya dikurangkan dari nilai bahan, seperti pemusnahan.
-- **Jalan pintas yang sama hasilnya:** nilai bahan = nilai hasil − `S_L`, dan HPP aktual =
-  (nilai hasil + `V_L`) ÷ qty hasil. Penutupan cukup membaca salinan `connect_`, tanpa menghitung
-  WIP. Arus WIP tinggal menjadi rincian untuk dicocokkan.
-- Bila hasil sebulan jauh lebih kecil daripada yang diproses, baris nilai bahan bisa menjadi
-  negatif. HPP standarnya tetap benar.
-- **WIP akhir adalah gabungan bahan dan biaya**, karena buku tidak menyimpannya terpisah.
-  Seluruhnya dikurangkan di baris nilai bahan. HPP per gramnya benar, tetapi rincian bahan dan
-  biayanya bukan pemisahan murni.
-- **Seluruh varians ditanggung hasil bulan itu**, tidak ada yang tinggal di WIP. Bulan dengan
-  hasil sedikit dan WIP besar menunjukkan HPP aktual yang lebih jauh dari standar.
-- **Line tanpa hasil** tetap mendapat varians, tetapi HPP-nya kosong.
-- **Period dengan biaya tanpa standar sama sekali**: tidak ada dasar pembagian, jadi varians
-  dijurnal satu baris tanpa Line.
+| Langkah | Isi | Hasil langkah | Sumber |
+| --- | --- | --- | --- |
+| 1 · Bahan | WIP awal + bahan masuk + bahan penolong dipakai | Total bahan | WIP akhir penutupan sebelumnya; Stock Issue menurut tanggal Kirim |
+| 2 · Biaya standar | Per Unit: gram masuk × rate | Total biaya standar `S_L` | `connect_prd_posting_cost` |
+| 3 · Barang jadi | Total bahan + biaya standar − pemusnahan − BSTB Pengeluaran − WIP akhir | Nilai dan qty barang jadi | Production Issue ke Finish Goods menurut tanggal Kirim, nilai dikunci saat itu |
+| 4 · HPP standar | Nilai barang jadi ÷ qty | **HPP standar per gram** | |
+| 5 · Biaya aktual | Per Jenis Biaya, dibagi ke Line (§5) | Total biaya aktual `A_L` | Debit bersih period pada akun Jenis Biaya |
+| 6 · HPP aktual | (Nilai barang jadi − `S_L` + `A_L`) ÷ qty | **HPP aktual per gram** | |
+| 7 · Varians | `A_L − S_L` = selisih HPP × qty | **Varians, menjadi jurnal** | |
 
 Contoh sederhana:
 
-| | REG standar | REG aktual | MIE standar | MIE aktual |
-| --- | --- | --- | --- | --- |
-| WIP awal + bahan masuk | 1.000.000 | 1.000.000 | 500.000 | 500.000 |
-| WIP akhir | (315.000) | (315.000) | 0 | 0 |
-| Nilai bahan | 685.000 | 685.000 | 500.000 | 500.000 |
-| Nilai biaya | 260.000 | 320.000 | 130.000 | 160.000 |
-| Qty hasil | 600 gr | 600 gr | 400 gr | 400 gr |
-| **HPP per gram** | **1.575** | **1.675** | **1.575** | **1.650** |
-| Varians | | 60.000 | | 30.000 |
+| Langkah | | REG | MIE |
+| --- | --- | --- | --- |
+| 1 | Total bahan | 1.000.000 | 500.000 |
+| 2 | Biaya standar | 260.000 | 130.000 |
+| 3 | WIP akhir | (315.000) | 0 |
+| | Nilai barang jadi | 945.000 | 630.000 |
+| | Qty barang jadi | 600 gr | 400 gr |
+| 4 | **HPP standar** | **1.575** | **1.575** |
+| 5 | Biaya aktual | 320.000 | 160.000 |
+| 6 | Nilai barang jadi (aktual) | 1.005.000 | 660.000 |
+| | **HPP aktual** | **1.675** | **1.650** |
+| 7 | Selisih per gram | 100 | 75 |
+| | **Varians** | **60.000** | **30.000** |
+
+- **Seluruh varians ditanggung barang jadi bulan itu**, tidak ada yang tinggal di WIP. Bulan
+  dengan hasil sedikit dan WIP besar menunjukkan HPP aktual yang lebih jauh dari standar.
+- **WIP akhir di sini tidak memuat barang Production Issue yang belum diterima gudang.** Akun WIP
+  di General Ledger masih memuatnya sampai gudang Terima.
+- **Line tanpa barang jadi** tetap mendapat varians, tetapi HPP-nya kosong.
+- **Period dengan biaya tanpa standar sama sekali**: tidak ada dasar pembagian, jadi varians
+  dijurnal satu baris tanpa Line.
 
 ## 5. Cara membagi biaya aktual (akan diganti)
 
@@ -144,6 +137,8 @@ proyeksi dan tutup (`accountNetMovements`, `costPoolAccountIds` sudah ada), cek
 - Terima gudang atas Production Issue mengeluarkan barang dari buku produksi, dan buku itu menolak
   period yang sudah ditutup. Gerakan ini dikecualikan, karena hasilnya sudah dihitung saat Kirim.
 - `connect_prd_issue_line` mendapat `line_id`.
+- Bahan penolong yang dipakai dan pemusnahan harus sampai ke ERP dengan Line-nya. Stock Issue
+  bahan penolong tidak menyebut Line, jadi nilainya diambil saat dipakai, bukan saat dikirim.
 - Akun beban sendiri untuk Jenis Biaya Makloon di `db:seed-accounts` dan `db:seed-makloon`; satu
   akun tidak boleh dipakai Jenis Biaya Produksi dan Makloon sekaligus (CP11).
 

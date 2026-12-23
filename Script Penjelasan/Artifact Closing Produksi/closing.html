@@ -1924,8 +1924,8 @@ const costsOf = (p, st) => {
 };
 /** Value flow of the month per Line, from the production book. outQty: gram sent by Production Issue ke Finish Goods. */
 const FLOW = {
-  REG: { open: 40000000, issued: 510000000, out: 520000000, outQty: 40000, scrap: 0 },
-  MIE: { open: 10000000, issued: 172000000, out: 176000000, outQty: 22000, scrap: 1000000 },
+  REG: { open: 40000000, issued: 506000000, aux: 4000000, out: 520000000, outQty: 40000, scrap: 0 },
+  MIE: { open: 10000000, issued: 170500000, aux: 1500000, out: 176000000, outQty: 22000, scrap: 1000000 },
 };
 
 // ================================================================ the calculation (the same one Tutup posts from)
@@ -1949,7 +1949,7 @@ function wipOpen(p, i) {
   const x = FLOW[LINES[i].id];
   return PERIODS.filter((m) => m < p && FACTOR[m]).reduce((w, m) => {
     const f = FACTOR[m], std = sum(docsOf(m).filter((d) => d.line === LINES[i].id), stdOf);
-    return w + Math.round(x.issued * f) + std - Math.round(x.out * f) - Math.round(x.scrap * f);
+    return w + Math.round(x.issued * f) + Math.round(x.aux * f) + std - Math.round(x.out * f) - Math.round(x.scrap * f);
   }, x.open);
 }
 function figures(p, st) {
@@ -1959,10 +1959,10 @@ function figures(p, st) {
   const acts = splitActual(A, perLine);
   const f = FACTOR[p] || 0;
   const lines = LINES.map((l, i) => {
-    const x = FLOW[l.id], s = perLine[i], open = wipOpen(p, i), issued = Math.round(x.issued * f), out = Math.round(x.out * f), scrap = Math.round(x.scrap * f), outQty = Math.round(x.outQty * f);
-    const close = open + issued + s - out - scrap, material = open + issued - scrap - close, actual = acts[i];
-    const hppStd = outQty ? (material + s) / outQty : null, hppAct = outQty ? (material + actual) / outQty : null;
-    return { ...l, std: s, pct: A ? actual / A : 0, variance: actual - s, actual, open, issued, out, scrap, close, outQty, material, hppStd, hppAct };
+    const x = FLOW[l.id], s = perLine[i], open = wipOpen(p, i), issued = Math.round(x.issued * f), aux = Math.round(x.aux * f), out = Math.round(x.out * f), scrap = Math.round(x.scrap * f), outQty = Math.round(x.outQty * f);
+    const goods = open + issued + aux, close = goods + s - out - scrap, actual = acts[i], outAct = out - s + actual;
+    const hppStd = outQty ? out / outQty : null, hppAct = outQty ? outAct / outQty : null;
+    return { ...l, std: s, pct: A ? actual / A : 0, variance: actual - s, actual, open, issued, aux, goods, modal: goods + s, out, outAct, scrap, close, outQty, hppStd, hppAct };
   });
   return { p, docs, costs, S, A, V, lines };
 }
@@ -2023,40 +2023,44 @@ const linesTable = (f, body) => html`<div className="tw"><table className="grid 
   <thead><tr><th>Alur</th>${f.lines.map((l) => html`<th key=${l.id} className="num"><${Idc} l=${l.label} n=${l.n} /></th>`)}<th className="num">Total</th></tr></thead><tbody>${body}</tbody></table></div>`;
 const both = (f, k) => [...f.lines.map((l) => html`<${Mny} n=${l[k]} />`), html`<${Mny} n=${sum(f.lines, (l) => l[k])} />`];
 
+/** One flow, top to bottom: material, standard cost, finished goods, HPP standar, actual cost, HPP aktual, variance. */
 function CloseFlow({ f }) {
+  const less = (k) => [...f.lines.map((l) => html`<${Mny} n=${-l[k]} />`), html`<${Mny} n=${-sum(f.lines, (l) => l[k])} />`];
+  const each = (fn) => [...f.lines.map((l) => (l.outQty ? html`<span className="mny">${perGr(fn(l))}</span>` : html`<${Dash} />`)), html`<${Dash} />`];
+  const grams = [...f.lines.map((l) => html`<span className="mono">${qty(l.outQty)} gr</span>`), html`<span className="mono">${qty(sum(f.lines, (l) => l.outQty))} gr</span>`];
+  const totalOnly = (n) => [...f.lines.map(() => ""), html`<${Mny} n=${n} />`];
   return linesTable(f, html`
-    ${step("1 · Standar (sudah dibebankan dokumen produksi)", 4)}
-    ${Object.entries(UNITS).map(([u, x]) => { const c = [...f.lines.map((l) => sum(f.docs.filter((d) => d.unit === u && d.line === l.id), stdOf)), sum(f.docs.filter((d) => d.unit === u), stdOf)]; return c[c.length - 1] ? html`<${Fragment} key=${u}>${row("", `${u} · ${x.n}`, c.map((v) => html`<${Mny} n=${v} />`))}<//>` : null; })}
-    ${row("totrow st-res", "Biaya standar", both(f, "std"), "")}
-    ${step("2 · Aktual (akun Jenis Biaya, semua Line)", 4)}
-    ${f.costs.filter((c) => !c.draft).map((c) => html`<${Fragment} key=${c.k}>${row("", c.n, [...f.lines.map(() => ""), html`<${Mny} n=${c.amt} />`])}<//>`)}
-    ${row("totrow st-res", "Biaya aktual", [...f.lines.map(() => ""), html`<${Mny} n=${f.A} />`], "")}
-    ${step(`3 · Pembagian biaya aktual ke Line (sementara: ${ALLOC.label})`, 4)}
-    ${row("", "Porsi", [...f.lines.map((l) => html`<span className="mono">${(l.pct * 100).toLocaleString("id-ID", { maximumFractionDigits: 2 })}%</span>`), html`<span className="mono">100%</span>`])}
-    ${row("", "Biaya aktual", both(f, "actual"))}
-    ${row("totrow st-res", "Varians (aktual − standar)", both(f, "variance"), "")}
-  `);
-}
-function WipFlow({ f }) {
-  return linesTable(f, html`
-    ${step("1 · Arus WIP (nilai di buku, tidak diubah closing)", 4)}
+    ${step("1 · Bahan", 4)}
     ${row("", "WIP awal", both(f, "open"))}
-    ${row("", "Bahan masuk produksi (Stock Issue)", both(f, "issued"))}
-    ${row("", "Biaya standar dibebankan", both(f, "std"))}
-    ${row("", "Hasil (Production Issue ke Finish Goods)", both(f, "out"))}
-    ${row("", "Beban Pemusnahan Produksi", both(f, "scrap"))}
-    ${row("totrow st-res", "WIP akhir", both(f, "close"), "")}
-    ${step("2 · Nilai bahan untuk hasil", 4)}
-    ${row("", "WIP awal + bahan masuk − pemusnahan − WIP akhir", both(f, "material"))}
+    ${row("", "Bahan masuk (Stock Issue)", both(f, "issued"))}
+    ${row("", "Bahan penolong dipakai", both(f, "aux"))}
+    ${row("totrow st-res", "Total bahan", both(f, "goods"), "")}
+    ${step("2 · Biaya standar (gram masuk Unit × rate)", 4)}
+    ${Object.entries(UNITS).map(([u, x]) => { const c = [...f.lines.map((l) => sum(f.docs.filter((d) => d.unit === u && d.line === l.id), stdOf)), sum(f.docs.filter((d) => d.unit === u), stdOf)]; return c[c.length - 1] ? html`<${Fragment} key=${u}>${row("", `${u} · ${x.n}`, c.map((v) => (v ? html`<${Mny} n=${v} />` : html`<${Dash} />`)))}<//>` : null; })}
+    ${row("totrow st-res", "Total biaya standar", both(f, "std"), "")}
+    ${step("3 · Barang jadi", 4)}
+    ${row("", "Total bahan + biaya standar", both(f, "modal"))}
+    ${sum(f.lines, (l) => l.scrap) ? row("", "Dikurangi pemusnahan", less("scrap")) : null}
+    ${row("", "Dikurangi WIP akhir (belum jadi)", less("close"))}
+    ${row("totrow st-res", "Nilai barang jadi", both(f, "out"), "")}
+    ${row("", "Qty barang jadi (Production Issue)", grams)}
+    ${step("4 · HPP standar = nilai barang jadi ÷ qty", 4)}
+    ${row("totrow st-res", "HPP standar per gram", each((l) => l.hppStd), "")}
+    ${step(`5 · Biaya aktual, dibagi ke Line menurut ${ALLOC.label}`, 4)}
+    ${f.costs.filter((c) => !c.draft).map((c) => html`<${Fragment} key=${c.k}>${row("", c.n, totalOnly(c.amt))}<//>`)}
+    ${row("", "Porsi", [...f.lines.map((l) => html`<span className="mono">${(l.pct * 100).toLocaleString("id-ID", { maximumFractionDigits: 2 })}%</span>`), html`<span className="mono">100%</span>`])}
+    ${row("totrow st-res", "Total biaya aktual", both(f, "actual"), "")}
+    ${step("6 · HPP aktual: biaya standar diganti biaya aktual", 4)}
+    ${row("", "Nilai barang jadi (standar)", both(f, "out"))}
+    ${row("", "Dikurangi biaya standar", less("std"))}
+    ${row("", "Ditambah biaya aktual", both(f, "actual"))}
+    ${row("st-par", "Nilai barang jadi (aktual)", both(f, "outAct"))}
+    ${row("totrow st-res", "HPP aktual per gram", each((l) => l.hppAct), "")}
+    ${step("7 · Varians = aktual − standar", 4)}
+    ${row("", "Selisih HPP per gram", each((l) => l.hppAct - l.hppStd))}
+    ${row("", "× Qty barang jadi", grams)}
+    ${row("totrow st-res", "Varians, menjadi journal", both(f, "variance"), "")}
   `);
-}
-/** Two answers per Line: the same material and quantity, at the standard cost and at the actual one. */
-function HppTable({ f }) {
-  const g = (l, n) => (l.outQty ? html`<span className="mny">${perGr(n)}</span>` : html`<${Dash} />`);
-  const tot = (k) => html`<td className="num"><${Mny} n=${sum(f.lines, (l) => l[k])} /></td>`;
-  return html`<div className="tw"><table className="grid" style=${{ minWidth: 900 }}><thead><tr><th>Line</th><th className="num">Hasil (gr)</th><th className="num">Nilai Bahan</th><th className="num">Biaya Standar</th><th className="num">Biaya Aktual</th><th className="num">HPP Standar</th><th className="num">HPP Aktual</th><th className="num">Selisih</th><th className="num">Varians</th></tr></thead>
-  <tbody>${f.lines.map((l) => html`<tr key=${l.id}><td><${Idc} l=${l.label} n=${l.n} /></td><td className="num"><span className="mono">${qty(l.outQty)}</span></td><td className="num"><${Mny} n=${l.material} /></td><td className="num"><${Mny} n=${l.std} /></td><td className="num"><${Mny} n=${l.actual} /></td><td className="num"><b>${g(l, l.hppStd)}</b></td><td className="num"><b>${g(l, l.hppAct)}</b></td><td className="num"><span className="dstack"><span className="d1">${g(l, l.hppAct - l.hppStd)}</span>${l.outQty ? html`<span className="d2">${(((l.hppAct - l.hppStd) / l.hppStd) * 100).toLocaleString("id-ID", { maximumFractionDigits: 2 })}%</span>` : null}</span></td><td className="num"><${Mny} n=${l.variance} /></td></tr>`)}</tbody>
-  <tfoot><tr className="totrow"><td>Total</td><td />${tot("material")}${tot("std")}${tot("actual")}<td /><td /><td />${tot("variance")}</tr></tfoot></table></div>`;
 }
 function DocTab({ f }) {
   const [u, setU] = useState("");
@@ -2077,11 +2081,9 @@ function ClosePage({ p, st, close, post }) {
   const f = figures(p, st), checks = c ? null : checklist(p, st), can = checks?.every((x) => x.ok);
   return html`<${DocumentHeader} module=${M} trail=${[{ label: "Penutupan Biaya Produksi", href: "tutup" }]} icon="lock" title=${pname(p)} current=${pname(p)} tags=${html`<${Badge} s=${s} />`}>${can ? html`<button className="btn primary" onClick=${() => setAsk(true)}><${Icon} name="lock" size=${15} /> Tutup Biaya Produksi</button>` : null}<//>
   ${checks ? card(can ? "check" : "warn", "Syarat penutupan", `${checks.filter((x) => x.ok).length}/${checks.length} terpenuhi${pend(p) >= TODAY ? " · angka di bawah adalah proyeksi" : ""}`, html`<div className="tw"><table className="grid"><thead><tr><th style=${{ width: 40 }} /><th style=${{ width: 340 }}>Syarat</th><th>Hasil pemeriksaan</th></tr></thead><tbody>${checks.map((x) => html`<tr key=${x.t}><td><span className=${"mi sm " + (x.ok ? "t-ok" : "t-bad")}><${Icon} name=${x.ok ? "check" : "block"} size=${14} /></span></td><td className="pri">${x.t}</td><td className="mut">${x.d}</td></tr>`)}</tbody></table></div>`) : null}
-  ${card("layers", "HPP per Gram tiap Line", "(nilai bahan + nilai biaya) ÷ qty hasil. Hasil = barang yang sudah dikirim lewat Production Issue.", html`<${HppTable} f=${f} />`)}
-  ${card("calc", "Alur Penutupan", c ? `Ditutup ${fd(c.at)} · journal ${c.jv}` : "Standar dari dokumen produksi, aktual dari akun biaya.", html`<${CloseFlow} f=${f} />`)}
+  ${card("calc", "Alur Penutupan", c ? `Ditutup ${fd(c.at)} · journal ${c.jv}` : "Dari bahan masuk sampai varians, tiap Line.", html`<${CloseFlow} f=${f} />`)}
   ${card("book", c ? "Journal Penutupan" : "Journal yang akan dibuat", c ? c.no : `bertanggal ${fd(pend(p))}`, html`<div className="card-b"><${JournalTable} lines=${journalOf(f)} /></div>`)}
   <${FormTabs} tabs=${[
-    { key: "w", label: "WIP per Line", icon: "layers", content: html`<div className="card"><${WipFlow} f=${f} /></div>` },
     { key: "d", label: "Dokumen Produksi", icon: "file", count: f.docs.length, content: html`<${DocTab} f=${f} />` },
     { key: "b", label: "Biaya Aktual", icon: "coin", count: f.costs.length, content: html`<${CostTab} f=${f} post=${post} />` },
   ]} />
