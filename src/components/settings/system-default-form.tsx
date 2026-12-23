@@ -13,9 +13,10 @@ import { useToast } from "@/components/ui/toast";
 import { saveSystemDefaults } from "@/app/actions/settings";
 import { saveSignersAction, uploadImage } from "@/app/actions/files";
 import type { SignerInput } from "@/lib/erp/signers";
-import { DateInput } from "@/components/ui/date-input";
-import { Select } from "@/components/ui/select";
-import { formatDate, formatNumber } from "@/lib/format";
+import { CollectionCard, RowActions, type CollectionTabProps } from "@/components/master/collection-tab";
+import { Dialog } from "@/components/ui/dialog";
+import { NO_REGION, RegionFields, type RegionValue } from "@/components/master/region-fields";
+import { formatNumber } from "@/lib/format";
 import type { RefOption } from "@/lib/erp/records";
 import {
   settingGroupsOn,
@@ -62,9 +63,6 @@ const PAGE_TEXT: Record<SettingsPage, { module: string; title: string; icon: Ico
   },
 };
 
-/** Pages shown as one sheet of stacked sections rather than tabs. */
-const SINGLE_PAGE = new Set<SettingsPage>(["company"]);
-
 /**
  * The two settings pages (P61), built from one catalogue: **System Default**
  * for application-wide configuration, **Account Mapping** for where each kind
@@ -77,6 +75,7 @@ export function SystemDefaultForm({
   canEdit,
   baseCurrency,
   signers: initialSigners,
+  companyRegion,
 }: {
   page: SettingsPage;
   values: SystemDefaultValues;
@@ -87,6 +86,8 @@ export function SystemDefaultForm({
   baseCurrency?: { label: string; name: string } | null;
   /** Profil Perusahaan only: who may sign a printed document (P412). */
   signers?: SignerInput[];
+  /** Profil Perusahaan only: the chain of the saved kelurahan. */
+  companyRegion?: RegionValue | null;
 }) {
   const text = PAGE_TEXT[page];
   const toast = useToast();
@@ -95,6 +96,12 @@ export function SystemDefaultForm({
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [region, setRegion] = useState<RegionValue>(companyRegion ?? NO_REGION);
+  const pickRegion = (patch: Partial<RegionValue>) => {
+    const next = { ...region, ...patch };
+    setRegion(next);
+    set("company_village_id", next.villageId ? String(next.villageId) : null);
+  };
   const [signers, setSigners] = useState<SignerInput[]>(initialSigners ?? []);
   const [savedSigners, setSavedSigners] = useState<SignerInput[]>(initialSigners ?? []);
 
@@ -125,7 +132,7 @@ export function SystemDefaultForm({
     setSaving(false);
 
     if (signed && !signed.ok) {
-      setErrors(signed.errors);
+      setErrors({ _signers: Object.values(signed.errors).join(" ") });
       toast("Gagal menyimpan", signed.errors._form ?? "Periksa daftar tanda tangan.", "err");
       return;
     }
@@ -154,6 +161,7 @@ export function SystemDefaultForm({
   const reset = () => {
     setValues(initial);
     setSigners(savedSigners);
+    setRegion(companyRegion ?? NO_REGION);
     setErrors({});
     setDirty(false);
     setEditing(false);
@@ -221,15 +229,31 @@ export function SystemDefaultForm({
                     )}
                   </Field>
                 )}
-                {systemDefaultsIn(group.key).map((def) => {
+                {group.key === "company_address" && (
+                  editing ? (
+                    <RegionFields value={region} onChange={pickRegion} required={false} />
+                  ) : (
+                    <Field label="Wilayah" span={12}>
+                      {region.villageId ? (
+                        <div className="ro">
+                          {[region.villageName, region.districtName, region.cityName, region.provinceName, region.postalCode]
+                            .filter(Boolean)
+                            .join(", ")}
+                        </div>
+                      ) : (
+                        <div className="ro nil">belum diatur</div>
+                      )}
+                    </Field>
+                  )
+                )}
+                {systemDefaultsIn(group.key).filter((d) => d.key !== "company_village_id").map((def) => {
                   const value = values[def.key];
                   const list = options[def.key] ?? [];
-                  const choices = def.type === "text" ? def.choices : undefined;
                   return (
                     <Field
                       key={def.key}
                       label={def.name}
-                      span={4}
+                      span={def.key === "company_address" ? 12 : 4}
                       help={def.help}
                       error={errors[def.key]}
                     >
@@ -241,17 +265,7 @@ export function SystemDefaultForm({
                           onError={(m) => setErrors((e) => ({ ...e, [def.key]: m }))}
                         />
                       ) : def.type === "text" ? (
-                        editing ? (choices ? (
-                          <Select
-                            value={value ?? ""}
-                            options={[{ value: "", label: "—" }, ...choices.map((c) => ({ value: c, label: c }))]}
-                            placeholder={`Pilih ${def.name}…`}
-                            invalid={Boolean(errors[def.key])}
-                            onChange={(v) => set(def.key, v || null)}
-                          />
-                        ) : def.date ? (
-                          <DateInput value={value ?? ""} invalid={Boolean(errors[def.key])} onChange={(v) => set(def.key, v || null)} />
-                        ) : (
+                        editing ? (
                           <input
                             className={`inp${errors[def.key] ? " bad" : ""}`}
                             value={value ?? ""}
@@ -259,8 +273,8 @@ export function SystemDefaultForm({
                             onChange={(e) => set(def.key, e.target.value)}
                             autoComplete="off"
                           />
-                        )) : value ? (
-                          <div className="ro">{def.date ? formatDate(value) : value}</div>
+                        ) : value ? (
+                          <div className="ro">{value}</div>
                         ) : (
                           <div className="ro nil">belum diatur</div>
                         )
@@ -317,16 +331,13 @@ export function SystemDefaultForm({
             key: "signers",
             label: "Tanda Tangan",
             icon: "pen",
-            bad: Object.keys(errors).some((k) => k.startsWith("signer_")),
+            bad: Boolean(errors._signers),
             content: (
-              <SignersCard signers={signers} editing={editing} errors={errors} onChange={setSignerList} onError={(k, m) => setErrors((e) => ({ ...e, [k]: m }))} />
+              <SignersTab signers={signers} editing={editing} error={errors._signers} onChange={setSignerList} />
             ),
           });
         }
-        // Profil Perusahaan is read as one sheet (the user, P364): its sections stack.
-        return SINGLE_PAGE.has(page)
-          ? sections.map((section) => <div key={section.key}>{section.content}</div>)
-          : <FormTabs tabs={sections} />;
+        return <FormTabs tabs={sections} />;
       })()}
 
       <p className="foot-note">{text.note}</p>
@@ -389,101 +400,162 @@ function LogoField({
   );
 }
 
-/** The people who may sign a printed document; each is placed on a document type in Tanda Tangan Dokumen (P412). */
-function SignersCard({
-  signers,
-  editing,
-  errors,
-  onChange,
-  onError,
+/** The people who may sign a printed document; each is placed on a document type in Tanda Tangan Dokumen (P412). Only the name is required. */
+function SignersTab({ signers, editing, error, onChange }: Omit<CollectionTabProps<SignerInput>, "items"> & { signers: SignerInput[] }) {
+  // The row being edited and its index, or a fresh one; null when closed.
+  const [open, setOpen] = useState<{ index: number; row: SignerInput } | null>(null);
+  const add = () => setOpen({ index: -1, row: { id: null, name: "", fileId: null, active: true } });
+  const apply = (row: SignerInput) => {
+    onChange(open && open.index >= 0 ? signers.map((s, n) => (n === open.index ? row : s)) : [...signers, row]);
+    setOpen(null);
+  };
+  return (
+    <CollectionCard
+      icon="pen"
+      title="Tanda Tangan"
+      desc="Orang yang berwenang menandatangani dokumen; gambar tanda tangan boleh kosong dan tercetak sebagai garis kosong."
+      editing={editing}
+      addLabel="Tambah Penanda Tangan"
+      onAdd={add}
+      error={error}
+    >
+      {signers.length === 0 ? (
+        <div className="empty sm">
+          <div className="ic">
+            <Icon name="pen" size={18} />
+          </div>
+          <h4>Belum ada penanda tangan</h4>
+        </div>
+      ) : (
+        <div className="tw">
+          <table className="grid coll">
+            <thead>
+              <tr>
+                <th style={{ width: 44 }}>No</th>
+                <th>Nama</th>
+                <th style={{ width: 200 }}>Tanda Tangan</th>
+                <th style={{ width: 110 }}>Status</th>
+                {editing && <th style={{ width: 72 }} />}
+              </tr>
+            </thead>
+            <tbody>
+              {signers.map((s, i) => (
+                <tr
+                  key={s.id ?? `new${i}`}
+                  className={editing ? "ed" : undefined}
+                  onClick={editing ? () => setOpen({ index: i, row: s }) : undefined}
+                >
+                  <td className="no">{i + 1}</td>
+                  <td>{s.name}</td>
+                  <td>
+                    {s.fileId ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={`/api/files/${s.fileId}`} alt={`Tanda tangan ${s.name}`} style={{ maxHeight: 36, maxWidth: 140 }} />
+                    ) : (
+                      <span className="dash">—</span>
+                    )}
+                  </td>
+                  <td>
+                    <span className={`bdg ${s.active ? "t-ok" : "t-mute"}`}>{s.active ? "Aktif" : "Nonaktif"}</span>
+                  </td>
+                  {editing && (
+                    <td>
+                      <RowActions
+                        onEdit={() => setOpen({ index: i, row: s })}
+                        onRemove={() => onChange(signers.filter((_, n) => n !== i))}
+                        removeBlocked={s.id == null ? undefined : "Penanda tangan tidak dihapus; nonaktifkan lewat Ubah"}
+                      />
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {open && <SignerDialog initial={open.row} isNew={open.index < 0} onCancel={() => setOpen(null)} onApply={apply} />}
+    </CollectionCard>
+  );
+}
+
+function SignerDialog({
+  initial,
+  isNew,
+  onCancel,
+  onApply,
 }: {
-  signers: SignerInput[];
-  editing: boolean;
-  errors: Record<string, string>;
-  onChange: (next: SignerInput[]) => void;
-  onError: (key: string, message: string) => void;
+  initial: SignerInput;
+  isNew: boolean;
+  onCancel: () => void;
+  onApply: (s: SignerInput) => void;
 }) {
-  const patch = (i: number, p: Partial<SignerInput>) => onChange(signers.map((s, n) => (n === i ? { ...s, ...p } : s)));
-  const upload = async (i: number, file: File | undefined) => {
+  const [s, setS] = useState(initial);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const upload = async (file: File | undefined) => {
     if (!file) return;
+    setBusy(true);
     const fd = new FormData();
     fd.append("file", file);
     const result = await uploadImage(fd);
-    if (result.ok) patch(i, { fileId: result.id });
-    else onError(`signer_${i}`, result.error);
+    setBusy(false);
+    if (result.ok) {
+      setS((x) => ({ ...x, fileId: result.id }));
+      setError(null);
+    } else setError(result.error);
+  };
+  const submit = () => {
+    if (!s.name.trim()) return setError("Nama wajib diisi.");
+    onApply({ ...s, name: s.name.trim() });
   };
   return (
-    <div className="card" style={{ marginBottom: 14 }}>
-      <div className="card-h">
-        <span className="ci">
-          <Icon name="pen" size={15} />
-        </span>
-        <div className="ct">
-          <h3>Tanda Tangan</h3>
-          <p>Daftar orang yang berwenang menandatangani dokumen.</p>
-        </div>
-      </div>
-      <div className="tw">
-        <table className="grid">
-          <thead>
-            <tr>
-              <th>Nama</th>
-              <th>Gambar tanda tangan</th>
-              {editing && <th />}
-            </tr>
-          </thead>
-          <tbody>
-            {signers.length === 0 && (
-              <tr>
-                <td colSpan={editing ? 3 : 2} className="muted">belum ada penanda tangan</td>
-              </tr>
-            )}
-            {signers.map((s, i) => (
-              <tr key={s.id ?? `new${i}`} style={s.active ? undefined : { opacity: 0.55 }}>
-                <td>
-                  {editing ? (
-                    <>
-                      <input className={`inp${errors[`signer_${i}`] ? " bad" : ""}`} value={s.name} aria-label="Nama penanda tangan" onChange={(e) => patch(i, { name: e.target.value })} />
-                      {errors[`signer_${i}`] && <div className="err">{errors[`signer_${i}`]}</div>}
-                    </>
-                  ) : (
-                    <>
-                      {s.name} {!s.active && <span className="muted">(nonaktif)</span>}
-                    </>
-                  )}
-                </td>
-                <td>
-                  {s.fileId ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={`/api/files/${s.fileId}`} alt={`Tanda tangan ${s.name}`} style={{ maxHeight: 40, maxWidth: 140 }} />
-                  ) : (
-                    <span className="muted">belum diunggah</span>
-                  )}
-                  {editing && (
-                    <input type="file" accept="image/png,image/jpeg" aria-label="Unggah gambar tanda tangan" onChange={(e) => upload(i, e.target.files?.[0])} />
-                  )}
-                </td>
-                {editing && (
-                  <td>
-                    {s.id == null ? (
-                      <button type="button" className="btn" onClick={() => onChange(signers.filter((_, n) => n !== i))}>Hapus</button>
-                    ) : (
-                      <button type="button" className="btn" onClick={() => patch(i, { active: !s.active })}>{s.active ? "Nonaktifkan" : "Aktifkan"}</button>
-                    )}
-                  </td>
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {editing && (
-        <div className="card-b">
-          <button type="button" className="btn" onClick={() => onChange([...signers, { id: null, name: "", fileId: null, active: true }])}>
-            <Icon name="plus" size={14} /> Tambah penanda tangan
+    <Dialog
+      open
+      icon="pen"
+      title={isNew ? "Tambah Penanda Tangan" : "Ubah Penanda Tangan"}
+      width={560}
+      onClose={onCancel}
+      foot={
+        <>
+          <span className="fnote">Tersimpan ke database saat Profil Perusahaan disimpan.</span>
+          <button className="btn" onClick={onCancel}>
+            Batal
           </button>
-        </div>
-      )}
-    </div>
+          <button className="btn primary" onClick={submit} disabled={busy}>
+            <Icon name="check" size={15} /> {isNew ? "Tambahkan" : "Perbarui"}
+          </button>
+        </>
+      }
+    >
+      <FormRow>
+        <Field label="Nama" span={12} required error={error && !s.name.trim() ? error : undefined}>
+          <input className="inp" value={s.name} aria-label="Nama" autoComplete="off" onChange={(e) => setS((x) => ({ ...x, name: e.target.value }))} />
+        </Field>
+        <Field label="Gambar Tanda Tangan" span={12} help="PNG atau JPG; kosong tercetak sebagai garis kosong" error={error && s.name.trim() ? error : undefined}>
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            {s.fileId && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={`/api/files/${s.fileId}`} alt="Tanda tangan" style={{ maxHeight: 48, maxWidth: 160 }} />
+            )}
+            <input type="file" accept="image/png,image/jpeg" aria-label="Unggah gambar tanda tangan" disabled={busy} onChange={(e) => upload(e.target.files?.[0])} />
+            {s.fileId && (
+              <button type="button" className="btn" onClick={() => setS((x) => ({ ...x, fileId: null }))}>
+                Hapus
+              </button>
+            )}
+          </div>
+        </Field>
+        {!isNew && (
+          <Field label="Status" span={12}>
+            <label className="chk sm">
+              <input type="checkbox" checked={s.active} onChange={(e) => setS((x) => ({ ...x, active: e.target.checked }))} />
+              <span>
+                <span className="ct">Aktif (dapat dipilih pada dokumen)</span>
+              </span>
+            </label>
+          </Field>
+        )}
+      </FormRow>
+    </Dialog>
   );
 }

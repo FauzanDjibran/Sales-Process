@@ -33,24 +33,17 @@ import type { IconName } from "@/components/icon";
 
 export type SystemDefaultKey =
   | "company_name"
-  | "company_trade_name"
   | "company_logo_file_id"
+  | "company_village_id"
   | "company_nitku"
-  | "company_pkp_status"
-  | "company_pkp_date"
   | "company_phone"
   | "company_fax"
   | "company_email"
   | "company_website"
   | "company_address"
-  | "company_city"
-  | "company_province"
-  | "company_postal_code"
   | "company_npwp"
   | "company_tax_name"
   | "company_nib"
-  | "company_tax_address"
-  | "company_doc_footer"
   | "sign_ar_advance_issuer_name"
   | "sign_permit_advance_issuer_name"
   | "sign_ar_invoice_issuer_name"
@@ -104,7 +97,6 @@ export type SystemDefaultGroupKey =
   | "company_identity"
   | "company_address"
   | "company_tax"
-  | "company_document"
   | "sign_ar_advance"
   | "sign_permit_advance"
   | "sign_ar_invoice"
@@ -153,13 +145,6 @@ export const SYSTEM_DEFAULT_GROUPS = [
     name: "Pajak",
     desc: "Identitas pajak perusahaan sebagai penjual, untuk dokumen pajak.",
     icon: "scale",
-  },
-  {
-    key: "company_document",
-    page: "company",
-    name: "Dokumen Cetak",
-    desc: "Teks yang tercetak di kaki setiap dokumen.",
-    icon: "print",
   },
   {
     key: "sign_ar_advance",
@@ -349,10 +334,6 @@ export type SystemDefaultDef =
       type: "text";
       /** When set, only this many digits are stored (separators dropped). */
       digits?: number;
-      /** When set, only one of these is stored (a dropdown). */
-      choices?: readonly string[];
-      /** A date, stored as yyyy-mm-dd. */
-      date?: true;
       /** Edited by its own control, not the generic text box (the logo). */
       custom?: true;
     })
@@ -380,16 +361,8 @@ export const SYSTEM_DEFAULTS = [
   // System Default and keeps its key, so the downloaded reports still read it.
   {
     key: "company_name",
-    name: "Nama Legal",
+    name: "Nama Perusahaan",
     help: "kop dokumen dan judul laporan yang diunduh",
-    icon: "build",
-    group: "company_identity",
-    type: "text",
-  },
-  {
-    key: "company_trade_name",
-    name: "Nama Dagang",
-    help: "nama yang dikenal pelanggan; kosong berarti sama dengan nama legal",
     icon: "build",
     group: "company_identity",
     type: "text",
@@ -445,33 +418,18 @@ export const SYSTEM_DEFAULTS = [
     type: "text",
   },
   {
+    key: "company_village_id",
+    name: "Kelurahan / Desa",
+    help: "",
+    icon: "pin",
+    group: "company_address",
+    type: "text",
+    custom: true,
+  },
+  {
     key: "company_address",
     name: "Alamat",
-    help: "nama jalan, nomor, RT/RW",
-    icon: "pin",
-    group: "company_address",
-    type: "text",
-  },
-  {
-    key: "company_city",
-    name: "Kota / Kabupaten",
-    help: "tercetak di baris kedua alamat dan di depan tanggal tanda tangan",
-    icon: "pin",
-    group: "company_address",
-    type: "text",
-  },
-  {
-    key: "company_province",
-    name: "Provinsi",
-    help: "tercetak di baris kedua alamat",
-    icon: "pin",
-    group: "company_address",
-    type: "text",
-  },
-  {
-    key: "company_postal_code",
-    name: "Kode Pos",
-    help: "tercetak di baris kedua alamat",
+    help: "jalan, nomor, blok, RT/RW, gedung",
     icon: "pin",
     group: "company_address",
     type: "text",
@@ -495,45 +453,11 @@ export const SYSTEM_DEFAULTS = [
     digits: 22,
   },
   {
-    key: "company_pkp_status",
-    name: "Status PKP",
-    help: "",
-    icon: "scale",
-    group: "company_tax",
-    type: "text",
-    choices: ["PKP", "Non-PKP"],
-  },
-  {
-    key: "company_pkp_date",
-    name: "Tanggal Pengukuhan PKP",
-    help: "jika PKP",
-    icon: "scale",
-    group: "company_tax",
-    type: "text",
-    date: true,
-  },
-  {
     key: "company_tax_name",
     name: "Nama sesuai NPWP",
     help: "nama penjual pada dokumen pajak",
     icon: "scale",
     group: "company_tax",
-    type: "text",
-  },
-  {
-    key: "company_tax_address",
-    name: "Alamat sesuai NPWP",
-    help: "kosong berarti sama dengan alamat di atas",
-    icon: "pin",
-    group: "company_tax",
-    type: "text",
-  },
-  {
-    key: "company_doc_footer",
-    name: "Catatan Kaki Dokumen",
-    help: "mis. pembayaran dianggap sah setelah dana diterima",
-    icon: "print",
-    group: "company_document",
     type: "text",
   },
 
@@ -993,19 +917,12 @@ export const EMPTY_SYSTEM_DEFAULTS: SystemDefaultValues = {
   company_email: null,
   company_website: null,
   company_address: null,
-  company_city: null,
-  company_province: null,
-  company_postal_code: null,
   company_npwp: null,
   company_tax_name: null,
   company_nib: null,
-  company_tax_address: null,
-  company_trade_name: null,
   company_logo_file_id: null,
+  company_village_id: null,
   company_nitku: null,
-  company_pkp_status: null,
-  company_pkp_date: null,
-  company_doc_footer: null,
   sign_ar_advance_issuer_name: null,
   sign_permit_advance_issuer_name: null,
   sign_ar_invoice_issuer_name: null,
@@ -1136,7 +1053,11 @@ export function documentSigners(values: SystemDefaultValues, doc: SignedDocument
  * (P411): the letterhead, the city before the date (the company's own) and
  * the signers. An empty setting prints empty, never refused (P362).
  */
-export function documentPrintHeader(values: SystemDefaultValues, doc: SignedDocument) {
+export function documentPrintHeader(
+  values: SystemDefaultValues,
+  doc: SignedDocument,
+  region_: { city: string | null; province: string | null; postalCode: string | null }
+) {
   const v = (key: SystemDefaultKey) => values[key]?.trim() || null;
   const phone = v("company_phone");
   const fax = v("company_fax");
@@ -1150,14 +1071,14 @@ export function documentPrintHeader(values: SystemDefaultValues, doc: SignedDocu
         : fax
           ? `Fax : ${fax}`
           : null;
-  const region = [v("company_city"), [v("company_province"), v("company_postal_code")].filter(Boolean).join(" ")]
+  const region = [region_.city, [region_.province, region_.postalCode].filter(Boolean).join(" ")]
     .filter(Boolean)
     .join(", ");
   return {
     name: v("company_name"),
     addressLines: [v("company_address"), region || null].filter((l): l is string => !!l),
     contact,
-    city: v("company_city"),
+    city: region_.city,
     signers: documentSigners(values, doc),
   };
 }
@@ -1168,8 +1089,6 @@ export function textSettingValue(
   raw: string
 ): { value: string | null } | { error: string } {
   const value = raw.trim();
-  if (value && def.choices && !def.choices.includes(value)) return { error: "Pilihan tidak dikenali." };
-  if (value && def.date && !/^\d{4}-\d{2}-\d{2}$/.test(value)) return { error: "Tanggal tidak valid." };
   if (!value || !def.digits) return { value: value || null };
   const digits = value.replace(/[\s.-]/g, "");
   return digits.length === def.digits && /^\d+$/.test(digits)

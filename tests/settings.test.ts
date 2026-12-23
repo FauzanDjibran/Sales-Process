@@ -196,26 +196,25 @@ describe("the settings catalogue lives in code", () => {
   });
 
   test("a printout reads its letterhead and the company's city before the date (P411)", () => {
+    const place = { city: "Klaten", province: "Jawa Tengah", postalCode: null };
     const values = {
       ...EMPTY_SYSTEM_DEFAULTS,
       company_name: "PT. DELTA ATSIRI PRIMA",
       company_address: "Dusun Mogok RT.001 RW.001 Tanjung Juwiring",
-      company_city: "Klaten",
-      company_province: "Jawa Tengah",
       company_phone: "(0272) 557165",
       company_fax: "(0272) 557165",
       sign_ar_advance_issuer_name: "Indri Arianti",
     };
-    assert.deepEqual(documentPrintHeader(values, "ar_advance"), {
+    assert.deepEqual(documentPrintHeader(values, "ar_advance", place), {
       name: "PT. DELTA ATSIRI PRIMA",
       addressLines: ["Dusun Mogok RT.001 RW.001 Tanjung Juwiring", "Klaten, Jawa Tengah"],
       contact: "Telepon & Fax : (0272) 557165",
       city: "Klaten",
       signers: [{ caption: "Hormat kami", name: "Indri Arianti" }],
     });
-    assert.equal(documentPrintHeader({ ...values, company_fax: "557166" }, "ar_advance").contact, "Telepon : (0272) 557165 · Fax : 557166");
-    assert.equal(documentPrintHeader({ ...values, company_phone: null, company_fax: null }, "ar_advance").contact, null);
-    const empty = documentPrintHeader(EMPTY_SYSTEM_DEFAULTS, "ar_invoice");
+    assert.equal(documentPrintHeader({ ...values, company_fax: "557166" }, "ar_advance", place).contact, "Telepon : (0272) 557165 · Fax : 557166");
+    assert.equal(documentPrintHeader({ ...values, company_phone: null, company_fax: null }, "ar_advance", place).contact, null);
+    const empty = documentPrintHeader(EMPTY_SYSTEM_DEFAULTS, "ar_invoice", { city: null, province: null, postalCode: null });
     assert.deepEqual([empty.name, empty.addressLines, empty.city], [null, [], null]);
   });
 

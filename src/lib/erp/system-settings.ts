@@ -3,6 +3,7 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { BASE_CURRENCY_LABEL } from "./currency";
 import { warehouseHoldsStock } from "./inventory";
+import { villageRegion } from "./partner";
 import { checkAccountIsLeaf, type RefOption } from "./records";
 import type { PpnRates } from "./sales-tax";
 import {
@@ -173,7 +174,14 @@ export async function checkSystemDefaultValue(
 
 /** Letterhead, city and signers a printed document reads (P411). */
 export async function printHeader(doc: SignedDocument) {
-  return documentPrintHeader(await systemDefaults(), doc);
+  const values = await systemDefaults();
+  const id = Number(values.company_village_id);
+  const place = id ? await villageRegion(id) : null;
+  return documentPrintHeader(values, doc, {
+    city: place?.cityName ?? null,
+    province: place?.provinceName ?? null,
+    postalCode: place?.postalCode || null,
+  });
 }
 
 /** The name a downloaded report is titled with; empty until it is set. */

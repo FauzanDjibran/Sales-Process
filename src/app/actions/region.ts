@@ -23,7 +23,7 @@ export async function loadRegions(
   try {
     const actor = await actorOrDeny();
     const perms = entityPermissions("m_partner");
-    const allowed = [perms.create, perms.edit].some(
+    const allowed = [perms.create, perms.edit, "COMPANY_PROFILE_EDIT"].some(
       (code) => code && actorCan(actor, code)
     );
     if (!allowed) return [];

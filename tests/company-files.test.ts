@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 
 import { imageById, storeImage } from "../src/lib/erp/files";
 import { listSigners, saveSigners } from "../src/lib/erp/signers";
-import { systemDefaultDef, textSettingValue } from "../src/lib/erp/system-defaults";
 import { disconnect, prisma, systemUserId } from "./helpers";
 
 const made: number[] = [];
@@ -26,17 +25,6 @@ test("an uploaded image is kept as what its bytes say it is, up to 1 MB (P412)",
   big.set(png);
   assert.ok("error" in (await storeImage(new File([big], "big.png"), actor)));
 });
-
-test("a PKP status is one of its choices and a PKP date a real date", () => {
-  const pkp = systemDefaultDef("company_pkp_status");
-  const date = systemDefaultDef("company_pkp_date");
-  assert.ok(pkp.type === "text" && date.type === "text");
-  assert.deepEqual(textSettingValue(pkp, "PKP"), { value: "PKP" });
-  assert.ok("error" in textSettingValue(pkp, "Mungkin"));
-  assert.deepEqual(textSettingValue(date, "2026-12-21"), { value: "2026-12-21" });
-  assert.ok("error" in textSettingValue(date, "21/12/2026"));
-});
-
 
 test("signers are added, renamed and deactivated, never deleted; a nameless one is refused (P412)", async () => {
   const actor = await systemUserId();

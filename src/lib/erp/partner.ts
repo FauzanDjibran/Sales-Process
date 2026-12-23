@@ -75,6 +75,25 @@ async function villagePath(db: Db, villageId: number) {
   });
 }
 
+/** A kelurahan's whole region chain as the region pickers hold it, or null. */
+export async function villageRegion(villageId: number) {
+  const v = await villagePath(prisma, villageId);
+  if (!v) return null;
+  const { district } = v;
+  const { city } = district;
+  return {
+    provinceId: city.province.id,
+    cityId: city.id,
+    districtId: district.id,
+    villageId: v.id,
+    provinceName: city.province.name,
+    cityName: city.name,
+    districtName: district.name,
+    villageName: v.name,
+    postalCode: v.postal_code ?? "",
+  };
+}
+
 // -------------------------------------------------------------------- reads
 
 /** A Partner's addresses and contacts in the shape the form edits them. */

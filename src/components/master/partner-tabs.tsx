@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Icon } from "@/components/icon";
 import {
   CollectionCard,
@@ -8,12 +8,9 @@ import {
   newKey,
   type CollectionTabProps,
 } from "@/components/master/collection-tab";
-import { Combobox } from "@/components/ui/combobox";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, FormRow } from "@/components/ui/form";
-import { loadRegions } from "@/app/actions/region";
-import type { RegionLevel, RegionOption } from "@/lib/erp/partner";
-import type { RefOption } from "@/lib/erp/records";
+import { RegionFields } from "@/components/master/region-fields";
 import {
   addressErrors,
   contactErrors,
@@ -150,15 +147,6 @@ export function AddressesTab({ editing, items, error, onChange }: CollectionTabP
   );
 }
 
-const toOptions = (rows: RegionOption[], withPostal = false): RefOption[] =>
-  rows.map((r) => ({
-    id: r.id,
-    // A kelurahan's kode pos is the one code worth showing beside its name.
-    label: withPostal ? r.postalCode ?? "" : "",
-    name: r.name,
-    active: true,
-  }));
-
 function AddressDialog({
   initial,
   isNew,
@@ -172,36 +160,6 @@ function AddressDialog({
 }) {
   const [a, setA] = useState<AddressDraft>(initial);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [lists, setLists] = useState<Record<RegionLevel, RegionOption[]>>({
-    province: [],
-    city: [],
-    district: [],
-    village: [],
-  });
-
-  const fetchLevel = async (level: RegionLevel, parentId: number | null) => {
-    const rows = await loadRegions(level, parentId);
-    setLists((l) => ({ ...l, [level]: rows }));
-  };
-
-  // Every list the saved choice needs, once, when the dialog opens.
-  const { provinceId, cityId, districtId } = initial;
-  useEffect(() => {
-    let alive = true;
-    const none = Promise.resolve<RegionOption[]>([]);
-    Promise.all([
-      loadRegions("province", null),
-      provinceId ? loadRegions("city", provinceId) : none,
-      cityId ? loadRegions("district", cityId) : none,
-      districtId ? loadRegions("village", districtId) : none,
-    ]).then(([province, city, district, village]) => {
-      if (alive) setLists({ province, city, district, village });
-    });
-    return () => {
-      alive = false;
-    };
-  }, [provinceId, cityId, districtId]);
-
   const clearError = (...names: string[]) =>
     setErrors((e) => {
       const next = { ...e };
@@ -209,67 +167,6 @@ function AddressDialog({
       return next;
     });
 
-  const nameOf = (level: RegionLevel, id: number | null) =>
-    lists[level].find((r) => r.id === id)?.name ?? "";
-
-  // Choosing a region empties everything beneath it: a kecamatan from another
-  // kota would otherwise survive the change and produce an address that does
-  // not exist.
-  const pickProvince = (id: number | null) => {
-    setA((x) => ({
-      ...x,
-      provinceId: id,
-      provinceName: nameOf("province", id),
-      cityId: null,
-      cityName: "",
-      districtId: null,
-      districtName: "",
-      villageId: null,
-      villageName: "",
-      postalCode: "",
-    }));
-    setLists((l) => ({ ...l, city: [], district: [], village: [] }));
-    if (id) void fetchLevel("city", id);
-    clearError("province");
-  };
-  const pickCity = (id: number | null) => {
-    setA((x) => ({
-      ...x,
-      cityId: id,
-      cityName: nameOf("city", id),
-      districtId: null,
-      districtName: "",
-      villageId: null,
-      villageName: "",
-      postalCode: "",
-    }));
-    setLists((l) => ({ ...l, district: [], village: [] }));
-    if (id) void fetchLevel("district", id);
-    clearError("city");
-  };
-  const pickDistrict = (id: number | null) => {
-    setA((x) => ({
-      ...x,
-      districtId: id,
-      districtName: nameOf("district", id),
-      villageId: null,
-      villageName: "",
-      postalCode: "",
-    }));
-    setLists((l) => ({ ...l, village: [] }));
-    if (id) void fetchLevel("village", id);
-    clearError("district");
-  };
-  const pickVillage = (id: number | null) => {
-    const v = lists.village.find((r) => r.id === id);
-    setA((x) => ({
-      ...x,
-      villageId: id,
-      villageName: v?.name ?? "",
-      postalCode: v?.postalCode ?? "",
-    }));
-    clearError("village");
-  };
 
   const submit = () => {
     const found = addressErrors(a);
@@ -326,57 +223,14 @@ function AddressDialog({
           </div>
         </Field>
 
-        <Field label="Negara" span={6}>
-          <div className="ro">Indonesia</div>
-        </Field>
-        <Field label="Provinsi" span={6} required error={errors.province}>
-          <Combobox
-            value={a.provinceId}
-            options={toOptions(lists.province)}
-            placeholder="Pilih Provinsi…"
-            invalid={Boolean(errors.province)}
-            onChange={pickProvince}
-          />
-        </Field>
-        <Field label="Kota / Kabupaten" span={6} required error={errors.city}>
-          <Combobox
-            value={a.cityId}
-            options={toOptions(lists.city)}
-            placeholder="Pilih Kota / Kabupaten…"
-            invalid={Boolean(errors.city)}
-            waitingFor={a.provinceId ? null : "Pilih Provinsi dulu…"}
-            onChange={pickCity}
-          />
-        </Field>
-        <Field label="Kecamatan" span={6} required error={errors.district}>
-          <Combobox
-            value={a.districtId}
-            options={toOptions(lists.district)}
-            placeholder="Pilih Kecamatan…"
-            invalid={Boolean(errors.district)}
-            waitingFor={a.cityId ? null : "Pilih Kota / Kabupaten dulu…"}
-            onChange={pickDistrict}
-          />
-        </Field>
-        <Field label="Kelurahan / Desa" span={6} required error={errors.village}>
-          <Combobox
-            value={a.villageId}
-            options={toOptions(lists.village, true)}
-            placeholder="Pilih Kelurahan / Desa…"
-            invalid={Boolean(errors.village)}
-            waitingFor={a.districtId ? null : "Pilih Kecamatan dulu…"}
-            onChange={pickVillage}
-          />
-        </Field>
-        <Field label="Kode Pos" span={6} help="mengikuti kelurahan">
-          {a.postalCode ? (
-            <div className="ro">
-              <span className="lab">{a.postalCode}</span>
-            </div>
-          ) : (
-            <div className="ro nil">{a.villageId ? "tidak ada di data" : "menunggu kelurahan"}</div>
-          )}
-        </Field>
+        <RegionFields
+          value={a}
+          errors={errors}
+          onChange={(patch) => {
+            setA((x) => ({ ...x, ...patch }));
+            clearError("province", "city", "district", "village");
+          }}
+        />
         <Field label="Alamat" span={12} required help="jalan, nomor, blok, RT/RW, gedung" error={errors.street}>
           <textarea
             className={`ta${errors.street ? " bad" : ""}`}

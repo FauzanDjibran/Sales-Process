@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { authorizeAction } from "@/lib/erp/auth";
 import { isAccessDenied } from "@/lib/erp/auth-errors";
 import { imageExists } from "@/lib/erp/files";
+import { villageRegion } from "@/lib/erp/partner";
 import { saveItemCategoryAccounts, type ItemCategoryAccountInput, type ItemCategoryAccountResult } from "@/lib/erp/item-account";
 import {
   isSystemDefaultKey,
@@ -86,6 +87,10 @@ export async function saveSystemDefaults(
     }
     if (key === "company_logo_file_id" && value !== "" && !(Number.isInteger(Number(value)) && (await imageExists(Number(value))))) {
       errors[key] = "Gambar tidak ditemukan.";
+      continue;
+    }
+    if (key === "company_village_id" && value !== "" && !(await villageRegion(Number(value)))) {
+      errors[key] = "Kelurahan tidak ditemukan.";
       continue;
     }
     if (def.type === "text") {

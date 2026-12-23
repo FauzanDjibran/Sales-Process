@@ -1,6 +1,7 @@
 import { SystemDefaultForm } from "@/components/settings/system-default-form";
 import { actorCan } from "@/lib/erp/access";
 import { requirePermission } from "@/lib/erp/auth";
+import { villageRegion } from "@/lib/erp/partner";
 import { listSigners } from "@/lib/erp/signers";
 import { settingOptions, systemDefaults } from "@/lib/erp/system-settings";
 
@@ -24,6 +25,7 @@ export default async function CompanyProfilePage() {
       values={values}
       options={await settingOptions(values)}
       signers={await listSigners()}
+      companyRegion={values.company_village_id ? await villageRegion(Number(values.company_village_id)) : null}
       canEdit={actorCan(actor, "COMPANY_PROFILE_EDIT")}
     />
   );
