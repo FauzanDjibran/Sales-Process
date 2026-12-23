@@ -402,8 +402,8 @@ Operasi gudang yang mengubah satu barang menjadi dua atau lebih
 
 ### 7.4 Batasan
 
-- Barang Jadi Makloon dan barang jadi P399 **ditolak** sebagai input, karena
-  hanya boleh keluar lewat penjualan (M19, P399).
+- Barang Jadi Makloon **ditolak** sebagai input, karena hanya boleh keluar
+  lewat penjualan (M19). Barang jadi lain boleh: P399 dibatalkan P413.
 - Jasa dan barang tanpa Kelola Stok tidak bisa jadi input maupun output.
 - **Tidak ada BoM** di fase ini: baris diketik. Resep tersimpan menjadi U-F2,
   untuk nanti.

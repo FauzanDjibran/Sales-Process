@@ -1,7 +1,8 @@
 # Sales Return — Plan & Outline Implementasi
 
 > Status: **disetujui 19/11/2026 (P287), semua rekomendasi SR1–SR10.** Langkah 1–7 dibangun
-> (P288–P295); revisi §12 (P298): langkah 8 dan 9 dibangun (P329–P331). §14 (P402, retur setelah Invoice) disepakati 17/12/2026; langkah 11–12 dibangun (P404, P405).
+> (P288–P295); revisi §12 (P298): langkah 8 dan 9 dibangun (P329–P331). §14 (P402, retur setelah Invoice) disepakati 17/12/2026; langkah 11–14 dibangun (P404–P407).
+> **§15 (P413, Dokumen Keputusan dan akun perantara) disepakati 23/12/2026, belum dibangun**; mengganti sebagian §14.
 > Setiap titik keputusan diberi nomor **SR1…** dan pertanyaan terbuka **QR1…**.
 > Setelah disetujui, keputusan masuk `Claude-ERP.md` §12 sebagai P2xx dan
 > langkah build dicatat satu per satu saat selesai.
@@ -526,7 +527,7 @@ diposting lewat script tanpa hook tidak membuat Credit Note.
 
 ## 14. Retur setelah Invoice: ganti uang atau ganti barang (P402)
 
-> **Disepakati 17/12/2026 (user), belum dibangun.** Membalik §13 (SR19–SR22, P381)
+> **Disepakati 17/12/2026 (user), dibangun (P404–P407).** SR24, SR27–SR29 dan SR31 **diganti §15**. Membalik §13 (SR19–SR22, P381)
 > dan mengubah cara Credit Note dibuat (P292). Retur **sebelum** Invoice tidak berubah:
 > Invoice tetap menagih qty kirim − retur (P291), tanpa Credit Note.
 
@@ -631,3 +632,158 @@ menerbitkan Credit Note Pembelian sendiri (P393), lihat QR7.
 - **QR5** — Konsultan pajak: pengiriman barang pengganti atas barang yang sudah difaktur, tanpa nota retur dan tanpa faktur baru.
 - **QR6** — Pengajuan tidak merujuk retur; apakah customer pada Pengajuan bebas, atau harus customer yang punya Sales Return? Rekomendasi: bebas, sesuai "siklus sendiri".
 - **QR7** — Retur pembelian (P393) tetap menerbitkan Credit Note Pembelian otomatis saat barang dikirim ke supplier. Apakah perlu diseragamkan dengan SR23? Rekomendasi: biarkan, karena di sisi pembelian tidak ada jalur ganti barang.
+
+---
+
+## 15. Dokumen Keputusan Retur dan akun perantara di penjualan (P413)
+
+> **Disepakati 23/12/2026 (user, dari papan tulis), belum dibangun.** Mengubah §14:
+> SR24 (qty kredit dipilih user), SR27–SR29 (Pengajuan Pengiriman Kembali) dan SR31
+> (barang jadi tanpa jurnal) diganti di sini. SR23, SR25, SR26 dan SR32 tetap.
+
+**Masalahnya.** Setelah retur diterima, tidak ada yang mencatat apakah barangnya diganti
+uang atau diganti barang. Pembuat Nota Kredit dan pembuat pengiriman masing-masing
+menentukan qty sendiri, sehingga barang yang sama bisa dikredit **dan** dikirim ulang.
+
+**Prinsipnya.** Penjualan mengikuti pembelian: saat barang keluar atau masuk, Persediaan
+dilawankan dengan **akun perantara** dulu. HPP dan piutang baru bergerak saat Invoice,
+Nota Kredit atau pengiriman penggantinya diposting.
+
+*Nota Kredit* di bagian ini adalah dokumen **Credit Note Penjualan** yang sudah ada (`CNS/…`).
+
+### 15.1 Pohon proses
+
+```
+PO Customer → Delivery Note penjualan
+│
+├─ Sales Return  (Draft → Diajukan → Open; Ditolak / Dibatalkan / Ditutup)
+│    └─ Receipt Note sales_return   (bisa bertahap; dinilai per baris saat posting)
+│         ├─ A. baris BELUM ditagih
+│         │    ├─ kembali sebagian   → Invoice menagih qty kirim − retur
+│         │    ├─ kembali seluruhnya → tidak ada yang ditagih
+│         │    └─ minta ganti barang → PO Customer BARU, alur penjualan biasa
+│         └─ B. baris SUDAH ditagih  → saldo menunggu keputusan
+│              └─ Dokumen Keputusan  (bertahap, tidak menjurnal)
+│                   ├─ Ditolak / Dibatalkan → saldo kembali
+│                   ├─ GANTI UANG   → Nota Kredit, dibuat manual, satu per Invoice
+│                   │                  ├─ Penerapan Kredit ke Invoice lain
+│                   │                  └─ Pengembalian Dana Customer
+│                   ├─ GANTI BARANG → Delivery Note return_redelivery (bisa bertahap)
+│                   │                  └─ selesai; pengganti tidak bisa diretur
+│                   └─ Tutup        → sisa yang belum dijalankan kembali ke saldo
+└─ Invoice Penjualan
+```
+
+### 15.2 Keputusan
+
+| # | Keputusan |
+| --- | --- |
+| SR33 | **Akun perantara di penjualan.** Delivery Note `sales_delivery` melawankan Persediaan dengan *Barang Terkirim Belum Ditagih*, bukan HPP. **HPP dibukukan oleh Invoice.** Cermin *Barang Diterima Belum Ditagih* di pembelian. |
+| SR34 | **Barang Jadi Makloon tidak berubah:** tanpa jurnal stok apa pun, termasuk akun perantara, karena perantara hanya penampung HPP. HPP-nya tetap dari Penutupan HPP Makloon (P390, P403). Hanya barang ini yang tanpa jurnal; **P399 dan SR31 (semua barang jadi tanpa jurnal) batal.** |
+| SR35 | **Sudah atau belum ditagih dinilai per baris saat Receipt Note diposting**, bukan saat Sales Return dibuat. Satu Receipt Note boleh memuat keduanya. Invoice Draft belum dianggap menagih. |
+| SR36 | **Retur sebelum Invoice** mengembalikan nilai ke *Barang Terkirim Belum Ditagih* dan mengurangi qty yang ditagih (P291). Tidak ada Dokumen Keputusan. Bila customer minta ganti barang, dibuat **PO Customer baru**; PO lama tidak dibuka lagi. |
+| SR37 | **Retur sesudah Invoice** menahan nilainya di akun *Retur* (penampung), sehingga HPP dan piutang tidak terpotong saat barang diterima. |
+| SR38 | **Dokumen Keputusan** (*Keputusan Retur*, `KRT/YYYY/MM/NNNN`, satu seri, Penjualan › Retur) mengambil dari **satu Receipt Note** `sales_return`, sehingga otomatis satu Sales Return dan satu PO Customer. Baris: baris Receipt Note, hasil **Ganti Uang** atau **Ganti Barang**, dan qty di satuan dasar. **Tidak memposting apa pun.** |
+| SR39 | **Qty yang diterima adalah saldo.** Boleh diputuskan bertahap: terima 100, putuskan 60 ganti uang, 40 menyusul. Keputusan yang hidup atas satu baris tidak pernah melebihi qty diterima; Dibatalkan dan Ditolak melepas semuanya, Ditutup hanya memegang yang sudah dijalankan. |
+| SR40 | **Persetujuan ada di Dokumen Keputusan:** Draft → *Ajukan* → Diajukan → *Setujui* → Open → Ditutup (otomatis saat semua baris dijalankan, atau *Tutup* dengan alasan). *Batalkan* (Draft) dan *Tolak* (Diajukan) final dengan alasan. *Tutup* ditolak selama ada Nota Kredit atau Delivery Note Draft atas keputusan itu. Membatalkan keputusan Open yang belum dijalankan juga lewat *Tutup*. |
+| SR41 | **Nota Kredit dibuat manual dan mereferensi satu keputusan Open.** Tidak ada yang terbuat otomatis. Barisnya adalah baris Ganti Uang yang ditagih satu Invoice, **qty terkunci dan diambil utuh**. Keputusan yang mengenai dua Invoice menghasilkan dua Nota Kredit. Nota Kredit tanpa keputusan tidak bisa dibuat. Harga, DPP dan PPN tetap bagian kumulatif baris Invoice (P112). |
+| SR42 | **Ganti barang: Delivery Note `return_redelivery` langsung mereferensi keputusan.** Item harus sama; qty tidak melebihi sisa baris Ganti Barang; boleh dikirim bertahap; gudang dan lot dipilih di Delivery Note. **Pengajuan Pengiriman Kembali dihapus** (P406). Alamat kirim ada di keputusan, wajib bila ada baris Ganti Barang, dan dimulai dari alamat Sales Return. |
+| SR43 | **Barang pengganti tidak punya alur retur**; setelah dikirim dianggap selesai (sementara). Sales Return tetap hanya membaca Delivery Note `sales_delivery`. |
+| SR44 | **Beda nilai ke *Selisih Retur Penjualan*.** Pengganti keluar pada rata-rata saat dikirim, sedangkan akun Retur menahan nilai saat diterima. Selisihnya punya akun sendiri. |
+
+### 15.3 Jurnal
+
+Barang biasa. Contoh: harga pokok 600.000, harga jual 1.000.000, PPN 110.000; pengganti keluar pada 620.000.
+
+| Langkah | Debit | Kredit |
+| --- | --- | --- |
+| Delivery Note penjualan | Barang Terkirim Belum Ditagih 600.000 | Persediaan 600.000 |
+| Invoice | Piutang 1.110.000 | Penjualan 1.000.000 · PPN Keluaran 110.000 |
+| | HPP 600.000 | Barang Terkirim Belum Ditagih 600.000 |
+| Terima retur, belum ditagih | Persediaan 600.000 | Barang Terkirim Belum Ditagih 600.000 |
+| Terima retur, sudah ditagih | Persediaan 600.000 | Retur 600.000 |
+| Dokumen Keputusan | tidak ada | tidak ada |
+| Nota Kredit (ganti uang) | Retur 600.000 | HPP 600.000 |
+| | Retur Penjualan 1.000.000 · PPN Keluaran 110.000 | Piutang 1.110.000 (AR item *Retur*) |
+| Pengembalian dana | Piutang 1.110.000 | Kas & Bank 1.110.000 |
+| Delivery Note pengganti | Retur 600.000 · Selisih Retur 20.000 | Persediaan 620.000 |
+
+- **Ganti uang** berakhir dengan semua akun kembali nol. **Ganti barang** berakhir dengan
+  penjualan dan HPP asal tetap, akun Retur nol, dan stok berkurang.
+- **Barang Jadi Makloon:** hanya baris Invoice dan Nota Kredit sisi penjualan
+  (Piutang, Penjualan, Retur Penjualan, PPN) yang ada.
+- Jurnal Uang Muka di Invoice tidak berubah (P117).
+
+**Akun Account Mapping baru**, ditambahkan juga ke starter chart:
+
+| Kunci | Nama | Sifat |
+| --- | --- | --- |
+| `goods_delivered_account` | Barang Terkirim Belum Ditagih | Aset, Control, per customer |
+| `return_holding_account` | Penampung Retur Penjualan (di papan: *Retur*) | Kewajiban, Control, per customer |
+| `sales_return_difference_account` | Selisih Retur Penjualan | Beban, tanpa partner |
+
+### 15.4 Skema
+
+| Tabel | Perubahan |
+| --- | --- |
+| `log_delivery_note_line` | `base_unbilled_amount`: nilai baris ini yang masih di Barang Terkirim Belum Ditagih. Diisi saat posting, dikurangi retur sebelum Invoice, dihabiskan Invoice. **0 untuk Delivery Note lama dan Barang Jadi Makloon.** |
+| `log_receipt_note_line` | `is_invoiced`: ditagih atau belum saat diposting (null selain `sales_return`). `base_held_amount`: nilai baris ini yang masih di akun Retur. |
+| `sal_return_decision` | `decision_no`, `decision_date`, `status`, `receipt_note_id` (lemah), `customer_order_id`, `customer_id`, `address_id`, `note`, `status_reason` |
+| `sal_return_decision_line` | `receipt_note_line_id` (lemah), `outcome` (*Refund* / *Replacement*), `item_id`, `base_qty`, `settled_qty`; CHECK 0 ≤ settled ≤ qty; unik per baris Receipt Note dan hasil |
+| `fin_ar_credit_note(_line)` | `return_decision_id`, `return_decision_line_id` (lemah); kolom Receipt Note P405 tetap |
+| `sal_return_redelivery(_line)` | **dihapus** |
+
+- **Dua kolom nilai itu adalah saldo berjalan**, jadi nilai yang dilepas selalu
+  round(nilai × qty ÷ qty tersisa) dan pelepasan terakhir mengambil semuanya (aturan P114).
+  Tidak ada sisa rupiah, dan Σ-nya harus sama dengan saldo akun di General Ledger.
+- **Invoice hanya memindahkan yang ada di `base_unbilled_amount`.** Delivery Note lama yang
+  sudah menulis HPP bernilai 0 di sana, sehingga HPP tidak dibukukan dua kali. Retur atas baris
+  lama yang belum ditagih tetap Dr Persediaan / Cr HPP.
+
+### 15.5 Efek
+
+| Hal | Efek |
+| --- | --- |
+| Laba Rugi | HPP jatuh di periode Invoice, bersama penjualannya. Retur yang belum diputuskan tidak mengubah laba. |
+| Neraca | Barang terkirim belum ditagih tetap aset. Saldo akun Retur = nilai retur yang belum selesai. |
+| Tutup buku | Kedua akun perantara boleh bersaldo saat periode atau tahun ditutup, seperti Barang Diterima Belum Ditagih. |
+| Penutupan HPP Makloon | Tidak berubah: qty terjual bersih = `sales_delivery` + `return_redelivery` − retur (SR30). |
+| Uang muka | Retur sebelum Invoice dapat menyisakan Uang Muka di PO lama, dan PO baru tidak bisa memakainya. **Dibiarkan**; dikerjakan di lingkup lain (Update 3.0 tahap D). |
+| Update 3.0 tahap F | Larangan Assembly atas *barang jadi P399* gugur; larangan atas Barang Jadi Makloon (M19) tetap. |
+| Pembelian | Tidak disentuh; Credit Note Pembelian tetap terbit saat barang dikirim ke supplier (P393). |
+
+### 15.6 Langkah build
+
+Berurutan, masing-masing berhenti untuk review di Neon.
+
+**Langkah 15 — Akun perantara (SR33–SR36).**
+- Migrasi `base_unbilled_amount`; tiga akun baru di Account Mapping dan starter chart.
+- `delivery-note.ts`: `sales_delivery` Dr Barang Terkirim Belum Ditagih (customer) / Cr Persediaan.
+- `ar-invoice.ts`: baris Dr HPP (Kategori Item, lalu Account Mapping) / Cr Barang Terkirim Belum Ditagih di jurnal yang sama, dalam rupiah juga untuk Invoice valas; pratinjau ikut (P103).
+- `receipt-note.ts`: `is_invoiced` per baris; baris belum ditagih Cr Barang Terkirim Belum Ditagih. Baris sudah ditagih masih Cr HPP sampai langkah 17.
+- `db:reconcile`: Σ `base_unbilled_amount` = GL per customer; cek jurnal Delivery Note dan retur disesuaikan.
+- *Selesai bila:* kirim, retur sebagian, tagih menghasilkan perantara nol dan HPP = yang ditagih; Makloon tanpa jurnal; Delivery Note lama tidak menjurnal HPP dua kali.
+
+**Langkah 16 — Dokumen Keputusan (SR38–SR40).**
+- Migrasi dua tabel, enum status dan hasil, izin `SALES_RETURN_DECISION_VIEW / _CREATE / _EDIT / _SUBMIT / _APPROVE / _CANCEL / _CLOSE` untuk pemegang `SALES_RETURN_*` yang sepadan, tipe dokumen di akhir seed.
+- Modul `return-decision.ts`, register dan form (header → tab Barang → Riwayat). Dialog baris menampilkan Diterima · Sudah Diputuskan · Sisa. Hanya baris yang sudah ditagih yang ditawarkan.
+- Ubin register: *Retur Menunggu Keputusan*, menggantikan *Retur Diterima, Belum Dikredit* (P405).
+- *Selesai bila:* 100 diterima bisa diputuskan 60 lalu 40, dan ditolak pada yang ke-101.
+
+**Langkah 17 — Hilir memakai keputusan (SR37, SR41, SR42, SR44).** Satu langkah, karena akun Retur harus punya pelepasnya sejak pertama diisi.
+- `receipt-note.ts`: baris sudah ditagih Cr akun Retur; isi `base_held_amount`.
+- `ar-credit-note.ts`: sumber = keputusan Open, lalu Invoice; qty hanya baca; tambah Dr Retur / Cr HPP; tulis `settled_qty`. Ubin *Keputusan Ganti Uang, Belum Dibuat Nota Kredit*.
+- `delivery-note.ts`: sumber `return_redelivery` menjadi keputusan; Dr Retur ± Selisih Retur / Cr Persediaan. Ubin *Keputusan Ganti Barang, Belum Dikirim*.
+- `db:reconcile`: Σ `base_held_amount` = GL per customer; `settled_qty` = Nota Kredit dan Delivery Note diposting; keputusan hidup ≤ qty diterima.
+- *Selesai bila:* kedua contoh §15.3 cocok sampai rupiah, termasuk kirim pengganti bertahap.
+
+**Langkah 18 — Hapus Pengajuan Pengiriman Kembali.**
+- Hapus menu, modul, action, izin, tipe dokumen, tabel, test dan cek `sal_return_redelivery`. Migrasi **menolak** bila masih ada dokumennya.
+- *Selesai bila:* `npm test`, lint, build dan `db:reconcile` hijau tanpa sisa rujukan.
+
+**Setiap langkah juga:** `DBML/erp.dbml.md` dan `npm run db:map` bila ada migrasi, `Claude-ERP.md` §12, centang di sini, `Script Penjelasan/Sales Return/`, migrasi dan seed Neon setelah push.
+
+### 15.7 Dicek sebelum dibangun
+
+- **Data lama (langkah 17, 18).** Hitung dulu di lokal dan Neon: Receipt Note retur sesudah Invoice yang belum dikredit, Nota Kredit Draft, dan Pengajuan Pengiriman Kembali. Retur lama sudah membalik HPP, jadi nilainya di akun Retur 0 dan Nota Kreditnya tidak membalik HPP lagi. Bila ada Pengajuan, minta keputusan user: reset data atau diselesaikan dulu.
+- **QR5** (konsultan pajak, pengganti tanpa faktur baru) tetap terbuka dan tidak menahan build. **QR6** gugur karena Pengajuan dihapus.
