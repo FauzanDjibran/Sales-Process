@@ -28,6 +28,7 @@ Sales Return ──► Receipt Note sales_return ──┬─► (belum ditagih)
 | 04 | Credit Note Penjualan `CNS/…` | Finance › Invoice | `fin_ar_credit_note(_line)` | jurnal, AR item *Retur* |
 | 05 | Penerapan Kredit `PKR/…` | Finance › Invoice | `fin_ar_credit_application(_line)` | AR item; jurnal hanya valas |
 | 05 | Pengeluaran `BKK/…` purpose `customer_refund` | Finance › Kas & Bank | `fin_cash_bank_tx(_line)` | Buku Kas & Bank, jurnal, AR item |
+| 09 | Keputusan Retur `KRT/…` | Penjualan › Retur | `sal_return_decision(_line)` | tidak ada |
 | 08 | Pengajuan Pengiriman Kembali `PPK/…` | Penjualan › Pengajuan Pengiriman Kembali | `sal_return_redelivery(_line)` | tidak ada |
 | 08 | Delivery Note `SJ/…` purpose `return_redelivery` | Persediaan › Operasi Gudang | `log_delivery_note(_line, _tracking)` | stok; Dr HPP / Cr Persediaan |
 
@@ -38,7 +39,7 @@ Penerapan Kredit hanya punya satu seri.
 
 | Dokumen | Status |
 | --- | --- |
-| Sales Return, Pengajuan Pengiriman Kembali | Draft → Diajukan → Open → Ditutup; Dibatalkan, Ditolak |
+| Sales Return, Keputusan Retur, Pengajuan Pengiriman Kembali | Draft → Diajukan → Open → Ditutup; Dibatalkan, Ditolak |
 | Receipt Note, Credit Note, Penerapan Kredit, Pengeluaran | Draft → Diposting; Dibatalkan |
 
 Dokumen yang sudah diposting tidak bisa diubah atau dibatalkan. Koreksinya dokumen baru.
@@ -64,7 +65,7 @@ Dokumen yang sudah diposting tidak bisa diubah atau dibatalkan. Koreksinya dokum
 | *Account Retur Penjualan*, Piutang Usaha, PPN Keluaran | Accounting › Account Mapping › Invoice |
 | *Account Selisih Kurs* (untuk valas) | Accounting › Account Mapping |
 | Status stok (Tersedia, Karantina, Diblokir) | data sistem |
-| Izin `SALES_RETURN_*`, `SALES_CREDIT_NOTE_*`, `SALES_CREDIT_APPLICATION_*` | Pengaturan › Role |
+| Izin `SALES_RETURN_*`, `SALES_RETURN_DECISION_*`, `SALES_CREDIT_NOTE_*`, `SALES_CREDIT_APPLICATION_*` | Pengaturan › Role |
 
 `npm run db:seed-accounts` mengisi akun dan mapping, termasuk 4.1.8 Retur Penjualan.
 

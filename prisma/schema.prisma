@@ -766,6 +766,7 @@ model MItem {
   ap_credit_note_lines         FinApCreditNoteLine[]         @relation("ApCreditNoteLineItem")
   sales_return_lines           SalReturnLine[]
   redelivery_lines             SalRedeliveryLine[]
+  return_decision_lines        SalReturnDecisionLine[]
   purchase_return_lines        PurReturnLine[]
   stock_issue_lines            LogStockIssueLine[]
   stock_receipt_lines          LogStockReceiptLine[]
@@ -1505,6 +1506,7 @@ model MPartner {
   sales_orders        SalOrder[]
   sales_returns       SalReturn[]
   redeliveries        SalRedelivery[]
+  return_decisions    SalReturnDecision[]
   purchase_returns    PurReturn[]
   credit_notes        FinArCreditNote[]        @relation("CreditNoteCustomer")
   ap_credit_notes     FinApCreditNote[]        @relation("ApCreditNoteSupplier")
@@ -1563,16 +1565,17 @@ model MPartnerAddress {
 
   /// Documents that name this address. While any does, it cannot be removed
   /// from the Partner (P53).
-  customer_orders SalCustomerOrder[]
-  sales_orders    SalOrder[]
-  sales_returns   SalReturn[]
-  redeliveries    SalRedelivery[]
-  delivery_orders SalDeliveryOrder[]
-  delivery_notes  LogDeliveryNote[]
-  invoices        FinArInvoice[]
-  permit_requests SalPermitRequest[]
-  permit_invoices FinArPermitInvoice[] @relation("PermitInvoiceAddress")
-  ar_charges      FinArCharge[]        @relation("ArChargeAddress")
+  customer_orders  SalCustomerOrder[]
+  sales_orders     SalOrder[]
+  sales_returns    SalReturn[]
+  redeliveries     SalRedelivery[]
+  return_decisions SalReturnDecision[]
+  delivery_orders  SalDeliveryOrder[]
+  delivery_notes   LogDeliveryNote[]
+  invoices         FinArInvoice[]
+  permit_requests  SalPermitRequest[]
+  permit_invoices  FinArPermitInvoice[] @relation("PermitInvoiceAddress")
+  ar_charges       FinArCharge[]        @relation("ArChargeAddress")
 
   @@index([partner_id])
   @@index([village_id])
@@ -2366,18 +2369,19 @@ model SalCustomerOrder {
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  customer        MPartner               @relation(fields: [customer_id], references: [id])
-  address         MPartnerAddress        @relation(fields: [address_id], references: [id])
-  term            RefPaymentTerm         @relation(fields: [term_id], references: [id])
-  copied_from     SalCustomerOrder?      @relation("CustomerOrderCopy", fields: [copied_from_id], references: [id])
-  copies          SalCustomerOrder[]     @relation("CustomerOrderCopy")
-  lines           SalCustomerOrderLine[]
+  customer         MPartner               @relation(fields: [customer_id], references: [id])
+  address          MPartnerAddress        @relation(fields: [address_id], references: [id])
+  term             RefPaymentTerm         @relation(fields: [term_id], references: [id])
+  copied_from      SalCustomerOrder?      @relation("CustomerOrderCopy", fields: [copied_from_id], references: [id])
+  copies           SalCustomerOrder[]     @relation("CustomerOrderCopy")
+  lines            SalCustomerOrderLine[]
   /// The Sales Orders that release this order's quantity to PPIC (P79).
-  sales_orders    SalOrder[]
+  sales_orders     SalOrder[]
   /// The Delivery Orders that send this order's goods, and the notes they leave on.
   /// The Sales Returns that bring this order's delivered goods back (P287).
-  sales_returns   SalReturn[]
-  delivery_orders SalDeliveryOrder[]
+  sales_returns    SalReturn[]
+  return_decisions SalReturnDecision[]
+  delivery_orders  SalDeliveryOrder[]
 
   /// The document's currency (MC3); a dependent document takes its source's.
   currency_id   Int
@@ -2863,6 +2867,83 @@ model SalRedeliveryLine {
   @@unique([redelivery_id, item_id])
   @@index([item_id])
   @@map("sal_return_redelivery_line")
+}
+
+enum ReturnDecisionStatus {
+  Draft
+  Submitted
+  Open
+  Closed
+  Cancelled
+  Rejected
+}
+
+/// What becomes of goods returned after they were billed (P418 SR45): money
+/// back, other goods, or the same goods sent back because the claim is refused.
+enum ReturnOutcome {
+  Refund
+  Replacement
+  SentBack
+}
+
+/// A Keputusan Retur, `KRT/YYYY/MM/NNNN` (P413, P418,
+/// `Sales-Return-Decision-Plan.md`): the approved outcome of goods one posted
+/// Receipt Note `sales_return` brought back after billing. What was received is
+/// a balance, decided in parts. It posts nothing.
+model SalReturnDecision {
+  id            Int                  @id @default(autoincrement())
+  decision_no   String               @unique
+  decision_date DateTime             @db.Date
+  status        ReturnDecisionStatus @default(Draft)
+
+  /// The return Receipt Note it decides on (weak, §3.1), chosen once and locked.
+  receipt_note_id   Int
+  customer_order_id Int
+  customer_id       Int
+  /// Where goods go; only when a line sends goods.
+  address_id        Int?
+  note              String?
+  /// Why it was cancelled, rejected or closed by hand.
+  status_reason     String?
+
+  created_by Int
+  updated_by Int?
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  customer_order SalCustomerOrder        @relation(fields: [customer_order_id], references: [id])
+  customer       MPartner                @relation(fields: [customer_id], references: [id])
+  address        MPartnerAddress?        @relation(fields: [address_id], references: [id], onDelete: Restrict)
+  lines          SalReturnDecisionLine[]
+
+  @@index([receipt_note_id])
+  @@index([customer_order_id])
+  @@index([customer_id])
+  @@index([status, decision_date])
+  @@map("sal_return_decision")
+}
+
+/// One outcome of one Receipt Note line, in the item's base unit.
+model SalReturnDecisionLine {
+  id                   Int           @id @default(autoincrement())
+  decision_id          Int
+  line_no              Int
+  receipt_note_line_id Int
+  outcome              ReturnOutcome
+  item_id              Int
+  base_qty             Decimal       @db.Decimal(18, 4)
+  /// What the Credit Note or Delivery Note carrying it out has done; a closed
+  /// decision holds only this much of its Receipt Note line.
+  settled_qty          Decimal       @default(0) @db.Decimal(18, 4)
+
+  decision SalReturnDecision @relation(fields: [decision_id], references: [id])
+  item     MItem             @relation(fields: [item_id], references: [id])
+
+  @@unique([decision_id, line_no])
+  @@unique([decision_id, receipt_note_line_id, outcome])
+  @@index([receipt_note_line_id])
+  @@index([item_id])
+  @@map("sal_return_decision_line")
 }
 
 /// One line of a Sales Return: a base quantity of one posted Delivery Note

@@ -32,6 +32,7 @@ import { SALES_ORDER_TRANSITIONS } from "./sales-order-workflow";
 import { DELIVERY_ORDER_TRANSITIONS } from "./delivery-order-workflow";
 import { SALES_RETURN_TRANSITIONS } from "./sales-return-workflow";
 import { REDELIVERY_TRANSITIONS } from "./sales-redelivery-workflow";
+import { RETURN_DECISION_TRANSITIONS } from "./return-decision-workflow";
 import { PURCHASE_RETURN_TRANSITIONS } from "./purchase-return-workflow";
 import { CREDIT_NOTE_TRANSITIONS } from "./ar-credit-note-workflow";
 import { PURCHASE_CREDIT_NOTE_TRANSITIONS } from "./ap-credit-note-workflow";
@@ -186,6 +187,17 @@ const SALES_RETURN_EVENTS: Record<string, AuditEventLabel> = {
   cancel: fromTransition(SALES_RETURN_TRANSITIONS.cancel, "Dibatalkan"),
   close: fromTransition(SALES_RETURN_TRANSITIONS.close, "Ditutup"),
   fulfil: { label: "Ditutup — seluruhnya diterima", icon: "box", tone: "primary", systemDriven: true },
+};
+
+/** Keputusan Retur: the Sales Return's lifecycle (P413). */
+const RETURN_DECISION_EVENTS: Record<string, AuditEventLabel> = {
+  ...COMMON,
+  create: { label: "Keputusan Retur dibuat", icon: "clip", tone: "neutral" },
+  submit: fromTransition(RETURN_DECISION_TRANSITIONS.submit, "Diajukan"),
+  approve: fromTransition(RETURN_DECISION_TRANSITIONS.approve, "Disetujui — Open"),
+  reject: fromTransition(RETURN_DECISION_TRANSITIONS.reject, "Ditolak"),
+  cancel: fromTransition(RETURN_DECISION_TRANSITIONS.cancel, "Dibatalkan"),
+  close: fromTransition(RETURN_DECISION_TRANSITIONS.close, "Ditutup"),
 };
 
 /** Pengajuan Pengiriman Kembali: the Sales Return's lifecycle, closed by its Delivery Notes (P402). */
@@ -551,6 +563,7 @@ const BY_ENTITY: Record<string, Record<string, AuditEventLabel>> = {
   sal_order: SALES_ORDER_EVENTS,
   sal_delivery_order: DELIVERY_ORDER_EVENTS,
   sal_return: SALES_RETURN_EVENTS,
+  sal_return_decision: RETURN_DECISION_EVENTS,
   sal_return_redelivery: REDELIVERY_EVENTS,
   pur_return: PURCHASE_RETURN_EVENTS,
   log_delivery_note: DELIVERY_NOTE_EVENTS,

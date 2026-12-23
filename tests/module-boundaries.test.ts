@@ -102,6 +102,8 @@ const TABLE_OWNERS: Record<string, string[]> = {
   salDeliveryOrderLine: ["src/lib/erp/delivery-order.ts"],
   salReturn: ["src/lib/erp/sales-return.ts"],
   salReturnLine: ["src/lib/erp/sales-return.ts"],
+  salReturnDecision: ["src/lib/erp/return-decision.ts"],
+  salReturnDecisionLine: ["src/lib/erp/return-decision.ts"],
   purReturn: ["src/lib/erp/purchase-return.ts"],
   purReturnLine: ["src/lib/erp/purchase-return.ts"],
   // The standalone Delivery Note (P106): a logistics document, not a sales one.

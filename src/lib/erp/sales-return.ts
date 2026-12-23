@@ -587,7 +587,9 @@ export type ReturnReceiptSource = {
   returnNo: string;
   returnDate: string;
   status: SalesReturnStatus;
+  customerOrderId: number;
   customerOrderNo: string;
+  addressId: number;
   /** The customer's Nota Retur, offered to the Credit Note made from its receipt (P402). */
   customerReturnNo: string | null;
   isTaxable: boolean;
@@ -624,7 +626,9 @@ export async function returnReceiptSources(filter: { ids?: number[]; openOnly?: 
     returnNo: r.return_no,
     returnDate: isoDay(r.return_date),
     status: r.status as SalesReturnStatus,
+    customerOrderId: r.customer_order_id,
     customerOrderNo: cos.get(r.customer_order_id)?.orderNo ?? "",
+    addressId: r.address_id,
     customerReturnNo: r.customer_return_no,
     isTaxable: cos.get(r.customer_order_id)?.isTaxable ?? true,
     customerId: r.customer_id,

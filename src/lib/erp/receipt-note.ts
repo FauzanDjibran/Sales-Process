@@ -1493,7 +1493,7 @@ export async function draftReturnReceiptsOfItems(itemIds: number[], to: Date, db
   return rows.map((r) => r.rn_no);
 }
 
-/** A posted return Receipt Note as the Credit Note reads it (P402, SR24): each line and the Delivery Note line it brought back. */
+/** A posted return Receipt Note as the Credit Note and the Keputusan Retur read it (P402 SR24, P413): each line and the Delivery Note line it brought back. */
 export type CreditableReturnReceipt = {
   id: number;
   rnNo: string;
@@ -1502,25 +1502,49 @@ export type CreditableReturnReceipt = {
   salesReturnId: number;
   returnNo: string;
   customerReturnNo: string | null;
-  lines: { id: number; deliveryNoteLineId: number; itemId: number; baseQty: number }[];
+  customerOrderId: number;
+  customerOrderNo: string;
+  customerLabel: string;
+  customerName: string;
+  /** Where the Sales Return collected the goods. */
+  addressId: number;
+  lines: {
+    id: number;
+    deliveryNoteId: number;
+    deliveryNoteLineId: number;
+    itemId: number;
+    itemLabel: string;
+    itemName: string;
+    uomLabel: string;
+    baseQty: number;
+    /** Billed when it came back (SR35): only these wait for a Keputusan Retur. */
+    invoiced: boolean;
+  }[];
 };
 
 /**
- * Posted return Receipt Notes: the ones named, or every one. The Credit Note
- * module keeps those with something left to credit.
+ * Posted return Receipt Notes: the ones named, a Sales Return's, or every one.
+ * The Credit Note and Keputusan Retur modules keep those with something left.
  * shortcut: without `ids` it reads every posted return receipt; filter by date once returns pile up.
  */
-export async function creditableReturnReceipts(filter: { ids?: number[] }, db: Db = prisma): Promise<CreditableReturnReceipt[]> {
+export async function creditableReturnReceipts(filter: { ids?: number[]; salesReturnId?: number }, db: Db = prisma): Promise<CreditableReturnReceipt[]> {
   const rows = await db.logReceiptNote.findMany({
-    where: { purpose: SALES_RETURN, status: "Posted", ...(filter.ids ? { id: { in: filter.ids } } : {}) },
-    select: { id: true, rn_no: true, rn_date: true, partner_id: true, source_doc_id: true, lines: { select: { id: true, source_doc_line_id: true, item_id: true, base_qty: true } } },
+    where: { purpose: SALES_RETURN, status: "Posted", ...(filter.ids ? { id: { in: filter.ids } } : {}), ...(filter.salesReturnId ? { source_doc_id: filter.salesReturnId } : {}) },
+    select: {
+      id: true,
+      rn_no: true,
+      rn_date: true,
+      partner_id: true,
+      source_doc_id: true,
+      lines: { orderBy: { line_no: "asc" }, select: { id: true, source_doc_line_id: true, item_id: true, base_qty: true, is_invoiced: true } },
+    },
     orderBy: [{ rn_date: "asc" }, { id: "asc" }],
   });
   if (!rows.length) return [];
   const returns = new Map((await returnReceiptSources({ ids: [...new Set(rows.map((r) => r.source_doc_id))] }, db)).map((s) => [s.id, s]));
   return rows.map((r) => {
     const sr = returns.get(r.source_doc_id);
-    const dnOf = new Map((sr?.lines ?? []).map((l) => [l.id, l.deliveryNoteLineId]));
+    const from = new Map((sr?.lines ?? []).map((l) => [l.id, l]));
     return {
       id: r.id,
       rnNo: r.rn_no,
@@ -1529,9 +1553,29 @@ export async function creditableReturnReceipts(filter: { ids?: number[] }, db: D
       salesReturnId: r.source_doc_id,
       returnNo: sr?.returnNo ?? "",
       customerReturnNo: sr?.customerReturnNo ?? null,
-      lines: r.lines
-        .filter((l) => dnOf.has(l.source_doc_line_id))
-        .map((l) => ({ id: l.id, deliveryNoteLineId: dnOf.get(l.source_doc_line_id)!, itemId: l.item_id, baseQty: l.base_qty.toNumber() })),
+      customerOrderId: sr?.customerOrderId ?? 0,
+      customerOrderNo: sr?.customerOrderNo ?? "",
+      customerLabel: sr?.customerLabel ?? "",
+      customerName: sr?.customerName ?? "",
+      addressId: sr?.addressId ?? 0,
+      lines: r.lines.flatMap((l) => {
+        const s = from.get(l.source_doc_line_id);
+        return s
+          ? [
+              {
+                id: l.id,
+                deliveryNoteId: s.deliveryNoteId,
+                deliveryNoteLineId: s.deliveryNoteLineId,
+                itemId: l.item_id,
+                itemLabel: s.itemLabel,
+                itemName: s.itemName,
+                uomLabel: s.uomLabel,
+                baseQty: l.base_qty.toNumber(),
+                invoiced: l.is_invoiced === true,
+              },
+            ]
+          : [];
+      }),
     };
   });
 }

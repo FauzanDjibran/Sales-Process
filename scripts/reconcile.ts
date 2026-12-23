@@ -407,6 +407,20 @@ export const CHECKS: Check[] = [
   },
   {
     area: "goods",
+    name: "live Keputusan Retur, with Credit Notes, never take more of a billed return Receipt Note line than it received; a closed one holds only what was carried out (P413)",
+    sql: `SELECT rl.id AS receipt_line, r.rn_no, rl.is_invoiced, rl.base_qty AS received, d.q AS decided, COALESCE(c.q, 0) AS credited
+          FROM (SELECT l.receipt_note_line_id, SUM(CASE WHEN k.status = 'Closed' THEN l.settled_qty ELSE l.base_qty END) AS q
+                FROM sal_return_decision_line l JOIN sal_return_decision k ON k.id = l.decision_id AND k.status IN ('Draft', 'Submitted', 'Open', 'Closed')
+                GROUP BY l.receipt_note_line_id) d
+          LEFT JOIN log_receipt_note_line rl ON rl.id = d.receipt_note_line_id
+          LEFT JOIN log_receipt_note r ON r.id = rl.receipt_note_id AND r.purpose = 'sales_return' AND r.status = 'Posted'
+          LEFT JOIN (SELECT cl.receipt_note_line_id, SUM(cl.qty) AS q FROM fin_ar_credit_note_line cl
+                     JOIN fin_ar_credit_note n ON n.id = cl.credit_note_id AND n.status IN ('Draft', 'Posted')
+                     GROUP BY cl.receipt_note_line_id) c ON c.receipt_note_line_id = rl.id
+          WHERE r.id IS NULL OR rl.is_invoiced IS NOT TRUE OR d.q + COALESCE(c.q, 0) > rl.base_qty`,
+  },
+  {
+    area: "goods",
     name: "a Pengajuan Pengiriman Kembali line delivered = its posted Delivery Notes return_redelivery; one Open with everything sent is closed (P402)",
     sql: `SELECT r.redelivery_no, l.line_no, l.delivered_qty, COALESCE(s.q, 0) AS posted, r.status
           FROM sal_return_redelivery_line l JOIN sal_return_redelivery r ON r.id = l.redelivery_id

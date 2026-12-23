@@ -21,6 +21,7 @@ import { salesOrderNumbersByIds } from "./sales-order";
 import { deliveryOrderNumbersByIds } from "./delivery-order";
 import { salesReturnNumbersByIds } from "./sales-return";
 import { redeliveryNumbersByIds } from "./sales-redelivery";
+import { returnDecisionNumbersByIds } from "./return-decision";
 import { purchaseReturnNumbersByIds } from "./purchase-return";
 import { creditNoteNumbersByIds } from "./ar-credit-note";
 import { purchaseCreditNoteNumbersByIds } from "./ap-credit-note";
@@ -119,6 +120,7 @@ const EXTRA_SUBJECTS: Record<string, Subject> = {
   sal_order: { label: "Sales Order", resolve: salesOrderNumbersByIds },
   sal_delivery_order: { label: "Delivery Order", resolve: deliveryOrderNumbersByIds },
   sal_return: { label: "Sales Return", resolve: salesReturnNumbersByIds },
+  sal_return_decision: { label: "Keputusan Retur", resolve: returnDecisionNumbersByIds },
   sal_return_redelivery: { label: "Pengajuan Pengiriman Kembali", resolve: redeliveryNumbersByIds },
   pur_return: { label: "Purchase Return", resolve: purchaseReturnNumbersByIds },
   log_delivery_note: { label: "Delivery Note", resolve: deliveryNoteNumbersByIds },

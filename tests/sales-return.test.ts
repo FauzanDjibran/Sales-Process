@@ -19,7 +19,7 @@ import {
   updateCreditApplication,
 } from "../src/lib/erp/ar-credit-application";
 import { foldAging } from "../src/lib/erp/ar-aging";
-import { createCreditNote, creditNoteOptions, creditNotePreview, transitionCreditNote, updateCreditNote } from "../src/lib/erp/ar-credit-note";
+import { createCreditNote, creditedOnReceiptLines, creditNoteOptions, creditNotePreview, transitionCreditNote, updateCreditNote } from "../src/lib/erp/ar-credit-note";
 import {
   checkSalesReturn,
   createSalesReturn,
@@ -547,6 +547,7 @@ describe("a Credit Note credits what came back after the Invoice", () => {
     assert.ok(preview.ok, JSON.stringify(preview));
     assert.ok((await transitionCreditNote(a, "post", actor)).ok);
     assert.ok((await transitionCreditNote(b, "post", actor)).ok);
+    assert.deepEqual((await creditedOnReceiptLines(prisma, [rnLine])).get(rnLine), { held: 5, posted: 5 }, "what a Keputusan Retur finds already credited");
     const notes = await prisma.finArCreditNote.findMany({ where: { id: { in: [a, b] } }, orderBy: { id: "asc" } });
     // 2/30, then 2..5 of 30, of 30.000 and 3.300 — each rounded once, cumulatively.
     assert.deepEqual(

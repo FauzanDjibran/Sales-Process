@@ -118,6 +118,14 @@ export const MODULES: NavModule[] = [
             permission: "SALES_RETURN_VIEW",
           },
           {
+            key: "sal_return_decision",
+            slug: "return-decision",
+            name: "Keputusan Retur",
+            icon: "clip",
+            desc: "Hasil barang retur yang diterima setelah ditagih: ganti uang, ganti barang, atau dikembalikan. Tidak memposting apa pun.",
+            permission: "SALES_RETURN_DECISION_VIEW",
+          },
+          {
             key: "sal_return_redelivery",
             slug: "redelivery",
             name: "Pengajuan Pengiriman Kembali",

@@ -3,11 +3,11 @@ import "server-only";
 import type { QueueTileData } from "@/components/ui/queue-tile";
 import { formatDate, formatMoney, todayIso } from "@/lib/format";
 import { invoiceOptions } from "./ar-invoice";
-import { creditNoteOptions, creditRoom } from "./ar-credit-note";
 import { deliveryNoteSources, deliveryOrderOptions } from "./delivery-order";
 import { SOON_DAYS, addDays, count, dueTag, hasRest, plural, qty } from "./purchasing-overview";
 import { salesOrderOptions } from "./sales-order";
 import { returnReceiptSources } from "./sales-return";
+import type { DecisionReceipt } from "./return-decision";
 import type { requestsAwaitingRealization } from "./permit-realization";
 import type { unbilledRealizations } from "./permit-invoice";
 
@@ -275,45 +275,43 @@ export function salesReturnTile(lines: Awaited<ReturnType<typeof salesReturnsToR
   };
 }
 
-// ------------------------------------------------------------ Receipt Note retur → Credit Note
+// ------------------------------------------------------------ Receipt Note retur → Keputusan Retur
 
-/** Goods return Receipt Notes brought back after billing that no Credit Note credits yet (P402): information, since some are sent again instead. */
-export async function returnsToCredit() {
-  const { receipts } = await creditNoteOptions();
-  return receipts.flatMap((r) => r.invoices.flatMap((i) => i.lines.filter((l) => creditRoom(l) > 0).map((l) => ({ ...l, room: creditRoom(l), rn: r, inv: i }))));
-}
-
-export function returnCreditTile(lines: Awaited<ReturnType<typeof returnsToCredit>>, label: string): QueueTileData {
+/** Goods that came back after billing and no Keputusan Retur or Credit Note takes yet (P413). */
+export function returnDecisionTile(receipts: DecisionReceipt[], label: string): QueueTileData {
+  const lines = receipts.flatMap((r) => r.lines.filter((l) => hasRest(l.received, l.held)).map((l) => ({ ...l, rn: r })));
   return {
-    key: "return-to-credit",
-    icon: "file",
+    key: "return-to-decide",
+    icon: "clip",
     tone: "t-vio",
     label,
     value: count(lines.map((l) => l.rn.id)),
     unit: "receipt note",
-    detail: `${plural(count(lines.map((l) => l.inv.customerId)), "customer")} · ${plural(lines.length, "baris")}`,
+    detail: `${plural(count(lines.map((l) => l.rn.customerId)), "customer")} · ${plural(lines.length, "baris")}`,
     title: label,
-    subtitle: "Barang yang kembali setelah ditagih dan belum dikredit. Bila customer diganti barang, tidak perlu Credit Note.",
+    subtitle: "Barang yang kembali setelah ditagih dan belum diputuskan hasilnya",
     columns: [
       { label: "Receipt Note", width: 170 },
       { label: "Tanggal", width: 110 },
-      { label: "Invoice", width: 170 },
+      { label: "Sales Return", width: 170 },
       { label: "Customer", width: 170 },
       { label: "Barang" },
-      { label: "Belum Dikredit", num: true, width: 120 },
+      { label: "Diterima", num: true, width: 110 },
+      { label: "Belum Diputuskan", num: true, width: 140 },
     ],
     rows: lines.map((l) => ({
-      key: `${l.rn.id}-${l.id}`,
+      key: String(l.id),
       cells: [
         { text: l.rn.rnNo, href: `/inventory/receipt-note/${l.rn.id}` },
         { text: formatDate(l.rn.rnDate) },
-        { text: l.inv.invoiceNo, href: `/finance/invoice/sales/${l.inv.id}` },
-        custCell(l.inv.customerLabel, l.inv.customerName),
+        { text: l.rn.returnNo, href: `/sales/return/${l.rn.salesReturnId}` },
+        custCell(l.rn.customerLabel, l.rn.customerName),
         { text: l.itemLabel, sub: l.itemName },
-        qty(l.room, l.uomLabel),
+        qty(l.received, l.uomLabel),
+        qty(l.received - l.held, l.uomLabel),
       ],
     })),
-    empty: "Tidak ada barang retur yang menunggu dikredit.",
+    empty: "Tidak ada barang retur yang menunggu keputusan.",
   };
 }
 

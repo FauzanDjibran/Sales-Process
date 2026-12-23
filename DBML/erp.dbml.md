@@ -2757,6 +2757,55 @@ table sal_return_line {
   }
 }
 
+// Keputusan Retur, KRT/… (P413 SR38-SR40, P418 SR45): the approved outcome of goods one posted Receipt Note
+// sales_return brought back after billing, decided in parts. Posts nothing; its Credit Note and Delivery Note do.
+table sal_return_decision {
+  id                          int [pk, increment, not null]
+
+  decision_no                 varchar [unique, not null] // KRT/YYYY/MM/NNNN
+  decision_date               date [not null]
+  status                      enum('Draft', 'Submitted', 'Open', 'Closed', 'Cancelled', 'Rejected') [not null, default: 'Draft']
+
+  receipt_note_id             int [not null] // weak → log_receipt_note.id, purpose sales_return, Posted; chosen once and locked
+  customer_order_id           int [not null, ref : > sal_customer_order.id]
+  customer_id                 int [not null, ref : > m_partner.id]
+  address_id                  int [ref : > m_partner_address.id] // where goods go; only with a Replacement or SentBack line
+  note                        varchar
+  status_reason               varchar
+
+  created_by                  int [not null]
+  updated_by                  int
+  created_at                  timestamptz [not null, default: `now()`]
+  updated_at                  timestamptz [not null, default: `now()`]
+
+  indexes {
+    receipt_note_id
+    customer_order_id
+    customer_id
+    (status, decision_date)
+  }
+}
+
+table sal_return_decision_line {
+  id                          int [pk, increment, not null]
+
+  decision_id                 int [not null, ref : > sal_return_decision.id]
+  line_no                     int [not null]
+  receipt_note_line_id        int [not null] // weak → log_receipt_note_line.id, is_invoiced
+  outcome                     enum('Refund', 'Replacement', 'SentBack') [not null] // Ganti Uang, Ganti Barang, Dikembalikan
+  item_id                     int [not null, ref : > m_item.id]
+
+  base_qty                    decimal(18,4) [not null] // > 0; live decisions on a line never exceed what it received
+  settled_qty                 decimal(18,4) [not null, default: 0] // carried out (step 17); ≤ base_qty; all a Closed one holds
+
+  indexes {
+    (decision_id, line_no) [unique]
+    (decision_id, receipt_note_line_id, outcome) [unique]
+    receipt_note_line_id
+    item_id
+  }
+}
+
 // Pengajuan Pengiriman Kembali, PPK/… (P402 SR27, SR28): goods sent again in place of
 // returned ones, with a life of its own. Names no return or receipt; posts nothing.
 table sal_return_redelivery {

@@ -86,14 +86,24 @@ async function creditedByLines(db: Db, lineIds: number[], exceptId: number | nul
 }
 
 /** What live Credit Notes credit of each return Receipt Note line (P402). */
-async function creditedByReceiptLines(db: Db, lineIds: number[], exceptId: number | null): Promise<Map<number, number>> {
+async function creditedByReceiptLines(db: Db, lineIds: number[], exceptId: number | null, postedOnly = false): Promise<Map<number, number>> {
   if (!lineIds.length) return new Map();
   const rows = await db.finArCreditNoteLine.groupBy({
     by: ["receipt_note_line_id"],
-    where: { receipt_note_line_id: { in: lineIds }, credit_note: { status: { in: CREDIT_NOTE_HOLDS }, ...(exceptId ? { id: { not: exceptId } } : {}) } },
+    where: { receipt_note_line_id: { in: lineIds }, credit_note: { status: postedOnly ? "Posted" : { in: CREDIT_NOTE_HOLDS }, ...(exceptId ? { id: { not: exceptId } } : {}) } },
     _sum: { qty: true },
   });
   return new Map(rows.map((r) => [r.receipt_note_line_id ?? 0, r._sum?.qty?.toNumber() ?? 0]));
+}
+
+/**
+ * What Credit Notes took of return Receipt Note lines, for the Keputusan Retur
+ * (SR39): quantity credited is no longer waiting for a decision.
+ * shortcut: every Credit Note counts; step 17 leaves out those made from a decision, which the decision holds.
+ */
+export async function creditedOnReceiptLines(db: Db, lineIds: number[]): Promise<Map<number, { held: number; posted: number }>> {
+  const [held, posted] = await Promise.all([creditedByReceiptLines(db, lineIds, null), creditedByReceiptLines(db, lineIds, null, true)]);
+  return new Map([...held].map(([id, q]) => [id, { held: q, posted: posted.get(id) ?? 0 }]));
 }
 
 // ---------------------------------------------------------------- options

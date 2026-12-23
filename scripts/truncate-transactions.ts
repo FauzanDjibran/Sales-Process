@@ -24,6 +24,7 @@
  *   cash_bank_period                               the month chain beside it
  *   cash_bank_ledger                               the Cash Bank Book
  *   fin_ar_advance                                    Uang Muka Penjualan bills
+ *   sal_return_decision_line, sal_return_decision  Keputusan Retur
  *   sal_return_line, sal_return                    Sales Returns
  *   sal_delivery_order_line, sal_delivery_order    Delivery Orders
  *   sal_order_line, sal_order                      Sales Orders
@@ -84,6 +85,7 @@ const DOCUMENT_ENTITY_KEYS = [
   "sal_order",
   "sal_delivery_order",
   "sal_return",
+  "sal_return_decision",
   "log_delivery_note",
   "fin_ar_invoice",
   "fin_ar_credit_note",
@@ -127,6 +129,8 @@ async function main() {
     cash_bank_ledger: await prisma.cashBankLedger.count(),
     cash_bank_period: await prisma.cashBankPeriod.count(),
     fin_ar_advance: await prisma.finArAdvance.count(),
+    sal_return_decision_line: await prisma.salReturnDecisionLine.count(),
+    sal_return_decision: await prisma.salReturnDecision.count(),
     sal_return_line: await prisma.salReturnLine.count(),
     sal_return: await prisma.salReturn.count(),
     sal_delivery_order_line: await prisma.salDeliveryOrderLine.count(),
@@ -209,6 +213,8 @@ async function main() {
     // Sales documents, children before what they name: an advance bill and a
     // Sales Order name their PO Customer, a line its order.
     await tx.finArAdvance.deleteMany();
+    await tx.salReturnDecisionLine.deleteMany();
+    await tx.salReturnDecision.deleteMany();
     await tx.salReturnLine.deleteMany();
     await tx.salReturn.deleteMany();
     await tx.salDeliveryOrderLine.deleteMany();

@@ -1,6 +1,6 @@
 # Keputusan Retur Penjualan — Plan
 
-> **Disepakati 23/12/2026 (P413, P418). Langkah 15 dibangun 23/12/2026 (P419); 16–18 belum.** Menggantikan §15
+> **Disepakati 23/12/2026 (P413, P418). Langkah 15 dan 16 dibangun 23/12/2026 (P419, P420); 17–18 belum.** Menggantikan §15
 > `Sales-Return-Plan.md`, yang isinya dipindah ke sini. Nomor keputusan (SR33–SR48) dan
 > nomor langkah (15–18) melanjutkan plan itu. Tandai setiap langkah di sini saat selesai.
 
@@ -215,11 +215,12 @@ Berurutan. Masing-masing berhenti untuk review di Neon.
 
 ### Langkah 16 — Dokumen Keputusan (SR38–SR40, SR45, SR48)
 
-- [ ] Migrasi dua tabel, enum status dan hasil; Receipt Note diisi pada Credit Note lama; izin `SALES_RETURN_DECISION_VIEW / _CREATE / _EDIT / _SUBMIT / _APPROVE / _CANCEL / _CLOSE` untuk pemegang `SALES_RETURN_*` yang sepadan; tipe dokumen di akhir seed.
-- [ ] Modul `return-decision.ts` dan workflow-nya; register; form header → tab Barang → Riwayat. Dialog baris: Diterima · Sudah Diputuskan · Sisa; hanya baris yang sudah ditagih.
-- [ ] Tiap baris memilih hasil; tombol *Bagi* memecah satu barang ke beberapa hasil.
-- [ ] Ubin register *Retur Menunggu Keputusan*, menggantikan *Retur Diterima, Belum Dikredit* (P405).
-- [ ] Tab *Posisi Retur* di Sales Return, disusun halaman dari modul pemiliknya.
+- [x] Migrasi dua tabel, enum status dan hasil; Receipt Note diisi pada Credit Note lama; izin `SALES_RETURN_DECISION_VIEW / _CREATE / _EDIT / _SUBMIT / _APPROVE / _CANCEL / _CLOSE` untuk pemegang `SALES_RETURN_*` yang sepadan; tipe dokumen di akhir seed.
+- [x] Modul `return-decision.ts` dan workflow-nya; register; form header → tab Barang → Riwayat (`/sales/return-decision`). Dialog baris: Diterima · Sudah Diputuskan · Sisa; hanya baris yang sudah ditagih.
+- [x] Tiap baris memilih hasil; tombol *Bagi* memecah satu barang ke beberapa hasil.
+- [x] Ubin register *Retur Menunggu Keputusan*, menggantikan *Retur Diterima, Belum Dikredit* (P405).
+- [x] Tab *Posisi Retur* di Sales Return, disusun halaman dari modul pemiliknya.
+- Sampai langkah 17, Nota Kredit masih dibuat dari Receipt Note dan memakai saldo yang sama; keputusan belum dijalankan dokumen mana pun, jadi keluarnya dari Open hanya lewat *Tutup*.
 - **Selesai bila** 30 diterima bisa diputuskan 15 / 10 / 5, juga bertahap, dan yang ke-31 ditolak.
 
 ### Langkah 17 — Hilir memakai keputusan (SR37, SR41, SR42, SR44, SR47)
