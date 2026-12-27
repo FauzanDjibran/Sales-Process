@@ -49,6 +49,7 @@ Dua draf yang belum di-commit juga sudah dipindah dan belum didaftar: `penjualan
 | [Purchasing-Concept.md](pembelian/Purchasing-Concept.md) | Purchase Request sampai Hutang |
 | [Purchase-UOM-Plan.md](pembelian/Purchase-UOM-Plan.md) | Satuan alternatif dan timbangan |
 | [Purchasing-Overview-Plan.md](pembelian/Purchasing-Overview-Plan.md) | Kartu kerja PR, PO dan Receipt Note |
+| [Purchase-Return-Decision-Plan.md](pembelian/Purchase-Return-Decision-Plan.md) | Keputusan Retur Pembelian, cermin retur penjualan tanpa karantina (P423, belum dibangun) |
 | [PO-Advance-Tab-Plan.md](pembelian/PO-Advance-Tab-Plan.md) | Rencana uang muka di PO menjadi Uang Muka Pembelian (rencana) |
 
 ## Persediaan
