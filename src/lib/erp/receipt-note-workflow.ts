@@ -33,6 +33,14 @@ export const SALES_RETURN_POST_BODY =
   "keluar. Barang yang belum ditagih mengurangi Barang Terkirim Belum Ditagih; yang sudah ditagih ditahan di Penampung Retur Penjualan sampai Keputusan Retur dijalankan, " +
   "sedangkan penjualan, PPN dan piutangnya menunggu Credit Note. Receipt Note yang sudah diposting tidak dapat diubah atau dibatalkan.";
 
+/** Goods a supplier settles a return with, against an Open Keputusan Retur Pembelian (P423): others, or the same ones back. */
+export const RETURN_REDELIVERY = "return_redelivery";
+
+/** What posting one does, for its confirmation. */
+export const RETURN_REDELIVERY_POST_BODY =
+  "Barang masuk ke gudang per lot pada Tanggal Terima, senilai yang menunggu di Penampung Retur Pembelian. Purchase Order dan " +
+  "hutang tidak berubah. Receipt Note yang sudah diposting tidak dapat diubah atau dibatalkan.";
+
 export type ReceiptNoteTransition = {
   label: string;
   permission: PermissionCode;

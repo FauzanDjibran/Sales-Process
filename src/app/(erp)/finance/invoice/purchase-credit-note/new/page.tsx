@@ -5,9 +5,9 @@ import { purchaseCreditNoteAbilities } from "@/lib/erp/ap-credit-note-workflow";
 
 export const dynamic = "force-dynamic";
 
-/** A new Credit Note Pembelian: the posted Invoices with goods sent back still to credit. */
+/** A new Credit Note Pembelian: the Open Keputusan Retur Pembelian with money still to get back. */
 export default async function Page() {
   const actor = await requirePermission("PURCHASE_CREDIT_NOTE_CREATE", "/finance/invoice/purchase-credit-note/new");
-  const { invoices } = await purchaseCreditNoteOptions();
-  return <PurchaseCreditNoteForm mode="new" note={null} invoices={invoices} can={purchaseCreditNoteAbilities(actor.permissions)} />;
+  const { decisions } = await purchaseCreditNoteOptions();
+  return <PurchaseCreditNoteForm mode="new" note={null} decisions={decisions} can={purchaseCreditNoteAbilities(actor.permissions)} />;
 }

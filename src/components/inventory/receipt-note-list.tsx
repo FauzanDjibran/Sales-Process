@@ -2,6 +2,7 @@
 
 import { Amount } from "@/components/ui/amount";
 import { DocumentRegister, rowSteps } from "@/components/ui/document-register";
+import { RECEIPT_NOTE_PURPOSES, RECEIPT_NOTE_PURPOSE_KEYS } from "@/lib/erp/receipt-note-purposes";
 import { documentHref } from "@/lib/erp/document-links";
 import type { ReceiptNoteListRow } from "@/lib/erp/receipt-note";
 import {
@@ -16,7 +17,7 @@ import {
 
 const STATUSES: ReceiptNoteStatus[] = ["Draft", "Posted", "Cancelled"];
 
-/** The Receipt Note register (P125): receipts from suppliers and returns from customers. */
+/** The Receipt Note register (P125): receipts from suppliers, returns from customers, and what suppliers settle returns with. */
 export function ReceiptNoteList({ rows, can, banner }: { rows: ReceiptNoteListRow[]; can: ReceiptNoteAbilities; banner?: React.ReactNode }) {
   return (
     <DocumentRegister
@@ -39,7 +40,7 @@ export function ReceiptNoteList({ rows, can, banner }: { rows: ReceiptNoteListRo
         { key: "lines", label: "Baris", width: 54, num: true },
       ]}
       valueLabel="Nilai"
-      facets={[{ key: "kind", label: "Jenis", options: [{ value: "purchase", label: "Pembelian" }, { value: "return", label: "Retur" }] }]}
+      facets={[{ key: "kind", label: "Jenis", options: RECEIPT_NOTE_PURPOSE_KEYS.map((k) => ({ value: k, label: RECEIPT_NOTE_PURPOSES[k].label })) }]}
       empty="Catat barang atau jasa yang diterima dari Purchase Order yang Open."
       rows={rows.map((r) => ({
         id: r.id,
@@ -47,10 +48,10 @@ export function ReceiptNoteList({ rows, can, banner }: { rows: ReceiptNoteListRo
         status: r.status,
         date: r.rnDate,
         partner: { label: r.supplierLabel, name: r.supplierName },
-        source: { no: r.sourceNo, href: documentHref(r.isReturn ? "sal_return" : "pur_order", r.sourceId) ?? undefined },
+        source: { no: r.sourceNo, href: documentHref(RECEIPT_NOTE_PURPOSES[r.purpose].sourceTable, r.sourceId) ?? undefined },
         cells: { warehouse: r.warehouseLabel && <span className="lab">{r.warehouseLabel}</span>, lines: r.lines },
         value: r.status === "Posted" ? <Amount value={r.value} /> : null,
-        facets: { kind: r.isReturn ? "return" : "purchase" },
+        facets: { kind: r.purpose },
         editable: can.edit && receiptNoteIsEditable(r.status),
         steps: rowSteps(availableReceiptNoteActions(r.status, can), RECEIPT_NOTE_TRANSITIONS),
       }))}

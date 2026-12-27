@@ -16,9 +16,10 @@ import {
 const STATUSES: CreditNoteStatus[] = ["Draft", "Posted", "Cancelled"];
 
 /** The Credit Note Pembelian register (P393). */
-export function PurchaseCreditNoteList({ rows, can }: { rows: PurchaseCreditNoteListRow[]; can: PurchaseCreditNoteAbilities }) {
+export function PurchaseCreditNoteList({ rows, can, banner }: { rows: PurchaseCreditNoteListRow[]; can: PurchaseCreditNoteAbilities; banner?: React.ReactNode }) {
   return (
     <DocumentRegister
+      banner={banner}
       module="Finance"
       icon="file"
       title="Credit Note Pembelian"
@@ -34,7 +35,7 @@ export function PurchaseCreditNoteList({ rows, can }: { rows: PurchaseCreditNote
       sourceLabel="Invoice"
       columns={[{ key: "lines", label: "Baris", width: 54, num: true }]}
       valueLabel="Nilai"
-      empty="Credit Note dibuat dari Invoice Pembelian yang barangnya dikirim balik setelah ditagih."
+      empty="Credit Note dibuat dari Keputusan Retur Pembelian yang hasilnya Ganti Uang."
       rows={rows.map((o) => ({
         id: o.id,
         no: o.creditNo,

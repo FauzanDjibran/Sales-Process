@@ -10,7 +10,6 @@ import {
   transitionPurchaseCreditNote,
   updatePurchaseCreditNote,
   type PurchaseCreditNoteHeaderInput,
-  type PurchaseCreditNoteLineInput,
   type PurchaseCreditNoteResult,
 } from "@/lib/erp/ap-credit-note";
 import { PURCHASE_CREDIT_NOTE_TRANSITIONS, type CreditNoteAction } from "@/lib/erp/ap-credit-note-workflow";
@@ -39,20 +38,22 @@ function revalidate(id?: number) {
   if (id) revalidatePath(`/finance/invoice/purchase-credit-note/${id}`);
   // Posting lowers what a Pengeluaran and the Hutang reports read.
   revalidatePath("/finance/invoice/purchase", "layout");
+  revalidatePath("/purchasing/return-decision", "layout");
+  revalidatePath("/purchasing/return", "layout");
 }
 
-export async function createPurchaseCreditNoteAction(header: PurchaseCreditNoteHeaderInput, lines: PurchaseCreditNoteLineInput[]): Promise<PurchaseCreditNoteResult> {
+export async function createPurchaseCreditNoteAction(header: PurchaseCreditNoteHeaderInput): Promise<PurchaseCreditNoteResult> {
   const g = await authorize("PURCHASE_CREDIT_NOTE_CREATE");
   if (!g.ok) return g.denial;
-  const result = await createPurchaseCreditNote(header, lines, g.actor.user.id);
+  const result = await createPurchaseCreditNote(header, g.actor.user.id);
   if (result.ok) revalidate(result.id);
   return result;
 }
 
-export async function updatePurchaseCreditNoteAction(id: number, header: PurchaseCreditNoteHeaderInput, lines: PurchaseCreditNoteLineInput[]): Promise<PurchaseCreditNoteResult> {
+export async function updatePurchaseCreditNoteAction(id: number, header: PurchaseCreditNoteHeaderInput): Promise<PurchaseCreditNoteResult> {
   const g = await authorize("PURCHASE_CREDIT_NOTE_EDIT");
   if (!g.ok) return g.denial;
-  const result = await updatePurchaseCreditNote(id, header, lines, g.actor.user.id);
+  const result = await updatePurchaseCreditNote(id, header, g.actor.user.id);
   if (result.ok) revalidate(id);
   return result;
 }

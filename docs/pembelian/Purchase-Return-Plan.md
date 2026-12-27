@@ -2,7 +2,8 @@
 
 > **§13 (P417, 23/12/2026): retur dimulai dari karantina; disepakati, belum dibangun.**
 > **27/12/2026: §13 ditunda (user).** Kelanjutannya tanpa karantina ada di
-> `Purchase-Return-Decision-Plan.md` (P423, disepakati).
+> `Purchase-Return-Decision-Plan.md` (P424, dibangun). **PD2 tidak berlaku lagi:** Delivery Note
+> retur tidak menerbitkan Credit Note; Credit Note dibuat manual dari keputusan.
 >
 > Status: **usulan; keputusan 10/12/2026 ada di §12 dan menggantikan teks di bawahnya
 > bila berbeda. Belum ada yang dibangun.**

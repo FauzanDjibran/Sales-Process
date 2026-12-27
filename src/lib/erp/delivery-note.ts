@@ -849,9 +849,9 @@ function asInput(n: StoredNote): {
  * full, Account Mapping incomplete, a closed period) says why in Posting's own
  * words.
  */
-export async function deliveryNotePreview(id: number, actorId: number, creditReturn?: PurchaseReturnCreditHook): Promise<JournalPreviewResult> {
+export async function deliveryNotePreview(id: number, actorId: number): Promise<JournalPreviewResult> {
   try {
-    const r = await transitionDeliveryNote(id, "post", actorId, undefined, { dryRun: true, creditReturn });
+    const r = await transitionDeliveryNote(id, "post", actorId, undefined, { dryRun: true });
     if (!r.ok) return r;
     return { ok: true, lines: await describeJournalLines(r.journal ?? []) };
   } catch (e) {
@@ -863,18 +863,8 @@ export async function deliveryNotePreview(id: number, actorId: number, creditRet
 
 // --------------------------------------------------------------- lifecycle
 
-/**
- * The Credit Note Pembelian a purchase return raises for goods already invoiced
- * (PD2, P381 mirrored): Finance's function, handed in by the Server Action, so
- * this module never names a Finance document.
- */
-export type PurchaseReturnCreditHook = (
-  tx: Prisma.TransactionClient,
-  input: { receiptNoteLineIds: number[]; date: string; supplierReturnNo: string | null; note: string; actorId: number }
-) => Promise<{ journal: JournalLineInput[]; creditNos: string[] }>;
-
 export type DeliveryNoteTransitionResult =
-  | { ok: true; closed?: string[]; credited?: string[]; /** Only on a dry run: the journal Posting would write. */ journal?: JournalLineInput[] }
+  | { ok: true; closed?: string[]; /** Only on a dry run: the journal Posting would write. */ journal?: JournalLineInput[] }
   | { ok: false; errors: Record<string, string> };
 
 /**
@@ -894,7 +884,7 @@ export async function transitionDeliveryNote(
   actorId: number,
   reason?: string,
   /** Run the whole posting, then roll it back and return its journal (P103). */
-  options: { dryRun?: boolean; creditReturn?: PurchaseReturnCreditHook } = {}
+  options: { dryRun?: boolean } = {}
 ): Promise<DeliveryNoteTransitionResult> {
   const note = await prisma.logDeliveryNote.findUnique({ where: { id }, include: WITH_PICKS });
   if (!note) return { ok: false, errors: { _form: "Delivery Note tidak ditemukan." } };
@@ -926,7 +916,7 @@ export async function transitionDeliveryNote(
   if (!ready.ok) return { ok: false, errors: { _form: ready.error } };
 
   return refusable(async () => {
-    const { closed, credited } = await prisma.$transaction(async (tx) => {
+    const closed = await prisma.$transaction(async (tx) => {
       await holdPostingPeriod(tx, isoDay(note.dn_date));
       await posting.lock(tx, note.source_doc_id);
       const input = asInput(note);
@@ -992,23 +982,11 @@ export async function transitionDeliveryNote(
           });
       await tx.logDeliveryNote.update({ where: { id }, data: { journal_id: journal?.id ?? null, base_cost_amount: total } });
       await audit(tx, id, "UPDATE", "post", actorId);
-      const closed = settled?.closed ?? await posting.writeBack?.(tx, { checked: r.c, issued, sourceId: note.source_doc_id, actorId });
-      // Goods sent back after they were invoiced are credited at once (PD2).
-      const ret = note.purpose === PURCHASE_RETURN ? r.c.ret : undefined;
-      const credit =
-        ret && options.creditReturn
-          ? await options.creditReturn(tx, {
-              receiptNoteLineIds: [...new Set(issued.map(({ line }) => ret.ret.lines.find((l) => l.id === line.source_doc_line_id)!.receiptNoteLineId))],
-              date: isoDay(r.c.data.dn_date),
-              supplierReturnNo: ret.ret.supplierReturnNo,
-              note: `Retur ${ret.ret.returnNo} dikirim di ${note.dn_no}`,
-              actorId,
-            })
-          : { journal: [], creditNos: [] };
-      if (options.dryRun) throw new PostingDryRun([...booked.lines, ...credit.journal]);
-      return { closed, credited: credit.creditNos };
+      const closed = settled?.closed ?? await posting.writeBack?.(tx, { checked: r.c, issued, noteId: id, sourceId: note.source_doc_id, actorId });
+      if (options.dryRun) throw new PostingDryRun(booked.lines);
+      return closed;
     });
-    return { ok: true as const, closed, credited };
+    return { ok: true as const, closed };
   });
 }
 
@@ -1037,7 +1015,7 @@ type PurposePosting = {
     description: string;
     lines: JournalLineInput[];
   };
-  writeBack?(tx: Prisma.TransactionClient, c: { checked: Checked; issued: IssuedLine[]; sourceId: number; actorId: number }): Promise<string[] | undefined>;
+  writeBack?(tx: Prisma.TransactionClient, c: { checked: Checked; issued: IssuedLine[]; noteId: number; sourceId: number; actorId: number }): Promise<string[] | undefined>;
 };
 
 let baseCurrencyId: number | null = null;
@@ -1095,35 +1073,35 @@ const SALES_DELIVERY_POSTING: PurposePosting = {
 };
 
 const PURCHASE_RETURN_POSTING: PurposePosting = {
-  // Dr Barang Diterima Belum Ditagih at what the goods came in at / Cr Persediaan at what the
-  // stock released; the difference goes to Selisih Retur Pembelian (P383, PR4 A).
+  // At what the goods came in at: Dr Barang Diterima Belum Ditagih while they are not billed, or
+  // Dr Penampung Retur Pembelian once they are, where the value waits for its Keputusan Retur
+  // Pembelian (P423) / Cr Persediaan at what the stock released; the difference goes to Selisih
+  // Retur Pembelian (P383, PR4 A).
   async prepare(itemIds) {
-    const fallback = await fallbackAccounts(["goods_received_account", "inventory_account", "purchase_return_difference_account"] as const);
+    const fallback = await fallbackAccounts(["goods_received_account", "purchase_return_holding_account", "inventory_account", "purchase_return_difference_account"] as const);
     if (!fallback.goods_received_account) return { ok: false, error: "Lengkapi Account Mapping dulu: Account Barang Diterima Belum Ditagih." };
     const byCategory = await accountsForItems(itemIds);
     const accounts: ItemAccounts = new Map();
     for (const itemId of byCategory.keys()) {
       const inventory = byCategory.get(itemId)!.inventory ?? fallback.inventory_account;
       if (!inventory) return { ok: false, error: "Lengkapi Account Mapping atau Account Kategori Item dulu: Account Persediaan." };
-      accounts.set(itemId, { debit: fallback.goods_received_account, credit: inventory, diff: fallback.purchase_return_difference_account });
+      accounts.set(itemId, { debit: fallback.goods_received_account, credit: inventory, holding: fallback.purchase_return_holding_account, diff: fallback.purchase_return_difference_account });
     }
     if (!(await baseCurrency())) return { ok: false, error: "Mata uang dasar tidak ditemukan." };
     return { ok: true, accounts };
   },
   lock: (tx, sourceId) => lockReturnOrder(tx, sourceId),
   journal({ checked, issued, dnNo, accounts }) {
-    const { ret, details } = checked.ret!;
-    const byId = new Map(ret.lines.map((l) => [l.id, l]));
+    const { ret } = checked.ret!;
     const currencyId = baseCurrencyId!;
     const lines = issued.flatMap(({ line, cost }) => {
-      const d = byId.get(line.source_doc_line_id)!;
-      const rn = details.get(d.receiptNoteLineId)!;
-      const received = cumulativeValue(rn.baseCostAmount, rn.baseQty, d.sentOfReceiptLine, line.base_qty);
+      const { d, billed, received } = returnedValue(checked.ret!, line);
       if (received <= 0 && cost <= 0) return [];
       const a = accounts.get(line.item_id)!;
       const what = `${d.itemLabel} · ${qtyText(line.qty)} ${d.baseUomLabel}`;
       const out: JournalLineInput[] = [];
-      if (received > 0) out.push({ accountId: a.debit, partnerId: ret.supplierId, currencyId, rate: 1, debit: received, credit: 0, description: `Retur ${what}` });
+      if (billed && !a.holding) throw new Refused({ _form: "Lengkapi Account Mapping dulu: Account Penampung Retur Pembelian." });
+      if (received > 0) out.push({ accountId: billed ? a.holding! : a.debit, partnerId: ret.supplierId, currencyId, rate: 1, debit: received, credit: 0, description: `${billed ? "Menunggu keputusan" : "Retur"} ${what}` });
       if (cost > 0) out.push({ accountId: a.credit, currencyId, rate: 1, debit: 0, credit: cost, description: `Keluar ${what}` });
       const diff = cost - received;
       if (diff !== 0) {
@@ -1134,9 +1112,24 @@ const PURCHASE_RETURN_POSTING: PurposePosting = {
     });
     return { description: `${dnNo} · Retur ${ret.returnNo} — ${ret.supplierName}`, lines };
   },
-  writeBack: async (tx, { issued, actorId }) =>
-    recordPurchaseReturnShipped(tx, new Map(issued.map(({ line }) => [line.source_doc_line_id, line.base_qty])), actorId),
+  writeBack: async (tx, { checked, issued, noteId, actorId }) => {
+    for (const { line } of issued) {
+      const { billed, received } = returnedValue(checked.ret!, line);
+      await tx.logDeliveryNoteLine.update({
+        where: { delivery_note_id_source_doc_line_id: { delivery_note_id: noteId, source_doc_line_id: line.source_doc_line_id } },
+        data: { is_invoiced: billed, base_held_amount: billed ? received : null },
+      });
+    }
+    return recordPurchaseReturnShipped(tx, new Map(issued.map(({ line }) => [line.source_doc_line_id, line.base_qty])), actorId);
+  },
 };
+
+/** What a purchase return's line came in at, and whether it was billed — judged here, the Purchase Order locked, so an Invoice cannot land in between. */
+function returnedValue({ ret, details }: ReturnContext, line: CheckedLine) {
+  const d = ret.lines.find((l) => l.id === line.source_doc_line_id)!;
+  const rn = details.get(d.receiptNoteLineId)!;
+  return { d, billed: rn.billed, received: cumulativeValue(rn.baseCostAmount, rn.baseQty, d.sentOfReceiptLine, line.base_qty) };
+}
 
 /**
  * Goods sent on a Keputusan Retur (SR42, SR44, SR47), with no Invoice: Dr
@@ -1515,6 +1508,7 @@ export type ReturnSourceTracking = {
   locationId: number | null;
   baseQty: number;
   cost: number;
+  statusId: number;
 };
 
 export async function returnSourceTrackings(
@@ -1538,9 +1532,116 @@ export async function returnSourceTrackings(
         locationId: t.location_id,
         baseQty: t.base_qty.toNumber(),
         cost: t.base_cost_amount.toNumber(),
+        statusId: t.stock_status_id,
       }))
     ),
   };
+}
+
+// ------------------------------- for the Keputusan Retur Pembelian (P423)
+
+/** A posted Delivery Note `purchase_return` as its decision reads it: each line, whether it was billed when it left, what of it still waits, and the lots it left as. */
+export type PostedPurchaseReturnNote = {
+  id: number;
+  dnNo: string;
+  dnDate: string;
+  warehouseId: number;
+  purchaseReturnId: number;
+  returnNo: string;
+  supplierReturnNo: string | null;
+  purchaseOrderId: number;
+  orderNo: string;
+  supplierId: number;
+  supplierLabel: string;
+  supplierName: string;
+  lines: {
+    id: number;
+    receiptNoteLineId: number;
+    itemId: number;
+    itemLabel: string;
+    itemName: string;
+    uomId: number;
+    uomLabel: string;
+    hasExpiry: boolean;
+    baseQty: number;
+    invoiced: boolean;
+    held: number;
+    trackings: ReturnSourceTracking[];
+  }[];
+};
+
+/**
+ * Those notes: the ones named, a Purchase Return's, or every one.
+ * shortcut: without a filter it reads every posted purchase return; filter by date once they pile up.
+ */
+export async function postedPurchaseReturnNotes(filter: { ids?: number[]; purchaseReturnId?: number }, db: Db = prisma): Promise<PostedPurchaseReturnNote[]> {
+  const rows = await db.logDeliveryNote.findMany({
+    where: { purpose: PURCHASE_RETURN, status: "Posted", ...(filter.ids ? { id: { in: filter.ids } } : {}), ...(filter.purchaseReturnId ? { source_doc_id: filter.purchaseReturnId } : {}) },
+    orderBy: [{ dn_date: "asc" }, { id: "asc" }],
+    include: { lines: { orderBy: { line_no: "asc" }, include: { item: true, uom: true, trackings: { orderBy: { pick_no: "asc" } } } } },
+  });
+  if (!rows.length) return [];
+  const returns = new Map((await shippableReturns({ ids: [...new Set(rows.map((r) => r.source_doc_id))] }, db)).map((r) => [r.id, r]));
+  return rows.flatMap((n) => {
+    const ret = returns.get(n.source_doc_id);
+    if (!ret) return [];
+    const from = new Map(ret.lines.map((l) => [l.id, l.receiptNoteLineId]));
+    return [
+      {
+        id: n.id,
+        dnNo: n.dn_no,
+        dnDate: isoDay(n.dn_date),
+        warehouseId: n.warehouse_id,
+        purchaseReturnId: ret.id,
+        returnNo: ret.returnNo,
+        supplierReturnNo: ret.supplierReturnNo,
+        purchaseOrderId: ret.orderId,
+        orderNo: ret.orderNo,
+        supplierId: ret.supplierId,
+        supplierLabel: ret.supplierLabel,
+        supplierName: ret.supplierName,
+        lines: n.lines.map((l) => ({
+          id: l.id,
+          receiptNoteLineId: from.get(l.source_doc_line_id) ?? 0,
+          itemId: l.item_id,
+          itemLabel: l.item.item_label,
+          itemName: l.item.item_name,
+          uomId: l.uom_id,
+          uomLabel: l.uom.uom_label,
+          hasExpiry: l.item.has_expiry,
+          baseQty: l.base_qty.toNumber(),
+          invoiced: l.is_invoiced === true,
+          held: l.base_held_amount?.toNumber() ?? 0,
+          trackings: l.trackings.map((t) => ({
+            id: t.id,
+            deliveryNoteLineId: l.id,
+            trackingId: t.tracking_id,
+            trackingNo: t.tracking_no,
+            expiryDate: isoDay(t.expiry_date),
+            locationId: t.location_id,
+            baseQty: t.base_qty.toNumber(),
+            cost: t.base_cost_amount.toNumber(),
+            statusId: t.stock_status_id,
+          })),
+        })),
+      },
+    ];
+  });
+}
+
+/**
+ * What a Keputusan Retur Pembelian's line takes off Penampung Retur Pembelian as
+ * it is carried out: its share of what still waits on the Delivery Note line,
+ * the last one taking all of it, as `releaseHeldReturn` does for a customer's.
+ * The caller holds the Purchase Order's lock.
+ */
+export async function releaseHeldPurchaseReturn(tx: Prisma.TransactionClient, lineId: number, qty: number, before: number): Promise<number> {
+  const row = await tx.logDeliveryNoteLine.findUniqueOrThrow({ where: { id: lineId }, select: { base_held_amount: true, base_qty: true } });
+  const held = row.base_held_amount?.toNumber() ?? 0;
+  const left = units(row.base_qty.toNumber()) - units(before);
+  const out = units(qty) >= left ? held : Math.round((held * units(qty)) / left);
+  if (out) await tx.logDeliveryNoteLine.update({ where: { id: lineId }, data: { base_held_amount: { decrement: out } } });
+  return out;
 }
 
 /**

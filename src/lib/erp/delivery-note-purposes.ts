@@ -57,8 +57,8 @@ export const DELIVERY_NOTE_PURPOSES: readonly DeliveryNotePurpose[] = [
     name: "Retur Pembelian",
     desc:
       "Barang keluar kembali ke supplier berdasarkan Purchase Return yang disetujui, dari lot Receipt Note-nya " +
-      "dalam status apa pun. Posting membalik Barang Diterima Belum Ditagih; Credit Note Pembelian dibuat " +
-      "bila barangnya sudah ditagih.",
+      "dalam status apa pun. Yang belum ditagih membalik Barang Diterima Belum Ditagih; yang sudah " +
+      "ditagih menunggu Keputusan Retur Pembelian di Penampung Retur Pembelian.",
     sourceTable: "pur_return",
     sourceNoun: "Purchase Return",
     partnerCategory: "Supplier",

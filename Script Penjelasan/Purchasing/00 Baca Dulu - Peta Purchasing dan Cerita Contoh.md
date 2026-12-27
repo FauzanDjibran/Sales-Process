@@ -24,6 +24,7 @@ Purchase Request ──► Purchase Order ──► Receipt Note ──► Invoi
 | 05 | Pengeluaran `BKK/…` | Finance › Kas & Bank | `fin_cash_bank_tx(_line, _line_wht)` | Buku Kas & Bank, jurnal, AP item |
 | 06 | Invoice Pembelian `PI/…` | Finance › Invoice | `fin_ap_invoice(_line, _advance_deduction)` | jurnal, AP item Invoice |
 | 07 | Buku Hutang | Finance › Laporan | `fin_ap_item`, `fin_ap_ledger` | — |
+| 09 | Purchase Return `RTB/…` dan Keputusan Retur Pembelian `KRB/…` | Pembelian › Retur | `pur_return(_line)`, `pur_return_decision(_line)` | tidak ada; Delivery Note, Credit Note dan Receipt Note-nya yang memposting |
 
 Dokumen tanpa PPN memakai seri `-NP` (`PO-NP/…`, `RN-NP/…`, `APA-NP/…`, `PI-NP/…`).
 

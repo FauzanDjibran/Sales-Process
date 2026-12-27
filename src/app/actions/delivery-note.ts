@@ -14,7 +14,6 @@ import {
   type DeliveryNoteResult,
 } from "@/lib/erp/delivery-note";
 import { DELIVERY_NOTE_TRANSITIONS, type DeliveryNoteAction } from "@/lib/erp/delivery-note-workflow";
-import { creditPurchaseReturnedGoods } from "@/lib/erp/ap-credit-note";
 import type { JournalPreviewResult } from "@/lib/erp/journal";
 
 /**
@@ -46,6 +45,8 @@ function revalidate(id?: number) {
   revalidatePath("/sales/order", "layout");
   revalidatePath("/sales/return-decision", "layout");
   revalidatePath("/sales/return", "layout");
+  revalidatePath("/purchasing/return", "layout");
+  revalidatePath("/purchasing/return-decision", "layout");
 }
 
 export async function createDeliveryNoteAction(
@@ -79,11 +80,11 @@ export async function updateDeliveryNoteAction(
 export async function previewDeliveryNotePostingAction(id: number): Promise<JournalPreviewResult> {
   const g = await authorize(DELIVERY_NOTE_TRANSITIONS.post.permission);
   if (!g.ok) return g.denial;
-  return deliveryNotePreview(id, g.actor.user.id, creditPurchaseReturnedGoods);
+  return deliveryNotePreview(id, g.actor.user.id);
 }
 
 export type DeliveryNoteTransitionActionResult =
-  | { ok: true; message: string; closed: string[]; credited?: string[] }
+  | { ok: true; message: string; closed: string[] }
   | { ok: false; errors: Record<string, string> };
 
 export async function transitionDeliveryNoteAction(
@@ -96,16 +97,14 @@ export async function transitionDeliveryNoteAction(
   const g = await authorize(transition.permission);
   if (!g.ok) return g.denial;
   let closed: string[] = [];
-  let credited: string[] = [];
   try {
-    const result = await transitionDeliveryNote(id, action, g.actor.user.id, reason, { creditReturn: creditPurchaseReturnedGoods });
+    const result = await transitionDeliveryNote(id, action, g.actor.user.id, reason);
     if (!result.ok) return result;
     closed = result.closed ?? [];
-    credited = result.credited ?? [];
   } catch (error) {
     return { ok: false, errors: { _form: error instanceof Error ? error.message : "Gagal diproses." } };
   }
   revalidate(id);
   // A posting that completed a Delivery Order or Sales Order says so.
-  return { ok: true, message: credited.length ? `${transition.done} · Credit Note ${credited.join(", ")} diposting` : transition.done, closed, credited };
+  return { ok: true, message: transition.done, closed };
 }

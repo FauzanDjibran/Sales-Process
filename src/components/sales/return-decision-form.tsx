@@ -15,11 +15,12 @@ import { useToast } from "@/components/ui/toast";
 import { ReturnDecisionActions } from "@/components/sales/return-decision-actions";
 import { ReturnDecisionLinePicker } from "@/components/sales/return-decision-line-picker";
 import { createReturnDecisionAction, updateReturnDecisionAction } from "@/app/actions/return-decision";
+import { createPurchaseReturnDecisionAction, updatePurchaseReturnDecisionAction } from "@/app/actions/purchase-return-decision";
+import { DECISION_SIDE, type DecisionSide } from "@/components/sales/return-decision-side";
 import {
   RETURN_DECISION_REASON_TEXT,
   RETURN_DECISION_STATUS_BADGE,
   RETURN_DECISION_STATUS_TEXT,
-  RETURN_DECISION_TRANSITIONS,
   RETURN_OUTCOMES,
   RETURN_OUTCOME_TEXT,
   availableReturnDecisionActions,
@@ -27,7 +28,7 @@ import {
   type ReturnDecisionAbilities,
   type ReturnOutcome,
 } from "@/lib/erp/return-decision-workflow";
-import type { DecisionReceipt, ReturnDecisionHeaderInput, ReturnDecisionView } from "@/lib/erp/return-decision";
+import type { DecisionReceipt, ReturnDecisionHeaderInput, ReturnDecisionLineInput, ReturnDecisionResult, ReturnDecisionView } from "@/lib/erp/return-decision";
 import { formatDate, formatQty, todayIso } from "@/lib/format";
 import { FormTabs, tabHasError, type FormTab } from "@/components/ui/form-tabs";
 import { SaveButtons, firstStep, withStep } from "@/components/ui/save-buttons";
@@ -36,7 +37,8 @@ import { SaveButtons, firstStep, withStep } from "@/components/ui/save-buttons";
  * A Keputusan Retur in all three modes (P413, P418): one return Receipt Note,
  * and per item what becomes of the quantity that came back after billing. An
  * item takes one row per outcome; *Bagi* splits it. The delivery address is
- * asked only when goods leave for the customer.
+ * asked only when goods leave for the customer. A return to a supplier (P423)
+ * is the same form on its Delivery Note, through `side`.
  */
 
 export type ReturnDecisionMode = "new" | "edit" | "view";
@@ -49,19 +51,31 @@ const num = (v: string) => Number(v) || 0;
 /** Quantities carry four decimals; adding them as numbers may not. */
 const round4 = (n: number) => Math.round(n * 10_000) / 10_000;
 
+/** Saves on the side it belongs to; the purchase side's fields are named after its Delivery Note. */
+async function save(side: DecisionSide, id: number | null, header: ReturnDecisionHeaderInput, lines: ReturnDecisionLineInput[]): Promise<ReturnDecisionResult> {
+  if (side === "sales") return id ? updateReturnDecisionAction(id, header, lines) : createReturnDecisionAction(header, lines);
+  const head = { delivery_note_id: header.receipt_note_id, decision_date: header.decision_date, note: header.note };
+  const rows = lines.map(({ receipt_note_line_id, ...l }) => ({ ...l, delivery_note_line_id: receipt_note_line_id }));
+  const r = await (id ? updatePurchaseReturnDecisionAction(id, head, rows) : createPurchaseReturnDecisionAction(head, rows));
+  return r.ok ? r : { ok: false, errors: Object.fromEntries(Object.entries(r.errors).map(([k, v]) => [k.replace("delivery_note", "receipt_note"), v])) };
+}
+
 export function ReturnDecisionForm({
   mode,
   doc,
   receipts,
   can,
   extraTabs = [],
+  side = "sales",
 }: {
   mode: ReturnDecisionMode;
   doc: ReturnDecisionView | null;
   receipts: DecisionReceipt[];
   can: ReturnDecisionAbilities;
   extraTabs?: FormTab[];
+  side?: DecisionSide;
 }) {
+  const t = DECISION_SIDE[side];
   const router = useRouter();
   const toast = useToast();
   const editing = mode !== "view";
@@ -80,7 +94,7 @@ export function ReturnDecisionForm({
   const receipt = receipts.find((r) => r.id === header.receipt_note_id);
   const srcById = new Map((receipt?.lines ?? []).map((l) => [l.id, l]));
   const settled = new Map((doc?.lines ?? []).map((l) => [`${l.receipt_note_line_id}:${l.outcome}`, l.settled]));
-  const ships = lines.some((l) => outcomeShips(l.outcome || null));
+  const ships = t.ships && lines.some((l) => outcomeShips(l.outcome || null));
   // Until the user picks one, goods go back where they were collected.
   const addressId = header.address_id ?? receipt?.addressId ?? null;
   const address = receipt?.addresses.find((a) => a.id === addressId);
@@ -127,14 +141,14 @@ export function ReturnDecisionForm({
     touch("_lines");
   };
 
-  const next = firstStep(availableReturnDecisionActions("Draft", can), RETURN_DECISION_TRANSITIONS);
+  const next = firstStep(availableReturnDecisionActions("Draft", can), t.transitions);
 
   async function onSave(step?: string) {
     setSaving(true);
     const sent = lines;
     const head = { ...header, address_id: ships ? addressId : null };
     const payload = sent.map((l) => ({ receipt_note_line_id: l.lineId, outcome: l.outcome, qty: l.qty }));
-    const result = mode === "edit" ? await updateReturnDecisionAction(doc!.id, head, payload) : await createReturnDecisionAction(head, payload);
+    const result = await save(side, mode === "edit" ? doc!.id : null, head, payload);
     setSaving(false);
     if (!result.ok) {
       const mapped: Record<string, string> = {};
@@ -148,12 +162,12 @@ export function ReturnDecisionForm({
       return;
     }
     setDirty(false);
-    toast("Keputusan Retur disimpan", `${result.decisionNo} · Draft`, "ok");
-    router.push(withStep(`/sales/return-decision/${result.id}`, step));
+    toast(`${t.title} disimpan`, `${result.decisionNo} · Draft`, "ok");
+    router.push(withStep(`${t.path}/${result.id}`, step));
   }
 
   const status = doc?.status ?? "Draft";
-  const backHref = doc ? `/sales/return-decision/${doc.id}` : "/sales/return-decision";
+  const backHref = doc ? `${t.path}/${doc.id}` : t.path;
   const ro = (node: React.ReactNode) => <div className="ro">{node}</div>;
   const nil = (t?: string) => <div className={`ro nil${t || editing ? "" : " opt"}`}>{t ?? "tidak diisi"}</div>;
   const lineErr = (key: string, f: string) => errors[`lines.${key}.${f}`];
@@ -164,12 +178,12 @@ export function ReturnDecisionForm({
       <FormBody>
         <FormSection title="Sumber">
           <FormRow>
-            <Field label="Receipt Note" span={4} required={mode === "new"} locked={mode === "edit"} error={errors.receipt_note_id}>
+            <Field label={t.source} span={4} required={mode === "new"} locked={mode === "edit"} error={errors.receipt_note_id}>
               {mode === "new" ? (
                 <Combobox
                   value={header.receipt_note_id}
                   options={receipts.map((r) => ({ id: r.id, label: r.rnNo, name: r.customerName, active: true }))}
-                  placeholder="Pilih Receipt Note…"
+                  placeholder={`Pilih ${t.source}…`}
                   emptyText="Tidak ada barang retur yang menunggu keputusan."
                   invalid={Boolean(errors.receipt_note_id)}
                   onChange={(id) => {
@@ -180,7 +194,7 @@ export function ReturnDecisionForm({
                 />
               ) : receipt ? (
                 ro(
-                  <Link className="drl" href={`/inventory/receipt-note/${receipt.id}`}>
+                  <Link className="drl" href={`${t.sourcePath}/${receipt.id}`}>
                     <span className="mono">{receipt.rnNo}</span>
                   </Link>
                 )
@@ -188,7 +202,7 @@ export function ReturnDecisionForm({
                 nil()
               )}
             </Field>
-            <Field label="Customer" span={5}>
+            <Field label={t.partner} span={5}>
               {receipt
                 ? ro(
                     <>
@@ -196,28 +210,28 @@ export function ReturnDecisionForm({
                       <span>{receipt.customerName}</span>
                     </>
                   )
-                : nil("menunggu Receipt Note")}
+                : nil(`menunggu ${t.source}`)}
             </Field>
-            <Field label="Diterima" span={3}>
+            <Field label={t.moved} span={3}>
               {receipt ? ro(formatDate(receipt.rnDate)) : nil("—")}
             </Field>
-            <Field label="Sales Return" span={4}>
+            <Field label={t.returnDoc} span={4}>
               {receipt
                 ? ro(
-                    <Link className="drl" href={`/sales/return/${receipt.salesReturnId}`}>
+                    <Link className="drl" href={`${t.returnPath}/${receipt.salesReturnId}`}>
                       <span className="mono">{receipt.returnNo}</span>
                     </Link>
                   )
-                : nil("menunggu Receipt Note")}
+                : nil(`menunggu ${t.source}`)}
             </Field>
-            <Field label="PO Customer" span={5}>
+            <Field label={t.order} span={5}>
               {receipt
                 ? ro(
-                    <Link className="drl" href={`/sales/customer-order/${receipt.customerOrderId}`}>
+                    <Link className="drl" href={`${t.orderPath}/${receipt.customerOrderId}`}>
                       <span className="mono">{receipt.customerOrderNo}</span>
                     </Link>
                   )
-                : nil("menunggu Receipt Note")}
+                : nil(`menunggu ${t.source}`)}
             </Field>
           </FormRow>
         </FormSection>
@@ -282,7 +296,7 @@ export function ReturnDecisionForm({
         </span>
         <div className="ct">
           <h3>Hasil per Barang</h3>
-          <p>Satu barang boleh dibagi ke beberapa hasil. Dikembalikan: klaim tidak diterima, barang yang sama dikirim balik.</p>
+          <p>{t.linesHelp}</p>
         </div>
         {editing && lines.length > 0 && pickButton()}
       </div>
@@ -300,7 +314,7 @@ export function ReturnDecisionForm({
             <Icon name="box" size={18} />
           </div>
           <h4>Belum ada barang</h4>
-          <p>{receipt ? "Pilih barang retur yang akan diputuskan." : "Pilih Receipt Note dulu."}</p>
+          <p>{receipt ? "Pilih barang retur yang akan diputuskan." : `Pilih ${t.source} dulu.`}</p>
           {editing && pickButton(true)}
         </div>
       ) : (
@@ -424,11 +438,11 @@ export function ReturnDecisionForm({
   return (
     <>
       <DocumentHeader
-        module="Penjualan"
-        trail={[{ label: "Keputusan Retur", href: "/sales/return-decision" }]}
+        module={t.module}
+        trail={[{ label: t.title, href: t.path }]}
         icon="clip"
         number={doc?.decisionNo}
-        placeholder="Keputusan Retur Baru"
+        placeholder={`${t.title} Baru`}
         status={status}
         statusLabel={{ text: RETURN_DECISION_STATUS_TEXT[status], tone: RETURN_DECISION_STATUS_BADGE[status] }}
         editing={mode === "edit"}
@@ -440,7 +454,7 @@ export function ReturnDecisionForm({
             <SaveButtons saving={saving} onSave={onSave} next={next} />
           </>
         ) : (
-          <ReturnDecisionActions id={doc!.id} subject={doc!.decisionNo} status={status} can={can} />
+          <ReturnDecisionActions id={doc!.id} subject={doc!.decisionNo} status={status} can={can} side={side} />
         )}
       </DocumentHeader>
 
@@ -452,7 +466,7 @@ export function ReturnDecisionForm({
       </div>
 
       {picking && receipt && (
-        <ReturnDecisionLinePicker receipt={receipt} current={[...new Set(lines.map((l) => l.lineId))]} onApply={applyPicked} onClose={() => setPicking(false)} />
+        <ReturnDecisionLinePicker receipt={receipt} current={[...new Set(lines.map((l) => l.lineId))]} onApply={applyPicked} onClose={() => setPicking(false)} side={side} />
       )}
     </>
   );

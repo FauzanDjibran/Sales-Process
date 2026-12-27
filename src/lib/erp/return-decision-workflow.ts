@@ -127,6 +127,25 @@ export const RETURN_DECISION_TRANSITIONS: Record<ReturnDecisionAction, ReturnDec
   },
 };
 
+/** The same steps for goods sent back to a supplier (P423): only who may take them and what carries them out differ. */
+export const PURCHASE_RETURN_DECISION_TRANSITIONS = Object.fromEntries(
+  Object.entries(RETURN_DECISION_TRANSITIONS).map(([action, t]) => [
+    action,
+    {
+      ...t,
+      permission: t.permission.replace("SALES_", "PURCHASE_") as PermissionCode,
+      title: `${t.title} Pembelian`,
+      ...(action === "approve"
+        ? {
+            body:
+              "Keputusan menjadi Open dan siap dijalankan: Ganti Uang dengan Credit Note Pembelian, Ganti Barang dan " +
+              "Dikembalikan dengan Receipt Note. Tidak ada journal atau pergerakan stok yang dibuat sekarang.",
+          }
+        : {}),
+    },
+  ])
+) as Record<ReturnDecisionAction, ReturnDecisionTransition>;
+
 export function returnDecisionTransitionAllowed(action: ReturnDecisionAction, status: ReturnDecisionStatus): boolean {
   return RETURN_DECISION_TRANSITIONS[action].from.includes(status);
 }
@@ -147,16 +166,17 @@ export type ReturnDecisionAbilities = {
   close: boolean;
 };
 
-export function returnDecisionAbilities(permissions: Iterable<string>): ReturnDecisionAbilities {
+export function returnDecisionAbilities(permissions: Iterable<string>, side: "SALES" | "PURCHASE" = "SALES"): ReturnDecisionAbilities {
   const held = permissions instanceof Set ? permissions : new Set(permissions);
+  const can = (step: string) => held.has(`${side}_RETURN_DECISION_${step}`);
   return {
-    create: held.has("SALES_RETURN_DECISION_CREATE"),
-    edit: held.has("SALES_RETURN_DECISION_EDIT"),
-    submit: held.has("SALES_RETURN_DECISION_SUBMIT"),
-    approve: held.has("SALES_RETURN_DECISION_APPROVE"),
-    reject: held.has("SALES_RETURN_DECISION_APPROVE"),
-    cancel: held.has("SALES_RETURN_DECISION_CANCEL"),
-    close: held.has("SALES_RETURN_DECISION_CLOSE"),
+    create: can("CREATE"),
+    edit: can("EDIT"),
+    submit: can("SUBMIT"),
+    approve: can("APPROVE"),
+    reject: can("APPROVE"),
+    cancel: can("CANCEL"),
+    close: can("CLOSE"),
   };
 }
 

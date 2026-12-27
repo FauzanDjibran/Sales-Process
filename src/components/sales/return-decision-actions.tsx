@@ -7,9 +7,10 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Field } from "@/components/ui/form";
 import { useToast } from "@/components/ui/toast";
 import { transitionReturnDecisionAction } from "@/app/actions/return-decision";
+import { transitionPurchaseReturnDecisionAction } from "@/app/actions/purchase-return-decision";
+import { DECISION_SIDE, type DecisionSide } from "@/components/sales/return-decision-side";
 import { headerButtonClass, orderForHeader, type ActionTone } from "@/lib/erp/header-actions";
 import {
-  RETURN_DECISION_TRANSITIONS,
   availableReturnDecisionActions,
   returnDecisionIsEditable,
   type ReturnDecisionAbilities,
@@ -37,12 +38,15 @@ export function ReturnDecisionActions({
   subject,
   status,
   can,
+  side = "sales",
 }: {
   id: number;
   subject: string;
   status: ReturnDecisionStatus;
   can: ReturnDecisionAbilities;
+  side?: DecisionSide;
 }) {
+  const { path, transitions } = DECISION_SIDE[side];
   const toast = useToast();
   const [confirm, setConfirm] = useState<ReturnDecisionAction | null>(useInitialAction<ReturnDecisionAction>(availableReturnDecisionActions(status, can)));
   const [reason, setReason] = useState("");
@@ -50,12 +54,12 @@ export function ReturnDecisionActions({
   const [busy, setBusy] = useState(false);
 
   const run = async (action: ReturnDecisionAction) => {
-    if (RETURN_DECISION_TRANSITIONS[action].reason && !reason.trim()) {
+    if (transitions[action].reason && !reason.trim()) {
       setReasonError("Alasan wajib diisi.");
       return;
     }
     setBusy(true);
-    const result = await transitionReturnDecisionAction(id, action, reason);
+    const result = await (side === "sales" ? transitionReturnDecisionAction : transitionPurchaseReturnDecisionAction)(id, action, reason);
     setBusy(false);
     if (!result.ok) {
       if (result.errors.reason) {
@@ -80,7 +84,7 @@ export function ReturnDecisionActions({
               key: "edit",
               tone: "neutral" as ActionTone,
               node: (
-                <Link key="edit" className="btn" href={`/sales/return-decision/${id}/edit`}>
+                <Link key="edit" className="btn" href={`${path}/${id}/edit`}>
                   <Icon name="pen" size={15} /> Ubah
                 </Link>
               ),
@@ -88,7 +92,7 @@ export function ReturnDecisionActions({
           ]
         : []),
       ...actions.map((a) => {
-        const t = RETURN_DECISION_TRANSITIONS[a];
+        const t = transitions[a];
         return {
           key: a,
           tone: t.tone,
@@ -112,7 +116,7 @@ export function ReturnDecisionActions({
     (i) => i.tone
   );
 
-  const t = confirm ? RETURN_DECISION_TRANSITIONS[confirm] : null;
+  const t = confirm ? transitions[confirm] : null;
 
   return (
     <>

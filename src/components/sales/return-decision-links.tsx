@@ -1,17 +1,20 @@
 import Link from "next/link";
 import { Icon } from "@/components/icon";
+import { DECISION_SIDE, type DecisionSide } from "@/components/sales/return-decision-side";
 import { formatDate } from "@/lib/format";
 
-export type DecisionLink = { kind: "credit" | "delivery"; id: number; no: string; date: string; status: "Draft" | "Posted" | "Cancelled" };
+export type DecisionLink = { kind: "credit" | "delivery" | "purchase-credit" | "receipt"; id: number; no: string; date: string; status: "Draft" | "Posted" | "Cancelled" };
 
 const KIND: Record<DecisionLink["kind"], { label: string; href: string }> = {
   credit: { label: "Credit Note Penjualan", href: "/finance/invoice/credit-note" },
   delivery: { label: "Delivery Note", href: "/inventory/delivery-note" },
+  "purchase-credit": { label: "Credit Note Pembelian", href: "/finance/invoice/purchase-credit-note" },
+  receipt: { label: "Receipt Note", href: "/inventory/receipt-note" },
 };
 const STATUS: Record<DecisionLink["status"], [string, string]> = { Draft: ["Draft", "s-warn"], Posted: ["Diposting", "s-ok"], Cancelled: ["Dibatalkan", "s-mute"] };
 
-/** The Credit Notes and Delivery Notes that carry a Keputusan Retur out: other modules' documents, linked and never embedded; the page composes them. */
-export function ReturnDecisionLinksCard({ links }: { links: DecisionLink[] }) {
+/** What carries a Keputusan Retur out: other modules' documents, linked and never embedded; the page composes them. */
+export function ReturnDecisionLinksCard({ links, side = "sales" }: { links: DecisionLink[]; side?: DecisionSide }) {
   return (
     <div className="card">
       <div className="card-h">
@@ -20,7 +23,7 @@ export function ReturnDecisionLinksCard({ links }: { links: DecisionLink[] }) {
         </span>
         <div className="ct">
           <h3>Dokumen Terkait</h3>
-          <p>Ganti Uang dijalankan Credit Note; Ganti Barang dan Dikembalikan dijalankan Delivery Note.</p>
+          <p>{DECISION_SIDE[side].linksHelp}</p>
         </div>
       </div>
       {links.length === 0 ? (
@@ -29,7 +32,7 @@ export function ReturnDecisionLinksCard({ links }: { links: DecisionLink[] }) {
             <Icon name="link" size={18} />
           </div>
           <h4>Belum dijalankan</h4>
-          <p>Credit Note dan Delivery Note yang dibuat dari keputusan ini akan muncul di sini.</p>
+          <p>{DECISION_SIDE[side].linksEmpty}</p>
         </div>
       ) : (
         <div className="tw">

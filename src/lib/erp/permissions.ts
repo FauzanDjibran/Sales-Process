@@ -301,6 +301,13 @@ export const PERMISSIONS = [
   { code: "PURCHASE_RETURN_APPROVE", name: "Setujui / Tolak Purchase Return", module: "purchasing", description: "Purchase Return yang disetujui dapat dikirim gudang." },
   { code: "PURCHASE_RETURN_CANCEL", name: "Batalkan Purchase Return", module: "purchasing", description: "Hanya Draft, dengan alasan." },
   { code: "PURCHASE_RETURN_CLOSE", name: "Tutup Purchase Return", module: "purchasing", description: "Menutup Purchase Return Open, dengan alasan." },
+  { code: "PURCHASE_RETURN_DECISION_VIEW", name: "Lihat Keputusan Retur Pembelian", module: "purchasing", description: "Termasuk yang masih Draft, ditolak dan dibatalkan." },
+  { code: "PURCHASE_RETURN_DECISION_CREATE", name: "Buat Keputusan Retur Pembelian", module: "purchasing", description: "Menentukan hasil barang yang diretur ke supplier setelah ditagih." },
+  { code: "PURCHASE_RETURN_DECISION_EDIT", name: "Ubah Keputusan Retur Pembelian", module: "purchasing", description: "Hanya selama masih Draft." },
+  { code: "PURCHASE_RETURN_DECISION_SUBMIT", name: "Ajukan Keputusan Retur Pembelian", module: "purchasing", description: "Mengunci Draft untuk disetujui." },
+  { code: "PURCHASE_RETURN_DECISION_APPROVE", name: "Setujui / Tolak Keputusan Retur Pembelian", module: "purchasing", description: "Yang disetujui menjadi dasar Credit Note Pembelian dan penerimaan dari supplier." },
+  { code: "PURCHASE_RETURN_DECISION_CANCEL", name: "Batalkan Keputusan Retur Pembelian", module: "purchasing", description: "Hanya Draft, dengan alasan." },
+  { code: "PURCHASE_RETURN_DECISION_CLOSE", name: "Tutup Keputusan Retur Pembelian", module: "purchasing", description: "Menutup yang Open, dengan alasan." },
 
   // ------------------------------------------------------------- production
   { code: "MENU_PRODUCTION_ACCESS", name: "Akses aplikasi Produksi", module: "production" },

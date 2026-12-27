@@ -17,11 +17,12 @@ import { Select } from "@/components/ui/select";
 import { ReceiptLotDialog, type ReceiptLot } from "@/components/inventory/receipt-lot-dialog";
 import { ReturnLotDialog, type ReturnLot } from "@/components/inventory/return-lot-dialog";
 import { createReceiptNoteAction, updateReceiptNoteAction } from "@/app/actions/receipt-note";
-import { RECEIPT_NOTE_STATUS_BADGE, RECEIPT_NOTE_STATUS_TEXT, SALES_RETURN, cumulativeShare, lotBaseQtys, receivedBaseQty, type ReceiptNoteAbilities } from "@/lib/erp/receipt-note-workflow";
+import { RECEIPT_NOTE_STATUS_BADGE, RECEIPT_NOTE_STATUS_TEXT, RETURN_REDELIVERY, SALES_RETURN, cumulativeShare, lotBaseQtys, receivedBaseQty, type ReceiptNoteAbilities } from "@/lib/erp/receipt-note-workflow";
 import { RECEIPT_NOTE_PURPOSES, RECEIPT_NOTE_PURPOSE_KEYS, type ReceiptNotePurposeKey } from "@/lib/erp/receipt-note-purposes";
 import { ReceiptWeighDialog } from "@/components/inventory/receipt-weigh-dialog";
 import { WEIGHING_RESULT_TEXT, weigh } from "@/lib/erp/receipt-weighting";
-import type { ReceiptNoteHeaderInput, ReceiptNoteOptions, ReceiptNoteView, ReturnReceiptOptions, RnSourceLine, RrSourceLine } from "@/lib/erp/receipt-note";
+import type { ReceiptNoteHeaderInput, ReceiptNoteOptions, ReceiptNoteView, RedeliveryReceiptOptions, ReturnReceiptOptions, RnSourceLine, RrSourceTracking } from "@/lib/erp/receipt-note";
+import { RETURN_OUTCOME_TEXT, type ReturnOutcome } from "@/lib/erp/return-decision-workflow";
 import { PURCHASE_ORDER_KINDS, purchaseOrderKindOf } from "@/lib/erp/purchase-order-workflow";
 import { formatDate, formatMoney, formatQty, todayIso } from "@/lib/format";
 import { DocumentHeader } from "@/components/ui/document-header";
@@ -43,6 +44,9 @@ import { RECEIPT_NOTE_TRANSITIONS, availableReceiptNoteActions } from "@/lib/erp
  *   line, never weighed (RP4); it comes back as **the lots that
  *   left** on the Delivery Note, each under the stock status the warehouse
  *   chooses, at the value it left at.
+ * - **Penerimaan Retur Pembelian** (P423) — one Open Keputusan Retur Pembelian;
+ *   what the supplier sends in place of returned goods comes in as new lots, the
+ *   same goods sent back as the lots that left, at what waits for them.
  *
  * A new one starts on its Tujuan (RP1): choosing another reloads the page on
  * it, so only that purpose's sources are read. The value shown is provisional on a Draft and as stored once posted.
@@ -65,7 +69,50 @@ let seq = 0;
 const newKey = () => `k${Date.now().toString(36)}${seq++}`;
 const money = (n: number) => formatMoney(n, "IDR");
 const qtyText = formatQty;
-const rrLeft = (l: RrSourceLine) => Math.max(0, l.qty - l.held);
+
+/** A source whose goods come back, or in their place, in base units: a Sales Return, or a Keputusan Retur Pembelian. */
+type BaseSourceLine = {
+  id: number;
+  itemLabel: string;
+  itemName: string;
+  uomLabel: string;
+  qty: number;
+  held: number;
+  warehouseId: number | null;
+  trackings: RrSourceTracking[];
+  /** Only a decision's line: *Ganti Barang* comes in as new lots, at its share of what waits. */
+  outcome?: ReturnOutcome;
+  hasExpiry?: boolean;
+  waiting?: { qty: number; value: number };
+};
+type BaseSource = { id: number; no: string; partner: { label: string; name: string }; href: string; about: string; lines: BaseSourceLine[] };
+
+const salesReturns = (o: ReturnReceiptOptions): BaseSource[] =>
+  o.returns.map((r) => ({ id: r.id, no: r.returnNo, partner: { label: r.customerLabel, name: r.customerName }, href: `/sales/return/${r.id}`, about: `PO Customer ${r.customerOrderNo}`, lines: r.lines }));
+
+const supplierDecisions = (o: RedeliveryReceiptOptions): BaseSource[] =>
+  o.decisions.map((d) => ({
+    id: d.id,
+    no: d.decisionNo,
+    partner: { label: d.note.supplierLabel, name: d.note.supplierName },
+    href: `/purchasing/return-decision/${d.id}`,
+    about: d.note.returnNo,
+    lines: d.lines.map((l) => ({
+      id: l.id,
+      itemLabel: l.from.itemLabel,
+      itemName: `${l.from.itemName} · ${RETURN_OUTCOME_TEXT[l.outcome]}`,
+      uomLabel: l.from.uomLabel,
+      qty: l.qty,
+      held: l.held,
+      warehouseId: d.note.warehouseId,
+      trackings: l.trackings,
+      outcome: l.outcome,
+      hasExpiry: l.from.hasExpiry,
+      waiting: l.waiting,
+    })),
+  }));
+
+const rrLeft = (l: BaseSourceLine) => Math.max(0, l.qty - l.held);
 const blank = (id: number, qty: string): LineState => ({ key: newKey(), source_doc_line_id: id, qty, scale: "", note: "", lots: [], rlots: [] });
 
 type Common = {
@@ -81,16 +128,18 @@ type Common = {
 };
 type Props =
   | (Common & { purpose: "purchase_receipt"; options: ReceiptNoteOptions })
-  | (Common & { purpose: typeof SALES_RETURN; options: ReturnReceiptOptions });
+  | (Common & { purpose: typeof SALES_RETURN; options: ReturnReceiptOptions })
+  | (Common & { purpose: typeof RETURN_REDELIVERY; options: RedeliveryReceiptOptions });
 
 export function ReceiptNoteForm(props: Props) {
   const { mode, note, can, bonus, billing = null, presetSourceId = null } = props;
   const purpose: ReceiptNotePurposeKey = props.purpose;
   const pp = RECEIPT_NOTE_PURPOSES[purpose];
-  const isReturn = props.purpose === SALES_RETURN;
-  const orders = props.purpose === SALES_RETURN ? [] : props.options.orders;
-  const returns = props.purpose === SALES_RETURN ? props.options.returns : [];
-  const statuses = props.purpose === SALES_RETURN ? props.options.statuses : [];
+  // Everything but a purchase comes from a source counted in base units.
+  const isReturn = props.purpose !== "purchase_receipt";
+  const orders = props.purpose === "purchase_receipt" ? props.options.orders : [];
+  const returns = props.purpose === SALES_RETURN ? salesReturns(props.options) : props.purpose === RETURN_REDELIVERY ? supplierDecisions(props.options) : [];
+  const statuses = props.purpose === "purchase_receipt" ? [] : props.options.statuses;
   const warehouses = props.options.warehouses;
 
   const router = useRouter();
@@ -98,6 +147,8 @@ export function ReceiptNoteForm(props: Props) {
   const editing = mode !== "view";
   const available = statuses.find((s) => s.label === "TERSEDIA")?.id ?? null;
   const returnById = new Map(returns.map((r) => [r.id, r]));
+  /** Whether a line comes in as the lots that left on the source, rather than new ones. */
+  const takesSourceLots = (id: number) => isReturn && !returns.some((r) => r.lines.some((l) => l.id === id && l.outcome === "Replacement"));
   const presetReturn = isReturn && presetSourceId ? returnById.get(presetSourceId) : undefined;
   const presetOrder = !isReturn && presetSourceId ? orders.find((o) => o.id === presetSourceId) : undefined;
 
@@ -121,8 +172,8 @@ export function ReceiptNoteForm(props: Props) {
           qty: String(l.qty),
           scale: l.weighing ? String(l.weighing.scale) : "",
           note: l.note,
-          lots: isReturn ? [] : (l.lots ?? []).map((p) => ({ key: newKey(), tracking_no: p.tracking_no, expiry_date: p.expiry_date, location_id: p.location_id ?? null, qty: String(p.qty) })),
-          rlots: isReturn
+          lots: takesSourceLots(Number(l.source_doc_line_id)) ? [] : (l.lots ?? []).map((p) => ({ key: newKey(), tracking_no: p.tracking_no, expiry_date: p.expiry_date, location_id: p.location_id ?? null, qty: String(p.qty) })),
+          rlots: takesSourceLots(Number(l.source_doc_line_id))
             ? (l.lots ?? []).map((p) => ({
                 key: newKey(),
                 source_tracking_id: Number(p.source_tracking_id),
@@ -145,7 +196,7 @@ export function ReceiptNoteForm(props: Props) {
   const order = isReturn ? null : (orders.find((o) => o.id === header.source_doc_id) ?? null);
   const sr = isReturn && header.source_doc_id ? returnById.get(header.source_doc_id) : undefined;
   const poLine = useMemo(() => new Map((order?.lines ?? []).map((l) => [l.id, l])), [order]);
-  const srLine = useMemo(() => new Map((sr?.lines ?? []).map((l) => [l.id, l])), [sr]);
+  const srLine = new Map((sr?.lines ?? []).map((l) => [l.id, l]));
   const hasSource = Boolean(order || sr);
   const goods = order ? order.itemType === "Barang" : true;
   // A warehouse that has locations puts each lot row in one of its locations.
@@ -223,7 +274,7 @@ export function ReceiptNoteForm(props: Props) {
   /** New quantity or weight: one lot follows what is received; a weighing is redone when the SJ changes. */
   const setQty = (l: LineState, p: RnSourceLine | undefined, qty: string, scale: string) => {
     if (isReturn) {
-      setLine(l.key, { qty, rlots: l.rlots.length === 1 ? [{ ...l.rlots[0], qty }] : l.rlots });
+      setLine(l.key, { qty, rlots: l.rlots.length === 1 ? [{ ...l.rlots[0], qty }] : l.rlots, lots: l.lots.length === 1 ? [{ ...l.lots[0], qty }] : l.lots });
       return;
     }
     const got = p ? received({ ...l, qty, scale }, p).qty : 0;
@@ -252,10 +303,11 @@ export function ReceiptNoteForm(props: Props) {
 
   /** A line's lots in one phrase: how many, and how much of the line they hold. */
   const lotSummary = (l: LineState, i: number, uom: string) => {
-    const rows: { qty: string }[] = isReturn ? l.rlots : l.lots;
+    const fromSource = takesSourceLots(l.source_doc_line_id);
+    const rows: { qty: string }[] = fromSource ? l.rlots : l.lots;
     if (!rows.length) return "Belum diisi";
     const held = +rows.reduce((s, x) => s + (Number(x.qty) || 0), 0).toFixed(6);
-    const names = isReturn
+    const names = fromSource
       ? [...new Set(l.rlots.map((x) => srLine.get(l.source_doc_line_id)?.trackings.find((t) => t.id === x.source_tracking_id)?.trackingNo ?? ""))].join(", ")
       : l.lots.map((x) => x.tracking_no.trim() || "otomatis").join(", ");
     return `${rows.length} lot · ${qtyText(held)} / ${qtyText(qtyOf(l, i))} ${uom} · ${names}`;
@@ -266,6 +318,8 @@ export function ReceiptNoteForm(props: Props) {
     if (mode === "view" && status === "Posted") return note?.lines[i]?.value ?? 0;
     if (isReturn) {
       const r = srLine.get(l.source_doc_line_id);
+      // What waits for the decision's goods, by its share (P423).
+      if (r?.waiting) return r.waiting.qty > 0 ? Math.round((r.waiting.value * Math.min(Number(l.qty) || 0, r.waiting.qty)) / r.waiting.qty) : 0;
       return l.rlots.reduce((s, x) => {
         const t = r?.trackings.find((y) => y.id === x.source_tracking_id);
         return s + (t ? cumulativeShare(t.cost, t.baseQty, Math.max(0, t.baseQty - t.room), Math.min(Number(x.qty) || 0, t.room)) : 0);
@@ -287,7 +341,7 @@ export function ReceiptNoteForm(props: Props) {
       qty: l.qty,
       qty_weighting: l.scale,
       note: l.note,
-      lots: isReturn
+      lots: takesSourceLots(l.source_doc_line_id)
         ? l.rlots.map((p) => ({ tracking_no: "", expiry_date: "", source_tracking_id: p.source_tracking_id, qty: p.qty, location_id: p.location_id, stock_status_id: p.stock_status_id }))
         : l.lots.map((p) => ({ tracking_no: p.tracking_no, expiry_date: p.expiry_date, location_id: p.location_id, qty: p.qty })),
     }));
@@ -306,12 +360,12 @@ export function ReceiptNoteForm(props: Props) {
   const ro = (n: React.ReactNode) => <div className="ro">{n}</div>;
   const nil = (t?: string) => <div className={`ro nil${t || editing ? "" : " opt"}`}>{t ?? "tidak diisi"}</div>;
   const sourceOptions = isReturn
-    ? returns.map((r) => ({ id: r.id, label: r.returnNo, name: r.customerName, active: true }))
+    ? returns.map((r) => ({ id: r.id, label: r.no, name: r.partner.name, active: true }))
     : orders.map((o) => ({ id: o.id, label: o.orderNo, name: `${o.supplierLabel} · ${o.supplierName}`, active: true }));
   const sourceLink = isReturn
-    ? sr && { href: `/sales/return/${sr.id}`, no: sr.returnNo }
+    ? sr && { href: sr.href, no: sr.no }
     : order && { href: `${PURCHASE_ORDER_KINDS[purchaseOrderKindOf(order.itemType)].path}/${order.id}`, no: order.orderNo };
-  const partner = isReturn ? sr && { label: sr.customerLabel, name: sr.customerName } : order && { label: order.supplierLabel, name: order.supplierName };
+  const partner = isReturn ? sr?.partner : order && { label: order.supplierLabel, name: order.supplierName };
   const waiting = `menunggu ${pp.sourceNoun}`;
   const pickerLines: PickerLine[] = order
     ? order.lines.map((l) => ({ ...l, base: l.uomFactor !== 1 ? { qty: l.baseQty, uomLabel: l.baseUomLabel } : undefined }))
@@ -349,7 +403,7 @@ export function ReceiptNoteForm(props: Props) {
                     <Link className="drl" href={sourceLink.href}>
                       <span className="mono">{sourceLink.no}</span>
                     </Link>
-                    <span className="rx">{sr ? `${pp.sourceNoun} · PO Customer ${sr.customerOrderNo}` : pp.sourceNoun}</span>
+                    <span className="rx">{sr ? `${pp.sourceNoun} · ${sr.about}` : pp.sourceNoun}</span>
                   </>
                 )
               ) : (
@@ -449,7 +503,7 @@ export function ReceiptNoteForm(props: Props) {
 
   /** A posted or stored line's lots, read. */
   const lotsRead = (l: LineState, i: number, uom: string, baseUom: string) => {
-    if (isReturn) {
+    if (takesSourceLots(l.source_doc_line_id)) {
       const tracks = new Map((srLine.get(l.source_doc_line_id)?.trackings ?? []).map((t) => [t.id, t]));
       return l.rlots.map((p, j) => {
         const lotValue = status === "Posted" ? note?.lines[i]?.lotValues[j] : undefined;
@@ -663,8 +717,8 @@ export function ReceiptNoteForm(props: Props) {
     const l = lotsOf ? lines.find((x) => x.key === lotsOf) : undefined;
     if (!l) return null;
     const close = () => setLotsOf(null);
-    if (isReturn) {
-      const r = srLine.get(l.source_doc_line_id);
+    const r = srLine.get(l.source_doc_line_id);
+    if (takesSourceLots(l.source_doc_line_id)) {
       if (!r) return null;
       return (
         <ReturnLotDialog
@@ -674,6 +728,7 @@ export function ReceiptNoteForm(props: Props) {
           trackings={r.trackings}
           locations={located ? warehouse!.locations : null}
           defaultStatusId={available}
+          statuses={r.outcome ? statuses : null}
           lots={l.rlots}
           onApply={(rlots) => {
             setLine(l.key, { rlots });
@@ -683,7 +738,7 @@ export function ReceiptNoteForm(props: Props) {
         />
       );
     }
-    const p = poLine.get(l.source_doc_line_id);
+    const p = poLine.get(l.source_doc_line_id) ?? (r && { ...r, baseUomLabel: r.uomLabel, hasExpiry: Boolean(r.hasExpiry) });
     if (!p) return null;
     const i = lines.indexOf(l);
     return (
@@ -765,9 +820,9 @@ export function ReceiptNoteForm(props: Props) {
         <ReceiptNoteLinePicker
           lines={pickerLines}
           current={lines.map((l) => l.source_doc_line_id)}
-          orderNo={order?.orderNo ?? sr!.returnNo}
+          orderNo={order?.orderNo ?? sr!.no}
           sourceNoun={pp.sourceNoun}
-          qtyLabel={isReturn ? "Qty Retur" : "Qty PO"}
+          qtyLabel={purpose === RETURN_REDELIVERY ? "Diputuskan" : isReturn ? "Qty Retur" : "Qty PO"}
           onApply={applyPick}
           onClose={() => setPicking(false)}
         />

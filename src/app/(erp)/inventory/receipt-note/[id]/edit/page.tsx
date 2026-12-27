@@ -2,8 +2,8 @@ import { notFound, redirect } from "next/navigation";
 import { ReceiptNoteForm } from "@/components/inventory/receipt-note-form";
 import { RecordHistoryCard } from "@/components/ui/record-history-card";
 import { requirePermission } from "@/lib/erp/auth";
-import { getReceiptNote, receiptNoteOptions, returnReceiptOptions } from "@/lib/erp/receipt-note";
-import { SALES_RETURN, receiptNoteAbilities, receiptNoteIsEditable } from "@/lib/erp/receipt-note-workflow";
+import { getReceiptNote, receiptNoteOptions, redeliveryReceiptOptions, returnReceiptOptions } from "@/lib/erp/receipt-note";
+import { RETURN_REDELIVERY, SALES_RETURN, receiptNoteAbilities, receiptNoteIsEditable } from "@/lib/erp/receipt-note-workflow";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +20,8 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
     <>
       {note.header.purpose === SALES_RETURN ? (
         <ReceiptNoteForm purpose={SALES_RETURN} mode="edit" note={note} options={await returnReceiptOptions(current)} can={can} />
+      ) : note.header.purpose === RETURN_REDELIVERY ? (
+        <ReceiptNoteForm purpose={RETURN_REDELIVERY} mode="edit" note={note} options={await redeliveryReceiptOptions(current)} can={can} />
       ) : (
         <ReceiptNoteForm purpose="purchase_receipt" mode="edit" note={note} options={await receiptNoteOptions(current)} can={can} />
       )}

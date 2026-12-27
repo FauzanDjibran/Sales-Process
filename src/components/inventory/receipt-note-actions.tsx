@@ -11,6 +11,8 @@ import { previewReceiptNotePostingAction, transitionReceiptNoteAction } from "@/
 import { headerButtonClass, orderForHeader, type ActionTone } from "@/lib/erp/header-actions";
 import {
   RECEIPT_NOTE_TRANSITIONS,
+  RETURN_REDELIVERY,
+  RETURN_REDELIVERY_POST_BODY,
   SALES_RETURN,
   SALES_RETURN_POST_BODY,
   availableReceiptNoteActions,
@@ -137,7 +139,7 @@ export function ReceiptNoteActions({
           tone={t.tone === "danger" ? "danger" : "ok"}
           title={t.title}
           subject={subject}
-          body={confirm === "post" && purpose === SALES_RETURN ? SALES_RETURN_POST_BODY : t.body}
+          body={confirm === "post" && purpose === SALES_RETURN ? SALES_RETURN_POST_BODY : confirm === "post" && purpose === RETURN_REDELIVERY ? RETURN_REDELIVERY_POST_BODY : t.body}
           confirmLabel={t.confirmLabel}
           confirmTone={t.tone === "danger" ? "solid-danger" : "primary"}
           busy={busy}

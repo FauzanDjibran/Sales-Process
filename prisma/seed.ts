@@ -200,6 +200,8 @@ const DOC_TYPES: [label: string, table: string][] = [
   ["Penutupan HPP Makloon", "mkl_close"],
   // What becomes of goods returned after billing (P413); its Credit Note and Delivery Note name it.
   ["Keputusan Retur", "sal_return_decision"],
+  // The same for goods sent back to a supplier (P423); its Credit Note and Receipt Note name it.
+  ["Keputusan Retur Pembelian", "pur_return_decision"],
 ];
 
 /**

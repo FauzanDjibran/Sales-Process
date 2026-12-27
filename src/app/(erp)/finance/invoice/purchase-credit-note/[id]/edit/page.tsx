@@ -14,10 +14,10 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const note = await getPurchaseCreditNote(Number(id));
   if (!note) notFound();
   if (!creditNoteIsEditable(note.status)) redirect(`/finance/invoice/purchase-credit-note/${note.id}`);
-  const { invoices } = await purchaseCreditNoteOptions({ id: note.id, invoiceId: Number(note.header.invoice_id) });
+  const { decisions } = await purchaseCreditNoteOptions({ id: note.id, decisionId: Number(note.header.return_decision_id) });
   return (
     <>
-      <PurchaseCreditNoteForm mode="edit" note={note} invoices={invoices} can={purchaseCreditNoteAbilities(actor.permissions)} />
+      <PurchaseCreditNoteForm mode="edit" note={note} decisions={decisions} can={purchaseCreditNoteAbilities(actor.permissions)} />
       <RecordHistoryCard entityKey="fin_ap_credit_note" rowId={note.id} />
     </>
   );

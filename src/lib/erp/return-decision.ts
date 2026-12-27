@@ -590,6 +590,25 @@ export async function returnPosition(salesReturnId: number, credited: CreditedOf
     prisma.salReturnDecision.findMany({ where: { receipt_note_id: { in: [...new Set(lines.map((l) => l.rnId))] } }, include: { lines: true }, orderBy: { id: "asc" } }),
     credited(prisma, lines.map((l) => l.id)),
   ]);
+  return foldPosition(
+    lines,
+    decisions.map((d) => ({
+      id: d.id,
+      no: d.decision_no,
+      date: isoDay(d.decision_date),
+      status: d.status as ReturnDecisionStatus,
+      lines: d.lines.map((l) => ({ lineId: l.receipt_note_line_id, outcome: l.outcome, qty: l.base_qty.toNumber(), done: l.settled_qty.toNumber() })),
+    })),
+    credits
+  );
+}
+
+/** Folds returned lines and their decisions into one row per item — for a Sales Return and, mirrored, a Purchase Return (P423). */
+export function foldPosition(
+  lines: { id: number; itemId: number; itemLabel: string; itemName: string; uomLabel: string; baseQty: number; invoiced: boolean }[],
+  decisions: { id: number; no: string; date: string; status: ReturnDecisionStatus; lines: { lineId: number; outcome: ReturnOutcome; qty: number; done: number }[] }[],
+  credits: Map<number, { held: number; posted: number }> = new Map()
+): ReturnPosition {
   const rows = new Map<number, ReturnPositionRow>();
   for (const l of lines) {
     const row = rows.get(l.itemId) ?? {
@@ -616,11 +635,7 @@ export async function returnPosition(salesReturnId: number, credited: CreditedOf
     if (c) add("Refund", c.held, c.posted);
     for (const d of decisions) {
       if (d.status !== "Open" && d.status !== "Closed") continue;
-      for (const dl of d.lines) {
-        if (dl.receipt_note_line_id !== l.id) continue;
-        const done = dl.settled_qty.toNumber();
-        add(dl.outcome, d.status === "Closed" ? done : dl.base_qty.toNumber(), done);
-      }
+      for (const dl of d.lines) if (dl.lineId === l.id) add(dl.outcome, d.status === "Closed" ? dl.done : dl.qty, dl.done);
     }
   }
   return {
@@ -635,6 +650,6 @@ export async function returnPosition(salesReturnId: number, credited: CreditedOf
         outcomes: { Refund: out("Refund"), Replacement: out("Replacement"), SentBack: out("SentBack") },
       };
     }),
-    decisions: decisions.map((d) => ({ id: d.id, no: d.decision_no, date: isoDay(d.decision_date), status: d.status as ReturnDecisionStatus })),
+    decisions: decisions.map(({ id, no, date, status }) => ({ id, no, date, status })),
   };
 }

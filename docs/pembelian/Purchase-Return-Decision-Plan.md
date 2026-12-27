@@ -1,6 +1,6 @@
 # Keputusan Retur Pembelian — Plan
 
-> **Disepakati 27/12/2026 (P423, user). Belum dibangun.**
+> **Disepakati 27/12/2026 (P423, user). Dibangun 27/12/2026 (P424), langkah 7 dan 8 sekaligus.**
 > Cermin `penjualan/Sales-Return-Decision-Plan.md` (P413, P418–P422) dengan peran dibalik.
 > Melanjutkan `Purchase-Return-Plan.md`: langkah 1–4 yang sudah dibangun (P384, P385, P392,
 > P393) dipakai, **§13 karantina (P417) ditunda** dan tidak dipakai di sini.
@@ -140,20 +140,20 @@ Nomor melanjutkan `Purchase-Return-Plan.md` §9. Masing-masing berhenti untuk re
 
 Satu langkah, karena Penampung harus punya pelepas sejak pertama diisi.
 
-- [ ] Migrasi §4, izin, tipe dokumen di akhir seed, akun di Account Mapping dan starter chart.
-- [ ] Invoice Pembelian menulis `billed_qty`.
-- [ ] Delivery Note `purchase_return`: isi `is_invoiced` dan `base_held_amount`; jurnal B1 atau B3 per baris; hook `creditReturn` dan `creditPurchaseReturnedGoods` dihapus.
-- [ ] Modul, workflow, register dan form Keputusan Retur Pembelian (`/purchasing/return-decision`), dengan *Bagi*. Hanya Ganti Uang yang bisa dipilih sampai langkah 8.
-- [ ] Credit Note Pembelian bersumber dari keputusan, jurnal B4, menulis `settled_qty`.
-- [ ] Ubin *Retur Menunggu Keputusan* dan *Ganti Uang, Belum Dibuat Credit Note*.
-- [ ] `db:reconcile`: Penampung = Σ `base_held_amount` per supplier; Barang Diterima Belum Ditagih tidak lagi memuat Credit Note; keputusan hidup ≤ qty dikirim; `settled_qty` = dokumen diposting.
+- [x] Migrasi §4, izin, tipe dokumen di akhir seed, akun di Account Mapping dan starter chart.
+- [x] Invoice Pembelian menulis `billed_qty`.
+- [x] Delivery Note `purchase_return`: isi `is_invoiced` dan `base_held_amount`; jurnal B1 atau B3 per baris; hook `creditReturn` dan `creditPurchaseReturnedGoods` dihapus.
+- [x] Modul, workflow, register dan form Keputusan Retur Pembelian (`/purchasing/return-decision`), dengan *Bagi*.
+- [x] Credit Note Pembelian bersumber dari keputusan, jurnal B4, menulis `settled_qty`.
+- [x] Ubin *Retur Menunggu Keputusan* dan *Ganti Uang, Belum Dibuat Credit Note*.
+- [x] `db:reconcile`: Penampung = Σ `base_held_amount` per supplier; Barang Diterima Belum Ditagih tidak lagi memuat Credit Note; keputusan hidup ≤ qty dikirim; `settled_qty` = dokumen diposting.
 - **Selesai bila** B1–B4 cocok dengan §2.1 dan §2.2 sampai rupiah, termasuk baris yang ditimbang, PPh dan USD.
 
 ### Langkah 8 — Ganti Barang, Dikembalikan, Posisi Retur (BR9–BR12)
 
-- [ ] Purpose `return_redelivery` di katalog Receipt Note; cara lot mengikuti hasil barisnya, diperiksa di server; jurnal B7 / B8; keputusan menutup sendiri.
-- [ ] Ketiga hasil bisa dipilih di keputusan; ubin *Keputusan Retur, Belum Diterima*; tab *Posisi Retur* dan *Dokumen Terkait*.
-- [ ] `db:reconcile`: lot Dikembalikan adalah lot Delivery Note-nya; Receipt Note ini tidak menambah qty PO dan tidak ditagih.
+- [x] Purpose `return_redelivery` di katalog Receipt Note; cara lot mengikuti hasil barisnya, diperiksa di server; jurnal B7 / B8; keputusan menutup sendiri.
+- [x] Ketiga hasil bisa dipilih di keputusan; ubin *Keputusan Retur, Belum Diterima*; tab *Posisi Retur* dan *Dokumen Terkait*.
+- [x] `db:reconcile`: lot Dikembalikan adalah lot Delivery Note-nya; Receipt Note ini tidak menambah qty PO dan tidak ditagih.
 - **Selesai bila** contoh §2.1 berakhir dengan Penampung 0 dan lot lain ditolak untuk Dikembalikan.
 
 ### Ditunda (user, 27/12/2026)
@@ -172,7 +172,14 @@ centang di sini, `Script Penjelasan/Purchasing/`, migrasi dan seed Neon setelah 
 | QB3 | Penerapan Kredit Pembelian dan Pengembalian Dana Supplier **ditunda**. |
 | QB4 | Hasil akhirnya **setara dengan retur penjualan yang sudah ada**: dokumen, siklus, form, ubin, Posisi Retur dan cek reconcile. |
 
-## 7. Di luar plan ini
+## 7. Catatan build (P424)
+
+- **Nilai PO (QB2):** contoh §2.1, pembelian per box dengan PPh, dan USD semuanya berakhir dengan Penampung 0. Belum ditemukan kendala.
+- Qty Credit Note mengikuti satuan Invoice: qty dasar keputusan dibagi rasio Receipt Note, dan bagian terakhir mengambil sisanya.
+- Receipt Note `return_redelivery` memakai seri `RN/…` biasa, apa pun PPN PO-nya.
+- Barang pengganti wajib No. Stok baru; nomor yang sudah ada ditolak saat Posting.
+
+## 8. Di luar plan ini
 
 - Karantina dengan nilai sendiri dan pengganti yang datang sebelum barang dikirim (P417).
 - Klaim yang direlakan (*Tidak Diganti*). Sementara itu qty-nya tetap belum diputuskan dan nilainya tetap di Penampung.

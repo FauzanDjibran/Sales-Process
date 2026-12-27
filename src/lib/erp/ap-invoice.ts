@@ -9,7 +9,7 @@ import { checkTransactionDate, holdPostingPeriod, PeriodShut } from "./fiscal";
 import { PostingDryRun, describeJournalLines, journalNumbersByIds, postJournal, type JournalLineInput, type JournalPreviewResult } from "./journal";
 import { checkAccountIsLeaf } from "./records";
 import { lockPurchaseOrder, purchaseInvoiceSources, purchaseOrderNumbersByIds, type PurchaseInvoiceSource } from "./purchase-order";
-import { apInvoiceSourceLines, postedReceiptLineIds, type ApInvoiceSourceLine } from "./receipt-note";
+import { apInvoiceSourceLines, billReceiptNoteLines, postedReceiptLineIds, type ApInvoiceSourceLine } from "./receipt-note";
 import { ApItemOverdrawn, apAdvanceItems, apItemHeld, apPaidByDocument, createApItem, settleApItem, type ApAdvanceItem } from "./ap-item";
 import { advancePpnUsed, taxScale } from "./sales-tax";
 import { formatMoney } from "@/lib/format";
@@ -774,6 +774,7 @@ export async function transitionPurchaseInvoice(
       const done = await tx.finApInvoice.updateMany({ where: { id, status: "Draft" }, data: { ...headData(r.c), status: "Posted", updated_by: actorId } });
       if (done.count !== 1) throw new Refused({ _form: moved });
       await writeRows(tx, id, r.c);
+      await billReceiptNoteLines(tx, new Map(r.c.lines.map((l) => [l.receipt_note_line_id, l.qty])));
 
       // The Invoice item at its face and its base (MC7), then each Uang Muka
       // applied at its own carrying rate (MC13) — the books move first, so the
@@ -1076,20 +1077,20 @@ export type CreditSourcePurchaseInvoice = {
     withholdingRate: number | null;
     withholdingLabel: string | null;
     returnedAfter: number;
+    /** This line's unit per base unit, by the receipt's own ratio (P320). */
+    perBase: number;
   }[];
 };
 
 /**
- * Posted Invoices billing Receipt Note lines something was sent back of
- * (`withReturns`), the posted ones billing these Receipt Note lines
- * (`receiptNoteLineIds`), or the ones named.
+ * The posted Invoices billing these Receipt Note lines, or the ones named.
  */
 export async function creditSourcePurchaseInvoices(
-  filter: { ids?: number[]; withReturns?: boolean; receiptNoteLineIds?: number[] },
+  filter: { ids?: number[]; receiptNoteLineIds?: number[] },
   db: Db = prisma
 ): Promise<CreditSourcePurchaseInvoice[]> {
   let ids = filter.ids ?? [];
-  const byLines = filter.receiptNoteLineIds ?? (filter.withReturns ? [...(await returnedByReceiptLines(await receiptLinesBilled(db), db)).keys()] : null);
+  const byLines = filter.receiptNoteLineIds;
   if (byLines) {
     const rows = byLines.length
       ? await db.finApInvoiceLine.findMany({ where: { receipt_note_line_id: { in: byLines }, invoice: { status: "Posted" } }, select: { invoice_id: true }, distinct: ["invoice_id"] })
@@ -1152,6 +1153,7 @@ export async function creditSourcePurchaseInvoices(
           withholdingKey: l.withholding_tax_id ? String(l.withholding_tax_id) : null,
           withholdingRate: l.withholding_rate?.toNumber() ?? null,
           withholdingLabel: p?.withholdingLabel ?? null,
+          perBase: n?.baseQty ? n.qty / n.baseQty : 1,
           // What went back beyond what the Invoice was billed net of.
           returnedAfter: Math.min(billed, Math.max(0, q(back - ((n?.qty ?? billed) - billed)))),
         };
@@ -1160,9 +1162,3 @@ export async function creditSourcePurchaseInvoices(
   });
 }
 
-/** Receipt Note lines a posted Invoice billed — where a return after billing can be. */
-// shortcut: reads every posted invoice line to find the few with returns; move the join into SQL when the Credit Note picker gets slow.
-async function receiptLinesBilled(db: Db): Promise<number[]> {
-  const rows = await db.finApInvoiceLine.findMany({ where: { invoice: { status: "Posted" } }, select: { receipt_note_line_id: true } });
-  return rows.map((r) => r.receipt_note_line_id);
-}

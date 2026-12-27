@@ -2066,6 +2066,7 @@ table fin_ap_credit_note {
   status                      enum('Draft', 'Posted', 'Cancelled') [not null, default: 'Draft']
 
   invoice_id                  int [not null, ref : > fin_ap_invoice.id] // the one Invoice it credits, locked once saved
+  return_decision_id          int // weak → pur_return_decision.id, the Keputusan Retur Pembelian it carries out (P423)
   purchase_order_id           int [not null] // weak: the Invoice's Purchase Order — the lock and the AP scope
   supplier_id                 int [not null, ref : > m_partner.id]
   currency_id                 int [not null, ref : > ref_currency.id]
@@ -2096,6 +2097,7 @@ table fin_ap_credit_note {
 
   indexes {
     invoice_id
+    return_decision_id
     (status, credit_date)
   }
 }
@@ -2107,6 +2109,7 @@ table fin_ap_credit_note_line {
   credit_note_id              int [not null, ref : > fin_ap_credit_note.id]
   line_no                     int [not null]
   invoice_line_id             int [not null, ref : > fin_ap_invoice_line.id]
+  return_decision_line_id     int // weak → pur_return_decision_line.id, its Ganti Uang line, whole
   item_id                     int [not null, ref : > m_item.id]
 
   qty                         decimal(18,6) [not null] // in the Invoice line's unit; CHECK > 0
@@ -2120,6 +2123,7 @@ table fin_ap_credit_note_line {
   indexes {
     (credit_note_id, line_no) [unique]
     (credit_note_id, invoice_line_id) [unique]
+    return_decision_line_id
   }
 }
 
@@ -3058,6 +3062,54 @@ table pur_return_line {
   }
 }
 
+// Keputusan Retur Pembelian, KRB/… (P423): the approved outcome of goods one posted Delivery Note purchase_return
+// sent back after billing, decided in parts. Posts nothing; its Credit Note Pembelian and Receipt Notes do.
+table pur_return_decision {
+  id                          int [pk, increment, not null]
+
+  decision_no                 varchar [unique, not null] // KRB/YYYY/MM/NNNN
+  decision_date               date [not null]
+  status                      enum('Draft', 'Submitted', 'Open', 'Closed', 'Cancelled', 'Rejected') [not null, default: 'Draft']
+
+  delivery_note_id            int [not null] // weak → log_delivery_note.id, purpose purchase_return, Posted; chosen once and locked
+  purchase_order_id           int [not null, ref : > pur_order.id]
+  supplier_id                 int [not null, ref : > m_partner.id]
+  note                        varchar
+  status_reason               varchar
+
+  created_by                  int [not null]
+  updated_by                  int
+  created_at                  timestamptz [not null, default: `now()`]
+  updated_at                  timestamptz [not null, default: `now()`]
+
+  indexes {
+    delivery_note_id
+    purchase_order_id
+    supplier_id
+    (status, decision_date)
+  }
+}
+
+table pur_return_decision_line {
+  id                          int [pk, increment, not null]
+
+  decision_id                 int [not null, ref : > pur_return_decision.id]
+  line_no                     int [not null]
+  delivery_note_line_id       int [not null] // weak → log_delivery_note_line.id, is_invoiced
+  outcome                     enum('Refund', 'Replacement', 'SentBack') [not null] // Ganti Uang, Ganti Barang, Dikembalikan
+  item_id                     int [not null, ref : > m_item.id]
+
+  base_qty                    decimal(18,4) [not null] // > 0; live decisions on a line never exceed what it sent
+  settled_qty                 decimal(18,4) [not null, default: 0] // carried out; ≤ base_qty; all a Closed one holds
+
+  indexes {
+    (decision_id, line_no) [unique]
+    (decision_id, delivery_note_line_id, outcome) [unique]
+    delivery_note_line_id
+    item_id
+  }
+}
+
 //////////////////////////////////
 //
 // Logistik
@@ -3118,6 +3170,7 @@ table log_receipt_note_line {
   base_cost_amount            decimal(18,2) [not null, default: 0] // cumulative share of the PO line's base DPP (B20, MC7)
   is_invoiced                 boolean // sales_return only: whether the goods were billed when it posted (SR35, P413)
   base_held_amount            decimal(18,2) // of a billed return: what still waits on Penampung Retur Penjualan (SR37); null when nothing ever waited
+  billed_qty                  decimal(18,6) [not null, default: 0] // what a posted Invoice Pembelian billed of it, in uom_id (P423)
   note                        varchar
 
   indexes {
@@ -3229,6 +3282,8 @@ table log_delivery_note_line {
   base_cost_amount            decimal(18,2) [not null, default: 0] // Σ its tracking rows' base_cost_amount
   billed_qty                  decimal(18,6) [not null, default: 0] // base qty a posted Invoice billed; CHECK 0 ≤ billed ≤ base_qty (P413)
   base_unbilled_amount        decimal(18,2) [not null, default: 0] // still on Barang Terkirim Belum Ditagih; CHECK 0 ≤ unbilled ≤ base_cost_amount (P413)
+  is_invoiced                 boolean // purchase_return only: whether the goods were billed when it posted (P423)
+  base_held_amount            decimal(18,2) // of a billed purchase return: what still waits on Penampung Retur Pembelian; null when nothing ever waited; CHECK ≥ 0, only when is_invoiced
 
   note                        varchar
 

@@ -766,6 +766,7 @@ model MItem {
   sales_return_lines           SalReturnLine[]
   return_decision_lines        SalReturnDecisionLine[]
   purchase_return_lines        PurReturnLine[]
+  purchase_decision_lines      PurReturnDecisionLine[]
   stock_issue_lines            LogStockIssueLine[]
   stock_receipt_lines          LogStockReceiptLine[]
   connect_prd_issue_lines      ConnectPrdIssueLine[]
@@ -1505,6 +1506,7 @@ model MPartner {
   sales_returns       SalReturn[]
   return_decisions    SalReturnDecision[]
   purchase_returns    PurReturn[]
+  purchase_decisions  PurReturnDecision[]
   credit_notes        FinArCreditNote[]        @relation("CreditNoteCustomer")
   ap_credit_notes     FinApCreditNote[]        @relation("ApCreditNoteSupplier")
   credit_applications FinArCreditApplication[]
@@ -3125,7 +3127,7 @@ model LogDeliveryNote {
 /// another source. Its cost is fixed at Posting from what the inventory module
 /// returned.
 model LogDeliveryNoteLine {
-  id                   Int     @id @default(autoincrement())
+  id                   Int      @id @default(autoincrement())
   delivery_note_id     Int
   line_no              Int
   /// The source line, weak: for `sales_delivery` a Delivery Order line.
@@ -3133,21 +3135,26 @@ model LogDeliveryNoteLine {
   item_id              Int
   uom_id               Int
   /// Base units in one `uom_id`, copied from the source at save.
-  uom_factor           Decimal @default(1) @db.Decimal(18, 4)
-  qty                  Decimal @db.Decimal(18, 4)
+  uom_factor           Decimal  @default(1) @db.Decimal(18, 4)
+  qty                  Decimal  @db.Decimal(18, 4)
   /// qty × uom_factor; equals Σ its trackings' base_qty for a lot-tracked item.
-  base_qty             Decimal @default(0) @db.Decimal(18, 6)
+  base_qty             Decimal  @default(0) @db.Decimal(18, 6)
   /// Σ its trackings' cost at Posting — a summary; the value is the stock's (P268).
-  base_cost_amount     Decimal @default(0) @db.Decimal(18, 2)
+  base_cost_amount     Decimal  @default(0) @db.Decimal(18, 2)
   /// What posted Receipt Notes `sales_return` brought back of this line (P288),
   /// written through this module; the Invoice bills what is left.
-  returned_qty         Decimal @default(0) @db.Decimal(18, 6)
+  returned_qty         Decimal  @default(0) @db.Decimal(18, 6)
   /// What a posted Invoice billed of it, in base units: 0 until then (P413).
-  billed_qty           Decimal @default(0) @db.Decimal(18, 6)
+  billed_qty           Decimal  @default(0) @db.Decimal(18, 6)
   /// What of its cost still waits on Barang Terkirim Belum Ditagih (P413): set at
   /// Posting of a sale, lowered by returns before the Invoice, emptied by it.
   /// 0 on notes posted before P413 and for goods carried at no value.
-  base_unbilled_amount Decimal @default(0) @db.Decimal(18, 2)
+  base_unbilled_amount Decimal  @default(0) @db.Decimal(18, 2)
+  /// For `purchase_return`: whether the goods were billed when this was posted (P423).
+  is_invoiced          Boolean?
+  /// Of a billed return, what still waits on Penampung Retur Pembelian for its Keputusan
+  /// Retur Pembelian, at the value it was received at (P423). Null: nothing ever waited there.
+  base_held_amount     Decimal? @db.Decimal(18, 2)
   note                 String?
 
   delivery_note LogDeliveryNote           @relation(fields: [delivery_note_id], references: [id])
@@ -4654,6 +4661,7 @@ model PurOrder {
   warehouse     RefWarehouse?         @relation("PurOrderWarehouse", fields: [warehouse_id], references: [id])
   lines         PurOrderLine[]
   returns       PurReturn[]
+  decisions     PurReturnDecision[]
   advance_plans PurOrderAdvancePlan[]
 
   /// The document's currency (MC3); a dependent document takes its source's.
@@ -4797,6 +4805,8 @@ model LogReceiptNoteLine {
   cost_amount      Decimal  @default(0) @db.Decimal(18, 2)
   /// Its share of the source line's DPP, cumulative (B20); set at Posting.
   base_cost_amount Decimal  @default(0) @db.Decimal(18, 2)
+  /// What a posted Invoice Pembelian billed of it, in the line's unit: 0 until then (P423).
+  billed_qty       Decimal  @default(0) @db.Decimal(18, 6)
   /// For `sales_return`: whether the goods were billed when this was posted (SR35).
   is_invoiced      Boolean?
   /// Of a billed return's value, what still waits on Penampung Retur Penjualan for its
@@ -5114,6 +5124,8 @@ model FinApCreditNote {
   credit_date DateTime         @db.Date
   status      CreditNoteStatus @default(Draft)
 
+  /// The Keputusan Retur Pembelian it carries out (weak, P423), chosen once and locked.
+  return_decision_id Int?
   /// The one Invoice Pembelian it credits, chosen once and locked.
   invoice_id         Int
   /// The Invoice's Purchase Order (weak): the lock and the AP scope.
@@ -5154,6 +5166,7 @@ model FinApCreditNote {
   lines    FinApCreditNoteLine[]
 
   @@index([invoice_id])
+  @@index([return_decision_id])
   @@index([status, credit_date])
   @@map("fin_ap_credit_note")
 }
@@ -5161,19 +5174,21 @@ model FinApCreditNote {
 /// One Invoice Pembelian line credited, in its unit: each figure the cumulative
 /// share of the line's own after what posted Credit Notes took (P112).
 model FinApCreditNoteLine {
-  id               Int     @id @default(autoincrement())
-  credit_note_id   Int
-  line_no          Int
-  invoice_line_id  Int
-  item_id          Int
-  qty              Decimal @db.Decimal(18, 6)
-  dpp_amount       Decimal @default(0) @db.Decimal(18, 2)
+  id                      Int     @id @default(autoincrement())
+  credit_note_id          Int
+  line_no                 Int
+  invoice_line_id         Int
+  /// The Ganti Uang line of the decision it credits (weak, P423).
+  return_decision_line_id Int?
+  item_id                 Int
+  qty                     Decimal @db.Decimal(18, 6)
+  dpp_amount              Decimal @default(0) @db.Decimal(18, 2)
   /// The DPP after the advance — the base of the PPh given back (B31).
-  net_dpp_amount   Decimal @default(0) @db.Decimal(18, 2)
-  dpp_other_amount Decimal @default(0) @db.Decimal(18, 2)
-  ppn_amount       Decimal @default(0) @db.Decimal(18, 2)
-  base_dpp_amount  Decimal @default(0) @db.Decimal(18, 2)
-  base_ppn_amount  Decimal @default(0) @db.Decimal(18, 2)
+  net_dpp_amount          Decimal @default(0) @db.Decimal(18, 2)
+  dpp_other_amount        Decimal @default(0) @db.Decimal(18, 2)
+  ppn_amount              Decimal @default(0) @db.Decimal(18, 2)
+  base_dpp_amount         Decimal @default(0) @db.Decimal(18, 2)
+  base_ppn_amount         Decimal @default(0) @db.Decimal(18, 2)
 
   credit_note  FinApCreditNote  @relation(fields: [credit_note_id], references: [id], onDelete: Cascade)
   invoice_line FinApInvoiceLine @relation("ApCreditNoteInvoiceLine", fields: [invoice_line_id], references: [id])
@@ -5182,6 +5197,7 @@ model FinApCreditNoteLine {
   @@unique([credit_note_id, line_no])
   @@unique([credit_note_id, invoice_line_id])
   @@index([invoice_line_id])
+  @@index([return_decision_line_id])
   @@index([item_id])
   @@map("fin_ap_credit_note_line")
 }
@@ -7210,6 +7226,61 @@ model PurReturn {
   @@index([purchase_order_id])
   @@index([status, return_date])
   @@map("pur_return")
+}
+
+/// Keputusan Retur Pembelian (P423, Purchase-Return-Decision-Plan.md): what the
+/// supplier settles for goods sent back after they were billed. It posts nothing.
+model PurReturnDecision {
+  id            Int                  @id @default(autoincrement())
+  decision_no   String               @unique
+  decision_date DateTime             @db.Date
+  status        ReturnDecisionStatus @default(Draft)
+
+  /// The Delivery Note `purchase_return` it decides on (weak, §3.1), chosen once and locked.
+  delivery_note_id  Int
+  purchase_order_id Int
+  supplier_id       Int
+  note              String?
+  /// Why it was cancelled, rejected or closed by hand.
+  status_reason     String?
+
+  created_by Int
+  updated_by Int?
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  purchase_order PurOrder                @relation(fields: [purchase_order_id], references: [id])
+  supplier       MPartner                @relation(fields: [supplier_id], references: [id])
+  lines          PurReturnDecisionLine[]
+
+  @@index([delivery_note_id])
+  @@index([purchase_order_id])
+  @@index([supplier_id])
+  @@index([status, decision_date])
+  @@map("pur_return_decision")
+}
+
+/// One outcome of one Delivery Note line, in the item's base unit.
+model PurReturnDecisionLine {
+  id                    Int           @id @default(autoincrement())
+  decision_id           Int
+  line_no               Int
+  delivery_note_line_id Int
+  outcome               ReturnOutcome
+  item_id               Int
+  base_qty              Decimal       @db.Decimal(18, 4)
+  /// What the Credit Note or Receipt Note carrying it out has done; a closed
+  /// decision holds only this much of its Delivery Note line.
+  settled_qty           Decimal       @default(0) @db.Decimal(18, 4)
+
+  decision PurReturnDecision @relation(fields: [decision_id], references: [id])
+  item     MItem             @relation(fields: [item_id], references: [id])
+
+  @@unique([decision_id, line_no])
+  @@unique([decision_id, delivery_note_line_id, outcome])
+  @@index([delivery_note_line_id])
+  @@index([item_id])
+  @@map("pur_return_decision_line")
 }
 
 /// One line of a Purchase Return: a quantity of one posted Receipt Note line, in

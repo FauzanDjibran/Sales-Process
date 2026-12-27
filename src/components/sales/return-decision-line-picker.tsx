@@ -3,11 +3,12 @@
 import { useState } from "react";
 import { Icon } from "@/components/icon";
 import { Dialog } from "@/components/ui/dialog";
+import { DECISION_SIDE, type DecisionSide } from "@/components/sales/return-decision-side";
 import type { DecisionReceipt, DecisionReceiptLine } from "@/lib/erp/return-decision";
 import { formatQty } from "@/lib/format";
 
 /**
- * The billed goods of the chosen return Receipt Note, to tick the ones this
+ * The billed goods of the chosen return note, to tick the ones this
  * Keputusan Retur settles (P413). A line with nothing left is shown but cannot
  * be ticked; one already on the page stays ticked and keeps its rows.
  */
@@ -16,11 +17,13 @@ export function ReturnDecisionLinePicker({
   current,
   onApply,
   onClose,
+  side = "sales",
 }: {
   receipt: DecisionReceipt;
   current: number[];
   onApply: (ids: number[]) => void;
   onClose: () => void;
+  side?: DecisionSide;
 }) {
   const [on, setOn] = useState<Set<number>>(() => new Set(current));
   const leftOf = (l: DecisionReceiptLine) => Math.max(0, l.received - l.held);
@@ -39,7 +42,7 @@ export function ReturnDecisionLinePicker({
       open
       icon="box"
       title="Pilih Barang Retur"
-      subtitle={`${receipt.rnNo} · barang yang kembali setelah ditagih`}
+      subtitle={`${receipt.rnNo} · ${DECISION_SIDE[side].pickSubtitle}`}
       width={820}
       onClose={onClose}
       foot={
@@ -68,7 +71,7 @@ export function ReturnDecisionLinePicker({
               </th>
               <th>Barang</th>
               <th className="num" style={{ width: 130 }}>
-                Diterima
+                {DECISION_SIDE[side].moved}
               </th>
               <th className="num" style={{ width: 150 }}>
                 Sudah Diputuskan

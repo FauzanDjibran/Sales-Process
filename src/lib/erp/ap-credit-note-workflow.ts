@@ -8,7 +8,7 @@
  *     └──cancel──> Cancelled
  *
  * Posting reverses what the Invoice Pembelian booked for the goods sent back:
- * Barang Diterima Belum Ditagih, PPN Masukan and the PPh withheld, and lowers
+ * the value waiting on Penampung Retur Pembelian, PPN Masukan and the PPh withheld, and lowers
  * Hutang Usaha through a Retur AP item, an open supplier credit (P330).
  *
  * Client-safe on purpose — no `server-only`, no database import.
@@ -54,7 +54,7 @@ export const PURCHASE_CREDIT_NOTE_TRANSITIONS: Record<CreditNoteAction, Purchase
     tone: "primary",
     title: "Posting Credit Note Pembelian",
     body:
-      "Barang Diterima Belum Ditagih, PPN Masukan dan PPh atas barang yang dikirim balik dikurangi, dan hutang ke supplier turun " +
+      "Penampung Retur Pembelian, PPN Masukan dan PPh atas barang yang diganti uang dikurangi, dan hutang ke supplier turun " +
       "dengan journal di bawah ini pada Tanggal Credit Note. Nilainya menjadi kredit supplier yang terbuka; Invoice asal tidak " +
       "terpotong. Credit Note yang sudah diposting tidak dapat diubah atau dibatalkan.",
     confirmLabel: "Ya, Posting",
@@ -68,7 +68,7 @@ export const PURCHASE_CREDIT_NOTE_TRANSITIONS: Record<CreditNoteAction, Purchase
     icon: "block",
     tone: "danger",
     title: "Batalkan Credit Note Pembelian",
-    body: "Draft ditandai Dibatalkan; barang yang dikirim balik dapat dikredit lagi. Tidak ada journal yang dibuat. Status ini final.",
+    body: "Draft ditandai Dibatalkan; barang Ganti Uang-nya kembali menunggu Credit Note. Tidak ada journal yang dibuat. Status ini final.",
     confirmLabel: "Ya, Batalkan",
     reason: "Mengapa Credit Note ini dibatalkan…",
     done: "Credit Note Pembelian dibatalkan",

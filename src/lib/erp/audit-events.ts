@@ -553,6 +553,7 @@ const BY_ENTITY: Record<string, Record<string, AuditEventLabel>> = {
   sal_return: SALES_RETURN_EVENTS,
   sal_return_decision: RETURN_DECISION_EVENTS,
   pur_return: PURCHASE_RETURN_EVENTS,
+  pur_return_decision: RETURN_DECISION_EVENTS,
   log_delivery_note: DELIVERY_NOTE_EVENTS,
   log_receipt_note: RECEIPT_NOTE_EVENTS,
   prd_cost_bill: COST_BILL_EVENTS,

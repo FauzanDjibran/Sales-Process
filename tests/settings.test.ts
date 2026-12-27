@@ -123,6 +123,7 @@ describe("the settings catalogue lives in code", () => {
         // The Stock Receipt's Penerimaan Lain-lain (P339).
         "stock_other_receipt_account",
         // The Purchase Return's Delivery Note (P385).
+        "purchase_return_holding_account",
         "purchase_return_difference_account",
         // Purchasing's (P122), ahead of the documents that post them.
         "goods_received_account",

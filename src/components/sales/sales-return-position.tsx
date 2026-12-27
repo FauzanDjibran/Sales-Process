@@ -1,15 +1,16 @@
 import Link from "next/link";
 import { Icon } from "@/components/icon";
+import { DECISION_SIDE, type DecisionSide } from "@/components/sales/return-decision-side";
 import type { ReturnPosition } from "@/lib/erp/return-decision";
 import { RETURN_DECISION_STATUS_BADGE, RETURN_DECISION_STATUS_TEXT, RETURN_OUTCOMES, RETURN_OUTCOME_TEXT } from "@/lib/erp/return-decision-workflow";
 import { formatDate, formatQty } from "@/lib/format";
 
 /**
- * Posisi Retur (SR48): per item, what came back and where it stands — read
+ * Posisi Retur (SR48): per item, what came back (or, for a Purchase Return, was sent back) and where it stands — read
  * only, composed by the page from the Keputusan Retur module. An outcome reads
  * what was carried out over what was decided.
  */
-export function SalesReturnPositionCard({ position }: { position: ReturnPosition }) {
+export function SalesReturnPositionCard({ position, side = "sales" }: { position: ReturnPosition; side?: DecisionSide }) {
   const qty = (n: number) => (n ? <span className="mny">{formatQty(n)}</span> : <span className="dash">—</span>);
   return (
     <div className="card">
@@ -29,7 +30,7 @@ export function SalesReturnPositionCard({ position }: { position: ReturnPosition
               <tr>
                 <th>Barang</th>
                 <th className="num" style={{ width: 120 }}>
-                  Diterima
+                  {DECISION_SIDE[side].moved}
                 </th>
                 <th className="num" style={{ width: 130 }}>
                   Sebelum Invoice
@@ -77,14 +78,14 @@ export function SalesReturnPositionCard({ position }: { position: ReturnPosition
           </table>
         </div>
       ) : (
-        <p className="fnote">Belum ada barang yang diterima kembali.</p>
+        <p className="fnote">{DECISION_SIDE[side].positionEmpty}</p>
       )}
       {position.decisions.length > 0 && (
         <div className="tw">
           <table className="grid">
             <thead>
               <tr>
-                <th style={{ width: 170 }}>Keputusan Retur</th>
+                <th style={{ width: 170 }}>{DECISION_SIDE[side].title}</th>
                 <th style={{ width: 120 }}>Status</th>
                 <th>Tanggal</th>
               </tr>
@@ -93,7 +94,7 @@ export function SalesReturnPositionCard({ position }: { position: ReturnPosition
               {position.decisions.map((d) => (
                 <tr key={d.id} style={{ cursor: "default" }}>
                   <td>
-                    <Link className="lab" href={`/sales/return-decision/${d.id}`}>
+                    <Link className="lab" href={`${DECISION_SIDE[side].path}/${d.id}`}>
                       {d.no}
                     </Link>
                   </td>

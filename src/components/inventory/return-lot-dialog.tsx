@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Icon } from "@/components/icon";
 import { Combobox } from "@/components/ui/combobox";
 import { Dialog } from "@/components/ui/dialog";
+import { Select } from "@/components/ui/select";
 import { MoneyInput } from "@/components/ui/money-input";
 import type { RrSourceTracking } from "@/lib/erp/receipt-note";
 import type { WarehouseLocationOption } from "@/lib/erp/inventory";
@@ -20,9 +21,10 @@ const units = (v: string | number) => Math.round((Number(v) || 0) * 10_000);
  * How one returned line comes back lot by lot, shaped like the purchase Atur Lot
  * but the No. Stok is picked from the lots that left on the Delivery Note, never
  * typed and never pre-filled: the user picks one, sees how much of it can come
- * back, and types the quantity. Goods returned are received as Tersedia
- * (`defaultStatusId`); no status is asked. A row without a lot or quantity is
- * dropped.
+ * back, and types the quantity. A customer's goods are received as Tersedia
+ * (`defaultStatusId`) and no status is asked; goods a supplier sent back (P423,
+ * `statuses` given) start on the status they left with, which may be changed. A
+ * row without a lot or quantity is dropped.
  */
 export function ReturnLotDialog({
   itemLabel,
@@ -31,6 +33,7 @@ export function ReturnLotDialog({
   trackings,
   locations,
   defaultStatusId,
+  statuses = null,
   lots: initial,
   onApply,
   onClose,
@@ -42,6 +45,7 @@ export function ReturnLotDialog({
   /** The warehouse's locations, or null when it keeps none. */
   locations: WarehouseLocationOption[] | null;
   defaultStatusId: number | null;
+  statuses?: { id: number; name: string }[] | null;
   lots: ReturnLot[];
   onApply: (lots: ReturnLot[]) => void;
   onClose: () => void;
@@ -65,7 +69,7 @@ export function ReturnLotDialog({
       icon="box"
       title="Atur Lot"
       subtitle={`${itemLabel} · ${qtyText(lineQty)} ${uomLabel} diterima kembali`}
-      width={locations ? 1060 : 900}
+      width={(locations ? 1060 : 900) + (statuses ? 150 : 0)}
       onClose={onClose}
       foot={
         <>
@@ -79,14 +83,14 @@ export function ReturnLotDialog({
           <button className="btn" onClick={onClose}>
             Batal
           </button>
-          <button className="btn primary" onClick={() => onApply(rows.filter((x) => x.source_tracking_id && units(x.qty) > 0).map((x) => ({ ...x, stock_status_id: defaultStatusId })))}>
+          <button className="btn primary" onClick={() => onApply(rows.filter((x) => x.source_tracking_id && units(x.qty) > 0).map((x) => (statuses ? x : { ...x, stock_status_id: defaultStatusId })))}>
             <Icon name="check" size={15} /> Terapkan
           </button>
         </>
       }
     >
       <div className="tw">
-        <table className="grid ltab" style={{ minWidth: locations ? 1000 : 840 }}>
+        <table className="grid ltab" style={{ minWidth: (locations ? 1000 : 840) + (statuses ? 150 : 0) }}>
           <thead>
             <tr>
               <th style={{ width: 40 }}>No</th>
@@ -95,6 +99,7 @@ export function ReturnLotDialog({
               <th className="num" style={{ width: 130 }}>
                 Bisa Kembali
               </th>
+              {statuses && <th style={{ width: 150 }}>Status Stok</th>}
               {locations && <th style={{ width: 180 }}>Lokasi *</th>}
               <th style={{ width: 230 }}>Qty</th>
               <th style={{ width: 40 }} />
@@ -113,7 +118,7 @@ export function ReturnLotDialog({
                       options={lotOptions(r)}
                       placeholder="Pilih Lot dari Delivery Note…"
                       emptyText="Tidak ada lot yang bisa kembali."
-                      onChange={(v) => set(r.key, { source_tracking_id: v ?? 0 })}
+                      onChange={(v) => set(r.key, { source_tracking_id: v ?? 0, ...(statuses ? { stock_status_id: byId.get(v ?? 0)?.statusId ?? defaultStatusId } : {}) })}
                     />
                   </td>
                   <td>{t?.expiryDate ? formatDate(t.expiryDate) : <span className="dash">—</span>}</td>
@@ -126,6 +131,16 @@ export function ReturnLotDialog({
                       <span className="dash">—</span>
                     )}
                   </td>
+                  {statuses && (
+                    <td>
+                      <Select
+                        size="sm"
+                        value={r.stock_status_id ? String(r.stock_status_id) : ""}
+                        options={statuses.map((s) => ({ value: String(s.id), label: s.name }))}
+                        onChange={(v) => set(r.key, { stock_status_id: Number(v) || null })}
+                      />
+                    </td>
+                  )}
                   {locations && (
                     <td>
                       <Combobox

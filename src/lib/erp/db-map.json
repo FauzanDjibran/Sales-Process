@@ -223,6 +223,8 @@
   "pur_order_advance_plan": "erp-pembelian",
   "pur_return": "erp-pembelian",
   "pur_return_line": "erp-pembelian",
+  "pur_return_decision": "erp-pembelian",
+  "pur_return_decision_line": "erp-pembelian",
   "log_receipt_note": "erp-penerimaan-pengiriman",
   "log_receipt_note_line": "erp-penerimaan-pengiriman",
   "log_receipt_note_weighting": "erp-penerimaan-pengiriman",
@@ -483,19 +485,30 @@
    "w": [
     "audit_log",
     "mkl_close",
+    "pur_return_decision",
+    "pur_return_decision_line",
     "sal_return_decision",
     "sal_return_decision_line",
     "sys_role_permission"
    ],
    "r": [
+    "fin_ap_credit_note",
     "fin_ar_credit_note",
     "fin_ar_credit_note_line",
     "log_delivery_note",
+    "log_delivery_note_line",
+    "log_delivery_note_tracking",
     "log_receipt_note",
     "log_receipt_note_line",
     "m_item",
+    "m_item_weighting",
     "m_partner",
     "m_partner_address",
+    "pur_order",
+    "pur_order_line",
+    "pur_return",
+    "pur_return_line",
+    "ref_currency",
     "ref_uom",
     "sal_customer_order",
     "sal_customer_order_line",
@@ -674,6 +687,8 @@
     "fin_ap_invoice",
     "fin_ap_invoice_line",
     "log_delivery_note",
+    "log_delivery_note_line",
+    "log_delivery_note_tracking",
     "log_receipt_note",
     "log_receipt_note_line",
     "m_item",
@@ -681,8 +696,50 @@
     "m_partner",
     "pur_order",
     "pur_order_line",
+    "pur_return_decision",
+    "pur_return_decision_line",
     "ref_currency",
     "ref_uom"
+   ]
+  },
+  "pur_return_decision": {
+   "main": "pur_return_decision",
+   "w": [
+    "audit_log",
+    "mkl_close",
+    "pur_return_decision",
+    "pur_return_decision_line",
+    "sal_return_decision",
+    "sal_return_decision_line",
+    "sys_role_permission"
+   ],
+   "r": [
+    "fin_ap_credit_note",
+    "fin_ar_credit_note",
+    "fin_ar_credit_note_line",
+    "log_delivery_note",
+    "log_delivery_note_line",
+    "log_delivery_note_tracking",
+    "log_receipt_note",
+    "log_receipt_note_line",
+    "m_item",
+    "m_item_weighting",
+    "m_partner",
+    "m_partner_address",
+    "pur_order",
+    "pur_order_line",
+    "pur_return",
+    "pur_return_line",
+    "ref_currency",
+    "ref_uom",
+    "sal_customer_order",
+    "sal_customer_order_line",
+    "sal_return",
+    "sal_return_line",
+    "sys_region_city",
+    "sys_region_district",
+    "sys_region_province",
+    "sys_region_village"
    ]
   },
   "prd_cost_bill": {
@@ -1593,6 +1650,8 @@
     "mkl_close",
     "pur_order",
     "pur_order_line",
+    "pur_return_decision",
+    "pur_return_decision_line",
     "sal_return",
     "sal_return_line",
     "sys_role_permission"
@@ -1612,6 +1671,8 @@
     "m_item",
     "m_item_weighting",
     "m_partner",
+    "pur_return",
+    "pur_return_line",
     "ref_currency",
     "ref_uom",
     "ref_warehouse",
@@ -1691,10 +1752,6 @@
     "acc_journal",
     "acc_journal_line",
     "audit_log",
-    "fin_ap_credit_note",
-    "fin_ap_credit_note_line",
-    "fin_ap_item",
-    "fin_ap_ledger",
     "log_delivery_note",
     "log_delivery_note_line",
     "log_delivery_note_tracking",
@@ -1723,8 +1780,6 @@
     "acc_fiscal_period_lock",
     "acc_fiscal_year",
     "acc_item_category_account",
-    "fin_ap_invoice",
-    "fin_ap_invoice_line",
     "fin_ar_invoice",
     "fin_ar_invoice_line",
     "log_receipt_note",
@@ -1737,11 +1792,9 @@
     "pur_order",
     "pur_order_line",
     "ref_currency",
-    "ref_payment_term",
     "ref_uom",
     "ref_warehouse",
     "ref_warehouse_location",
-    "ref_withholding_tax",
     "sal_return",
     "sal_return_line",
     "sys_doc_type",
@@ -2390,6 +2443,7 @@
     "fin_ap_invoice_line",
     "fin_ap_item",
     "fin_ap_ledger",
+    "log_receipt_note_line",
     "mkl_close",
     "sys_role_permission"
    ],
@@ -2403,7 +2457,6 @@
     "fin_cash_bank_tx",
     "fin_cash_bank_tx_line",
     "log_receipt_note",
-    "log_receipt_note_line",
     "m_item",
     "m_partner",
     "pur_order",
@@ -2461,7 +2514,10 @@
     "fin_ap_credit_note_line",
     "fin_ap_item",
     "fin_ap_ledger",
+    "log_delivery_note_line",
     "mkl_close",
+    "pur_return_decision",
+    "pur_return_decision_line",
     "sys_role_permission"
    ],
    "r": [
@@ -2472,12 +2528,16 @@
     "acc_fiscal_year",
     "fin_ap_invoice",
     "fin_ap_invoice_line",
+    "log_delivery_note",
+    "log_delivery_note_tracking",
     "log_receipt_note",
     "log_receipt_note_line",
     "m_item",
+    "m_item_weighting",
     "m_partner",
     "pur_order",
     "pur_order_line",
+    "pur_return",
     "pur_return_line",
     "ref_currency",
     "ref_payment_term",
@@ -2934,7 +2994,11 @@
     "acc_account",
     "log_stock_balance",
     "ref_warehouse",
-    "ref_warehouse_location"
+    "ref_warehouse_location",
+    "sys_region_city",
+    "sys_region_district",
+    "sys_region_province",
+    "sys_region_village"
    ]
   },
   "item_category_account": {
@@ -3165,7 +3229,11 @@
     "log_stock_balance",
     "ref_currency",
     "ref_warehouse",
-    "ref_warehouse_location"
+    "ref_warehouse_location",
+    "sys_region_city",
+    "sys_region_district",
+    "sys_region_province",
+    "sys_region_village"
    ]
   },
   "company_profile": {
@@ -3180,7 +3248,11 @@
     "acc_account",
     "log_stock_balance",
     "ref_warehouse",
-    "ref_warehouse_location"
+    "ref_warehouse_location",
+    "sys_region_city",
+    "sys_region_district",
+    "sys_region_province",
+    "sys_region_village"
    ]
   },
   "document_signature": {
@@ -3195,7 +3267,11 @@
     "acc_account",
     "log_stock_balance",
     "ref_warehouse",
-    "ref_warehouse_location"
+    "ref_warehouse_location",
+    "sys_region_city",
+    "sys_region_district",
+    "sys_region_province",
+    "sys_region_village"
    ]
   },
   "profile": {

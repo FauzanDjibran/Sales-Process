@@ -25,6 +25,7 @@ const ROUTES: Record<string, string> = {
   sal_return: "/sales/return",
   sal_return_decision: "/sales/return-decision",
   pur_return: "/purchasing/return",
+  pur_return_decision: "/purchasing/return-decision",
   log_delivery_note: "/inventory/delivery-note",
   log_receipt_note: "/inventory/receipt-note",
   prd_cost_bill: "/costing/cost-bill",

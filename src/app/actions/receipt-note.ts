@@ -43,6 +43,8 @@ function revalidate(id?: number) {
   revalidatePath("/purchasing/order", "layout");
   // A return's posting records what came back on the Sales Return and the Delivery Note.
   revalidatePath("/sales/return", "layout");
+  revalidatePath("/purchasing/return-decision", "layout");
+  revalidatePath("/purchasing/return", "layout");
   revalidatePath("/inventory/delivery-note", "layout");
 }
 

@@ -936,18 +936,85 @@ export const CHECKS: Check[] = [
   },
   {
     area: "ap",
-    name: "Barang Diterima Belum Ditagih equals posted receipts less posted invoices and returns sent, plus posted Credit Notes, per supplier (B22, P392, P393)",
-    // A return takes off the received value's share of all sent back of its Receipt Note line (P385).
-    sql: `SELECT p.partner_label, COALESCE(r.v, 0) - COALESCE(b.v, 0) - COALESCE(rt.v, 0) + COALESCE(cn.v, 0) AS open_receipts, COALESCE(-gl.bal, 0) AS gl FROM m_partner p
+    name: "Barang Diterima Belum Ditagih equals posted receipts less posted invoices and returns sent before billing, per supplier (B22, P392, P423)",
+    // A return before billing takes off the received value's share of what left of its Receipt Note
+    // line (P385); one after it waits on Penampung Retur Pembelian instead.
+    sql: `SELECT p.partner_label, COALESCE(r.v, 0) - COALESCE(b.v, 0) - COALESCE(rt.v, 0) AS open_receipts, COALESCE(-gl.bal, 0) AS gl FROM m_partner p
           LEFT JOIN (SELECT n.partner_id, SUM(n.base_cost_amount) AS v FROM log_receipt_note n WHERE n.status = 'Posted' AND n.purpose = 'purchase_receipt' GROUP BY n.partner_id) r ON r.partner_id = p.id
           LEFT JOIN (SELECT v.supplier_id, SUM(v.base_dpp_amount) AS v FROM fin_ap_invoice v WHERE v.status = 'Posted' GROUP BY v.supplier_id) b ON b.supplier_id = p.id
-          LEFT JOIN (SELECT supplier_id, SUM(base_dpp_amount) AS v FROM fin_ap_credit_note WHERE status = 'Posted' GROUP BY supplier_id) cn ON cn.supplier_id = p.id
           LEFT JOIN (SELECT n.partner_id, SUM(ROUND(rl.base_cost_amount * LEAST(s.q, rl.base_qty) / rl.base_qty)) AS v
-                     FROM (SELECT receipt_note_line_id, SUM(shipped_base_qty) AS q FROM pur_return_line GROUP BY receipt_note_line_id HAVING SUM(shipped_base_qty) > 0) s
+                     FROM (SELECT x.receipt_note_line_id, SUM(l.base_qty) AS q FROM log_delivery_note_line l
+                           JOIN log_delivery_note d ON d.id = l.delivery_note_id AND d.purpose = 'purchase_return' AND d.status = 'Posted'
+                           JOIN pur_return_line x ON x.id = l.source_doc_line_id WHERE l.is_invoiced IS FALSE GROUP BY x.receipt_note_line_id) s
                      JOIN log_receipt_note_line rl ON rl.id = s.receipt_note_line_id JOIN log_receipt_note n ON n.id = rl.receipt_note_id
                      WHERE rl.base_qty > 0 GROUP BY n.partner_id) rt ON rt.partner_id = p.id
           LEFT JOIN (${glByPartner(acc("goods_received_account"))}) gl ON gl.partner_id = p.id
-          WHERE COALESCE(r.v, 0) - COALESCE(b.v, 0) - COALESCE(rt.v, 0) + COALESCE(cn.v, 0) <> COALESCE(-gl.bal, 0)`,
+          WHERE COALESCE(r.v, 0) - COALESCE(b.v, 0) - COALESCE(rt.v, 0) <> COALESCE(-gl.bal, 0)`,
+  },
+  {
+    area: "ap",
+    name: "Penampung Retur Pembelian equals what billed purchase returns still wait with, per supplier; nothing waits once all of it is carried out (P423)",
+    sql: `SELECT p.partner_label, COALESCE(w.v, 0) AS waiting, COALESCE(gl.bal, 0) AS gl FROM m_partner p
+          LEFT JOIN (SELECT n.partner_id, SUM(l.base_held_amount) AS v FROM log_delivery_note_line l
+                     JOIN log_delivery_note n ON n.id = l.delivery_note_id GROUP BY n.partner_id) w ON w.partner_id = p.id
+          LEFT JOIN (${glByPartner(acc("purchase_return_holding_account"))}) gl ON gl.partner_id = p.id
+          WHERE COALESCE(w.v, 0) <> COALESCE(gl.bal, 0)
+          UNION ALL
+          SELECT n.dn_no, l.base_held_amount, 0 FROM log_delivery_note_line l JOIN log_delivery_note n ON n.id = l.delivery_note_id
+          WHERE l.base_held_amount > 0
+            AND l.base_qty <= (SELECT COALESCE(SUM(d.settled_qty), 0) FROM pur_return_decision_line d WHERE d.delivery_note_line_id = l.id)`,
+  },
+  {
+    area: "ap",
+    name: "a Receipt Note line's billed quantity is its posted Invoice Pembelian's, and every posted purchase return line says whether it was billed (P423)",
+    sql: `SELECT n.rn_no AS doc, l.id AS line, l.billed_qty, COALESCE(b.q, 0) AS invoiced FROM log_receipt_note_line l JOIN log_receipt_note n ON n.id = l.receipt_note_id
+          LEFT JOIN (SELECT il.receipt_note_line_id AS id, SUM(il.qty) AS q FROM fin_ap_invoice_line il
+                     JOIN fin_ap_invoice v ON v.id = il.invoice_id AND v.status = 'Posted' GROUP BY il.receipt_note_line_id) b ON b.id = l.id
+          WHERE l.billed_qty <> COALESCE(b.q, 0)
+          UNION ALL
+          SELECT n.dn_no, l.id, NULL, NULL FROM log_delivery_note_line l JOIN log_delivery_note n ON n.id = l.delivery_note_id
+          WHERE n.purpose = 'purchase_return' AND n.status = 'Posted' AND l.is_invoiced IS NULL`,
+  },
+  {
+    area: "ap",
+    name: "live Keputusan Retur Pembelian never take more of a billed purchase return Delivery Note line than it sent; a closed one holds only what was carried out (P423)",
+    sql: `SELECT nl.id AS note_line, n.dn_no, nl.is_invoiced, nl.base_qty AS sent, d.q AS decided
+          FROM (SELECT l.delivery_note_line_id, SUM(CASE WHEN k.status = 'Closed' THEN l.settled_qty ELSE l.base_qty END) AS q
+                FROM pur_return_decision_line l JOIN pur_return_decision k ON k.id = l.decision_id AND k.status IN ('Draft', 'Submitted', 'Open', 'Closed')
+                GROUP BY l.delivery_note_line_id) d
+          LEFT JOIN log_delivery_note_line nl ON nl.id = d.delivery_note_line_id
+          LEFT JOIN log_delivery_note n ON n.id = nl.delivery_note_id AND n.purpose = 'purchase_return' AND n.status = 'Posted'
+          WHERE n.id IS NULL OR nl.is_invoiced IS NOT TRUE OR d.q > nl.base_qty`,
+  },
+  {
+    area: "ap",
+    name: "a Keputusan Retur Pembelian line carried out = its posted Receipt Notes, or for Ganti Uang its one Credit Note; an Open one carried out whole is closed (P423)",
+    // A Credit Note counts in the order's unit, so it is matched by being there, not by quantity.
+    sql: `SELECT k.decision_no, l.line_no, l.outcome::text, l.base_qty, l.settled_qty, COALESCE(c.n, 0) AS credit_notes, COALESCE(s.q, 0) AS received, k.status::text
+          FROM pur_return_decision_line l JOIN pur_return_decision k ON k.id = l.decision_id
+          LEFT JOIN (SELECT cl.return_decision_line_id AS id, COUNT(*) AS live, COUNT(*) FILTER (WHERE n.status = 'Posted') AS n FROM fin_ap_credit_note_line cl
+                     JOIN fin_ap_credit_note n ON n.id = cl.credit_note_id AND n.status IN ('Draft', 'Posted') GROUP BY cl.return_decision_line_id) c ON c.id = l.id
+          LEFT JOIN (SELECT rl.source_doc_line_id AS id, SUM(rl.base_qty) AS q FROM log_receipt_note_line rl
+                     JOIN log_receipt_note n ON n.id = rl.receipt_note_id AND n.purpose = 'return_redelivery' AND n.status = 'Posted'
+                     GROUP BY rl.source_doc_line_id) s ON s.id = l.id
+          WHERE l.settled_qty <> CASE WHEN l.outcome = 'Refund' THEN l.base_qty * COALESCE(c.n, 0) ELSE COALESCE(s.q, 0) END
+             OR COALESCE(c.live, 0) > 1 OR (l.outcome = 'Refund' AND s.q IS NOT NULL) OR (l.outcome <> 'Refund' AND c.live IS NOT NULL)
+             OR (k.status = 'Open' AND NOT EXISTS (SELECT 1 FROM pur_return_decision_line x WHERE x.decision_id = k.id AND x.settled_qty < x.base_qty))`,
+  },
+  {
+    area: "ap",
+    name: "each posted Receipt Note from a supplier's decision is worth its lots and its journal, and Dikembalikan comes back only as the lots that left (P423)",
+    sql: `SELECT r.rn_no, r.base_cost_amount, lots.v AS lots, COALESCE(j.dr, 0) AS debit
+          FROM log_receipt_note r
+          LEFT JOIN (SELECT rl.receipt_note_id, SUM(rt.base_cost_amount) AS v FROM log_receipt_note_line rl
+                     JOIN log_receipt_note_tracking rt ON rt.receipt_note_line_id = rl.id GROUP BY rl.receipt_note_id) lots ON lots.receipt_note_id = r.id
+          LEFT JOIN (SELECT journal_id, SUM(debit_amount) AS dr FROM acc_journal_line GROUP BY journal_id) j ON j.journal_id = r.journal_id
+          WHERE r.purpose = 'return_redelivery' AND r.status = 'Posted'
+            AND (r.base_cost_amount <> COALESCE(lots.v, 0) OR (r.base_cost_amount <> 0 AND COALESCE(j.dr, 0) <> r.base_cost_amount)
+                 OR EXISTS (SELECT 1 FROM log_receipt_note_line rl JOIN pur_return_decision_line l ON l.id = rl.source_doc_line_id AND l.outcome = 'SentBack'
+                            JOIN log_receipt_note_tracking rt ON rt.receipt_note_line_id = rl.id
+                            WHERE rl.receipt_note_id = r.id AND NOT EXISTS (
+                              SELECT 1 FROM log_delivery_note_tracking dt WHERE dt.delivery_note_line_id = l.delivery_note_line_id AND dt.tracking_id = rt.tracking_id)))`,
   },
   {
     area: "ap",
