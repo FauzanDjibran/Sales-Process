@@ -1,101 +1,76 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
-import type { RefOption } from "@/lib/erp/records";
+import { imageExists } from "@/lib/erp/files";
 
-/** One printed signature of a document type: a free label and who signs (P412). */
-export type DocSignatureRow = { label: string; signerId: number | null };
+/** One signature slot: key and label come with the data, the user fills the name and an optional image (P412). */
+export type SlotInput = { id: number; name: string | null; fileId: number | null };
 
-/** Every document type's signature rows, in print order, keyed by document type id. */
-export async function allDocSignatures(): Promise<Record<number, DocSignatureRow[]>> {
-  const rows = await prisma.sysDocSignature.findMany({ orderBy: [{ doc_type_id: "asc" }, { seq: "asc" }] });
-  const out: Record<number, DocSignatureRow[]> = {};
-  for (const r of rows) (out[r.doc_type_id] ??= []).push({ label: r.label, signerId: r.signer_id });
-  return out;
-}
+export type DocSlots = {
+  docTypeId: number;
+  docName: string;
+  slots: (SlotInput & { key: string; label: string })[];
+};
 
-export async function docTypeOptions(): Promise<RefOption[]> {
-  const rows = await prisma.sysDocType.findMany({ orderBy: { doc_name: "asc" } });
-  return rows.map((r) => ({ id: r.id, label: r.doc_code, name: r.doc_name, active: true }));
-}
-
-export async function signerOptions(): Promise<RefOption[]> {
-  const rows = await prisma.sysSigner.findMany({ orderBy: { signer_name: "asc" } });
-  return rows.map((r) => ({ id: r.id, label: r.signer_code, name: r.signer_name, active: r.status === "Active" }));
+/** Every document type that has signature slots, with them in print order. */
+export async function allDocSlots(): Promise<DocSlots[]> {
+  const types = await prisma.sysDocType.findMany({
+    where: { signatures: { some: {} } },
+    orderBy: { doc_name: "asc" },
+    include: { signatures: { orderBy: { seq: "asc" } } },
+  });
+  return types.map((t) => ({
+    docTypeId: t.id,
+    docName: t.doc_name,
+    slots: t.signatures.map((s) => ({ id: s.id, key: s.slot_key, label: s.label, name: s.signer_name, fileId: s.signature_file_id })),
+  }));
 }
 
 /**
- * Replaces the signature rows of the document types in `map` (the page sends
- * the whole picture, so what it no longer lists is removed). One transaction;
- * each changed document type is audited once. An inactive signer may stay where
- * it already stood but cannot be newly placed.
+ * Writes the names and images of existing slots, in one transaction. Slots are
+ * never added or removed here; a name left empty prints as a blank line.
  */
-export async function saveDocSignatures(
-  map: Record<number, DocSignatureRow[]>,
+export async function saveDocSlots(
+  list: SlotInput[],
   actorId: number
 ): Promise<{ ok: true; changed: number } | { ok: false; errors: Record<string, string> }> {
-  const [types, signers, current] = await Promise.all([
-    prisma.sysDocType.findMany({ select: { id: true, doc_name: true } }),
-    prisma.sysSigner.findMany(),
-    allDocSignatures(),
-  ]);
-  const typeName = new Map(types.map((t) => [t.id, t.doc_name]));
-  const signerById = new Map(signers.map((s) => [s.id, s]));
+  const rows = await prisma.sysDocSignature.findMany();
+  const byId = new Map(rows.map((r) => [r.id, r]));
   const errors: Record<string, string> = {};
-  const next: Record<number, DocSignatureRow[]> = {};
-
-  for (const [key, rows] of Object.entries(map ?? {})) {
-    const docId = Number(key);
-    if (!typeName.has(docId)) {
-      errors._form = "Jenis dokumen tidak ditemukan.";
-      continue;
-    }
-    if (!Array.isArray(rows) || !rows.length) continue;
-    const had = new Set((current[docId] ?? []).map((r) => r.signerId));
-    for (const [i, r] of rows.entries()) {
-      const where = `${typeName.get(docId)}, baris ${i + 1}`;
-      const signer = r.signerId == null ? null : signerById.get(r.signerId);
-      if (!String(r.label ?? "").trim()) errors[`${docId}_${i}`] = `${where}: label wajib diisi.`;
-      else if (!signer) errors[`${docId}_${i}`] = `${where}: pilih penanda tangan.`;
-      else if (signer.status !== "Active" && !had.has(signer.id))
-        errors[`${docId}_${i}`] = `${where}: ${signer.signer_name} nonaktif.`;
-    }
-    next[docId] = rows.map((r) => ({ label: String(r.label).trim(), signerId: r.signerId }));
+  for (const s of list) {
+    if (!byId.has(s.id)) errors._form = "Baris tanda tangan tidak ditemukan.";
+    else if (s.fileId != null && !(await imageExists(s.fileId))) errors[`slot_${s.id}`] = "Gambar tidak ditemukan.";
   }
   if (Object.keys(errors).length) return { ok: false, errors };
 
-  const touched = new Set([...Object.keys(current).map(Number), ...Object.keys(next).map(Number)]);
-  const changedIds = [...touched].filter((id) => JSON.stringify(current[id] ?? []) !== JSON.stringify(next[id] ?? []));
-  if (!changedIds.length) return { ok: true, changed: 0 };
-
+  const changed = list.filter((s) => {
+    const r = byId.get(s.id)!;
+    return (s.name?.trim() || null) !== r.signer_name || s.fileId !== r.signature_file_id;
+  });
+  if (!changed.length) return { ok: true, changed: 0 };
   await prisma.$transaction(async (tx) => {
-    await tx.sysDocSignature.deleteMany({ where: { doc_type_id: { in: changedIds } } });
-    for (const id of changedIds) {
-      const rows = next[id] ?? [];
-      if (rows.length)
-        await tx.sysDocSignature.createMany({
-          data: rows.map((r, i) => ({ doc_type_id: id, seq: i + 1, label: r.label, signer_id: r.signerId! })),
-        });
+    for (const s of changed) {
+      await tx.sysDocSignature.update({
+        where: { id: s.id },
+        data: { signer_name: s.name?.trim() || null, signature_file_id: s.fileId, updated_by: actorId },
+      });
       await tx.auditLog.create({
-        data: { entity_key: "sys_doc_signature", row_id: id, action: "UPDATE", event: "update", by: actorId },
+        data: { entity_key: "sys_doc_signature", row_id: s.id, action: "UPDATE", event: "update", by: actorId },
       });
     }
   });
-  return { ok: true, changed: changedIds.length };
+  return { ok: true, changed: changed.length };
 }
 
-/** What a printout of this document table draws as its signatures: label, name and image, in order. */
+/** What a printout of this document table draws as its signatures, in order; an empty name prints a blank line. */
 export async function printSigners(docTable: string) {
   const type = await prisma.sysDocType.findFirst({ where: { doc_table: docTable }, select: { id: true } });
   if (!type) return [];
-  const rows = await prisma.sysDocSignature.findMany({
-    where: { doc_type_id: type.id },
-    orderBy: { seq: "asc" },
-    include: { signer: true },
-  });
+  const rows = await prisma.sysDocSignature.findMany({ where: { doc_type_id: type.id }, orderBy: { seq: "asc" } });
   return rows.map((r) => ({
     seq: r.seq,
+    key: r.slot_key,
     label: r.label,
-    name: r.signer.signer_name,
-    signatureUrl: r.signer.signature_file_id ? `/api/files/${r.signer.signature_file_id}` : null,
+    name: r.signer_name,
+    signatureUrl: r.signature_file_id ? `/api/files/${r.signature_file_id}` : null,
   }));
 }

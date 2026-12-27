@@ -2,50 +2,42 @@
 
 import { useState } from "react";
 import { Icon } from "@/components/icon";
-import { CollectionCard } from "@/components/master/collection-tab";
 import { CancelButton } from "@/components/ui/cancel-button";
-import { Combobox } from "@/components/ui/combobox";
 import { DocumentHeader } from "@/components/ui/document-header";
-import { Field, FormBody, FormRow, FormSection } from "@/components/ui/form";
 import { useToast } from "@/components/ui/toast";
-import { saveDocSignaturesAction } from "@/app/actions/files";
-import type { DocSignatureRow } from "@/lib/erp/doc-signatures";
-import type { RefOption } from "@/lib/erp/records";
-
-type Rows = Record<number, DocSignatureRow[]>;
+import { saveDocSlotsAction, uploadSignatureImage } from "@/app/actions/files";
+import type { DocSlots, SlotInput } from "@/lib/erp/doc-signatures";
 
 /**
- * Tanda Tangan Dokumen (P412): pick a document type, then its signature rows —
- * a free label and a signer from Profil Perusahaan. Several types may be
- * changed before the one Simpan, which writes them in one transaction.
+ * Tanda Tangan Dokumen (P412): a card per printed document, a row per slot whose
+ * label is fixed by the data; the user fills the name and an optional image.
  */
-export function DocumentSignatureForm({
-  docTypes,
-  signers,
-  initial,
-  canEdit,
-}: {
-  docTypes: RefOption[];
-  signers: RefOption[];
-  initial: Rows;
-  canEdit: boolean;
-}) {
+export function DocumentSignatureForm({ docs, canEdit }: { docs: DocSlots[]; canEdit: boolean }) {
   const toast = useToast();
-  const [saved, setSaved] = useState<Rows>(initial);
-  const [rows, setRows] = useState<Rows>(initial);
-  const [docId, setDocId] = useState<number | null>(null);
+  const flat = (d: DocSlots[]) => d.flatMap((x) => x.slots.map(({ id, name, fileId }) => ({ id, name, fileId })));
+  const [saved, setSaved] = useState<SlotInput[]>(flat(docs));
+  const [rows, setRows] = useState<SlotInput[]>(flat(docs));
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [busy, setBusy] = useState<number | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const dirty = JSON.stringify(rows) !== JSON.stringify(saved);
-  const list = docId == null ? [] : (rows[docId] ?? []);
-  const setList = (next: DocSignatureRow[]) => {
-    if (docId != null) setRows((r) => ({ ...r, [docId]: next }));
-    setErrors({});
+  const row = (id: number) => rows.find((r) => r.id === id)!;
+  const patch = (id: number, p: Partial<SlotInput>) => setRows((rs) => rs.map((r) => (r.id === id ? { ...r, ...p } : r)));
+
+  const upload = async (id: number, file: File | undefined) => {
+    if (!file) return;
+    setBusy(id);
+    const fd = new FormData();
+    fd.append("file", file);
+    const result = await uploadSignatureImage(fd);
+    setBusy(null);
+    if (result.ok) {
+      patch(id, { fileId: result.id });
+      setErrors({});
+    } else setErrors({ [`slot_${id}`]: result.error });
   };
-  const patch = (i: number, p: Partial<DocSignatureRow>) => setList(list.map((r, n) => (n === i ? { ...r, ...p } : r)));
-  const withRows = docTypes.filter((d) => (rows[d.id] ?? []).length);
 
   const reset = () => {
     setRows(saved);
@@ -55,7 +47,7 @@ export function DocumentSignatureForm({
 
   const onSave = async () => {
     setSaving(true);
-    const result = await saveDocSignaturesAction(rows);
+    const result = await saveDocSlotsAction(rows);
     setSaving(false);
     if (!result.ok) {
       setErrors(result.errors);
@@ -64,7 +56,7 @@ export function DocumentSignatureForm({
     }
     setSaved(rows);
     setEditing(false);
-    toast("Tanda tangan disimpan", result.changed ? `${result.changed} jenis dokumen diperbarui` : "Tidak ada perubahan", "ok");
+    toast("Tanda tangan disimpan", result.changed ? `${result.changed} baris diperbarui` : "Tidak ada perubahan", "ok");
   };
 
   return (
@@ -86,130 +78,84 @@ export function DocumentSignatureForm({
         )}
       </DocumentHeader>
 
-      <div className="card" style={{ marginBottom: 14 }}>
-        <FormBody>
-          <FormSection>
-            <FormRow>
-              <Field label="Jenis Dokumen" span={6} help="pilih dokumen yang tanda tangannya diatur">
-                <Combobox value={docId} options={docTypes} placeholder="Pilih Jenis Dokumen…" onChange={setDocId} />
-              </Field>
-            </FormRow>
-          </FormSection>
-        </FormBody>
-      </div>
-
-      {docId == null ? (
-        <CollectionCard
-          icon="pen"
-          title="Dokumen yang sudah diatur"
-          desc="Pilih jenis dokumen di atas untuk melihat atau mengubah tanda tangannya."
-          editing={false}
-        >
-          {withRows.length === 0 ? (
-            <div className="empty sm">
-              <h4>Belum ada dokumen yang diatur</h4>
+      {docs.map((d) => (
+        <div className="card" style={{ marginBottom: 14 }} key={d.docTypeId}>
+          <div className="card-h">
+            <span className="ci">
+              <Icon name="pen" size={15} />
+            </span>
+            <div className="ct">
+              <h3>{d.docName}</h3>
             </div>
-          ) : (
-            <div className="tw">
-              <table className="grid coll">
-                <thead>
-                  <tr>
-                    <th>Dokumen</th>
-                    <th style={{ width: 120 }}>Tanda Tangan</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {withRows.map((d) => (
-                    <tr key={d.id} className="ed" onClick={() => setDocId(d.id)}>
-                      <td>{d.name}</td>
-                      <td>{rows[d.id].length}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </CollectionCard>
-      ) : (
-        <CollectionCard
-          icon="pen"
-          title="Tanda Tangan"
-          desc="Urutan baris = urutan tercetak. Label bebas; tanpa gambar, kotak tanda tangan tercetak kosong."
-          editing={editing}
-          addLabel="Tambah Baris"
-          onAdd={() => setList([...list, { label: "", signerId: null }])}
-        >
-          {list.length === 0 ? (
-            <div className="empty sm">
-              <h4>Belum ada tanda tangan</h4>
-              <p>Dokumen ini tercetak tanpa kotak tanda tangan.</p>
-            </div>
-          ) : (
-            <div className="tw">
-              <table className="grid coll" style={{ minWidth: 560 }}>
-                <thead>
-                  <tr>
-                    <th style={{ width: 44 }}>No</th>
-                    <th>Label</th>
-                    <th>Penanda Tangan</th>
-                    {editing && <th style={{ width: 72 }} />}
-                  </tr>
-                </thead>
-                <tbody>
-                  {list.map((r, i) => {
-                    const bad = errors[`${docId}_${i}`];
-                    return (
-                      <tr key={i}>
-                        <td className="no">{i + 1}</td>
-                        <td>
-                          {editing ? (
-                            <input
-                              className={`inp${bad ? " bad" : ""}`}
-                              value={r.label}
-                              aria-label="Label"
-                              placeholder="Hormat kami"
-                              onChange={(e) => patch(i, { label: e.target.value })}
-                            />
-                          ) : (
-                            r.label
-                          )}
-                        </td>
-                        <td>
-                          {editing ? (
-                            <Combobox
-                              value={r.signerId}
-                              options={signers}
-                              placeholder="Pilih Penanda Tangan…"
-                              invalid={Boolean(bad)}
-                              onChange={(v) => patch(i, { signerId: v })}
-                            />
-                          ) : (
-                            (signers.find((s) => s.id === r.signerId)?.name ?? "—")
-                          )}
-                          {bad && <div className="err">{bad}</div>}
-                        </td>
-                        {editing && (
-                          <td>
-                            <div className="ract">
-                              <button className="iact del" title="Hapus" onClick={() => setList(list.filter((_, n) => n !== i))}>
-                                <Icon name="trash" size={14} />
-                              </button>
-                            </div>
-                          </td>
+          </div>
+          <div className="tw">
+            <table className="grid coll" style={{ minWidth: 560 }}>
+              <thead>
+                <tr>
+                  <th>Posisi</th>
+                  <th>Nama</th>
+                  <th style={{ width: 260 }}>Gambar Tanda Tangan</th>
+                </tr>
+              </thead>
+              <tbody>
+                {d.slots.map((s) => {
+                  const r = row(s.id);
+                  const bad = errors[`slot_${s.id}`];
+                  return (
+                    <tr key={s.id}>
+                      <td>{s.label}</td>
+                      <td>
+                        {editing ? (
+                          <input
+                            className="inp"
+                            value={r.name ?? ""}
+                            aria-label={`Nama ${s.label} ${d.docName}`}
+                            autoComplete="off"
+                            onChange={(e) => patch(s.id, { name: e.target.value })}
+                          />
+                        ) : (
+                          (r.name ?? <span className="dash">—</span>)
                         )}
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </CollectionCard>
-      )}
+                      </td>
+                      <td>
+                        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                          {r.fileId ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={`/api/files/${r.fileId}`} alt="Tanda tangan" style={{ maxHeight: 36, maxWidth: 140 }} />
+                          ) : (
+                            !editing && <span className="dash">—</span>
+                          )}
+                          {editing && (
+                            <>
+                              <input
+                                type="file"
+                                accept="image/png,image/jpeg"
+                                aria-label={`Gambar ${s.label} ${d.docName}`}
+                                disabled={busy === s.id}
+                                onChange={(e) => upload(s.id, e.target.files?.[0])}
+                              />
+                              {r.fileId && (
+                                <button type="button" className="btn" onClick={() => patch(s.id, { fileId: null })}>
+                                  Hapus
+                                </button>
+                              )}
+                            </>
+                          )}
+                        </div>
+                        {bad && <div className="err">{bad}</div>}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ))}
 
       <p className="foot-note">
-        Penanda tangan diisi di Profil Perusahaan. Dokumen yang dicetak membaca daftar ini saat dicetak, juga untuk cetak ulang
-        dokumen lama.
+        Nama kosong atau tanpa gambar tercetak sebagai garis kosong. Dokumen membaca daftar ini saat dicetak, juga untuk cetak
+        ulang dokumen lama.
       </p>
     </>
   );

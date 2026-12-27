@@ -2,8 +2,7 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 
 import { imageById, storeImage } from "../src/lib/erp/files";
-import { listSigners, saveSigners } from "../src/lib/erp/signers";
-import { allDocSignatures, printSigners, saveDocSignatures } from "../src/lib/erp/doc-signatures";
+import { allDocSlots, printSigners, saveDocSlots } from "../src/lib/erp/doc-signatures";
 import { disconnect, prisma, systemUserId } from "./helpers";
 
 const made: number[] = [];
@@ -27,49 +26,25 @@ test("an uploaded image is kept as what its bytes say it is, up to 1 MB (P412)",
   assert.ok("error" in (await storeImage(new File([big], "big.png"), actor)));
 });
 
-test("signers are added, renamed and deactivated, never deleted; a nameless one is refused (P412)", async () => {
+test("a signature slot comes with its key and label; the user fills name and image only (P412)", async () => {
   const actor = await systemUserId();
-  const before = await listSigners();
+  const docs = await allDocSlots();
+  const doc = docs.find((d) => d.docName === "Invoice Penjualan");
+  assert.ok(doc, "seeded slot on Invoice Penjualan");
+  const slot = doc.slots[0];
+  assert.deepEqual([slot.key, slot.label], ["issuer", "Hormat kami"]);
   try {
-    assert.equal((await saveSigners([...before, { id: null, name: "  ", fileId: null, active: true }], actor)).ok, false);
-
-    assert.equal((await saveSigners([...before, { id: null, name: "Uji Penanda", fileId: null, active: true }], actor)).ok, true);
-    const added = (await listSigners()).find((s) => s.name === "Uji Penanda");
-    assert.ok(added?.id);
-
-    const next = (await listSigners()).map((s) => (s.id === added.id ? { ...s, name: "Uji Dua", active: false } : s));
-    assert.equal((await saveSigners(next, actor)).ok, true);
-    const after = (await listSigners()).find((s) => s.id === added.id);
-    assert.deepEqual([after?.name, after?.active], ["Uji Dua", false]);
+    assert.equal((await saveDocSlots([{ id: -1, name: "x", fileId: null }], actor)).ok, false);
+    assert.equal((await saveDocSlots([{ id: slot.id, name: "x", fileId: 2147483000 }], actor)).ok, false);
+    assert.deepEqual(await saveDocSlots([{ id: slot.id, name: "  Indri  ", fileId: null }], actor), { ok: true, changed: 1 });
+    const printed = await printSigners("fin_ar_invoice");
+    assert.deepEqual(printed.map((r) => [r.seq, r.label, r.name, r.signatureUrl]), [[1, "Hormat kami", "Indri", null]]);
+    assert.deepEqual(await saveDocSlots([{ id: slot.id, name: "Indri", fileId: null }], actor), { ok: true, changed: 0 });
+    // An empty name still prints its slot, as a blank line.
+    await saveDocSlots([{ id: slot.id, name: " ", fileId: null }], actor);
+    assert.equal((await printSigners("fin_ar_invoice"))[0].name, null);
   } finally {
-    await prisma.auditLog.deleteMany({ where: { entity_key: "sys_signer", row_id: { notIn: before.map((s) => s.id!) } } });
-    await prisma.sysSigner.deleteMany({ where: { id: { notIn: before.map((s) => s.id!) } } });
-  }
-});
-
-test("a document type's signature rows are ordered, replaced whole and validated (P412)", async () => {
-  const actor = await systemUserId();
-  const signer = await prisma.sysSigner.create({ data: { signer_code: "sgn.9998", signer_name: "Uji TTD", created_by: actor } });
-  const type = await prisma.sysDocType.findFirstOrThrow({ orderBy: { id: "asc" } });
-  const before = await prisma.sysDocSignature.findMany({ where: { doc_type_id: type.id } });
-  try {
-    assert.equal((await saveDocSignatures({ [type.id]: [{ label: " ", signerId: signer.id }] }, actor)).ok, false);
-    assert.equal((await saveDocSignatures({ [type.id]: [{ label: "Hormat kami", signerId: null }] }, actor)).ok, false);
-    const rows = [
-      { label: "Dibuat oleh", signerId: signer.id },
-      { label: "Disetujui", signerId: signer.id },
-    ];
-    const saved = await saveDocSignatures({ [type.id]: rows }, actor);
-    assert.deepEqual(saved, { ok: true, changed: 1 });
-    assert.deepEqual((await allDocSignatures())[type.id], rows);
-    const header = await printSigners(type.doc_table);
-    assert.deepEqual(header.map((r) => [r.seq, r.label, r.name, r.signatureUrl]), [[1, "Dibuat oleh", "Uji TTD", null], [2, "Disetujui", "Uji TTD", null]]);
-    assert.deepEqual(await saveDocSignatures({ [type.id]: rows }, actor), { ok: true, changed: 0 });
-  } finally {
-    await prisma.sysDocSignature.deleteMany({ where: { doc_type_id: type.id } });
-    if (before.length)
-      await prisma.sysDocSignature.createMany({ data: before.map((r) => ({ doc_type_id: r.doc_type_id, seq: r.seq, label: r.label, signer_id: r.signer_id })) });
-    await prisma.auditLog.deleteMany({ where: { entity_key: "sys_doc_signature", row_id: type.id } });
-    await prisma.sysSigner.delete({ where: { id: signer.id } });
+    await prisma.sysDocSignature.update({ where: { id: slot.id }, data: { signer_name: slot.name, signature_file_id: slot.fileId } });
+    await prisma.auditLog.deleteMany({ where: { entity_key: "sys_doc_signature", row_id: slot.id } });
   }
 });

@@ -480,6 +480,7 @@ async function main() {
   await syncRoles(system);
   await ensureReferenceData(audit);
   await ensureStarterReferences(audit);
+  await ensureSignatureSlots();
 
   report();
 }
@@ -684,6 +685,30 @@ async function syncRoles(system: number): Promise<void> {
         tally("administrator role assignment");
       }
     }
+  }
+}
+
+/**
+ * The signature slots a printed document has (P412): the key and the label are
+ * data, the user only fills in who signs. Created when missing, never touched
+ * after, so a name or image the user set stays. Only documents with a printout.
+ */
+const SIGNATURE_SLOTS: [table: string, key: string, label: string][] = [
+  ["fin_ar_advance", "issuer", "Hormat kami"],
+  ["fin_ar_permit_advance", "issuer", "Hormat kami"],
+  ["fin_ar_invoice", "issuer", "Hormat kami"],
+  ["fin_ar_permit_invoice", "issuer", "Hormat kami"],
+];
+
+async function ensureSignatureSlots(): Promise<void> {
+  for (const [table, key, label] of SIGNATURE_SLOTS) {
+    const type = await prisma.sysDocType.findFirst({ where: { doc_table: table } });
+    if (!type) continue;
+    const made = await create(
+      () => prisma.sysDocSignature.findUnique({ where: { doc_type_id_slot_key: { doc_type_id: type.id, slot_key: key } } }),
+      () => prisma.sysDocSignature.create({ data: { doc_type_id: type.id, slot_key: key, seq: 1, label } })
+    );
+    tally("signature slots", made);
   }
 }
 

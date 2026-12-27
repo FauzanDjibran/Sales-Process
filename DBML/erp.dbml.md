@@ -208,33 +208,22 @@ table sys_file {
   created_at                  timestamptz [not null, default: `now()`]
 }
 
-// a person who may sign a printed document: a name and an optional signature image, no title (P412)
-table sys_signer {
-  id                          int [pk, increment, not null]
-
-  signer_code                 varchar [not null, unique]
-  signer_name                 varchar [not null]
-  signature_file_id           int [ref : > sys_file.id]
-
-  status                      enum('Active', 'Inactive') [not null, default: 'Active']
-
-  created_by                  int [not null]
-  updated_by                  int
-
-  created_at                  timestamptz [not null, default: `now()`]
-  updated_at                  timestamptz [not null, default: `now()`]
-}
-
-// one printed signature of a document type: order, label typed by the user, who signs (P412)
+// one signature slot of a printed document type: key and label come with the data, the user fills the name and an optional image (P412)
 table sys_doc_signature {
   id                          int [pk, increment, not null]
 
   doc_type_id                 int [not null, ref : > sys_doc_type.id]
+  slot_key                    varchar [not null]
   seq                         int [not null]
   label                       varchar [not null]
-  signer_id                   int [not null, ref : > sys_signer.id]
+  signer_name                 varchar
+  signature_file_id           int [ref : > sys_file.id]
+
+  updated_by                  int
+  updated_at                  timestamptz [not null, default: `now()`]
 
   indexes {
+    (doc_type_id, slot_key) [unique]
     (doc_type_id, seq) [unique]
   }
 }

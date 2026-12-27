@@ -22,7 +22,7 @@
  *
  * - **Profil Perusahaan** (`page: "company"`) — the seller's identity a printed
  *   document carries (P362). Who signs each document is not a setting: it is
- *   the signer list and `sys_doc_signature` (P412).
+ *   the signature slots of each document, `sys_doc_signature` (P412).
  *
  * Client-safe on purpose — no `server-only`, no database import: the settings
  * forms read the same catalogue the Server Action writes against.

@@ -345,41 +345,28 @@ model SysFile {
   created_by Int
   created_at DateTime @default(now()) @db.Timestamptz(6)
 
-  signers SysSigner[]
+  signatures SysDocSignature[]
 
   @@map("sys_file")
 }
 
-/// A person who may sign a printed document: a name and an optional signature image, no title (P412).
-model SysSigner {
-  id                Int          @id @default(autoincrement())
-  signer_code       String       @unique
-  signer_name       String
+/// One signature slot of a printed document type: the key and label come with the data, the user fills in the name and an optional image (P412).
+model SysDocSignature {
+  id                Int     @id @default(autoincrement())
+  doc_type_id       Int
+  slot_key          String
+  seq               Int
+  label             String
+  signer_name       String?
   signature_file_id Int?
-  status            ActiveStatus @default(Active)
 
-  created_by Int
   updated_by Int?
-  created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  signature_file SysFile?          @relation(fields: [signature_file_id], references: [id], onDelete: Restrict)
-  signatures     SysDocSignature[]
+  doc_type       SysDocType @relation(fields: [doc_type_id], references: [id])
+  signature_file SysFile?   @relation(fields: [signature_file_id], references: [id], onDelete: Restrict)
 
-  @@map("sys_signer")
-}
-
-/// One printed signature of a document type: its order, the label typed by the user and who signs (P412).
-model SysDocSignature {
-  id          Int    @id @default(autoincrement())
-  doc_type_id Int
-  seq         Int
-  label       String
-  signer_id   Int
-
-  doc_type SysDocType @relation(fields: [doc_type_id], references: [id])
-  signer   SysSigner  @relation(fields: [signer_id], references: [id])
-
+  @@unique([doc_type_id, slot_key])
   @@unique([doc_type_id, seq])
   @@map("sys_doc_signature")
 }
