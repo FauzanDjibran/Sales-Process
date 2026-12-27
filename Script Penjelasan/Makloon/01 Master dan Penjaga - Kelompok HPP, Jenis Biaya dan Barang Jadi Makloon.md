@@ -28,7 +28,7 @@ Biaya Costing Walet (M7).
 | Isian | Aturan |
 | --- | --- |
 | Label, Nama | mis. GAJI — Gaji Produksi, LISTRIK — Listrik Pabrik |
-| **Account Beban** | terkunci setelah dipilih; postable, daun, aktif, tanpa Partner |
+| **Account Beban** | terkunci setelah dipilih; postable, daun, aktif, tanpa Partner, dan belum dipakai Jenis Biaya Produksi (P425) |
 
 Akun yang dipakai Makloon tidak bisa dinonaktifkan. Akun beban tetap memperlihatkan biaya aktual di
 Laba Rugi; Penutupan memindahkannya ke persediaan lewat kontra *BOP Makloon Dibebankan* (script 03).

@@ -3763,6 +3763,7 @@ table connect_prd_issue_line {
   job_no                      varchar // production's, as printed
   base_qty                    decimal(18,6) [not null] // CHECK > 0
   base_cost_amount            decimal(18,2) [not null, default: 0] // frozen by the sender
+  line_id                     int [ref : > prd_line.id] // the Line of the goods; bahan penolong sent back has none (P425)
 
   indexes {
     (prd_issue_id, seq) [unique]
@@ -4167,6 +4168,8 @@ table connect_prd_posting {
   posting_date                date [not null]
   description                 varchar [not null]
   base_scrap_amount           decimal(18,2) [not null, default: 0] // value no output received: Beban Pemusnahan Produksi (W32)
+  base_aux_amount             decimal(18,2) [not null, default: 0] // bahan penolong used, already in the moves (P425)
+  line_id                     int [ref : > prd_line.id] // the one Line whose goods the document worked (P425)
 
   indexes {
     (source_doc_type_id, source_doc_id)

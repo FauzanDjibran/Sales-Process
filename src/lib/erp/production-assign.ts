@@ -265,7 +265,7 @@ export async function transitionAssign(id: number, action: ProdDocAction, actorI
       }
 
       const total = worked.reduce((a, x) => a + x.cost, 0);
-      await postToErp(tx, { source, docTable: "prd_assign", date, description: `${w.assign_no} · Assign ${c.unit.unit_label}`, moves, costs, scrap: share.scrap, actorId });
+      await postToErp(tx, { source, docTable: "prd_assign", date, description: `${w.assign_no} · Assign ${c.unit.unit_label}`, moves, costs, scrap: share.scrap, aux: auxValue, lineId: c.lines[0].bucket.lineId, actorId });
       await tx.prdAssign.update({ where: { id }, data: { rate, base_process_amount: total, base_aux_amount: auxValue, base_scrap_amount: share.scrap} });
       await audit(tx, id, "UPDATE", "post", actorId);
     });

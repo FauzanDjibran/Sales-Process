@@ -370,7 +370,7 @@ export async function transitionGrading(id: number, action: ProdDocAction, actor
       const flat = [...takenBy.values()].flat();
       const inputValue = flat.reduce((x, t) => x + t.value, 0);
       const costAmount = flat.reduce((x, t) => x + t.cost, 0);
-      await postToErp(tx, { source, docTable: "prd_grading", date, description: `${g.grading_no} · Grading ${c.unit.unit_label}`, moves, costs, scrap: scrapTotal, actorId });
+      await postToErp(tx, { source, docTable: "prd_grading", date, description: `${g.grading_no} · Grading ${c.unit.unit_label}`, moves, costs, scrap: scrapTotal, aux: auxValue, lineId: c.groups[0].inputs[0].bucket.lineId, actorId });
       await tx.prdGrading.update({
         where: { id },
         data: { rate: flat[0].rate, base_input_amount: inputValue, base_process_amount: costAmount, base_aux_amount: auxValue, base_scrap_amount: scrapTotal},

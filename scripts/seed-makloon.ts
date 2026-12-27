@@ -256,12 +256,12 @@ const MKL_GROUPS: [label: string, name: string, wip: string, hpp: string][] = [
   ["NMK", "Non Makloon", "nmkWip", "nmkHpp"],
 ];
 const MKL_COST_TYPES: [label: string, name: string, expense: string][] = [
-  ["GAJI-PRODUKSI", "Gaji Produksi", "costLabor"],
-  ["LISTRIK", "Listrik", "costUtility"],
-  ["AIR", "Air", "costUtility"],
-  ["SEWA-MESIN", "Sewa Mesin", "costOverhead"],
-  ["MAINTENANCE-MESIN", "Maintenance Mesin", "costMaintenance"],
-  ["TRANSPORT-PRODUKSI", "Transport Produksi", "costOverhead"],
+  ["GAJI-PRODUKSI", "Gaji Produksi", "mklCostLabor"],
+  ["LISTRIK", "Listrik", "mklCostUtility"],
+  ["AIR", "Air", "mklCostUtility"],
+  ["SEWA-MESIN", "Sewa Mesin", "mklCostOverhead"],
+  ["MAINTENANCE-MESIN", "Maintenance Mesin", "mklCostMaintenance"],
+  ["TRANSPORT-PRODUKSI", "Transport Produksi", "mklCostOverhead"],
 ];
 const MKL_ITEMS: [spec: ItemSpec, group: string][] = [
   [{ label: "BJ-SRM30", name: "Serum Wajah Niacinamide 30 ml", category: "BRG-JADI", base: "PCS", sell: true, stock: true }, "MKL"],
@@ -367,7 +367,18 @@ async function main() {
     groupId.set(label, g.id);
   }
   for (const [label, name, expense] of MKL_COST_TYPES) {
-    if (await prisma.mklCostType.findFirst({ where: { cost_type_label: label } })) continue;
+    const known = await prisma.mklCostType.findFirst({ where: { cost_type_label: label } });
+    if (known) {
+      // Seeded before production and Makloon had accounts of their own (P425): moved while nothing is posted on it.
+      const shared = await prisma.accCostType.findFirst({ where: { expense_account_id: known.expense_account_id } });
+      const posted = await prisma.mklCostPaymentLine.findFirst({ where: { cost_type_id: known.id, cost_payment: { status: "Posted" } } });
+      if (shared && !posted) {
+        await prisma.mklCostType.update({ where: { id: known.id }, data: { expense_account_id: acc(expense), updated_by: actor } });
+        await prisma.auditLog.create({ data: { entity_key: "mkl_cost_type", row_id: known.id, action: "UPDATE", event: "update", by: actor } });
+        tally("jenis biaya makloon dipindah ke account sendiri");
+      }
+      continue;
+    }
     const row = await prisma.mklCostType.create({
       data: { cost_type_code: await nextCode(entity("mkl_cost_type")), cost_type_label: label, cost_type_name: name, expense_account_id: acc(expense), created_by: actor },
     });

@@ -192,7 +192,7 @@ export type ValueMove = { itemId: number; amount: number };
  */
 export async function postToErp(
   tx: Prisma.TransactionClient,
-  p: { source: ProductionSource; docTable: string; date: Date; description: string; moves: ValueMove[]; costs: (CostCharge | null)[]; scrap?: number; actorId: number }
+  p: { source: ProductionSource; docTable: string; date: Date; description: string; moves: ValueMove[]; costs: (CostCharge | null)[]; scrap?: number; aux?: number; lineId: number | null; actorId: number }
 ): Promise<PostedReply> {
   const charged = p.costs.flatMap((c) => (c ? [c] : []));
   const perItem = new Map<number, number>();
@@ -200,6 +200,7 @@ export async function postToErp(
   // An item whose value did not change still needs its WIP account (R16).
   if (!perItem.size && !charged.length && !p.scrap) return { journalId: null, lines: [] };
   const codes = new Map((await tx.connectMItem.findMany({ where: { id: { in: [...perItem.keys()] } }, select: { id: true, item_code: true } })).map((i) => [i.id, i.item_code]));
+  const line = p.lineId ? await tx.connectPrdLine.findUniqueOrThrow({ where: { id: p.lineId }, select: { line_code: true } }) : null;
   return deliverPosted(
     tx,
     {
@@ -212,6 +213,8 @@ export async function postToErp(
       moves: [...perItem].map(([itemId, amount]) => ({ itemCode: codes.get(itemId)!, amount })),
       costs: await describeCharges(tx, charged),
       scrap: p.scrap ?? 0,
+      aux: p.aux ?? 0,
+      lineCode: line?.line_code ?? null,
     },
     p.actorId
   );

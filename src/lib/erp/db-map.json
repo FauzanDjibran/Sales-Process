@@ -122,7 +122,6 @@
   "sys_number_counter": "shared-login-akses",
   "sys_doc_type": "shared-login-akses",
   "sys_file": "shared-login-akses",
-  "sys_signer": "shared-login-akses",
   "sys_doc_signature": "shared-login-akses",
   "audit_log": "shared-login-akses",
   "sys_account_type": "erp-sistem",
@@ -1418,6 +1417,7 @@
     "connect_ref_warehouse",
     "m_item",
     "prd_issue_line",
+    "prd_line",
     "prd_user_unit",
     "ref_unit",
     "ref_warehouse",
@@ -1484,6 +1484,7 @@
     "connect_ref_warehouse",
     "m_item",
     "prd_job",
+    "prd_line",
     "prd_partai",
     "prd_tracking",
     "prd_user_unit",
@@ -1734,6 +1735,7 @@
     "m_item",
     "m_partner",
     "prd_issue_line",
+    "prd_line",
     "prd_tracking",
     "ref_currency",
     "ref_unit",
@@ -2987,8 +2989,7 @@
    "w": [
     "audit_log",
     "sys_file",
-    "sys_setting",
-    "sys_signer"
+    "sys_setting"
    ],
    "r": [
     "acc_account",
@@ -3221,8 +3222,7 @@
    "w": [
     "audit_log",
     "sys_file",
-    "sys_setting",
-    "sys_signer"
+    "sys_setting"
    ],
    "r": [
     "acc_account",
@@ -3241,8 +3241,7 @@
    "w": [
     "audit_log",
     "sys_file",
-    "sys_setting",
-    "sys_signer"
+    "sys_setting"
    ],
    "r": [
     "acc_account",
@@ -3259,19 +3258,11 @@
    "main": "sys_setting",
    "w": [
     "audit_log",
-    "sys_file",
-    "sys_setting",
-    "sys_signer"
+    "sys_doc_signature",
+    "sys_file"
    ],
    "r": [
-    "acc_account",
-    "log_stock_balance",
-    "ref_warehouse",
-    "ref_warehouse_location",
-    "sys_region_city",
-    "sys_region_district",
-    "sys_region_province",
-    "sys_region_village"
+    "sys_doc_type"
    ]
   },
   "profile": {

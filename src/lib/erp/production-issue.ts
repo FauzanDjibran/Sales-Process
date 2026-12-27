@@ -147,6 +147,8 @@ export async function sendProductionIssue(input: ProductionIssueInput, actorId: 
         made.push({ row, value: moved.value });
       }
       const codes = new Map((await tx.connectMItem.findMany({ where: { id: { in: made.map((m) => m.row.bucket.itemId) } }, select: { id: true, item_code: true } })).map((i) => [i.id, i.item_code]));
+      const lineIds = made.flatMap((m) => (m.row.bucket.lineId ? [m.row.bucket.lineId] : []));
+      const lineCodes = new Map((await tx.connectPrdLine.findMany({ where: { id: { in: lineIds } }, select: { id: true, line_code: true } })).map((l) => [l.id, l.line_code]));
       await deliver(
         tx,
         {
@@ -166,6 +168,7 @@ export async function sendProductionIssue(input: ProductionIssueInput, actorId: 
             expiry: b.expiry,
             jobNo: b.jobNo,
             partaiNo: b.partaiNo,
+            lineCode: b.lineId ? lineCodes.get(b.lineId)! : null,
           })),
         },
         actorId

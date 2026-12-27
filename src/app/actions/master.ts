@@ -61,6 +61,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { paymentTermDaysError, withholdingRateError } from "@/lib/erp/reference-rules";
 import { categoriesUsingAccount } from "@/lib/erp/item-account";
 import { costTypesUsingAccount } from "@/lib/erp/production-cost";
+import { sharedCostAccountError } from "@/lib/erp/cost-account";
 import { checkHppGroup, checkMakloonCostType, hppGroupDeactivateRefusal, makloonUsesOfAccount } from "@/lib/erp/makloon-master";
 import { checkChargeType, chargeTypesUsingAccount } from "@/lib/erp/charge-type";
 
@@ -411,6 +412,11 @@ async function validate(
   }
   if (entity.key === "mkl_cost_type") {
     for (const [k, v] of Object.entries(await checkMakloonCostType(values))) errors[k] ??= v;
+  }
+  // The account is fixed once saved, so only a new Jenis Biaya is asked.
+  if (!currentId && (entity.key === "acc_cost_type" || entity.key === "mkl_cost_type")) {
+    const shared = await sharedCostAccountError(entity.key, Number(values.expense_account_id));
+    if (shared) errors.expense_account_id ??= shared;
   }
   if (entity.key === "acc_fiscal_year" && !parseYear(String(values.year_label ?? ""))) {
     // Everything else about a fiscal year is derived from this, so a value the

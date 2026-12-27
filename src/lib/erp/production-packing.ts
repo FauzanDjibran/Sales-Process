@@ -314,7 +314,7 @@ export async function transitionPacking(id: number, action: ProdDocAction, actor
         data: taken.map((t) => ({ packing_id: id, line_no: t.lineNo, seq: t.seq, job_id: c.lines.find((l) => l.line_no === t.lineNo)!.takes.find((x) => x.seq === t.seq)!.job_id, bucket_id: t.bucketId, base_qty: t.qty, base_cost_amount: t.value, base_process_amount: t.cost })),
       });
 
-      await postToErp(tx, { source, docTable: "prd_packing", date, description: `${p.packing_no} · Packing ${c.unit.unit_label}`, moves, costs, scrap, actorId });
+      await postToErp(tx, { source, docTable: "prd_packing", date, description: `${p.packing_no} · Packing ${c.unit.unit_label}`, moves, costs, scrap, aux: auxValue, lineId: c.lines[0].takes[0].bucket.lineId, actorId });
       await tx.prdPacking.update({
         where: { id },
         data: {

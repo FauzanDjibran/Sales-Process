@@ -171,7 +171,7 @@ describe("the Line a No. Stok carries, and standard cost", () => {
     const paid = await tx((t) => chargeUnit(t, { unitId: f.wsA, stepId: stepA, lotId: f.lot, partaiId: ids.partai, qty: 41_865, date }));
     assert.deepEqual([paid.amount, paid.rate], [7_655_589, 182.8637]);
     assert.equal(await prisma.connectPrdPostingCost.count({ where: { tracking_no: await lotNoOf(f.lot) } }), 0, "production charges; the ERP records (P318)");
-    await tx((t) => postToErp(t, { source: s, docTable: "log_stock_issue", date, description: "uji", moves: [], costs: [{ ...paid.charge!, amount: 0 }], actorId: f.actor }));
+    await tx((t) => postToErp(t, { source: s, docTable: "log_stock_issue", date, description: "uji", lineId: null, moves: [], costs: [{ ...paid.charge!, amount: 0 }], actorId: f.actor }));
     const row = await prisma.connectPrdPostingCost.findFirstOrThrow({ where: { tracking_no: await lotNoOf(f.lot), unit_id: f.wsA } });
     assert.equal(row.line_id, ids.line);
     assert.match(row.partai_no ?? "", /^P_/, "by its printed number, not an id of the other side");

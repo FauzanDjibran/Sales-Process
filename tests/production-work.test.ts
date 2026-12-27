@@ -104,6 +104,22 @@ describe("Cabut: Mulai and Selesai", () => {
     assert.ok(!again.ok && /Sedang Dikerjakan/.test(again.errors["lines.0.bucket_id"]), "a Job in an open Cabut is not started twice");
   });
 
+  test("one Cabut works the goods of one Line (P425)", async () => {
+    const [a, b] = [await job(ids.k, 11), await job(ids.k, 12)];
+    await startAll(ids.k, f.actor);
+    const line = await prisma.prdLine.create({ data: { line_code: `test.${f.key("L2")}`, line_label: f.key("L2"), line_name: "Line Dua", created_by: f.actor } });
+    const stamp = await prisma.prdTrackingInfo.findUniqueOrThrow({ where: { tracking_id: b.lotId } });
+    await prisma.prdTrackingInfo.update({ where: { id: stamp.id }, data: { line_id: line.id } });
+    try {
+      const working = (await at(ids.k, "Working")).filter((x) => x.lotId === a.lotId || x.lotId === b.lotId);
+      const r = await start({ lines: working.map((x) => ({ bucket_id: x.id, employee_id: ids.emp })) });
+      assert.ok(!r.ok && /satu Line/.test(r.errors._lines), JSON.stringify(r));
+    } finally {
+      await prisma.prdTrackingInfo.update({ where: { id: stamp.id }, data: { line_id: stamp.line_id } });
+      await prisma.prdLine.delete({ where: { id: line.id } });
+    }
+  });
+
   test("a Single line needs a karyawan", async () => {
     const b = await job(ids.k, 10);
     await startAll(ids.k, f.actor);

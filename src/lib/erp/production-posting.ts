@@ -72,11 +72,12 @@ async function keep(tx: Tx, m: Posted, docTypeId: number): Promise<void> {
   const [units, versions, lines] = await Promise.all([
     tx.refUnit.findMany({ where: { unit_label: { in: m.costs.map((c) => c.unitLabel) } }, select: { id: true, unit_label: true } }),
     tx.prdRateVersion.findMany({ where: { rate_code: { in: m.costs.map((c) => c.rateVersionCode) } }, select: { id: true, rate_code: true } }),
-    tx.prdLine.findMany({ where: { line_code: { in: m.costs.flatMap((c) => (c.lineCode ? [c.lineCode] : [])) } }, select: { id: true, line_code: true } }),
+    tx.prdLine.findMany({ where: { line_code: { in: [m.lineCode, ...m.costs.map((c) => c.lineCode)].flatMap((c) => (c ? [c] : [])) } }, select: { id: true, line_code: true } }),
   ]);
   const unit = new Map(units.map((u) => [u.unit_label, u.id]));
   const version = new Map(versions.map((v) => [v.rate_code, v.id]));
   const line = new Map(lines.map((l) => [l.line_code, l.id]));
+  if (m.lineCode && !line.has(m.lineCode)) throw new HandoverRefusal(`Line ${m.lineCode} tidak dikenal di ERP.`);
   await tx.connectPrdPosting.create({
     data: {
       source_doc_type_id: docTypeId,
@@ -85,6 +86,8 @@ async function keep(tx: Tx, m: Posted, docTypeId: number): Promise<void> {
       posting_date: asDate(m.date),
       description: m.description,
       base_scrap_amount: m.scrap,
+      base_aux_amount: m.aux,
+      line_id: m.lineCode ? line.get(m.lineCode)! : null,
       moves: { create: m.moves.map((x) => ({ item_id: items.get(x.itemCode)!, base_cost_amount: x.amount })) },
       costs: { create: m.costs.map((c) => {
       const unit_id = unit.get(c.unitLabel);

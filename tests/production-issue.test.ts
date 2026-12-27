@@ -89,6 +89,8 @@ describe("BSTB ke Finish Goods (P303)", () => {
     assert.equal((await availableBuckets({ unitIds: [f.wsB], stage: "StandBy" })).some((x) => x.lotId === b.lotId), false);
     const transit = (await availableBuckets({ unitIds: [f.wsB], stage: "InTransit" })).find((x) => x.lotId === b.lotId);
     assert.equal(transit?.qty, 5);
+    const copy = await prisma.connectPrdIssueLine.findFirstOrThrow({ where: { prd_issue: { issue_no: sent.no } } });
+    assert.ok(copy.line_id && copy.line_id === b.lineId, "the ERP learns whose Line the output is (P425)");
 
     // The preview is the posting itself, rolled back (P103).
     const preview = await stockReceiptPreview(sent.id, f.actor);

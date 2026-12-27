@@ -1858,6 +1858,25 @@ export const CHECKS: Check[] = [
   },
   {
     area: "connect",
+    name: "each production posting and finished-goods line sent names its Line, and the posting the bahan penolong its document used (P425)",
+    sql: `SELECT p.source_no, p.line_id, p.base_aux_amount AS told, COALESCE(a.v, 0) AS used
+          FROM connect_prd_posting p
+          LEFT JOIN (SELECT d.id AS t, COALESCE(u.grading_id, u.assign_id, u.mixing_id, u.packing_id) AS doc, SUM(u.base_cost_amount) AS v
+                     FROM prd_aux_use u JOIN sys_doc_type d ON d.doc_table = CASE WHEN u.grading_id IS NOT NULL THEN 'prd_grading' WHEN u.assign_id IS NOT NULL THEN 'prd_assign' WHEN u.mixing_id IS NOT NULL THEN 'prd_mixing' ELSE 'prd_packing' END
+                     GROUP BY 1, 2) a ON a.t = p.source_doc_type_id AND a.doc = p.source_doc_id
+          WHERE p.line_id IS NULL OR p.base_aux_amount <> COALESCE(a.v, 0)
+          UNION ALL
+          SELECT i.issue_no, l.line_id, 0, 0 FROM connect_prd_issue_line l JOIN connect_prd_issue i ON i.id = l.prd_issue_id
+          WHERE i.purpose = 'finish_goods' AND l.line_id IS NULL`,
+  },
+  {
+    area: "connect",
+    name: "no expense account serves both a Jenis Biaya and a Jenis Biaya Makloon: each close reads its own cost (CP11, P425)",
+    sql: `SELECT a.account_label, c.cost_type_label AS produksi, m.cost_type_label AS makloon
+          FROM acc_cost_type c JOIN mkl_cost_type m ON m.expense_account_id = c.expense_account_id JOIN acc_account a ON a.id = c.expense_account_id`,
+  },
+  {
+    area: "connect",
     name: "Produksi's copy of the fiscal periods equals the ERP's, the year's state included (P341 step 6)",
     sql: `(SELECT p.id FROM acc_fiscal_period p JOIN acc_fiscal_year y ON y.id = p.fiscal_year_id
            LEFT JOIN connect_acc_fiscal_period c ON c.id = p.id

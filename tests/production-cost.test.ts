@@ -1,6 +1,7 @@
 import test, { after, before, describe } from "node:test";
 import assert from "node:assert/strict";
 
+import { sharedCostAccountError } from "../src/lib/erp/cost-account";
 import { recordCashBankEntry } from "../src/lib/erp/cash-bank";
 import { costBillPayments, createCashPayment, transitionCashPayment, type CashPaymentInput } from "../src/lib/erp/cash-payment";
 import {
@@ -106,6 +107,22 @@ after(async () => {
   await prisma.mPartner.deleteMany({ where: { id: f.supplier } });
   await cleanupFiscalYear();
   await disconnect();
+});
+
+describe("production and Makloon never share an expense account (P425)", () => {
+  test("each side refuses an account the other one uses, and takes a free one", async () => {
+    assert.match((await sharedCostAccountError("mkl_cost_type", f.labour)) ?? "", /Jenis Biaya T-UPAH/);
+    const free = await makeAccount({ subcategoryLabel: "5.1.1" });
+    assert.equal(await sharedCostAccountError("mkl_cost_type", free), null);
+    const label = `T-MKL-${free}`;
+    const mkl = await prisma.mklCostType.create({ data: { cost_type_code: `test.${label}`, cost_type_label: label, cost_type_name: "Uji", expense_account_id: free, created_by: actor } });
+    try {
+      assert.match((await sharedCostAccountError("acc_cost_type", free)) ?? "", new RegExp(label));
+      assert.equal(await sharedCostAccountError("acc_cost_type", f.power), null, "several Jenis Biaya may share one");
+    } finally {
+      await prisma.mklCostType.deleteMany({ where: { id: mkl.id } });
+    }
+  });
 });
 
 describe("a Tagihan Biaya is checked before it is saved (R9)", () => {

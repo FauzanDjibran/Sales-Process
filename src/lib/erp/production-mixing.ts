@@ -296,7 +296,7 @@ export async function transitionMixing(id: number, action: ProdDocAction, actorI
         data: c.taken.map((x, k) => ({ mixing_id: id, line_no: x.line_no, job_id: x.job_id, bucket_id: x.bucket_id, base_qty: x.qty, base_cost_amount: taken[k].value, base_process_amount: taken[k].cost })),
       });
 
-      await postToErp(tx, { source, docTable: "prd_mixing", date, description: `${m.mixing_no} · Mixing ${c.unit.unit_label}`, moves, costs, scrap: share.scrap, actorId });
+      await postToErp(tx, { source, docTable: "prd_mixing", date, description: `${m.mixing_no} · Mixing ${c.unit.unit_label}`, moves, costs, scrap: share.scrap, aux: auxValue, lineId: stamp.lineId, actorId });
       await tx.prdMixing.update({
         where: { id },
         data: {

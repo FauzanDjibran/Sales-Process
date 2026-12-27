@@ -350,6 +350,9 @@ describe("Assign", () => {
     assert.ok(p.ok, JSON.stringify(p));
     const w = (await getAssign(r.id))!;
     assert.equal(w.auxValue, 2_000);
+    const told = await prisma.connectPrdPosting.findFirstOrThrow({ where: { source_no: w.no } });
+    assert.deepEqual([told.base_aux_amount.toNumber(), told.line_id], [2_000, goods.lineId], "the ERP learns what the Line used (P425)");
+    assert.ok(told.line_id);
     assert.equal(w.lines[0].value, goods.value + goods.qty * 10 + 2_000);
     assert.equal(w.lines[0].qty, goods.qty);
   });

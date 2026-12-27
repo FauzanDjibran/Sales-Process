@@ -93,6 +93,8 @@ export async function takeReceiptSent(tx: Tx, m: Extract<HandoverMessage, { type
   if (!unit) throw new HandoverRefusal(`Unit ${m.unitLabel} tidak dikenal di ERP.`);
   const items = new Map((await tx.mItem.findMany({ where: { item_code: { in: m.lines.map((l) => l.itemCode) } }, select: { id: true, item_code: true } })).map((i) => [i.item_code, i.id]));
   for (const l of m.lines) if (!items.has(l.itemCode)) throw new HandoverRefusal(`Item ${l.itemCode} tidak dikenal di ERP.`);
+  const lines = new Map((await tx.prdLine.findMany({ where: { line_code: { in: m.lines.flatMap((l) => (l.lineCode ? [l.lineCode] : [])) } }, select: { id: true, line_code: true } })).map((l) => [l.line_code, l.id]));
+  for (const l of m.lines) if (l.lineCode && !lines.has(l.lineCode)) throw new HandoverRefusal(`Line ${l.lineCode} tidak dikenal di ERP.`);
   // A copy, not a record of its own: the Production Issue that sent it is audited in this transaction.
   await tx.connectPrdIssue.create({
     data: {
@@ -112,6 +114,7 @@ export async function takeReceiptSent(tx: Tx, m: Extract<HandoverMessage, { type
           job_no: l.jobNo,
           base_qty: l.qty,
           base_cost_amount: l.value,
+          line_id: l.lineCode ? lines.get(l.lineCode)! : null,
         })),
       },
     },

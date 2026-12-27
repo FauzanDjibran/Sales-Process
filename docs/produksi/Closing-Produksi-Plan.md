@@ -1,6 +1,6 @@
 # Closing Produksi: HPP Standar vs Aktual per Line
 
-**Disepakati 23/12/2026 (P415, P416, W171), belum dibangun**; yang ditunda ada di §8.
+**Disepakati 23/12/2026 (P415, P416, W171). Tahap 1 dibangun 27/12/2026 (P425)**, tahap 2–4 belum (§7); yang ditunda ada di §8.
 Dasarnya [Produksi Walet (Real).md](<Produksi Walet (Real).md>) §10; bentuk menunya mengikuti
 Penutupan HPP Makloon (P403). Simulasi: artifact "Closing Biaya Produksi"
 (<https://claude.ai/artifact/LMsnnNQ1fvJBu7n1HzM36S>), sumber di
@@ -130,24 +130,26 @@ di-mapping.
 Penjualan, penerimaan dan pergerakan stok lain tetap jalan, termasuk gudang menerima barang
 Production Issue.
 
-## 7. Yang akan dibangun
+## 7. Tahap pembangunan
 
-`prd_cost_close` + rincian per Line (migrasi, DBML), menu di atas, satu fungsi hitung untuk
-proyeksi dan tutup (`accountNetMovements`, `costPoolAccountIds` sudah ada), cek
-`db:reconcile`, tes. Yang harus ikut diubah:
+1. **Data per Line — dibangun 27/12/2026 (P425).** `connect_prd_issue_line.line_id`: Line setiap
+   barang yang dikirim Production Issue. `connect_prd_posting.line_id` dan `base_aux_amount`: Line
+   dokumen produksi dan bahan penolong yang dipakainya; pemusnahan (`base_scrap_amount`) ikut Line
+   itu, karena satu dokumen hanya untuk satu Line (kini Cabut juga). Data lama diisi migrasi. Akun
+   beban Makloon dipisah di `db:seed-accounts` / `db:seed-makloon`, dan satu akun ditolak bila
+   sudah dipakai sisi lain (`cost-account.ts`, CP11).
+2. **Tabel, perhitungan dan tutup period.** `prd_cost_close` + rincian per Line (migrasi, DBML);
+   satu fungsi hitung untuk proyeksi dan tutup (`accountNetMovements`, `costPoolAccountIds` sudah
+   ada). Yang harus ikut diubah:
+   - `inventory.ts` memanggil `costedPeriodRefusal` di dua tempat, jadi period yang ditutup kini
+     mengunci stok. Keduanya dilepas (CP9).
+   - Terima gudang atas Production Issue mengeluarkan barang dari buku produksi, dan buku itu
+     menolak period yang sudah ditutup. Gerakan ini dikecualikan, karena hasilnya sudah dihitung
+     saat Kirim.
+3. **Menu dan layarnya** (§2).
+4. **Cek `db:reconcile` dan tes satu bulan penuh.**
 
-- `inventory.ts` memanggil `costedPeriodRefusal` di dua tempat, jadi period yang ditutup kini
-  mengunci stok. Keduanya dilepas (CP9).
-- Terima gudang atas Production Issue mengeluarkan barang dari buku produksi, dan buku itu menolak
-  period yang sudah ditutup. Gerakan ini dikecualikan, karena hasilnya sudah dihitung saat Kirim.
-- `connect_prd_issue_line` mendapat `line_id`.
-- Bahan penolong yang dipakai dan pemusnahan harus sampai ke ERP dengan Line-nya. Stock Issue
-  bahan penolong tidak menyebut Line, jadi nilainya diambil saat dipakai, bukan saat dikirim.
-- Akun beban sendiri untuk Jenis Biaya Makloon di `db:seed-accounts` dan `db:seed-makloon`; satu
-  akun tidak boleh dipakai Jenis Biaya Produksi dan Makloon sekaligus (CP11).
-
-Tutup Fiscal Year yang sekarang tertahan
-(P218) jadi bisa jalan.
+Tutup Fiscal Year yang sekarang tertahan (P218) jadi bisa jalan sesudah tahap 3.
 
 ## 8. Ditunda
 

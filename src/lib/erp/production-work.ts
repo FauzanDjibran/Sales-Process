@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
 import { holdProductionPeriod } from "./production-period";
 import { DAY, Refused, asDate, docTypeId, isoDay, postToErp, nextDailyNumber, refusable, text, unitSeries, type ValueMove } from "./production-doc";
-import { type CostCharge, availableBuckets, bucketsByIds, moveWork, chargeUnit, trackingsByIds, unitStepsOf, type BucketView } from "./production-ledger";
+import { type CostCharge, availableBuckets, bucketsByIds, moveWork, chargeUnit, trackingsByIds, unitStepsOf, ONE_LINE, type BucketView } from "./production-ledger";
 import { sharePassThrough } from "./production-execution";
 
 /**
@@ -100,6 +100,7 @@ async function check(db: Db, input: WorkInput) {
     if (short) errors._lines = `No. Job ${short.jobNo} dikerjakan utuh: ${short.lotNo} belum ikut.`;
   }
   if (!errors._lines && new Set(rows.map((r) => r.bucket.partaiId)).size > 1) errors._lines = "Satu dokumen hanya untuk satu partai.";
+  if (!errors._lines && new Set(rows.map((r) => r.bucket.lineId)).size > 1) errors._lines = ONE_LINE;
   if (Object.keys(errors).length) return { ok: false as const, errors };
   return { ok: true as const, unit, step, type, teamIds, rows, partaiId: rows[0].bucket.partaiId, date: asDate(input.cleaning_date), note: text(input.note) };
 }
@@ -252,7 +253,7 @@ export async function closeWork(bucketIds: number[], how: "finish", date: string
           }
           docCost += added;
         }
-        await postToErp(tx, { source, docTable: "prd_cleaning", date: on, description: `${k.cleaning_no} · Cabut ${k.unit.unit_label}`, moves, costs: charges, scrap: share.scrap, actorId });
+        await postToErp(tx, { source, docTable: "prd_cleaning", date: on, description: `${k.cleaning_no} · Cabut ${k.unit.unit_label}`, moves, costs: charges, scrap: share.scrap, lineId: views.get(bucketIdsOfWork[0])!.lineId, actorId });
         cost += docCost;
         await audit(tx, k.id, "UPDATE", "finish", actorId);
       }
