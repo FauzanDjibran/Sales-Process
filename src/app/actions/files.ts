@@ -5,6 +5,7 @@ import { isAccessDenied } from "@/lib/erp/auth-errors";
 import { revalidatePath } from "next/cache";
 import { storeImage } from "@/lib/erp/files";
 import { saveSigners, type SignerInput } from "@/lib/erp/signers";
+import { saveDocSignatures, type DocSignatureRow } from "@/lib/erp/doc-signatures";
 
 /** Uploads the logo or a signature image (P412); the page saves the returned id with its own Simpan. */
 export async function uploadImage(
@@ -33,6 +34,21 @@ export async function saveSignersAction(
       revalidatePath("/settings/company");
       revalidatePath("/settings/document-signature");
     }
+    return result;
+  } catch (error) {
+    if (isAccessDenied(error)) return { ok: false, errors: { _form: error.message } };
+    throw error;
+  }
+}
+
+/** Saves who signs each document type's printout (P412). */
+export async function saveDocSignaturesAction(
+  map: Record<number, DocSignatureRow[]>
+): Promise<{ ok: true; changed: number } | { ok: false; errors: Record<string, string> }> {
+  try {
+    const actor = await authorizeAction("DOCUMENT_SIGNATURE_EDIT");
+    const result = await saveDocSignatures(map && typeof map === "object" ? map : {}, actor.user.id);
+    if (result.ok) revalidatePath("/settings/document-signature");
     return result;
   } catch (error) {
     if (isAccessDenied(error)) return { ok: false, errors: { _form: error.message } };

@@ -53,14 +53,6 @@ const PAGE_TEXT: Record<SettingsPage, { module: string; title: string; icon: Ico
       "Profil Perusahaan tercetak di kop setiap dokumen. Nomor rekening untuk pembayaran " +
       "diambil dari Kas & Bank yang dipilih pada dokumen.",
   },
-  signature: {
-    module: "Pengaturan",
-    title: "Tanda Tangan Dokumen",
-    icon: "pen",
-    note:
-      "Jumlah kotak tanda tangan ditetapkan oleh format setiap dokumen; di sini hanya diisi siapa " +
-      "yang menandatangani. Kotak yang belum diisi tercetak sebagai garis kosong.",
-  },
 };
 
 /**

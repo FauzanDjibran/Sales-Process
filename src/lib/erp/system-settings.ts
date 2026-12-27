@@ -3,6 +3,7 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { BASE_CURRENCY_LABEL } from "./currency";
 import { warehouseHoldsStock } from "./inventory";
+import { printSigners } from "./doc-signatures";
 import { villageRegion } from "./partner";
 import { checkAccountIsLeaf, type RefOption } from "./records";
 import type { PpnRates } from "./sales-tax";
@@ -13,7 +14,6 @@ import {
   isSystemDefaultKey,
   refValueOf,
   systemDefaultDef,
-  type SignedDocument,
   type SystemDefaultKey,
   type SystemDefaultValues,
 } from "./system-defaults";
@@ -172,16 +172,21 @@ export async function checkSystemDefaultValue(
   return checkAccountIsLeaf(id);
 }
 
-/** Letterhead, city and signers a printed document reads (P411). */
-export async function printHeader(doc: SignedDocument) {
+/** Letterhead, logo, city and signers a printed document of this table reads (P411, P412). */
+export async function printHeader(docTable: string) {
   const values = await systemDefaults();
   const id = Number(values.company_village_id);
   const place = id ? await villageRegion(id) : null;
-  return documentPrintHeader(values, doc, {
-    city: place?.cityName ?? null,
-    province: place?.provinceName ?? null,
-    postalCode: place?.postalCode || null,
-  });
+  const logoId = Number(values.company_logo_file_id);
+  return {
+    ...documentPrintHeader(values, {
+      city: place?.cityName ?? null,
+      province: place?.provinceName ?? null,
+      postalCode: place?.postalCode || null,
+    }),
+    logoUrl: logoId ? `/api/files/${logoId}` : null,
+    signers: await printSigners(docTable),
+  };
 }
 
 /** The name a downloaded report is titled with; empty until it is set. */

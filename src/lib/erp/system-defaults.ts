@@ -20,11 +20,9 @@
  *   that posts it is built. PPh accounts stay on each Jenis PPh (P44), and
  *   item accounts on the Kategori Item mapping (C25).
  *
- * - **Profil Perusahaan** (`page: "company"`) and **Tanda Tangan Dokumen**
- *   (`page: "signature"`) — the seller's identity a printed document carries,
- *   and who signs each printed document (P362). A document's signature slots
- *   are fixed by its format: `DOCUMENT_SIGNATURES` declares them, and the page
- *   only fills in who stands in each.
+ * - **Profil Perusahaan** (`page: "company"`) — the seller's identity a printed
+ *   document carries (P362). Who signs each document is not a setting: it is
+ *   the signer list and `sys_doc_signature` (P412).
  *
  * Client-safe on purpose — no `server-only`, no database import: the settings
  * forms read the same catalogue the Server Action writes against.
@@ -44,10 +42,6 @@ export type SystemDefaultKey =
   | "company_npwp"
   | "company_tax_name"
   | "company_nib"
-  | "sign_ar_advance_issuer_name"
-  | "sign_permit_advance_issuer_name"
-  | "sign_ar_invoice_issuer_name"
-  | "sign_permit_invoice_issuer_name"
   | "fx_account"
   | "accumulated_pl_account"
   | "current_pl_account"
@@ -92,16 +86,12 @@ export type SystemDefaultKey =
 export type SystemDefaultRef = "acc_account" | "ref_warehouse";
 
 /** The page a setting is edited on. */
-export type SettingsPage = "default" | "account" | "company" | "signature";
+export type SettingsPage = "default" | "account" | "company";
 
 export type SystemDefaultGroupKey =
   | "company_identity"
   | "company_address"
   | "company_tax"
-  | "sign_ar_advance"
-  | "sign_permit_advance"
-  | "sign_ar_invoice"
-  | "sign_permit_invoice"
   | "application"
   | "tax"
   | "purchase_rules"
@@ -146,42 +136,6 @@ export const SYSTEM_DEFAULT_GROUPS = [
     name: "Pajak",
     desc: "Identitas pajak perusahaan sebagai penjual, untuk dokumen pajak.",
     icon: "scale",
-  },
-  {
-    key: "sign_ar_advance",
-    page: "signature",
-    name: "Uang Muka Penjualan",
-    desc:
-      "Nama di bawah Hormat kami pada Uang Muka Penjualan dan Proforma Invoice. Tercetak seperti tersimpan saat dicetak, juga pada " +
-      "cetak ulang dokumen lama.",
-    icon: "pen",
-  },
-  {
-    key: "sign_permit_advance",
-    page: "signature",
-    name: "Uang Muka Perizinan",
-    desc:
-      "Nama di bawah Hormat kami pada Uang Muka Perizinan. Tercetak seperti tersimpan saat dicetak, juga pada " +
-      "cetak ulang dokumen lama.",
-    icon: "pen",
-  },
-  {
-    key: "sign_ar_invoice",
-    page: "signature",
-    name: "Invoice Penjualan",
-    desc:
-      "Nama di bawah Hormat kami pada Invoice Penjualan. Tercetak seperti tersimpan saat dicetak, juga pada " +
-      "cetak ulang dokumen lama.",
-    icon: "pen",
-  },
-  {
-    key: "sign_permit_invoice",
-    page: "signature",
-    name: "Invoice Perizinan",
-    desc:
-      "Nama di bawah Hormat kami pada Invoice Perizinan. Tercetak seperti tersimpan saat dicetak, juga pada " +
-      "cetak ulang dokumen lama.",
-    icon: "pen",
   },
   {
     key: "application",
@@ -462,42 +416,6 @@ export const SYSTEM_DEFAULTS = [
     type: "text",
   },
 
-  // --------------------------------------------------- signatures (P362)
-  //
-  // One name per slot of `DOCUMENT_SIGNATURES`: no title is printed, and the
-  // caption and the city come from the format and Profil Perusahaan (P411).
-  {
-    key: "sign_ar_advance_issuer_name",
-    name: "Nama",
-    help: "kosong tercetak sebagai garis kosong",
-    icon: "user",
-    group: "sign_ar_advance",
-    type: "text",
-  },
-  {
-    key: "sign_permit_advance_issuer_name",
-    name: "Nama",
-    help: "kosong tercetak sebagai garis kosong",
-    icon: "user",
-    group: "sign_permit_advance",
-    type: "text",
-  },
-  {
-    key: "sign_ar_invoice_issuer_name",
-    name: "Nama",
-    help: "kosong tercetak sebagai garis kosong",
-    icon: "user",
-    group: "sign_ar_invoice",
-    type: "text",
-  },
-  {
-    key: "sign_permit_invoice_issuer_name",
-    name: "Nama",
-    help: "kosong tercetak sebagai garis kosong",
-    icon: "user",
-    group: "sign_permit_invoice",
-    type: "text",
-  },
 
   // ------------------------------------------------------------------ tax
   //
@@ -933,10 +851,6 @@ export const EMPTY_SYSTEM_DEFAULTS: SystemDefaultValues = {
   company_logo_file_id: null,
   company_village_id: null,
   company_nitku: null,
-  sign_ar_advance_issuer_name: null,
-  sign_permit_advance_issuer_name: null,
-  sign_ar_invoice_issuer_name: null,
-  sign_permit_invoice_issuer_name: null,
   fx_account: null,
   accumulated_pl_account: null,
   current_pl_account: null,
@@ -1036,37 +950,13 @@ export function numberSettingProblem(
 }
 
 /**
- * The signature slots each printed document carries (P362), fixed by its
- * format: the page fills in who stands in a slot, never how many there are.
- * A printout reads its slots by key; one left empty prints as a blank line.
- * A slot someone outside the company signs by hand (a customer's *Diterima
- * oleh*) needs no setting and is drawn by the format alone.
- */
-export const DOCUMENT_SIGNATURES = {
-  ar_advance: [{ caption: "Hormat kami", name: "sign_ar_advance_issuer_name" }],
-  permit_advance: [{ caption: "Hormat kami", name: "sign_permit_advance_issuer_name" }],
-  ar_invoice: [{ caption: "Hormat kami", name: "sign_ar_invoice_issuer_name" }],
-  permit_invoice: [{ caption: "Hormat kami", name: "sign_permit_invoice_issuer_name" }],
-} as const satisfies Record<string, readonly { caption: string; name: SystemDefaultKey }[]>;
-
-export type SignedDocument = keyof typeof DOCUMENT_SIGNATURES;
-
-/** A document's slots as they print: the format's caption and the name, null when unset. */
-export function documentSigners(values: SystemDefaultValues, doc: SignedDocument) {
-  return DOCUMENT_SIGNATURES[doc].map((slot) => ({
-    caption: slot.caption,
-    name: values[slot.name] || null,
-  }));
-}
-
-/**
- * What a printed document draws from Profil Perusahaan and Tanda Tangan Dokumen
- * (P411): the letterhead, the city before the date (the company's own) and
- * the signers. An empty setting prints empty, never refused (P362).
+ * What a printed document draws from Profil Perusahaan (P411): the letterhead
+ * and the city before the date (the company's own). Its signers come from
+ * Tanda Tangan Dokumen (`printSigners`, P412). An empty setting prints empty,
+ * never refused (P362).
  */
 export function documentPrintHeader(
   values: SystemDefaultValues,
-  doc: SignedDocument,
   region_: { city: string | null; province: string | null; postalCode: string | null }
 ) {
   const v = (key: SystemDefaultKey) => values[key]?.trim() || null;
@@ -1090,7 +980,6 @@ export function documentPrintHeader(
     addressLines: [v("company_address"), region || null].filter((l): l is string => !!l),
     contact,
     city: region_.city,
-    signers: documentSigners(values, doc),
   };
 }
 

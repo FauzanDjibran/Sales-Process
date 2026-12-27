@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import { imageById, storeImage } from "../src/lib/erp/files";
 import { listSigners, saveSigners } from "../src/lib/erp/signers";
+import { allDocSignatures, printSigners, saveDocSignatures } from "../src/lib/erp/doc-signatures";
 import { disconnect, prisma, systemUserId } from "./helpers";
 
 const made: number[] = [];
@@ -43,5 +44,32 @@ test("signers are added, renamed and deactivated, never deleted; a nameless one 
   } finally {
     await prisma.auditLog.deleteMany({ where: { entity_key: "sys_signer", row_id: { notIn: before.map((s) => s.id!) } } });
     await prisma.sysSigner.deleteMany({ where: { id: { notIn: before.map((s) => s.id!) } } });
+  }
+});
+
+test("a document type's signature rows are ordered, replaced whole and validated (P412)", async () => {
+  const actor = await systemUserId();
+  const signer = await prisma.sysSigner.create({ data: { signer_code: "sgn.9998", signer_name: "Uji TTD", created_by: actor } });
+  const type = await prisma.sysDocType.findFirstOrThrow({ orderBy: { id: "asc" } });
+  const before = await prisma.sysDocSignature.findMany({ where: { doc_type_id: type.id } });
+  try {
+    assert.equal((await saveDocSignatures({ [type.id]: [{ label: " ", signerId: signer.id }] }, actor)).ok, false);
+    assert.equal((await saveDocSignatures({ [type.id]: [{ label: "Hormat kami", signerId: null }] }, actor)).ok, false);
+    const rows = [
+      { label: "Dibuat oleh", signerId: signer.id },
+      { label: "Disetujui", signerId: signer.id },
+    ];
+    const saved = await saveDocSignatures({ [type.id]: rows }, actor);
+    assert.deepEqual(saved, { ok: true, changed: 1 });
+    assert.deepEqual((await allDocSignatures())[type.id], rows);
+    const header = await printSigners(type.doc_table);
+    assert.deepEqual(header.map((r) => [r.seq, r.label, r.name, r.signatureUrl]), [[1, "Dibuat oleh", "Uji TTD", null], [2, "Disetujui", "Uji TTD", null]]);
+    assert.deepEqual(await saveDocSignatures({ [type.id]: rows }, actor), { ok: true, changed: 0 });
+  } finally {
+    await prisma.sysDocSignature.deleteMany({ where: { doc_type_id: type.id } });
+    if (before.length)
+      await prisma.sysDocSignature.createMany({ data: before.map((r) => ({ doc_type_id: r.doc_type_id, seq: r.seq, label: r.label, signer_id: r.signer_id })) });
+    await prisma.auditLog.deleteMany({ where: { entity_key: "sys_doc_signature", row_id: type.id } });
+    await prisma.sysSigner.delete({ where: { id: signer.id } });
   }
 });

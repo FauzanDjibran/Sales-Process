@@ -41,7 +41,6 @@ const EDIT_PERMISSION: Record<SettingsPage, string> = {
   default: "SYSTEM_DEFAULT_EDIT",
   account: "ACCOUNT_MAPPING_EDIT",
   company: "COMPANY_PROFILE_EDIT",
-  signature: "DOCUMENT_SIGNATURE_EDIT",
 };
 
 export async function saveSystemDefaults(
