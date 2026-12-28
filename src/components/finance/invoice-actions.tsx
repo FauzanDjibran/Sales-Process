@@ -6,6 +6,7 @@ import { Icon } from "@/components/icon";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { JournalPreview } from "@/components/ui/journal-preview";
 import { Field } from "@/components/ui/form";
+import { withPrint } from "@/components/ui/print-link";
 import { useToast } from "@/components/ui/toast";
 import { previewInvoicePostingAction, transitionInvoiceAction } from "@/app/actions/ar-invoice";
 import { previewPermitInvoicePostingAction, transitionPermitInvoiceAction } from "@/app/actions/permit-invoice";
@@ -21,7 +22,6 @@ import {
   type InvoiceAction,
   type InvoiceStatus,
 } from "@/lib/erp/ar-invoice-workflow";
-import { PrintLink } from "@/components/ui/print-link";
 import { useInitialAction } from "@/components/ui/save-buttons";
 
 /** Why a final note offers no button, for the lock chip. */
@@ -133,10 +133,8 @@ export function InvoiceActions({
 
   return (
     <>
-      {variant === "sales" && status === "Posted" && <PrintLink doc="sales-invoice" id={id} />}
-      {buttons.length ? (
-        buttons.map((b) => b.node)
-      ) : (
+      {(variant === "sales" ? withPrint(buttons, "sales-invoice", id, status) : buttons).map((b) => b.node)}
+      {!buttons.length && (
         <span className="lockchip">
           <Icon name="lock" size={13} /> {charge ? (LOCK_TEXT[status] ?? "Terkunci").replace("Invoice", "Tagihan") : (LOCK_TEXT[status] ?? "Terkunci")}
         </span>

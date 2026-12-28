@@ -749,6 +749,9 @@ export type PurchaseOrderLineView = PurchaseOrderLineInput & {
   withholdingLabel: string | null;
   withholdingRate: number | null;
   received: number;
+  /** As stored: the line's discount and what is left after it. */
+  discountAmount: number;
+  amount: number;
   /** Each request line covered and its share (base units), as stored. */
   shares: { requestLineId: number; requestId: number; requestNo: string; neededDate: string; baseQty: number }[];
 };
@@ -804,6 +807,8 @@ export async function getPurchaseOrder(id: number): Promise<PurchaseOrderView | 
       withholdingLabel: l.withholding_tax?.wht_label ?? null,
       withholdingRate: l.withholding_rate?.toNumber() ?? null,
       received: l.received_qty.toNumber(),
+      discountAmount: l.discount_amount.toNumber(),
+      amount: l.amount.toNumber(),
       shares: l.requests.map((r) => {
         const s = src.get(r.request_line_id);
         return {

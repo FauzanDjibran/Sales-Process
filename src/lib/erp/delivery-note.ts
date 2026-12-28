@@ -1282,10 +1282,17 @@ export type DeliveryNoteView = {
   id: number;
   dnNo: string;
   status: DeliveryNoteStatus;
+  /** Copied from its source, never chosen: what a printout names (P429). */
+  partnerId: number;
+  addressId: number;
+  sourceNo: string;
   header: DeliveryNoteHeaderInput;
   lines: (DeliveryNoteLineInput & {
     /** The stored line's id — what an Invoice names (U17). */
     id: number;
+    itemId: number;
+    uomId: number;
+    uomFactor: number;
     baseQty: number;
     /** Σ its tracking rows' cost — the summary of what the stock released. */
     cost: number;
@@ -1325,10 +1332,16 @@ export async function getDeliveryNote(id: number): Promise<DeliveryNoteView | nu
     id: n.id,
     dnNo: n.dn_no,
     status: n.status as DeliveryNoteStatus,
+    partnerId: n.partner_id,
+    addressId: n.address_id,
+    sourceNo: n.source_no,
     header: input.header,
     lines: input.lines.map((l, i) => ({
       ...l,
       id: sorted[i].id,
+      itemId: sorted[i].item_id,
+      uomId: sorted[i].uom_id,
+      uomFactor: sorted[i].uom_factor.toNumber(),
       baseQty: sorted[i].base_qty.toNumber(),
       cost: sorted[i].base_cost_amount.toNumber(),
       pickedLots: sorted[i].trackings.map((p) => ({

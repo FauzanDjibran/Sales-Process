@@ -6,6 +6,7 @@ import { Icon } from "@/components/icon";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { JournalPreview } from "@/components/ui/journal-preview";
 import { Field } from "@/components/ui/form";
+import { withPrint } from "@/components/ui/print-link";
 import { useToast } from "@/components/ui/toast";
 import { previewDeliveryNotePostingAction, transitionDeliveryNoteAction } from "@/app/actions/delivery-note";
 import { headerButtonClass, orderForHeader, type ActionTone } from "@/lib/erp/header-actions";
@@ -117,9 +118,8 @@ export function DeliveryNoteActions({
   const t = confirm ? DELIVERY_NOTE_TRANSITIONS[confirm] : null;
   return (
     <>
-      {buttons.length ? (
-        buttons.map((b) => b.node)
-      ) : (
+      {withPrint(buttons, "delivery-note", id, status).map((b) => b.node)}
+      {!buttons.length && (
         <span className="lockchip">
           <Icon name="lock" size={13} /> {LOCK_TEXT[status] ?? "Terkunci"}
         </span>

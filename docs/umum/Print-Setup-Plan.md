@@ -94,10 +94,9 @@ Template: `Contoh Dokumen Transaksi/Untuk sistem/` (delapan berkas; `files.zip` 
 | K7 | Format *Rp* dan terbilang Rupiah saja; belum ada untuk USD | Invoice, Uang Muka, PO |
 | K9 | Bagian di bawah label (*Marketing*, *Finance & Accounting*) tidak ada di sistem; cukup teks di template | lima dokumen |
 | K11 | Keterangan per baris ada kolomnya di database tetapi tidak bisa diisi di form | DO, Surat Jalan |
-| K12 | Template PO tanpa kolom Diskon, padahal PO bisa berdiskon | PO |
 | K13 | Belum ada template: Uang Muka Perizinan, Invoice Perizinan; judul untuk Proforma Invoice | tiga dokumen |
 
-K2, K4, K6, K8 dan K10 selesai lewat §5; K1, K3 dan K5 lewat §6 (K1 untuk dua dokumen), K7 juga untuk dua dokumen itu.
+K2, K4, K6, K8 dan K10 selesai lewat §5; K1, K3 dan K5 lewat §6 (K1 untuk dua dokumen), K7 juga untuk dua dokumen itu; K1 dan K12 selesai lewat §7.
 
 ## 5. Template kosong, slot dan bentuk cetak (28/12/2026, P427)
 
@@ -120,4 +119,18 @@ K2, K4, K6, K8 dan K10 selesai lewat §5; K1, K3 dan K5 lewat §6 (K1 untuk dua 
 - **Alamat cetak** mulai dari jalan, dengan kota tanpa *Kabupaten* / *Kota*: `Jl. …, Penumping, Laweyan, Surakarta 57141`.
 - Nama penanda tangan yang kosong tercetak sebagai garis.
 - Huruf PDF bawaan hanya memuat aksara Latin; karakter lain tercetak `?`.
-- **Belum:** Sales Order, Delivery Order, Surat Jalan, Purchase Order, Request Order (tinggal mengisi datanya di `print-documents.ts`).
+
+## 7. Lima dokumen lainnya (28/12/2026, P429)
+
+| Dokumen | Dicetak saat | Catatan |
+| --- | --- | --- |
+| Sales Order | Pra-SO, Open, Ditutup | *Kode Sampel ACC* dari Item, `-` bila kosong; *Status BPOM* kosong |
+| Delivery Order | Diterbitkan, Ditutup | semua nomor Sales Order di barisnya |
+| Surat Jalan | Diposting | satu baris per lot; *Pelanggan* / *Supplier* dan nama dokumen sumber mengikuti tujuannya |
+| Purchase Order | Open, Ditutup | Barang dan Jasa; alamat supplier yang bertanda Penagihan, bila tidak ada yang pertama; nama Gudang Tujuan saja |
+| Request Order | Open, Ditutup | Purchase Request Barang dan Jasa |
+
+- **Template Purchase Order mendapat kolom *Diskon***, sama seperti Invoice, supaya harga × jumlah cocok dengan Total (K12).
+- **Template Surat Jalan** memakai `[partner_role]` dan `No. [source_noun]`, karena dokumen yang sama dipakai retur pembelian dan pengiriman kembali. Teks *PERHATIAN*-nya (akan dilengkapi invoice) tetap sama untuk semua tujuan.
+- Status yang boleh dicetak ada di satu tempat, `print-shape.ts`, dibaca tombol dan server.
+- **Belum:** Uang Muka Perizinan dan Invoice Perizinan (K13, belum ada template), Keterangan per baris belum bisa diisi di form Delivery Order dan Surat Jalan (K11).

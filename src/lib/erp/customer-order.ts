@@ -978,6 +978,7 @@ export type InvoiceSourceOrder = {
   lines: {
     id: number;
     lineNo: number;
+    itemId: number;
     itemLabel: string;
     itemName: string;
     uomLabel: string;
@@ -1030,6 +1031,7 @@ export async function invoiceSourceOrders(filter: { ids?: number[] }, db: Db = p
     lines: o.lines.map((l) => ({
       id: l.id,
       lineNo: l.line_no,
+      itemId: l.item_id,
       itemLabel: l.item.item_label,
       itemName: l.item.item_name,
       uomLabel: l.uom.uom_label,

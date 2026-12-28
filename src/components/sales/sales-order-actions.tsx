@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Icon } from "@/components/icon";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Field } from "@/components/ui/form";
+import { withPrint } from "@/components/ui/print-link";
 import { useToast } from "@/components/ui/toast";
 import { transitionSalesOrderAction } from "@/app/actions/sales-order";
 import { headerButtonClass, orderForHeader, type ActionTone } from "@/lib/erp/header-actions";
@@ -116,9 +117,8 @@ export function SalesOrderActions({
 
   return (
     <>
-      {buttons.length ? (
-        buttons.map((b) => b.node)
-      ) : (
+      {withPrint(buttons, "sales-order", id, status).map((b) => b.node)}
+      {!buttons.length && (
         <span className="lockchip">
           <Icon name="lock" size={13} /> {LOCK_TEXT[status] ?? "Terkunci"}
         </span>

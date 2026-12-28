@@ -1,4 +1,6 @@
 import test, { after, before, describe } from "node:test";
+import { formatMoney } from "../src/lib/format";
+import { printed } from "./print-check";
 import assert from "node:assert/strict";
 
 import {
@@ -252,6 +254,11 @@ describe("the lifecycle (B16)", () => {
     assert.deepEqual(await transitionPurchaseOrder(r.id, "approve", actor), { ok: true });
     assert.equal((await getPurchaseOrder(r.id))!.status, "Open");
     assert.equal((await getPurchaseRequest(pr.id))!.lines[0].ordered, 30);
+    // Cetak (P429): the order with its price, the request it came from without one.
+    const po = await printed("purchase-order", r.id);
+    const stored = (await getPurchaseOrder(r.id))!;
+    assert.deepEqual([po.lines[0].qty, po.lines[0].line_amount, po.values.total_amount], ["30", formatMoney(stored.lines[0].amount), formatMoney(stored.totals.total)]);
+    assert.equal((await printed("purchase-request", pr.id)).lines[0].qty, "40");
     assert.deepEqual(await transitionPurchaseOrder(r.id, "close", actor, "supplier tidak sanggup"), { ok: true });
     assert.equal((await getPurchaseRequest(pr.id))!.lines[0].ordered, 0);
   });
