@@ -119,9 +119,9 @@ export const CHECKS: Check[] = [
   {
     area: "journal",
     name: "each journal carries its document's figure",
-    sql: `SELECT 'receipt' AS kind, t.tx_no AS doc, t.settled_amount AS expected, SUM(l.debit_amount) AS journal_debit
+    sql: `SELECT 'receipt' AS kind, t.tx_no AS doc, t.settled_amount + CASE t.direction WHEN 'Out' THEN t.bank_charge ELSE 0 END AS expected, SUM(l.debit_amount) AS journal_debit
           FROM fin_cash_bank_tx t JOIN acc_journal_line l ON l.journal_id = t.journal_id
-          WHERE t.status = 'Posted' GROUP BY t.id HAVING SUM(l.debit_amount) <> t.settled_amount
+          WHERE t.status = 'Posted' GROUP BY t.id HAVING SUM(l.debit_amount) <> t.settled_amount + CASE t.direction WHEN 'Out' THEN t.bank_charge ELSE 0 END
           UNION ALL
           SELECT 'delivery note', n.dn_no, n.base_cost_amount, SUM(l.debit_amount)
           FROM log_delivery_note n JOIN acc_journal_line l ON l.journal_id = n.journal_id
@@ -241,7 +241,7 @@ export const CHECKS: Check[] = [
           LEFT JOIN fin_ar_item i ON i.item_type = 'Advance' AND i.source_doc_type_id = l.doc_type_id AND i.source_doc_id = l.doc_id
           LEFT JOIN fin_ar_ledger e ON e.item_id = i.id AND e.event IN ('Create', 'AdvanceReceived')
             AND e.doc_type_id = ${docType("fin_cash_bank_tx")} AND e.doc_id = t.id
-          WHERE t.status = 'Posted' AND l.dpp_part > 0
+          WHERE t.status = 'Posted' AND t.direction = 'In' AND l.dpp_part > 0
           GROUP BY t.id, l.id HAVING COUNT(e.id) <> 1 OR SUM(ABS(e.movement)) <> l.dpp_part`,
   },
   {
@@ -251,7 +251,7 @@ export const CHECKS: Check[] = [
                  (SELECT COUNT(*) FROM fin_ar_item o WHERE o.item_type = 'Advance' AND o.source_doc_type_id = i.source_doc_type_id AND o.source_doc_id = i.source_doc_id) AS items
           FROM fin_ar_item i
           LEFT JOIN (SELECT l.doc_type_id, l.doc_id, SUM(l.dpp_part) AS dpp FROM fin_cash_bank_tx_line l
-                     JOIN fin_cash_bank_tx t ON t.id = l.tx_id AND t.status = 'Posted'
+                     JOIN fin_cash_bank_tx t ON t.id = l.tx_id AND t.status = 'Posted' AND t.direction = 'In'
                      WHERE l.doc_type_id IN ${advanceTypes} GROUP BY l.doc_type_id, l.doc_id) p
             ON p.doc_type_id = i.source_doc_type_id AND p.doc_id = i.source_doc_id
           WHERE i.item_type = 'Advance'
@@ -591,7 +591,7 @@ export const CHECKS: Check[] = [
           FROM fin_cash_bank_tx t JOIN fin_cash_bank_tx_line l ON l.tx_id = t.id AND l.doc_type_id IN ${advanceTypes}
           LEFT JOIN tax_faktur f ON f.kind = 'Advance' AND f.source_doc_type_id = ${docType("fin_cash_bank_tx")} AND f.source_doc_id = t.id
             AND f.ref_doc_type_id = l.doc_type_id AND f.ref_doc_id = l.doc_id
-          WHERE t.status = 'Posted' AND l.ppn_part > 0
+          WHERE t.status = 'Posted' AND t.purpose = 'customer_receipt' AND l.ppn_part > 0
           GROUP BY t.id, l.id HAVING COUNT(f.id) <> 1 OR MIN(f.dpp) <> l.dpp_part OR MIN(f.ppn) <> l.ppn_part`,
   },
   {
@@ -618,46 +618,52 @@ export const CHECKS: Check[] = [
     sql: `SELECT t.tx_no, w.id AS pph_row, w.amount, s.slip_no, s.amount AS slip_amount
           FROM fin_cash_bank_tx t JOIN fin_cash_bank_tx_line l ON l.tx_id = t.id JOIN fin_cash_bank_tx_line_wht w ON w.line_id = l.id
           LEFT JOIN tax_withholding_slip s ON s.receipt_line_wht_id = w.id
-          WHERE t.status = 'Posted' AND (s.id IS NULL OR s.amount <> w.amount OR s.dpp_amount <> w.dpp_amount OR s.withholding_tax_id <> w.withholding_tax_id OR s.receipt_id <> t.id)`,
+          WHERE t.status = 'Posted' AND t.purpose = 'customer_receipt' AND (s.id IS NULL OR s.amount <> w.amount OR s.dpp_amount <> w.dpp_amount OR s.withholding_tax_id <> w.withholding_tax_id OR s.receipt_id <> t.id)`,
   },
   {
     area: "tax",
     // A posted Credit Note lowers PPN Keluaran with no tax document of its own
-    // until the Pajak module models the Nota Retur (P292), so it is added back.
-    name: "PPN Keluaran in the General Ledger, plus posted Credit Notes, equals the fakturs",
-    sql: `SELECT gl.bal AS gl, cn.ppn AS credit_notes, f.ppn AS fakturs FROM
+    // until the Pajak module models the Nota Retur (P292), so it is added back;
+    // so is the PPN of an Uang Muka given back (P431).
+    name: "PPN Keluaran in the General Ledger, plus posted Credit Notes and refunded Uang Muka, equals the fakturs",
+    sql: `SELECT gl.bal AS gl, cn.ppn AS credit_notes, rf.ppn AS refunds, f.ppn AS fakturs FROM
             (SELECT COALESCE(SUM(l.kredit_amount - l.debit_amount), 0) AS bal FROM acc_journal_line l
              JOIN acc_journal j ON j.id = l.journal_id AND j.status = 'Posted' WHERE l.account_id = ${acc("output_vat_account")}) gl,
             (SELECT COALESCE(SUM(ppn_amount), 0) AS ppn FROM fin_ar_credit_note WHERE status = 'Posted' AND is_taxable) cn,
+            (SELECT COALESCE(SUM(l.ppn_part), 0) AS ppn FROM fin_cash_bank_tx_line l JOIN fin_cash_bank_tx t ON t.id = l.tx_id
+             WHERE t.status = 'Posted' AND t.purpose = 'customer_refund') rf,
             (SELECT COALESCE(SUM(ppn), 0) AS ppn FROM tax_faktur) f
-          WHERE gl.bal + cn.ppn <> f.ppn`,
+          WHERE gl.bal + cn.ppn + rf.ppn <> f.ppn`,
   },
   {
     area: "tax",
     // Per account, not per Jenis PPh: several Jenis PPh may share one PPh
     // Dibayar Dimuka account (PPH23 and PPH23-15 often do).
-    name: "PPh Dibayar Dimuka in the General Ledger equals the Bukti Potong, per account",
-    sql: `SELECT a.account_label, COALESCE(gl.bal, 0) AS gl, COALESCE(s.amount, 0) AS slips
-          FROM (SELECT DISTINCT account_id AS account_id FROM ref_withholding_tax WHERE account_id IS NOT NULL) x
+    name: "PPh Dibayar Dimuka in the General Ledger, plus that of refunded Uang Muka, equals the Bukti Potong, per account",
+    sql: `SELECT a.account_label, COALESCE(gl.bal, 0) AS gl, COALESCE(rf.amount, 0) AS refunds, COALESCE(s.amount, 0) AS slips
+          FROM (SELECT DISTINCT account_id AS account_id FROM ref_withholding_tax WHERE account_id IS NOT NULL AND usage = 'Sales') x
           JOIN acc_account a ON a.id = x.account_id
           LEFT JOIN (SELECT l.account_id, SUM(l.debit_amount - l.kredit_amount) AS bal FROM acc_journal_line l
                      JOIN acc_journal j ON j.id = l.journal_id AND j.status = 'Posted' GROUP BY l.account_id) gl ON gl.account_id = x.account_id
           LEFT JOIN (SELECT w.account_id AS account_id, SUM(s.amount) AS amount FROM tax_withholding_slip s
                      JOIN ref_withholding_tax w ON w.id = s.withholding_tax_id GROUP BY w.account_id) s ON s.account_id = x.account_id
-          WHERE COALESCE(gl.bal, 0) <> COALESCE(s.amount, 0)`,
+          LEFT JOIN (SELECT w.account_id, SUM(r.amount) AS amount FROM fin_cash_bank_tx_line_wht r JOIN ref_withholding_tax w ON w.id = r.withholding_tax_id
+                     JOIN fin_cash_bank_tx_line l ON l.id = r.line_id JOIN fin_cash_bank_tx t ON t.id = l.tx_id
+                     WHERE t.status = 'Posted' AND t.purpose = 'customer_refund' GROUP BY w.account_id) rf ON rf.account_id = x.account_id
+          WHERE COALESCE(gl.bal, 0) + COALESCE(rf.amount, 0) <> COALESCE(s.amount, 0)`,
   },
   // ------------------------------------------------------------- advance
   {
     area: "advance",
-    name: "each bill's paid amount, held by its item, equals its posted receipt lines, within its total; a cancelled or unissued bill has no payment (P214)",
+    name: "each bill's paid amount, held by its item, equals its posted receipt lines, within its total; a cancelled or unissued bill has no payment; a closed one may (P214, P361)",
     sql: `SELECT a.advance_no, a.status::text, a.total_amount, COALESCE(pi.paid_amount, 0), COALESCE(p.paid, 0) AS lines
           FROM fin_ar_advance a
           LEFT JOIN fin_ar_item pi ON pi.source_doc_type_id = ${docType("fin_ar_advance")} AND pi.source_doc_id = a.id
           LEFT JOIN (SELECT l.doc_id, SUM(l.settled_amount) AS paid
-                     FROM fin_cash_bank_tx_line l JOIN fin_cash_bank_tx t ON t.id = l.tx_id AND t.status = 'Posted'
+                     FROM fin_cash_bank_tx_line l JOIN fin_cash_bank_tx t ON t.id = l.tx_id AND t.status = 'Posted' AND t.direction = 'In'
                      WHERE l.doc_type_id = ${docType("fin_ar_advance")} GROUP BY l.doc_id) p ON p.doc_id = a.id
           WHERE COALESCE(pi.paid_amount, 0) <> COALESCE(p.paid, 0) OR COALESCE(pi.paid_amount, 0) > a.total_amount
-             OR (COALESCE(pi.paid_amount, 0) > 0 AND a.status <> 'Issued')`,
+             OR (COALESCE(pi.paid_amount, 0) > 0 AND a.status NOT IN ('Issued', 'Closed'))`,
   },
   {
     area: "advance",
@@ -666,7 +672,7 @@ export const CHECKS: Check[] = [
           FROM fin_ar_permit_advance a
           LEFT JOIN fin_ar_item pi ON pi.source_doc_type_id = ${docType("fin_ar_permit_advance")} AND pi.source_doc_id = a.id
           LEFT JOIN (SELECT l.doc_id, SUM(l.settled_amount) AS paid
-                     FROM fin_cash_bank_tx_line l JOIN fin_cash_bank_tx t ON t.id = l.tx_id AND t.status = 'Posted'
+                     FROM fin_cash_bank_tx_line l JOIN fin_cash_bank_tx t ON t.id = l.tx_id AND t.status = 'Posted' AND t.direction = 'In'
                      WHERE l.doc_type_id = ${docType("fin_ar_permit_advance")} GROUP BY l.doc_id) p ON p.doc_id = a.id
           WHERE COALESCE(pi.paid_amount, 0) <> COALESCE(p.paid, 0) OR COALESCE(pi.paid_amount, 0) > a.total_amount
              OR (COALESCE(pi.paid_amount, 0) > 0 AND a.status <> 'Issued')`,
@@ -711,6 +717,32 @@ export const CHECKS: Check[] = [
                      JOIN fin_cash_bank_tx t ON t.id = l.tx_id AND t.status = 'Posted'
                      WHERE l.doc_type_id = ${docType("fin_ar_credit_note")} GROUP BY l.doc_id) p ON p.doc_id = c.id
           WHERE i.paid_amount <> COALESCE(p.paid, 0)`,
+  },
+  {
+    area: "ar",
+    name: "each posted refund line lowered its item once: an Uang Muka by its DPP (Refunded), a Retur by all of it (Pembayaran) (P431)",
+    sql: `SELECT t.tx_no, l.line_no, x.want, COUNT(e.id) AS entries, -SUM(e.movement) AS booked
+          FROM fin_cash_bank_tx t JOIN fin_cash_bank_tx_line l ON l.tx_id = t.id JOIN sys_doc_type d ON d.id = l.doc_type_id
+          CROSS JOIN LATERAL (SELECT CASE WHEN d.doc_table LIKE '%advance' THEN l.dpp_part ELSE l.settled_amount END AS want,
+                                     CASE WHEN d.doc_table LIKE '%advance' THEN 'Refunded' ELSE 'Payment' END AS event) x
+          LEFT JOIN (SELECT e.id, e.doc_id, e.event::text AS event, e.movement, i.source_doc_type_id, i.source_doc_id FROM fin_ar_ledger e JOIN fin_ar_item i ON i.id = e.item_id
+                      WHERE e.doc_type_id = ${docType("fin_cash_bank_tx")}
+                     UNION ALL
+                     SELECT e.id, e.doc_id, e.event::text, e.movement, i.source_doc_type_id, i.source_doc_id FROM fin_ap_ledger e JOIN fin_ap_item i ON i.id = e.item_id
+                      WHERE e.doc_type_id = ${docType("fin_cash_bank_tx")}) e
+            ON e.doc_id = t.id AND e.source_doc_type_id = l.doc_type_id AND e.source_doc_id = l.doc_id AND e.event = x.event
+          WHERE t.status = 'Posted' AND t.purpose IN ('customer_refund', 'supplier_refund')
+          GROUP BY t.id, l.id, x.want HAVING COUNT(e.id) <> 1 OR -SUM(e.movement) <> x.want`,
+  },
+  {
+    area: "ap",
+    name: "each supplier Retur item's paid amount equals the posted refunds of its Credit Note, and its original less it is its balance (P431)",
+    sql: `SELECT c.credit_no, i.original_amount, i.paid_amount, i.current_balance, COALESCE(p.paid, 0) AS refunds
+          FROM fin_ap_credit_note c JOIN fin_ap_item i ON i.id = c.ap_item_id
+          LEFT JOIN (SELECT l.doc_id, SUM(l.settled_amount) AS paid FROM fin_cash_bank_tx_line l
+                     JOIN fin_cash_bank_tx t ON t.id = l.tx_id AND t.status = 'Posted'
+                     WHERE l.doc_type_id = ${docType("fin_ap_credit_note")} GROUP BY l.doc_id) p ON p.doc_id = c.id
+          WHERE i.paid_amount <> COALESCE(p.paid, 0) OR i.original_amount - i.paid_amount <> i.current_balance`,
   },
   {
     area: "ar",
@@ -1102,7 +1134,7 @@ export const CHECKS: Check[] = [
     sql: `SELECT i.ap_item_no, i.original_amount, COALESCE(p.dpp, 0) AS paid
           FROM fin_ap_item i
           LEFT JOIN (SELECT l.doc_id, SUM(l.dpp_part) AS dpp FROM fin_cash_bank_tx_line l
-                     JOIN fin_cash_bank_tx t ON t.id = l.tx_id AND t.status = 'Posted'
+                     JOIN fin_cash_bank_tx t ON t.id = l.tx_id AND t.status = 'Posted' AND t.direction = 'Out'
                      WHERE l.doc_type_id = ${docType("fin_ap_advance")} GROUP BY l.doc_id) p ON p.doc_id = i.source_doc_id
           WHERE i.item_type = 'Advance'
             AND (i.original_amount <> COALESCE(p.dpp, 0)
@@ -1129,7 +1161,7 @@ export const CHECKS: Check[] = [
           FROM fin_ap_advance a
           LEFT JOIN fin_ap_item pi ON pi.source_doc_type_id = ${docType("fin_ap_advance")} AND pi.source_doc_id = a.id
           LEFT JOIN (SELECT l.doc_id, SUM(l.settled_amount) AS paid
-                     FROM fin_cash_bank_tx_line l JOIN fin_cash_bank_tx t ON t.id = l.tx_id AND t.status = 'Posted'
+                     FROM fin_cash_bank_tx_line l JOIN fin_cash_bank_tx t ON t.id = l.tx_id AND t.status = 'Posted' AND t.direction = 'Out'
                      WHERE l.doc_type_id = ${docType("fin_ap_advance")} GROUP BY l.doc_id) p ON p.doc_id = a.id
           WHERE COALESCE(pi.paid_amount, 0) <> COALESCE(p.paid, 0) OR COALESCE(pi.paid_amount, 0) > a.total_amount
              OR (COALESCE(pi.paid_amount, 0) > 0 AND a.status <> 'Issued')`,

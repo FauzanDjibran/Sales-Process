@@ -26,7 +26,7 @@ import { ENTRY_PAGE_SIZE, afterBookCursor, type BookCursor } from "./register-qu
 type Db = Prisma.TransactionClient | typeof prisma;
 
 export type ApItemType = "Advance" | "Invoice" | "Return";
-export type ApEvent = "Create" | "Payment" | "AdvanceUsed" | "AdvanceApplied" | "AdvanceReceived";
+export type ApEvent = "Create" | "Payment" | "AdvanceUsed" | "AdvanceApplied" | "AdvanceReceived" | "Refunded";
 
 /** Which way an item moves Hutang Usaha: an Invoice raises it, an Uang Muka lowers it. */
 export const AP_SIGN: Record<ApItemType, 1 | -1> = { Invoice: 1, Advance: -1, Return: -1 };
@@ -213,7 +213,7 @@ export async function settleApItem(
     { foreign: balance, base: item.base_current_balance.toNumber() },
     cents(move.amount) === cents(balance) ? balance : move.amount
   );
-  // A payment is what the source document has been paid (P214); an advance used or applied is not.
+  // A payment is what the source document has been paid (P214); an advance used, applied or refunded is not.
   const paid = move.event === "Payment" ? { paid_amount: (cents(item.paid_amount.toNumber()) + cents(move.amount)) / 100 } : {};
   await db.finApItem.update({
     where: { id: move.itemId },
@@ -272,11 +272,18 @@ export type ApAdvanceItem = {
   original: number;
 };
 
-export async function apAdvanceItems(filter: { orderIds?: number[]; ids?: number[] }, db: Db = prisma): Promise<ApAdvanceItem[]> {
+/** Of the orders or the items named; `sources` asks by the advance bill, for a refund (P431): the ones named, or every one with a balance left. */
+export async function apAdvanceItems(filter: { orderIds?: number[]; ids?: number[]; sources?: { ids?: number[] } }, db: Db = prisma): Promise<ApAdvanceItem[]> {
   const rows = await db.finApItem.findMany({
     where: {
       item_type: "Advance",
-      ...(filter.ids ? { id: { in: filter.ids } } : { purchase_order_id: { in: filter.orderIds ?? [] }, current_balance: { gt: 0 } }),
+      ...(filter.ids
+        ? { id: { in: filter.ids } }
+        : filter.sources
+          ? filter.sources.ids
+            ? { source_doc_id: { in: filter.sources.ids } }
+            : { current_balance: { gt: 0 } }
+          : { purchase_order_id: { in: filter.orderIds ?? [] }, current_balance: { gt: 0 } }),
     },
     include: { entries: { where: { event: "Create" }, select: { doc_no: true } } },
     orderBy: [{ item_date: "asc" }, { id: "asc" }],

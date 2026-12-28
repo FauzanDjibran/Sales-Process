@@ -572,6 +572,34 @@ export function advancePpnUsed(a: { rates: PpnRates | null; usedBefore: number; 
   return upTo(after) - upTo(before);
 }
 
+/**
+ * What a refund may give back of an advance (P431, `Update-3.0-Plan.md` §5.4),
+ * as a bill of its own for `settleBill`: the DPP its item still holds, the PPN
+ * of that DPP by the rule an Invoice uses (`advancePpnUsed`), and the PPh
+ * withheld when it was paid that still belongs to it. The money given back is
+ * DPP + PPN − PPh; giving back all of it takes every part exactly.
+ */
+export function advanceRefund(a: {
+  bill: SettlementBill;
+  rates: PpnRates | null;
+  /** What the bill has been paid, PPh included. */
+  paid: number;
+  /** The item's DPP: all it received, and what is free of it now. */
+  original: number;
+  free: number;
+  scale?: number;
+}): SettlementBill & { dpp: number } {
+  if (foreign(a.scale)) return inMinor(a, advanceRefund);
+  const free = Math.max(0, Math.round(a.free));
+  const gone = Math.max(0, Math.round(a.original) - free);
+  const ppn = advancePpnUsed({ rates: a.rates, usedBefore: gone, used: free });
+  const left = (figure: number) => figure - shareUpTo(figure, gone, a.original);
+  const withholdings = settleBill({ bill: a.bill, before: 0, settled: a.paid, withhold: true })
+    .withholdings.map((w) => ({ key: w.key, rate: w.rate, dpp: left(w.dpp), amount: left(w.amount) }))
+    .filter((w) => w.amount > 0);
+  return { total: free + ppn, dpp: free, ppn, withholdings };
+}
+
 export type InvoiceLineResult = {
   /** Its cumulative share of the order line's gross and discount (P112). */
   gross: number;

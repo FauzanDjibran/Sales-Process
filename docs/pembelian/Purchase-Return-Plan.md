@@ -298,7 +298,7 @@ test ikut di setiap langkah.
 | 3 | **Invoice Pembelian menagih qty bersih** (Kasus A) + cek GR/IR baru — **selesai 16/12/2026 (P392)** | GR/IR per supplier bersih setelah retur sebelum tagih |
 | 4 | **Debit Note Pembelian** (dibangun sebagai *Credit Note Pembelian*, PD1) — skema, AP item *Retur*, jurnal + PPh, dry run, register; Pengeluaran dan laporan Hutang membaca retur — **selesai 16/12/2026 (P393)**; Pengeluaran tidak berubah karena kredit belum diterapkan ke Invoice (langkah 5) | Kasus B belum bayar, lunas, USD benar |
 | 5 | **Penerapan Debit Note** + tab Penggunaan Kredit | kredit PO A memotong Invoice PO B; rupiah tanpa jurnal |
-| 6 | **Pengembalian Dana Supplier** (Penerimaan `supplier_refund`) | refund menutup item Retur; Kas & Bank naik |
+| 6 ✓ P431 | **Pengembalian Dana Supplier** (Penerimaan `supplier_refund`) | refund menutup item Retur; Kas & Bank naik |
 
 Tes: `tests/purchase-return-flow.test.ts` (Kasus A, Kasus B, retur sebagian dua
 kali → penuh tepat di angka Invoice, baris ditimbang, USD).

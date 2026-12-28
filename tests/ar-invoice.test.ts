@@ -1,4 +1,5 @@
 import test, { after, before, describe } from "node:test";
+import { cashPaymentOptions } from "../src/lib/erp/cash-payment";
 import { printed } from "./print-check";
 import assert from "node:assert/strict";
 
@@ -455,6 +456,11 @@ describe("a Draft holds its lines and reserves its Uang Muka", () => {
     });
   });
 
+  test("a refund of the Uang Muka offers only what no Draft reserves (P431)", async () => {
+    const bill = (await cashPaymentOptions()).bills.find((b) => b.kind === "fin_ar_advance" && b.arItemId === advanceItem)!;
+    assert.deepEqual([bill.dpp, bill.ppn, bill.open], [200_000, 22_000, 222_000]);
+  });
+
   test("editing a Draft does not count against itself", async () => {
     const r = await updateInvoice(ids.inv[0], header({ address_id: f.billing, note: "ubah" }), lines(notes.firstLines), deduct(100_000), actor);
     assert.ok(r.ok, JSON.stringify(r));
@@ -645,7 +651,7 @@ describe("Penerimaan dari Customer pays Invoices and advance bills together", ()
     assert.deepEqual([first.total, first.paid, first.open], [550_560, 0, 550_560]);
     // PPh on the net DPP, after the Uang Muka (U24): 1,5 % × 329.557.
     assert.deepEqual(first.withholdings.map((w) => [w.dpp, w.amount]), [[329_557, 4_943]]);
-    assert.deepEqual(o.purposes.map((p) => p.key), ["customer_receipt"]);
+    assert.deepEqual(o.purposes.map((p) => p.key), ["customer_receipt", "supplier_refund"]);
   });
 
   test("a Credit Note's DPP lowers the PPh base of the line it credited (P293)", async () => {

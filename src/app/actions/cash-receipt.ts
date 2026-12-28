@@ -45,6 +45,9 @@ function revalidate(id?: number) {
   revalidatePath("/finance/invoice/sales", "layout");
   revalidatePath("/finance/report", "layout");
   revalidatePath("/tax", "layout");
+  // A supplier's refund lowers an Uang Muka Pembelian or a Credit Note Pembelian (P431).
+  revalidatePath("/finance/advance/purchase", "layout");
+  revalidatePath("/finance/invoice/purchase-credit-note", "layout");
 }
 
 export async function createCashReceiptAction(input: CashReceiptInput): Promise<CashReceiptResult> {

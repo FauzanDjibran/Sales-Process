@@ -116,8 +116,9 @@ All in one database transaction — everything or nothing:
 
 - The advance bill and the Invoice show **Belum Dibayar / Sebagian /
   Lunas** from their own `paid_amount`, and list the receipts that paid them.
-- A paid advance bill can no longer be cancelled; a leftover is to be
-  refunded (Pengembalian Uang Muka, not built yet).
+- A paid advance bill can no longer be cancelled; a leftover is
+  refunded (P431): Pengeluaran › *Pengembalian Dana Customer*, or Penerimaan ›
+  *Pengembalian Dana dari Supplier*. The bill's status and `paid_amount` stay.
 - Buku Piutang / Buku Hutang, Umur Piutang / Hutang and Uang Muka Customer /
   Supplier read the items.
 

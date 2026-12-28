@@ -4215,6 +4215,8 @@ enum ArEvent {
   ReturnApplied
   /// A Retur item lowered by what it was applied to its Invoice (P292).
   ReturnUsed
+  /// An Uang Muka item lowered by the DPP a refund gave back (P431).
+  Refunded
 }
 
 model FinArItem {

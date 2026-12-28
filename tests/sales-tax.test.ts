@@ -13,7 +13,7 @@ import {
   type PpnRates,
   type SalesLineInput,
 } from "../src/lib/erp/sales-tax";
-import { cashToClear, positionalShare, settleBill, settledProblem } from "../src/lib/erp/sales-tax";
+import { advanceRefund, cashToClear, positionalShare, settleBill, settledProblem } from "../src/lib/erp/sales-tax";
 
 /**
  * The sales tax arithmetic (P59, P60; `tax_concept.md` §3, §7), against figures
@@ -336,5 +336,42 @@ describe("a figure shared over parts by position (tax_concept.md §7.5, P133)", 
 
   test("nothing to share over is nothing", () => {
     assert.equal(positionalShare(1_000, 0, 10, 0), 0);
+  });
+});
+
+describe("an advance given back (P431)", () => {
+  const bill = { total: 999_000, ppn: 99_000, withholdings: [{ key: "1", rate: 1.5, dpp: 600_000, amount: 9_000 }] };
+
+  test("all of it: DPP, PPN and PPh exactly as received", () => {
+    const r = advanceRefund({ bill, rates: R, paid: 999_000, original: 900_000, free: 900_000 });
+    assert.deepEqual([r.total, r.dpp, r.ppn, r.withholdings[0].amount], [999_000, 900_000, 99_000, 9_000]);
+    const line = settleBill({ bill: r, before: 0, settled: r.total, withhold: true });
+    assert.deepEqual([line.dppPart, line.ppnPart, line.pph, line.cash], [900_000, 99_000, 9_000, 990_000]);
+  });
+
+  test("only what was paid carries PPh, and only what is still free comes back", () => {
+    // Half paid (450.000 DPP, PPh 4.500), a third of it used by an Invoice.
+    const r = advanceRefund({ bill, rates: R, paid: 499_500, original: 450_000, free: 300_000 });
+    assert.deepEqual([r.total, r.ppn, r.withholdings[0].amount], [333_000, 33_000, 3_000]);
+    assert.deepEqual([advanceRefund({ bill, rates: null, paid: 0, original: 0, free: 0 }).total], [0]);
+  });
+
+  test("given back in any parts, the DPP ends at nothing and PPN and PPh stay within a rupiah per part", () => {
+    for (const [dpp, parts] of [[900_001, 7], [123_457, 3], [10_000_019, 11]] as const) {
+      const ppn = ppnChain(dpp, R).ppn;
+      const b = { total: dpp + ppn, ppn, withholdings: [{ key: "1", rate: 2, dpp, amount: percentOf(dpp, 2) }] };
+      let free: number = dpp;
+      const sum = { ppn: 0, pph: 0 };
+      for (let i = 0; i < parts; i++) {
+        const r = advanceRefund({ bill: b, rates: R, paid: b.total, original: dpp, free });
+        const l = settleBill({ bill: r, before: 0, settled: i === parts - 1 ? r.total : Math.floor(b.total / parts), withhold: true });
+        free -= l.dppPart;
+        sum.ppn += l.ppnPart;
+        sum.pph += l.pph;
+        assert.ok(free >= 0);
+      }
+      assert.equal(free, 0);
+      assert.ok(Math.abs(sum.ppn - ppn) <= parts && Math.abs(sum.pph - b.withholdings[0].amount) <= parts, JSON.stringify({ sum, ppn }));
+    }
   });
 });

@@ -25,6 +25,7 @@ export function PaymentBillPicker({
   noun,
   partnerName,
   withhold,
+  refund = false,
   onApply,
   onClose,
 }: {
@@ -35,6 +36,8 @@ export function PaymentBillPicker({
   noun: string;
   partnerName: string;
   withhold: boolean;
+  /** Money given back, not bills paid (P431). */
+  refund?: boolean;
   onApply: (lines: PickedPayment[]) => void;
   onClose: () => void;
 }) {
@@ -68,8 +71,8 @@ export function PaymentBillPicker({
         <>
           <span className="fnote">
             {chosen.length
-              ? `${chosen.length} dipilih · lunas bila dibayar ${formatMoney(clearTotal, currency)}`
-              : `Centang ${noun.toLowerCase()} yang dibayar.`}
+              ? `${chosen.length} dipilih · ${refund ? "bila dikembalikan semua dibayar" : "lunas bila dibayar"} ${formatMoney(clearTotal, currency)}`
+              : `Centang ${noun.toLowerCase()} yang ${refund ? "dikembalikan" : "dibayar"}.`}
           </span>
           <button className="btn" onClick={onClose}>
             Batal
@@ -98,7 +101,7 @@ export function PaymentBillPicker({
                 Total
               </th>
               <th className="num" style={{ width: 120 }}>
-                Sudah Dibayar
+                {refund ? "Dikembalikan" : "Sudah Dibayar"}
               </th>
               <th className="num" style={{ width: 130 }}>
                 Sisa
@@ -131,7 +134,7 @@ export function PaymentBillPicker({
                   <td>
                     <span className="dstack">
                       <span>{formatDate(b.date)}</span>
-                      <span className="d2">jt {formatDate(b.dueDate)}</span>
+                      {!refund && <span className="d2">jt {formatDate(b.dueDate)}</span>}
                     </span>
                   </td>
                   <td className="num">

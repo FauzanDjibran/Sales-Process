@@ -155,6 +155,8 @@ export function CashReceiptForm({
       : [];
   const billByKey = useMemo(() => new Map(options.bills.map((b) => [b.key, b])), [options.bills]);
   const canWithhold = Boolean(purpose?.withholding);
+  // Money a supplier gives back (P431): the same lines in a refund's words.
+  const refund = Boolean(purpose?.refund);
 
   // ---- every line's figures, exactly as the Server Action will store them
   const lines: LiveLine[] = [];
@@ -280,7 +282,7 @@ export function CashReceiptForm({
               label={purpose?.partnerCategory ?? "Partner"}
               span={4}
               required={editing}
-              help={editing && purpose ? "hanya tagihan milik partner ini" : undefined}
+              help={editing && purpose ? refund ? "hanya saldo milik partner ini" : "hanya tagihan milik partner ini" : undefined}
               error={errors.partner_id}
             >
               {editing ? (
@@ -412,6 +414,8 @@ export function CashReceiptForm({
           <p className="fnote">
             {receipt?.status === "Draft"
               ? "Penerimaan masih Draft — belum membentuk journal, belum masuk Buku Kas & Bank, dan belum mengurangi tagihan."
+              : refund
+                ? "Diposting: dana tercatat di Buku Kas & Bank. Untuk uang muka, journal membalik Uang Muka Pembelian, PPN Masukan, dan Hutang PPh; untuk kredit retur, Hutang Usaha. Status tagihan uang muka tidak berubah."
               : "Diposting: dana tercatat di Buku Kas & Bank. Untuk uang muka, journal membukukan kewajiban uang muka dan PPN Keluaran; untuk faktur, piutang usaha berkurang. PPh yang dipotong customer dicatat pada tanggal terima; faktur pajak uang muka dan bukti potong PPh dibuat otomatis di menu Pajak."}
           </p>
         )}
@@ -430,9 +434,13 @@ export function CashReceiptForm({
           <Icon name="wallet" size={15} />
         </span>
         <div className="ct">
-          <h3>{`${noun} yang Dibayar`}</h3>
+          <h3>{`${noun} yang ${refund ? "Dikembalikan" : "Dibayar"}`}</h3>
           <p>
-            {editing
+            {refund
+              ? editing
+                ? "Isi nilai yang dikembalikan supplier, termasuk PPN. PPh yang dulu kita potong mengurangi uang yang diterima."
+                : "Saldo yang dikembalikan penerimaan ini."
+              : editing
               ? "Isi bagian tagihan yang dilunasi. PPh tagihan selalu dipotong darinya, juga untuk pelunasan sebagian; yang diterima adalah sisanya."
               : "Tagihan yang diselesaikan penerimaan ini."}
           </p>
@@ -471,14 +479,14 @@ export function CashReceiptForm({
               <h4>Belum ada {noun.toLowerCase()} dipilih</h4>
               <p>
                 {partner?.name ?? "Partner ini"} memiliki {partnerBills.length} {noun.toLowerCase()} terbuka. Tekan <b>Pilih {noun}</b>{" "}
-                untuk memilih yang dibayar.
+                untuk memilih yang {refund ? "dikembalikan" : "dibayar"}.
               </p>
             </>
           ) : (
             <>
               <h4>Tidak ada {noun.toLowerCase()} terbuka</h4>
               <p>
-                {partner?.name ?? "Partner ini"} tidak memiliki {noun.toLowerCase()} yang diterbitkan dan belum lunas.
+                {partner?.name ?? "Partner ini"} tidak memiliki {noun.toLowerCase()} {refund ? "yang masih bersisa" : "yang diterbitkan dan belum lunas"}.
               </p>
             </>
           )}
@@ -491,13 +499,13 @@ export function CashReceiptForm({
                 <th style={{ minWidth: 220 }}>{noun}</th>
                 {editing && (
                   <th className="num" style={{ width: 140 }}>
-                    Sisa Tagihan
+                    {refund ? "Sisa" : "Sisa Tagihan"}
                   </th>
                 )}
                 <th className="num" style={{ width: 170 }}>
-                  {canWithhold ? "Dilunasi" : "Diterima"}
+                  {refund ? "Dikembalikan" : canWithhold ? "Dilunasi" : "Diterima"}
                 </th>
-                {canWithhold && <th style={{ width: 170 }}>PPh Dipotong</th>}
+                {canWithhold && <th style={{ width: 170 }}>{refund ? "PPh Dibalik" : "PPh Dipotong"}</th>}
                 {canWithhold && (
                   <th className="num" style={{ width: 140 }}>
                     Diterima
@@ -511,7 +519,7 @@ export function CashReceiptForm({
                 const b = s.bill;
                 const l = lines.find((x) => x.bill.key === b.key);
                 const err = errors[`lines.${b.key}`];
-                const hasWht = b.withholdings.some((w) => w.amount > 0);
+                const hasWht = s.whts.length > 0 || b.withholdings.some((w) => w.amount > 0);
                 const typed = Number(l?.input.settled) || 0;
                 const over = Boolean(l && typed > b.open);
                 // The PPN the money typed books; an Invoice's PPN was booked at the Invoice (P243).
@@ -531,7 +539,7 @@ export function CashReceiptForm({
                           </Link>
                         </span>
                         <span className="d2">
-                          {b.orderNo} · jt {formatDate(b.dueDate)}
+                          {b.orderNo} · {refund ? "tgl" : "jt"} {formatDate(b.dueDate)}
                         </span>
                       </span>
                       {err && <span className="overtag">{err}</span>}
@@ -549,7 +557,7 @@ export function CashReceiptForm({
                             size="sm"
                             value={l.input.settled}
                             over={over}
-                            ariaLabel={`Dilunasi ${b.no}`}
+                            ariaLabel={`${refund ? "Dikembalikan" : "Dilunasi"} ${b.no}`}
                             onChange={(v) => setLine(b.key, { settled: v })}
                           />
                           {split}
@@ -604,7 +612,7 @@ export function CashReceiptForm({
           <div className="impact">
             <div className="ttl">Penerimaan</div>
             <div className="ir">
-              <span>Total diterima untuk tagihan</span>
+              <span>{refund ? "Total dikembalikan supplier" : "Total diterima untuk tagihan"}</span>
               <b>{money(received)}</b>
             </div>
             <div className="ir">
@@ -719,6 +727,7 @@ export function CashReceiptForm({
           noun={noun}
           partnerName={partner?.name ?? ""}
           withhold={canWithhold}
+          refund={refund}
           onApply={applyPicked}
           onClose={() => setPickerOpen(false)}
         />

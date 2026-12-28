@@ -111,7 +111,7 @@ dirusak dalam transaksi yang di-rollback.
 
 | | Status |
 | --- | --- |
-| Refund sisa uang muka | ditunda (RZ12): satu proses refund untuk semua uang muka |
+| Refund sisa uang muka | Pengeluaran › *Pengembalian Dana Customer* (P431) |
 | Perizinan dalam valas | tidak ada: selalu rupiah |
 | Retest Jenis Perizinan yang sama | tidak diizinkan (QRZ3) |
 | Koreksi Invoice / nota retur jasa | belum ada |

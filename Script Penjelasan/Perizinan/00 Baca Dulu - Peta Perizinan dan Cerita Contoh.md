@@ -84,7 +84,7 @@ Yang **sama persis**: Penerimaan dari Customer, AR item dan Buku Piutang, rumus 
 3. **DPP Realisasi adalah biaya** (RZ9): Biaya Perizinan membayar sampai DPP-nya, Invoice menagih
    DPP-nya. Karena itu laba Perizinan selalu 0.
 4. **Uang muka hanya dari Pengajuan yang sama** (scope AR item = Pengajuan, P140). Sisa uang muka
-   yang tidak terpakai **tetap terbuka** di AR item sampai proses refund dibangun (RZ12).
+   yang tidak terpakai **tetap terbuka** di AR item sampai dikembalikan lewat Pengeluaran › *Pengembalian Dana Customer* (P431).
 
 ## 6. Data yang harus ada
 

@@ -158,7 +158,7 @@ Satu langkah, karena Penampung harus punya pelepas sejak pertama diisi.
 
 ### Ditunda (user, 27/12/2026)
 
-- **Penerapan Kredit Pembelian** dan **Pengembalian Dana Supplier** (langkah 5–6 lama, PD4 tetap). Kredit dari Ganti Uang tampil sebagai item *Retur* terbuka di laporan Hutang sampai keduanya dibangun.
+- **Penerapan Kredit Pembelian** dan **Pengembalian Dana Supplier** (langkah 5–6 lama, PD4 tetap). Kredit dari Ganti Uang tampil sebagai item *Retur* terbuka di laporan Hutang sampai keduanya dibangun. **Pengembalian Dana Supplier dibangun 29/12/2026** (P431): Penerimaan › *Pengembalian Dana dari Supplier*.
 
 **Setiap langkah juga:** `DBML/erp.dbml.md` dan `npm run db:map`, test, `Claude-ERP.md` §12,
 centang di sini, `Script Penjelasan/Purchasing/`, migrasi dan seed Neon setelah push.

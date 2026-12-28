@@ -9,6 +9,10 @@ import { nextDocumentNumber } from "./document-number";
 import { checkTransactionDate, holdPostingPeriod, PeriodShut } from "./fiscal";
 import { PostingDryRun, describeJournalLines, postJournal, type JournalLineInput, type JournalPreviewResult } from "./journal";
 import { recordCashBankEntry } from "./cash-bank";
+import { ApItemOverdrawn, apAdvanceItems, lockApItems, settleApItem } from "./ap-item";
+import { purchaseAdvanceNumbersByIds, settlementAdvances as settlementPurchaseAdvances } from "./ap-advance";
+import { reservedAdvances as reservedPurchaseAdvances } from "./ap-invoice";
+import { purchaseCreditNoteNumbersByIds, refundableSupplierCredits } from "./ap-credit-note";
 import { ArItemOverdrawn, lockArItems, receiveAdvance, settleArItem } from "./ar-item";
 import { checkAccountIsLeaf } from "./records";
 import { lockSalesAdvances, salesAdvanceNumbersByIds, settlementAdvances, unpaidAdvanceIds } from "./ar-advance";
@@ -18,6 +22,7 @@ import { arChargeNumbersByIds, lockArCharges, settlementArCharges, unpaidArCharg
 import { invoiceNumbersByIds, lockSalesInvoices, settlementInvoices, unpaidSalesInvoiceIds } from "./ar-invoice";
 import { postedCreditsByInvoices } from "./ar-credit-note";
 import {
+  advanceRefund,
   ppnChain,
   settleBill,
   settledProblem,
@@ -35,6 +40,7 @@ import {
   isAdvanceKind,
   isInvoiceKind,
   SCOPE_OF_KIND,
+  SETTLED_DOC_TEXT,
   type SettledDocKind,
 } from "./cash-bank-purposes";
 import {
@@ -76,6 +82,11 @@ import { taxScale } from "./sales-tax";
  * Keluaran and creates an Uang Muka AR item; an Invoice line posts Cr Piutang
  * Usaha for all it settles and records *Pembayaran* on the Invoice's Invoice
  * AR item, whose balance is what the Invoice still asks for (U23).
+ *
+ * **Pengembalian Dana dari Supplier** (P431) is money the supplier gives back: a
+ * Credit Note Pembelian's open credit clears Hutang Usaha, and what an Uang Muka
+ * Pembelian item still holds comes back as Dr Kas & Bank · Dr Hutang PPh / Cr
+ * Uang Muka Pembelian · Cr PPN Masukan. It makes no tax document.
  *
  * **A receipt never reads another receipt** (P132). What a bill has been paid
  * before is the bill's own record — an advance bill's `paid_amount`, an
@@ -179,6 +190,8 @@ export type OpenBill = {
   withholdings: { key: string; rate: number; dpp: number; amount: number }[];
   /** An Invoice's Invoice AR item. */
   arItemId: number | null;
+  /** The AP item a supplier's refund lowers: an Uang Muka or a Retur (P431). */
+  apItemId?: number;
   /** Settled before this receipt. */
   paid: number;
   open: number;
@@ -187,9 +200,81 @@ export type OpenBill = {
 };
 
 
+/**
+ * What a supplier may give back (P431): the free balance of each Uang Muka
+ * Pembelian item (less what Draft Invoices reserve), as a bill of its own, and
+ * each Credit Note Pembelian's open credit.
+ */
+async function supplierRefundables(db: Db, ids: { advanceIds?: number[]; creditIds?: number[] } | null): Promise<OpenBill[]> {
+  const [items, credits] = await Promise.all([
+    ids && !ids.advanceIds?.length ? Promise.resolve([]) : apAdvanceItems({ sources: { ids: ids?.advanceIds } }, db),
+    ids && !ids.creditIds?.length ? Promise.resolve([]) : refundableSupplierCredits({ ids: ids?.creditIds, openOnly: !ids }, db),
+  ]);
+  if (!items.length && !credits.length) return [];
+  const [bills, held] = await Promise.all([
+    settlementPurchaseAdvances({ ids: items.map((i) => i.sourceId) }, db),
+    reservedPurchaseAdvances(db, items.map((i) => i.id)),
+  ]);
+  const billOf = new Map(bills.map((b) => [b.id, b]));
+  const side = { scopeTable: null, rates: null, arItemId: null };
+  return [
+    ...items.map((i): OpenBill => {
+      const b = billOf.get(i.sourceId)!;
+      const left = advanceRefund({
+        bill: b,
+        rates: b.rates,
+        paid: b.paid,
+        original: i.original,
+        free: Math.max(0, c100(i.balance) - c100(held.get(i.id) ?? 0)) / 100,
+        scale: taxScale(b.currency),
+      });
+      return {
+        ...side,
+        kind: "fin_ap_advance",
+        key: billKey("fin_ap_advance", b.id),
+        id: b.id,
+        no: b.advanceNo,
+        // From the day its money first went out.
+        date: i.date,
+        dueDate: i.date,
+        status: b.status,
+        customerId: b.supplierId,
+        orderId: b.orderId,
+        orderNo: b.orderNo,
+        ...left,
+        apItemId: i.id,
+        paid: 0,
+        open: left.total,
+        currency: b.currency,
+      };
+    }),
+    ...credits.map((n): OpenBill => ({
+      ...side,
+      kind: "fin_ap_credit_note",
+      key: billKey("fin_ap_credit_note", n.id),
+      id: n.id,
+      no: n.creditNo,
+      date: n.creditDate,
+      dueDate: n.creditDate,
+      status: n.status,
+      customerId: n.supplierId,
+      orderId: n.id,
+      orderNo: n.invoiceNo,
+      total: n.total,
+      dpp: n.total,
+      ppn: 0,
+      withholdings: [],
+      apItemId: n.apItemId,
+      paid: n.paid,
+      open: (c100(n.total) - c100(n.paid)) / 100,
+      currency: n.currency,
+    })),
+  ];
+}
+
 async function openBills(
   db: Db,
-  filter: { advanceIds?: number[]; invoiceIds?: number[]; permitAdvanceIds?: number[]; permitInvoiceIds?: number[]; chargeIds?: number[]; openOnly?: boolean }
+  filter: { advanceIds?: number[]; invoiceIds?: number[]; permitAdvanceIds?: number[]; permitInvoiceIds?: number[]; chargeIds?: number[]; purchaseAdvanceIds?: number[]; supplierCreditIds?: number[]; openOnly?: boolean }
 ): Promise<OpenBill[]> {
   const wantAdvances = filter.openOnly || (filter.advanceIds?.length ?? 0) > 0;
   const wantInvoices = filter.openOnly || (filter.invoiceIds?.length ?? 0) > 0;
@@ -200,7 +285,7 @@ async function openBills(
   // modules meet here, not in each other.
   const invoicesOf = async (ids: number[] | undefined) =>
     settlementInvoices({ ids }, db, await postedCreditsByInvoices(db, ids ?? []));
-  const [advances, invoices, permitAdvances, permitInvoices, charges] = await Promise.all([
+  const [advances, invoices, permitAdvances, permitInvoices, charges, refundables] = await Promise.all([
     // Only bills not yet paid in full, found from totals and the receipt lines before any is read whole.
     wantAdvances
       ? filter.openOnly
@@ -231,6 +316,7 @@ async function openBills(
         ? unpaidArChargeIds(db).then((ids) => settlementArCharges({ ids }, db))
         : settlementArCharges({ ids: filter.chargeIds }, db)
       : Promise.resolve([]),
+    supplierRefundables(db, filter.openOnly ? null : { advanceIds: filter.purchaseAdvanceIds, creditIds: filter.supplierCreditIds }),
   ]);
   // A document's open amount is its total less what it records as paid
   // (P132, P133) — never read from other receipts.
@@ -353,14 +439,15 @@ async function openBills(
       // Rupiah only for now.
       currency: BASE_CURRENCY_LABEL,
     })),
+    ...refundables,
   ];
   // Oldest due first: the order the picker lists them and Bagikan Dana spends in.
   return out.sort((a, b) => (a.dueDate === b.dueDate ? (a.date === b.date ? a.id - b.id : a.date < b.date ? -1 : 1) : a.dueDate < b.dueDate ? -1 : 1));
 }
 
-/** Every customer document still open to receive, for the register's overview tiles. */
+/** Every document still open to receive, for the register's overview tiles. An Uang Muka Pembelian waits for its Invoice, not for a refund. */
 export async function openReceivables(): Promise<OpenBill[]> {
-  return (await openBills(prisma, { openOnly: true })).filter((b) => b.open > 0);
+  return (await openBills(prisma, { openOnly: true })).filter((b) => b.open > 0 && b.kind !== "fin_ap_advance");
 }
 
 // ---------------------------------------------------------------- options
@@ -411,6 +498,8 @@ export async function cashReceiptOptions(
           permitAdvanceIds: missing.filter((d) => d.kind === "fin_ar_permit_advance").map((d) => d.id),
           permitInvoiceIds: missing.filter((d) => d.kind === "fin_ar_permit_invoice").map((d) => d.id),
           chargeIds: missing.filter((d) => d.kind === "fin_ar_charge").map((d) => d.id),
+          purchaseAdvanceIds: missing.filter((d) => d.kind === "fin_ap_advance").map((d) => d.id),
+          supplierCreditIds: missing.filter((d) => d.kind === "fin_ap_credit_note").map((d) => d.id),
         }
       )
     : [];
@@ -530,7 +619,7 @@ export async function checkCashReceipt(
   const lines: CheckedLine[] = [];
   if (!raw.length) errors._lines = "Pilih minimal satu tagihan yang dibayar.";
   const kindOf = (l: CashReceiptLineInput): SettledDocKind =>
-    l.doc_type === "fin_ar_invoice" || l.doc_type === "fin_ar_permit_advance" || l.doc_type === "fin_ar_permit_invoice" || l.doc_type === "fin_ar_charge" ? l.doc_type : "fin_ar_advance";
+    l.doc_type && Object.hasOwn(SETTLED_DOC_TEXT, l.doc_type) ? l.doc_type : "fin_ar_advance";
   const idsOf = (kind: SettledDocKind) => raw.filter((l) => kindOf(l) === kind).map((l) => Number(l.doc_id)).filter(Boolean);
   const bills = new Map(
     (
@@ -540,6 +629,8 @@ export async function checkCashReceipt(
         permitAdvanceIds: idsOf("fin_ar_permit_advance"),
         permitInvoiceIds: idsOf("fin_ar_permit_invoice"),
         chargeIds: idsOf("fin_ar_charge"),
+        purchaseAdvanceIds: idsOf("fin_ap_advance"),
+        supplierCreditIds: idsOf("fin_ap_credit_note"),
       })
     ).map((b) => [b.key, b])
   );
@@ -549,7 +640,7 @@ export async function checkCashReceipt(
     const id = Number(l.doc_id);
     const bill = bills.get(billKey(kind, id));
     if (!bill) {
-      errors[lineKey(i, "doc_id")] = "Tagihan tidak ditemukan.";
+      errors[lineKey(i, "doc_id")] = kind === "fin_ap_advance" ? "Uang muka ini belum dibayar." : kind === "fin_ap_credit_note" ? "Credit Note belum diposting." : "Tagihan tidak ditemukan.";
       continue;
     }
     if (purpose && !purpose.settles.includes(kind)) {
@@ -660,11 +751,29 @@ async function kindTypeIds(db: Db): Promise<Record<SettledDocKind, number>> {
     fin_ar_permit_advance: await docTypeId(db, "fin_ar_permit_advance"),
     fin_ar_permit_invoice: await docTypeId(db, "fin_ar_permit_invoice"),
     fin_ar_charge: await docTypeId(db, "fin_ar_charge"),
+    fin_ap_advance: await docTypeId(db, "fin_ap_advance"),
+    fin_ap_credit_note: await docTypeId(db, "fin_ap_credit_note"),
   };
 }
 
 /** One line's base (MC12): what the money and its PPh brought, and what the bill's balance released. */
 export type LineBase = { tx: number; settled: number; ppn: number; pph: number[] };
+
+/** A line that books its own DPP and PPN: an advance received, or one a supplier gives back. */
+const splitsPpn = (k: SettledDocKind) => isAdvanceKind(k) || k === "fin_ap_advance";
+
+/**
+ * A refunded advance's base once its item released `released` for the DPP
+ * (P431): the PPN and PPh booked with it are reversed at the same carrying rate,
+ * so only the money itself can leave a selisih kurs.
+ */
+export function refundLineBase(l: SettlementLine, was: LineBase, released: number): LineBase {
+  const rate = released / l.dppPart;
+  const total = (xs: number[]) => xs.reduce((a, x) => a + c100(x), 0);
+  const ppn = roundBase(l.ppnPart * rate);
+  const pph = l.withholdings.map((w) => roundBase(w.amount * rate));
+  return { tx: (c100(was.tx) - total(was.pph) + total(pph)) / 100, settled: (c100(released) + c100(ppn)) / 100, ppn, pph };
+}
 
 function lineRows(typeIds: Record<SettledDocKind, number>, lines: CheckedLine[], actorId: number, bases?: LineBase[]) {
   return lines.map((l, i) => ({
@@ -677,9 +786,9 @@ function lineRows(typeIds: Record<SettledDocKind, number>, lines: CheckedLine[],
     base_transaction_amount: bases?.[i].tx ?? l.settled,
     fx_difference: bases ? (Math.round(bases[i].settled * 100) - Math.round(bases[i].tx * 100)) / 100 : 0,
     withhold: l.withhold,
-    // Only an advance books its DPP and PPN here; an Invoice's PPN was booked at the Invoice (P382).
-    dpp_part: isAdvanceKind(l.kind) ? l.dppPart : 0,
-    ppn_part: isAdvanceKind(l.kind) ? l.ppnPart : 0,
+    // Only an advance, received or given back, books its DPP and PPN here; an Invoice's PPN was booked at the Invoice (P382).
+    dpp_part: splitsPpn(l.kind) ? l.dppPart : 0,
+    ppn_part: splitsPpn(l.kind) ? l.ppnPart : 0,
     pph_amount: l.pph,
     created_by: actorId,
     whts: {
@@ -706,7 +815,7 @@ async function refusable<T>(run: () => Promise<T>): Promise<T | { ok: false; err
   } catch (e) {
     if (e instanceof Refused) return { ok: false, errors: e.errors };
     if (e instanceof PeriodShut) return { ok: false, errors: { _form: e.message } };
-    if (e instanceof ArItemOverdrawn) return { ok: false, errors: { _form: `Belum bisa diposting: ${e.message}` } };
+    if (e instanceof ArItemOverdrawn || e instanceof ApItemOverdrawn) return { ok: false, errors: { _form: `Belum bisa diposting: ${e.message}` } };
     // A dry run reached the end of the posting: its journal, with every write rolled back (P103).
     if (e instanceof PostingDryRun) return { ok: true, journal: e.lines } as T;
     throw e;
@@ -841,6 +950,9 @@ type Posting = { ok: true; description: string; lines: PostingLine[] } | { ok: f
  *      Cr PPN Keluaran          the advance bills' PPN parts
  *      Cr Piutang Usaha         per Invoice, all it settles, naming the customer
  *
+ * A supplier's refund (P431) credits Uang Muka Pembelian and PPN Masukan per
+ * advance given back, Hutang Usaha per Credit Note, and debits Hutang PPh.
+ *
  * Every account is resolved against the master; a missing or unusable one
  * refuses the posting by name, never falls back.
  */
@@ -849,15 +961,21 @@ async function buildPosting(db: Db, c: Checked, partnerName: string, b: ReceiptB
   const needCharge = c.data.bank_charge > 0;
   const advances = c.lines.filter((l) => isAdvanceKind(l.kind));
   const invoices = c.lines.filter((l) => isInvoiceKind(l.kind));
+  const givenBack = c.lines.filter((l) => l.kind === "fin_ap_advance");
+  const supplierCredits = c.lines.filter((l) => l.kind === "fin_ap_credit_note");
+  const isRefund = Boolean(cashBankPurpose(c.data.purpose)?.refund);
   // An account is asked for only where it is used: a setting blocks only there.
   // Each advance bill sits in its own liability: goods on Uang Muka Penjualan,
   // Perizinan on Uang Muka Perizinan (P137).
-  type Key = "sales_advance_account" | "permit_advance_account" | "output_vat_account" | "bank_charge_account" | "receivable_account" | "fx_account";
+  type Key = "sales_advance_account" | "permit_advance_account" | "output_vat_account" | "bank_charge_account" | "receivable_account" | "purchase_advance_account" | "input_vat_account" | "payable_account" | "fx_account";
   const keys: Key[] = [
     ...(advances.some((l) => l.kind === "fin_ar_advance") ? (["sales_advance_account"] as const) : []),
     ...(advances.some((l) => l.kind === "fin_ar_permit_advance") ? (["permit_advance_account"] as const) : []),
     ...(advances.length ? (["output_vat_account"] as const) : []),
     ...(invoices.length ? (["receivable_account"] as const) : []),
+    ...(givenBack.length ? (["purchase_advance_account"] as const) : []),
+    ...(givenBack.some((l) => l.ppnPart > 0) ? (["input_vat_account"] as const) : []),
+    ...(supplierCredits.length ? (["payable_account"] as const) : []),
     ...(needCharge ? (["bank_charge_account"] as const) : []),
     ...(fx !== 0 ? (["fx_account"] as const) : []),
   ];
@@ -872,7 +990,7 @@ async function buildPosting(db: Db, c: Checked, partnerName: string, b: ReceiptB
   for (const id of whtIds) {
     const t = taxes.get(id);
     const acc = t?.account_id;
-    if (!acc || (await accountProblem(db, acc))) missing.push(`Account PPh Dibayar Dimuka pada Jenis PPh ${t?.wht_label ?? id}`);
+    if (!acc || (await accountProblem(db, acc))) missing.push(`Account ${isRefund ? "Hutang PPh" : "PPh Dibayar Dimuka"} pada Jenis PPh ${t?.wht_label ?? id}`);
   }
   if (await accountProblem(db, c.cashBankAccountId)) missing.push("Account pada Kas & Bank yang dipilih");
   if (missing.length || !mapped.ok) {
@@ -893,7 +1011,7 @@ async function buildPosting(db: Db, c: Checked, partnerName: string, b: ReceiptB
       await db.accAccount.findMany({
         where: {
           id: {
-            in: [c.cashBankAccountId, advanceAcc, permitAdvanceAcc, vatAcc, arAcc, ids.bank_charge_account, ids.fx_account, ...[...taxes.values()].map((t) => t.account_id)].filter(
+            in: [c.cashBankAccountId, advanceAcc, permitAdvanceAcc, vatAcc, arAcc, ids.purchase_advance_account, ids.input_vat_account, ids.payable_account, ids.bank_charge_account, ids.fx_account, ...[...taxes.values()].map((t) => t.account_id)].filter(
               (x): x is number => Boolean(x)
             ),
           },
@@ -902,10 +1020,11 @@ async function buildPosting(db: Db, c: Checked, partnerName: string, b: ReceiptB
       })
     ).map((a) => [a.id, a])
   );
-  for (const accId of [advanceAcc, permitAdvanceAcc, arAcc]) {
+  const partnerSide = isRefund ? "Supplier" : "Customer";
+  for (const accId of [advanceAcc, permitAdvanceAcc, arAcc, ids.purchase_advance_account ?? 0, ids.payable_account ?? 0]) {
     const a = accounts.get(accId);
-    if (a?.partner_category && a.partner_category.category_label !== "Customer") {
-      return { ok: false, message: `Account ${a.account_label} mewajibkan partner ${a.partner_category.category_label}, bukan Customer.` };
+    if (a?.partner_category && a.partner_category.category_label !== partnerSide) {
+      return { ok: false, message: `Account ${a.account_label} mewajibkan partner ${a.partner_category.category_label}, bukan ${partnerSide}.` };
     }
   }
   const line = (accountId: number, debit: number, credit: number, description: string, partnerId: number | null = null, base?: number): PostingLine => {
@@ -941,7 +1060,7 @@ async function buildPosting(db: Db, c: Checked, partnerName: string, b: ReceiptB
   }
   for (const [k, g] of pphByType) {
     const t = taxes.get(k)!;
-    out.push(line(t.account_id!, g.amount, 0, `${t.wht_label} dipotong ${partnerName} — bukti potong menunggu`, c.data.partner_id, g.base));
+    out.push(line(t.account_id!, g.amount, 0, isRefund ? `${t.wht_label} atas uang muka yang dikembalikan ${partnerName}` : `${t.wht_label} dipotong ${partnerName} — bukti potong menunggu`, c.data.partner_id, g.base));
   }
   // An advance's DPP part is what the line brought less its PPN at Kurs Terima: no selisih kurs (MC9).
   for (const l of advances) {
@@ -955,13 +1074,23 @@ async function buildPosting(db: Db, c: Checked, partnerName: string, b: ReceiptB
   for (const l of invoices) {
     out.push(line(arAcc, 0, l.settled, `Pelunasan ${l.bill.no}${l.settled < l.bill.open ? " (sebagian)" : ""} (${l.bill.orderNo})`, c.data.partner_id, baseOf.get(l)!.settled));
   }
+  // A supplier's advance given back leaves at the item's own rate, its PPN with it (P431).
+  for (const l of givenBack) {
+    const x = baseOf.get(l)!;
+    out.push(line(ids.purchase_advance_account!, 0, l.dppPart, `Pengembalian uang muka ${l.bill.no}${l.settled < l.bill.open ? " (sebagian)" : ""} (${l.bill.orderNo})`, c.data.partner_id, (c100(x.settled) - c100(x.ppn)) / 100));
+    if (l.ppnPart > 0) out.push(line(ids.input_vat_account!, 0, l.ppnPart, `PPN Masukan uang muka ${l.bill.no} dikembalikan`, null, x.ppn));
+  }
+  // The Credit Note lowered Hutang Usaha; the money received closes that credit.
+  for (const l of supplierCredits) {
+    out.push(line(ids.payable_account!, 0, l.settled, `Pengembalian kredit retur ${l.bill.no} (${l.bill.orderNo})`, c.data.partner_id, baseOf.get(l)!.settled));
+  }
   // Piutang released at its own rate, the money at Kurs Terima: the rest is
   // selisih kurs (MC12) — a loss when more Piutang left than the money brought.
-  if (fx !== 0) out.push({ ...line(ids.fx_account!, Math.max(0, fx), Math.max(0, -fx), `Selisih kurs pelunasan — ${invoices.map((l) => l.bill.no).join(", ")}`), inBase: true });
+  if (fx !== 0) out.push({ ...line(ids.fx_account!, Math.max(0, fx), Math.max(0, -fx), `Selisih kurs ${isRefund ? "pengembalian dana" : "pelunasan"} — ${(isRefund ? c.lines : invoices).map((l) => l.bill.no).join(", ")}`), inBase: true });
 
   return {
     ok: true,
-    description: `Penerimaan ${c.lines.map((l) => l.bill.no).join(", ")} — ${partnerName}`,
+    description: `${isRefund ? "Pengembalian dana" : "Penerimaan"} ${c.lines.map((l) => l.bill.no).join(", ")} — ${partnerName}`,
     lines: out,
   };
 }
@@ -1072,6 +1201,13 @@ export async function transitionCashReceipt(
         await lockSalesInvoices(tx, invoiceIds);
         await lockArItems(tx, (await settlementInvoices({ ids: invoiceIds }, tx)).flatMap((i) => (i.arItemId ? [i.arItemId] : [])));
       }
+      // What a supplier gives back: the AP items, locked against an Invoice using an advance meanwhile.
+      const refundable = stored.lines.filter((l) => l.doc_type === "fin_ap_advance" || l.doc_type === "fin_ap_credit_note");
+      if (refundable.length) {
+        const of = (kind: SettledDocKind) => refundable.filter((l) => l.doc_type === kind).map((l) => Number(l.doc_id));
+        const bills = await supplierRefundables(tx, { advanceIds: of("fin_ap_advance"), creditIds: of("fin_ap_credit_note") });
+        await lockApItems(tx, bills.map((b) => b.apItemId!));
+      }
       const r = await checkCashReceipt(tx, stored);
       if (!r.ok) throw new Refused({ _form: `Belum bisa diposting: ${Object.values(r.errors)[0]}` });
       const done = await tx.finCashBankTx.updateMany({
@@ -1128,6 +1264,23 @@ export async function transitionCashReceipt(
         });
       }
 
+      // A supplier's refund lowers its AP item: an Uang Muka by the DPP (*Refunded*,
+      // the bill's paid amount untouched), a Retur by all it pays back (P431).
+      for (const [i, l] of r.c.lines.entries()) {
+        if (!l.bill.apItemId) continue;
+        const advance = l.kind === "fin_ap_advance";
+        const released = await settleApItem(tx, {
+          itemId: l.bill.apItemId,
+          event: advance ? "Refunded" : "Payment",
+          amount: advance ? l.dppPart : l.settled,
+          date,
+          doc: { docTypeId: typeId, docId: id, no: t.tx_no },
+          note: `Dikembalikan ${fmt(l.cash)}`,
+          actorId,
+        });
+        if (advance) bases.lines[i] = refundLineBase(l, bases.lines[i], released);
+        else bases.lines[i].settled = released;
+      }
       const posting = await buildPosting(tx, r.c, t.partner!.partner_name, bases);
       if (!posting.ok) throw new Refused({ _form: posting.message });
       const journalLines = posting.lines.map(
@@ -1174,7 +1327,8 @@ export async function transitionCashReceipt(
       }
       await audit(tx, id, "UPDATE", "post", actorId);
       // No faktur pajak or bukti potong for a foreign receipt while the tax module waits (MC15, OD-16).
-      if (afterPost && r.c.data.exchange_rate === 1 && isBaseCurrency(r.c.lines[0]?.bill.currency)) await afterPost(tx);
+      // Nor for a supplier's refund: its PPN Masukan and PPh are the supplier's and our own documents (P431).
+      if (afterPost && t.purpose === "customer_receipt" && r.c.data.exchange_rate === 1 && isBaseCurrency(r.c.lines[0]?.bill.currency)) await afterPost(tx);
       if (options.dryRun) throw new PostingDryRun(journalLines);
     });
     return { ok: true as const };
@@ -1243,12 +1397,14 @@ export async function listCashReceipts(query: RegisterQuery): Promise<Paged<Cash
     ...new Set(rows.flatMap((r) => r.lines.filter((l) => l.doc_type.doc_table === kind).map((l) => l.doc_id))),
   ];
   // Numbers only: the list shows which documents a receipt settled, not their standing.
-  const [advanceNos, invoiceNos, permitAdvanceNos, permitInvoiceNos, chargeNos] = await Promise.all([
+  const [advanceNos, invoiceNos, permitAdvanceNos, permitInvoiceNos, chargeNos, purchaseAdvanceNos, supplierCreditNos] = await Promise.all([
     salesAdvanceNumbersByIds(idsOf("fin_ar_advance")),
     invoiceNumbersByIds(idsOf("fin_ar_invoice")),
     permitAdvanceNumbersByIds(idsOf("fin_ar_permit_advance")),
     permitInvoiceNumbersByIds(idsOf("fin_ar_permit_invoice")),
     arChargeNumbersByIds(idsOf("fin_ar_charge")),
+    purchaseAdvanceNumbersByIds(idsOf("fin_ap_advance")),
+    purchaseCreditNoteNumbersByIds(idsOf("fin_ap_credit_note")),
   ]);
   const bills = new Map([
     ...[...advanceNos].map(([id, no]) => [billKey("fin_ar_advance", id), no] as const),
@@ -1256,6 +1412,8 @@ export async function listCashReceipts(query: RegisterQuery): Promise<Paged<Cash
     ...[...permitAdvanceNos].map(([id, no]) => [billKey("fin_ar_permit_advance", id), no] as const),
     ...[...permitInvoiceNos].map(([id, no]) => [billKey("fin_ar_permit_invoice", id), no] as const),
     ...[...chargeNos].map(([id, no]) => [billKey("fin_ar_charge", id), no] as const),
+    ...[...purchaseAdvanceNos].map(([id, no]) => [billKey("fin_ap_advance", id), no] as const),
+    ...[...supplierCreditNos].map(([id, no]) => [billKey("fin_ap_credit_note", id), no] as const),
   ]);
   return {
     ...page,
@@ -1382,9 +1540,9 @@ export type ReceiptTaxBasis = {
   }[];
 };
 
-/** Every posted Penerimaan, oldest first — for the tax backfill (P100). */
+/** Every posted Penerimaan dari Customer, oldest first — for the tax backfill (P100). */
 export async function postedReceiptIds(): Promise<number[]> {
-  const rows = await prisma.finCashBankTx.findMany({ where: { status: "Posted", direction: "In" }, select: { id: true }, orderBy: { id: "asc" } });
+  const rows = await prisma.finCashBankTx.findMany({ where: { status: "Posted", purpose: "customer_receipt" }, select: { id: true }, orderBy: { id: "asc" } });
   return rows.map((r) => r.id);
 }
 

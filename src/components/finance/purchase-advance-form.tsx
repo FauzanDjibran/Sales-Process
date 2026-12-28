@@ -68,7 +68,7 @@ const descriptionFor = (orderNo: string, quotationNo: string | null) =>
   `Uang muka atas ${orderNo}${quotationNo ? ` (penawaran ${quotationNo})` : ""}`;
 
 /** A receipt that names this bill, as its page lists them (P66). */
-export type AdvancePayment = { id: number; txNo: string; date: string; status: string; settled: number };
+export type AdvancePayment = { id: number; txNo: string; date: string; status: string; settled: number; direction: "In" | "Out" };
 
 export function PurchaseAdvanceForm({
   mode,
@@ -374,10 +374,11 @@ export function PurchaseAdvanceForm({
                           // A fragment, not a span: the row's flex gap spaces each part.
                           <Fragment key={p.id}>
                             <span className="rx">·</span>
-                            <Link className="drl" href={`/finance/cash-bank/payment/${p.id}`}>
+                            <Link className="drl" href={`/finance/cash-bank/${p.direction === "Out" ? "payment" : "receipt"}/${p.id}`}>
                               <span className="mono">{p.txNo}</span>
                             </Link>
                             <span className="rx">
+                              {p.direction === "In" && "dikembalikan "}
                               {p.status === "Posted" ? money(p.settled) : p.status === "Draft" ? "draft" : "dibatalkan"}
                             </span>
                           </Fragment>

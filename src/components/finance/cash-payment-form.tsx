@@ -16,7 +16,7 @@ import { PaymentBillPicker, type PickedPayment } from "@/components/finance/cash
 import { createCashPaymentAction, updateCashPaymentAction } from "@/app/actions/cash-payment";
 import { settleBill, taxScale, type SettlementLine } from "@/lib/erp/sales-tax";
 import { BASE_CURRENCY_LABEL } from "@/lib/erp/currency";
-import { PAID_DOC_ROUTE, PAID_DOC_TEXT, paidKey, cashBankPurpose } from "@/lib/erp/cash-bank-purposes";
+import { PAID_DOC_ROUTE, PAID_DOC_TEXT, isRefundedAdvance, paidKey, cashBankPurpose } from "@/lib/erp/cash-bank-purposes";
 import {
   CASH_BANK_TX_STATUS_BADGE,
   CASH_BANK_TX_STATUS_TEXT,
@@ -140,6 +140,8 @@ export function CashPaymentForm({
       : [];
   const billByKey = useMemo(() => new Map(options.bills.map((b) => [b.key, b])), [options.bills]);
   const canWithhold = Boolean(purpose?.withholding);
+  // Money given back (P431): the same lines in a refund's words.
+  const refund = Boolean(purpose?.refund);
 
   // ---- every line's figures, exactly as the Server Action will store them
   const lines: LiveLine[] = [];
@@ -264,7 +266,7 @@ export function CashPaymentForm({
               label={purpose?.partnerCategory ?? "Partner"}
               span={4}
               required={editing && !noPartner}
-              help={editing && purpose && !noPartner ? "hanya tagihan milik partner ini" : undefined}
+              help={editing && purpose && !noPartner ? refund ? "hanya saldo milik partner ini" : "hanya tagihan milik partner ini" : undefined}
               error={errors.partner_id}
             >
               {noPartner ? (
@@ -363,6 +365,8 @@ export function CashPaymentForm({
           <p className="fnote">
             {payment?.status === "Draft"
               ? "Pengeluaran masih Draft — belum membentuk journal, belum keluar dari Buku Kas & Bank, dan belum mengurangi tagihan."
+              : refund
+                ? "Diposting: dana keluar tercatat di Buku Kas & Bank. Untuk uang muka, journal membalik Uang Muka, PPN Keluaran, dan PPh Dibayar Dimuka; untuk kredit retur, Piutang Usaha. Status tagihan uang muka tidak berubah."
               : "Diposting: dana keluar tercatat di Buku Kas & Bank. Untuk uang muka, journal membukukan Uang Muka Pembelian dan PPN Masukan; untuk invoice, hutang usaha berkurang. PPh yang dipotong dicatat sebagai Hutang PPh."}
           </p>
         )}
@@ -381,9 +385,13 @@ export function CashPaymentForm({
           <Icon name="wallet" size={15} />
         </span>
         <div className="ct">
-          <h3>{`${noun} yang Dibayar`}</h3>
+          <h3>{`${noun} yang ${refund ? "Dikembalikan" : "Dibayar"}`}</h3>
           <p>
-            {editing
+            {refund
+              ? editing
+                ? "Isi nilai yang dikembalikan, termasuk PPN. PPh yang dulu dipotong mengurangi uang yang dibayar."
+                : "Saldo yang dikembalikan pengeluaran ini."
+              : editing
               ? canWithhold
                 ? "Isi bagian tagihan yang dilunasi. PPh tagihan selalu kita potong darinya, juga untuk pelunasan sebagian; yang dibayar adalah sisanya."
                 : "Isi nilai yang dibayar untuk setiap tagihan; sisanya tetap terbuka."
@@ -424,14 +432,14 @@ export function CashPaymentForm({
               <h4>Belum ada {noun.toLowerCase()} dipilih</h4>
               <p>
                 {noPartner ? "Ada" : (partner?.name ?? "Partner ini") + " memiliki"} {partnerBills.length} {noun.toLowerCase()} terbuka. Tekan <b>Pilih {noun}</b>{" "}
-                untuk memilih yang dibayar.
+                untuk memilih yang {refund ? "dikembalikan" : "dibayar"}.
               </p>
             </>
           ) : (
             <>
               <h4>Tidak ada {noun.toLowerCase()} terbuka</h4>
               <p>
-                {noPartner ? "Tidak ada" : (partner?.name ?? "Partner ini") + " tidak memiliki"} {noun.toLowerCase()} yang diterbitkan dan belum lunas.
+                {noPartner ? "Tidak ada" : (partner?.name ?? "Partner ini") + " tidak memiliki"} {noun.toLowerCase()} {refund ? "yang masih bersisa" : "yang diterbitkan dan belum lunas"}.
               </p>
             </>
           )}
@@ -444,13 +452,13 @@ export function CashPaymentForm({
                 <th style={{ minWidth: 220 }}>{noun}</th>
                 {editing && (
                   <th className="num" style={{ width: 140 }}>
-                    Sisa Tagihan
+                    {refund ? "Sisa" : "Sisa Tagihan"}
                   </th>
                 )}
                 <th className="num" style={{ width: 170 }}>
-                  {canWithhold ? "Dilunasi" : "Dibayar"}
+                  {refund ? "Dikembalikan" : canWithhold ? "Dilunasi" : "Dibayar"}
                 </th>
-                {canWithhold && <th style={{ width: 170 }}>PPh Dipotong</th>}
+                {canWithhold && <th style={{ width: 170 }}>{refund ? "PPh Dibalik" : "PPh Dipotong"}</th>}
                 {canWithhold && (
                   <th className="num" style={{ width: 140 }}>
                     Dibayar
@@ -464,11 +472,11 @@ export function CashPaymentForm({
                 const b = s.bill;
                 const l = lines.find((x) => x.bill.key === b.key);
                 const err = errors[`lines.${b.key}`];
-                const hasWht = b.withholdings.some((w) => w.amount > 0);
+                const hasWht = s.whts.length > 0 || b.withholdings.some((w) => w.amount > 0);
                 const typed = Number(l?.input.settled) || 0;
                 const over = Boolean(l && typed > b.open);
                 // The PPN the money typed books; only an advance bill books PPN here (P243).
-                const split = b.kind === "fin_ap_advance" && s.ppn > 0 && (
+                const split = (b.kind === "fin_ap_advance" || isRefundedAdvance(b.kind)) && s.ppn > 0 && (
                   <span className="fulltag">
                     PPN {money(s.ppn)}
                   </span>
@@ -484,7 +492,7 @@ export function CashPaymentForm({
                           </Link>
                         </span>
                         <span className="d2">
-                          {b.orderNo} · jt {formatDate(b.dueDate)}
+                          {b.orderNo} · {refund ? "tgl" : "jt"} {formatDate(b.dueDate)}
                         </span>
                       </span>
                       {err && <span className="overtag">{err}</span>}
@@ -502,7 +510,7 @@ export function CashPaymentForm({
                             decimals={scale === 1 ? 0 : 2}
                             value={l.input.settled}
                             over={over}
-                            ariaLabel={`Dilunasi ${b.no}`}
+                            ariaLabel={`${refund ? "Dikembalikan" : "Dilunasi"} ${b.no}`}
                             onChange={(v) => setLine(b.key, { settled: v })}
                           />
                           {split}
@@ -557,7 +565,7 @@ export function CashPaymentForm({
           <div className="impact">
             <div className="ttl">Pengeluaran</div>
             <div className="ir">
-              <span>Total dibayar untuk tagihan</span>
+              <span>{refund ? "Total dikembalikan ke customer" : "Total dibayar untuk tagihan"}</span>
               <b>{money(received)}</b>
             </div>
             <div className="ir">
@@ -672,6 +680,7 @@ export function CashPaymentForm({
           noun={noun}
           partnerName={noPartner ? "Tanpa partner" : (partner?.name ?? "")}
           withhold={canWithhold}
+          refund={refund}
           onApply={applyPicked}
           onClose={() => setPickerOpen(false)}
         />

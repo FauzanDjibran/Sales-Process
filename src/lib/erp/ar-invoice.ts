@@ -160,7 +160,7 @@ async function billedOrderLines(db: Db, lineIds: number[]): Promise<Map<number, 
 }
 
 /** What other Draft Invoices reserve of each Uang Muka item; a posted one has already lowered its balance. */
-async function reservedAdvances(db: Db, itemIds: number[], exceptId: number | null): Promise<Map<number, number>> {
+export async function reservedAdvances(db: Db, itemIds: number[], exceptId: number | null = null): Promise<Map<number, number>> {
   if (!itemIds.length) return new Map();
   const rows = await db.finArInvoiceAdvanceDeduction.groupBy({
     by: ["ar_item_id"],

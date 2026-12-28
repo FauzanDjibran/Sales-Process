@@ -15,6 +15,9 @@ import {
   type PurchaseReturnDecisionLineInput,
 } from "../src/lib/erp/purchase-return-decision";
 import type { ReturnOutcome } from "../src/lib/erp/return-decision-workflow";
+import { createCashReceipt, openReceivables, transitionCashReceipt } from "../src/lib/erp/cash-bank-tx";
+import { apBookEntriesPage } from "../src/lib/erp/ap-item";
+import { CASH_BANK_SUBCATEGORY } from "../src/lib/erp/records";
 import { CHECKS } from "../scripts/reconcile";
 import { cleanupFiscalYear, cleanupFixtures, disconnect, makeAccount, openFiscalYear, prisma, stockIn } from "./helpers";
 import { purchasingWorld, type PurchasingWorld } from "./purchasing-helpers";
@@ -28,8 +31,8 @@ import { purchasingWorld, type PurchasingWorld } from "./purchasing-helpers";
 
 const today = new Date().toISOString().slice(0, 10);
 let w: PurchasingWorld;
-const f = { vat: 0, pay: 0, pph: 0, hold: 0, diff: 0 };
-const ids = { rn: [] as number[], ret: [] as number[], dn: [] as number[], inv: [] as number[], cn: [] as number[], krb: [] as number[] };
+const f = { vat: 0, pay: 0, pph: 0, hold: 0, diff: 0, bank: 0 };
+const ids = { rn: [] as number[], ret: [] as number[], dn: [] as number[], inv: [] as number[], cn: [] as number[], krb: [] as number[], tx: [] as number[] };
 
 before(async () => {
   await openFiscalYear();
@@ -45,6 +48,19 @@ before(async () => {
   await w.setMapping("purchase_return_holding_account", String(f.hold));
   await w.setMapping("purchase_return_difference_account", String(f.diff));
   await prisma.refWithholdingTax.update({ where: { id: w.f.wht }, data: { account_id: f.pph } });
+  f.bank = (
+    await prisma.mCashBank.create({
+      data: {
+        cash_bank_code: `test.${w.key("BANK")}`,
+        cash_bank_label: w.key("BANK"),
+        cash_bank_name: "Bank Uji",
+        cash_bank_type: "Bank",
+        currency_id: (await prisma.refCurrency.findFirstOrThrow({ where: { currency_label: "IDR" } })).id,
+        account_id: await makeAccount({ subcategoryLabel: CASH_BANK_SUBCATEGORY }),
+        created_by: w.actor,
+      },
+    })
+  ).id;
   const village = await prisma.sysRegionVillage.findFirstOrThrow({ select: { id: true } });
   await prisma.mPartnerAddress.create({ data: { partner_id: w.f.supplier, village_id: village.id, street: "Jl. Uji 2", is_shipping: true, created_by: w.actor } });
 });
@@ -53,6 +69,7 @@ after(async () => {
   const items = (await prisma.finApItem.findMany({ where: { source_doc_id: { in: [...ids.inv, ...ids.cn] }, partner_id: { in: [w.f.supplier].filter(Boolean) } }, select: { id: true } })).map((i) => i.id);
   await prisma.finApLedger.deleteMany({ where: { item_id: { in: items } } });
   await prisma.finApItem.deleteMany({ where: { id: { in: items } } });
+  await prisma.finCashBankTx.deleteMany({ where: { id: { in: ids.tx } } });
   await prisma.finApCreditNote.deleteMany({ where: { id: { in: ids.cn } } });
   await prisma.finApInvoice.deleteMany({ where: { id: { in: ids.inv } } });
   await prisma.purReturnDecisionLine.deleteMany({ where: { decision_id: { in: ids.krb } } });
@@ -65,7 +82,7 @@ after(async () => {
   await prisma.logReceiptNoteTracking.deleteMany({ where: { line: { receipt_note_id: { in: ids.rn } } } });
   await prisma.logReceiptNoteLine.deleteMany({ where: { receipt_note_id: { in: ids.rn } } });
   await prisma.logReceiptNote.deleteMany({ where: { id: { in: ids.rn } } });
-  for (const [k, list] of Object.entries({ log_delivery_note: ids.dn, pur_return: ids.ret, log_receipt_note: ids.rn, fin_ap_invoice: ids.inv, fin_ap_credit_note: ids.cn, pur_return_decision: ids.krb })) {
+  for (const [k, list] of Object.entries({ log_delivery_note: ids.dn, pur_return: ids.ret, log_receipt_note: ids.rn, fin_ap_invoice: ids.inv, fin_ap_credit_note: ids.cn, pur_return_decision: ids.krb, fin_cash_bank_tx: ids.tx })) {
     await prisma.auditLog.deleteMany({ where: { entity_key: k, row_id: { in: list } } });
   }
   await prisma.mPartnerAddress.deleteMany({ where: { partner_id: { in: [w.f.supplier].filter(Boolean) } } });
@@ -166,7 +183,12 @@ const receive = async (krb: number, line: number, qty: number, lots: ReceiptNote
 async function reconciles() {
   const mine = CHECKS.filter((c) => /P423/.test(c.name));
   assert.equal(mine.length, 6);
-  for (const c of mine) assert.deepEqual(await prisma.$queryRawUnsafe(c.sql), [], c.name);
+  // The mapping points at this test's accounts, so another supplier's real postings do not count.
+  const { partner_label } = await prisma.mPartner.findUniqueOrThrow({ where: { id: w.f.supplier } });
+  for (const c of mine) {
+    const rows = await prisma.$queryRawUnsafe<{ partner_label?: string }[]>(c.sql);
+    assert.deepEqual(rows.filter((r) => !r.partner_label || r.partner_label === partner_label), [], c.name);
+  }
 }
 
 describe("goods sent back after billing", () => {
@@ -208,6 +230,26 @@ describe("goods sent back after billing", () => {
     assert.equal(await net(f.hold), 150_000);
     const item = await prisma.finApItem.findUniqueOrThrow({ where: { id: cn.ap_item_id! } });
     assert.deepEqual([item.item_type, item.current_balance.toNumber()], ["Return", 166_500], "open supplier credit");
+
+    // The supplier pays it back (P431): Dr Kas & Bank / Cr Hutang Usaha, no tax.
+    assert.ok((await openReceivables()).some((b) => b.kind === "fin_ap_credit_note" && b.id === cn.id && b.open === 166_500));
+    const owed = await net(f.pay);
+    for (const settled of [66_500, 100_000]) {
+      const rc = must(
+        await createCashReceipt(
+          { purpose: "supplier_refund", tx_date: today, partner_id: w.f.supplier, cash_bank_id: f.bank, bank_ref: "", note: "", bank_charge: 0, lines: [{ doc_type: "fin_ap_credit_note", doc_id: cn.id, settled }] },
+          w.actor
+        )
+      );
+      ids.tx.push(rc.id);
+      must(await transitionCashReceipt(rc.id, "post", w.actor));
+    }
+    assert.equal((await net(f.pay)) - owed, -166_500);
+    const paidBack = await prisma.finApItem.findUniqueOrThrow({ where: { id: cn.ap_item_id! } });
+    assert.deepEqual([paidBack.current_balance.toNumber(), paidBack.paid_amount.toNumber()], [0, 166_500]);
+    const book = await apBookEntriesPage("Invoice", w.f.supplier, { from: today, to: today }, null);
+    assert.equal(book.entries.filter((e) => e.eventText === "Dikembalikan").length, 2);
+    for (const c of CHECKS.filter((x) => /P431/.test(x.name))) assert.deepEqual(await prisma.$queryRawUnsafe(c.sql), [], c.name);
 
     // Other goods: a new No. Stok, in two parts; an existing number is refused.
     const taken = must(await receive(krb, lineOf.Replacement, 4, [{ tracking_no: w.key("A"), expiry_date: "", qty: 4 }]));

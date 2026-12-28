@@ -36,6 +36,10 @@ function revalidate(id?: number) {
   if (id) revalidatePath(`/finance/cash-bank/payment/${id}`);
   revalidatePath("/finance/advance/purchase", "layout");
   revalidatePath("/finance/invoice/purchase", "layout");
+  // A refund lowers a customer's Uang Muka or Credit Note (P431).
+  revalidatePath("/finance/advance/sales", "layout");
+  revalidatePath("/finance/advance/permit", "layout");
+  revalidatePath("/finance/invoice/credit-note", "layout");
   revalidatePath("/finance/report", "layout");
 }
 

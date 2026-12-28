@@ -1518,7 +1518,7 @@ table fin_ar_ledger {
 
   item_id                     int [not null, ref : > fin_ar_item.id]
 
-  event                       enum('Create', 'Payment', 'AdvanceUsed', 'AdvanceApplied', 'AdvanceReceived', 'ReturnApplied', 'ReturnUsed') [not null] // AdvanceReceived: a later payment raising a bill's one Uang Muka item (P133); ReturnApplied / ReturnUsed: a Retur item applied to an Invoice item (P292)
+  event                       enum('Create', 'Payment', 'AdvanceUsed', 'AdvanceApplied', 'AdvanceReceived', 'ReturnApplied', 'ReturnUsed', 'Refunded') [not null] // AdvanceReceived: a later payment raising a bill's one Uang Muka item (P133); ReturnApplied / ReturnUsed: a Retur item applied to an Invoice item (P292); Refunded: an Uang Muka item lowered by a refund's DPP (P431)
   entry_date                  date [not null]
   movement                    decimal(18,2) [not null] // signed on the item balance: + grows, − falls; the one figure of the entry (P213)
   base_movement               decimal(18,2) [not null] // movement in base currency (MC1)
@@ -1584,7 +1584,7 @@ table fin_ap_ledger {
   ledger_no                   varchar [not null] // BH/YYYY/MM/NNNN
   line_no                     int [not null]
   item_id                     int [not null, ref : > fin_ap_item.id]
-  event                       enum('Create', 'Payment', 'AdvanceUsed', 'AdvanceApplied', 'AdvanceReceived', 'ReturnApplied', 'ReturnUsed') [not null] // AdvanceReceived: a later payment raising a bill's one Uang Muka item (P133)
+  event                       enum('Create', 'Payment', 'AdvanceUsed', 'AdvanceApplied', 'AdvanceReceived', 'ReturnApplied', 'ReturnUsed', 'Refunded') [not null] // AdvanceReceived: a later payment raising a bill's one Uang Muka item (P133); Refunded: lowered by a refund's DPP (P431)
   entry_date                  date [not null]
   movement                    decimal(18,2) [not null] // signed on the item balance: + grows, − falls (P213)
   base_movement               decimal(18,2) [not null] // movement in base currency (MC1)

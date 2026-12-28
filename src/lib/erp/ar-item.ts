@@ -43,7 +43,7 @@ import { ENTRY_PAGE_SIZE, afterBookCursor, type BookCursor } from "./register-qu
 type Db = Prisma.TransactionClient | typeof prisma;
 
 export type ArItemType = "Advance" | "Invoice" | "Return";
-export type ArEvent = "Create" | "Payment" | "AdvanceUsed" | "AdvanceApplied" | "AdvanceReceived" | "ReturnApplied" | "ReturnUsed";
+export type ArEvent = "Create" | "Payment" | "AdvanceUsed" | "AdvanceApplied" | "AdvanceReceived" | "ReturnApplied" | "ReturnUsed" | "Refunded";
 
 /**
  * Which way an item moves the customer's Piutang Usaha: an Invoice raises it,
@@ -280,7 +280,7 @@ export async function settleArItem(
     { foreign: balance, base: item.base_current_balance.toNumber() },
     cents(move.amount) === cents(balance) ? balance : move.amount
   );
-  // A payment is what the source document has been paid (P214); an advance used or applied is not.
+  // A payment is what the source document has been paid (P214); an advance used, applied or refunded is not.
   const paid = move.event === "Payment" ? { paid_amount: (cents(item.paid_amount.toNumber()) + cents(move.amount)) / 100 } : {};
   await db.finArItem.update({
     where: { id: move.itemId },
@@ -614,9 +614,13 @@ export type AdvanceItemForInvoice = {
   original: number;
 };
 
-/** Uang Muka items of the orders named with a balance left, or the items named — whatever their balance. */
+/**
+ * Uang Muka items of the orders named with a balance left, or the items named —
+ * whatever their balance. `sources` asks by the advance bill, for a refund
+ * (P431): the bills named, or every one with a balance left.
+ */
 export async function advanceItemsForInvoice(
-  filter: { orderIds?: number[]; ids?: number[]; scope?: { table: string; ids: number[] } },
+  filter: { orderIds?: number[]; ids?: number[]; scope?: { table: string; ids: number[] }; sources?: { table: string; ids?: number[] } },
   db: Db = prisma
 ): Promise<AdvanceItemForInvoice[]> {
   const rows = await db.finArItem.findMany({
@@ -624,7 +628,9 @@ export async function advanceItemsForInvoice(
       item_type: "Advance",
       ...(filter.ids
         ? { id: { in: filter.ids } }
-        : {
+        : filter.sources
+          ? { source_doc_type: { doc_table: filter.sources.table }, ...(filter.sources.ids ? { source_doc_id: { in: filter.sources.ids } } : { current_balance: { gt: 0 } }) }
+          : {
             scope_doc_type: { doc_table: filter.scope?.table ?? "sal_customer_order" },
             scope_doc_id: { in: filter.scope?.ids ?? filter.orderIds ?? [] },
             current_balance: { gt: 0 },

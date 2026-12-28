@@ -25,6 +25,7 @@ export function BillPicker({
   noun,
   partnerName,
   withhold,
+  refund = false,
   onApply,
   onClose,
 }: {
@@ -35,6 +36,8 @@ export function BillPicker({
   noun: string;
   partnerName: string;
   withhold: boolean;
+  /** Money a supplier gives back, not bills paid (P431). */
+  refund?: boolean;
   onApply: (lines: PickedLine[]) => void;
   onClose: () => void;
 }) {
@@ -61,15 +64,15 @@ export function BillPicker({
       open
       icon="wallet"
       title={`Pilih ${noun}`}
-      subtitle={`${partnerName} · uang muka diterbitkan dan invoice diposting yang belum lunas`}
+      subtitle={`${partnerName} · ${refund ? "saldo yang masih terbuka" : "uang muka diterbitkan dan invoice diposting yang belum lunas"}`}
       width={880}
       onClose={onClose}
       foot={
         <>
           <span className="fnote">
             {chosen.length
-              ? `${chosen.length} dipilih · lunas bila diterima ${formatMoney(clearTotal, currency)}`
-              : "Centang tagihan yang dibayar customer."}
+              ? `${chosen.length} dipilih · ${refund ? "bila dikembalikan semua diterima" : "lunas bila diterima"} ${formatMoney(clearTotal, currency)}`
+              : refund ? "Centang yang dikembalikan supplier." : "Centang tagihan yang dibayar customer."}
           </span>
           <button className="btn" onClick={onClose}>
             Batal
@@ -98,7 +101,7 @@ export function BillPicker({
                 Total
               </th>
               <th className="num" style={{ width: 120 }}>
-                Sudah Dibayar
+                {refund ? "Dikembalikan" : "Sudah Dibayar"}
               </th>
               <th className="num" style={{ width: 130 }}>
                 Sisa
@@ -131,7 +134,7 @@ export function BillPicker({
                   <td>
                     <span className="dstack">
                       <span>{formatDate(b.date)}</span>
-                      <span className="d2">jt {formatDate(b.dueDate)}</span>
+                      {!refund && <span className="d2">jt {formatDate(b.dueDate)}</span>}
                     </span>
                   </td>
                   <td className="num">

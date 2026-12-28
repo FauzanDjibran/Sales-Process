@@ -2,6 +2,8 @@ import test, { after, before, describe } from "node:test";
 import assert from "node:assert/strict";
 
 import { createCashPayment, cashPaymentOptions, getCashPayment, previewCashPaymentPosting, transitionCashPayment, type CashPaymentInput } from "../src/lib/erp/cash-payment";
+import { cashReceiptOptions, createCashReceipt, openReceivables, transitionCashReceipt } from "../src/lib/erp/cash-bank-tx";
+import { CHECKS } from "../scripts/reconcile";
 import { createPurchaseAdvance, transitionPurchaseAdvance } from "../src/lib/erp/ap-advance";
 import { recordCashBankEntry } from "../src/lib/erp/cash-bank";
 import { CASH_BANK_SUBCATEGORY } from "../src/lib/erp/records";
@@ -146,5 +148,53 @@ describe("Pembayaran ke Supplier", () => {
     const cancel = await transitionPurchaseAdvance(f.bill, "cancel", w.actor, "batal");
     assert.ok(!cancel.ok && /sudah dibayar/.test(cancel.errors._form), "a paid bill refuses Batalkan");
     assert.ok(!(await cashPaymentOptions()).bills.some((b) => b.id === f.bill), "a paid bill is no longer offered");
+  });
+});
+
+describe("Pengembalian Dana dari Supplier gives an Uang Muka Pembelian back (P431)", () => {
+  const make = async (settled: number, over: Record<string, unknown> = {}) => {
+    const r = await createCashReceipt(
+      { purpose: "supplier_refund", tx_date: today, partner_id: w.f.supplier, cash_bank_id: f.bank, bank_ref: "", note: "", bank_charge: 0, lines: [{ doc_type: "fin_ap_advance", doc_id: f.bill, settled }], ...over },
+      w.actor
+    );
+    if (r.ok) payments.push(r.id);
+    return r;
+  };
+
+  test("offered at what the item holds, never among the bills still to receive", async () => {
+    const bill = (await cashReceiptOptions()).bills.find((b) => b.kind === "fin_ap_advance" && b.id === f.bill)!;
+    assert.deepEqual([bill.open, bill.dpp, bill.ppn, bill.withholdings[0].amount], [333_000, 300_000, 33_000, 6_000]);
+    assert.ok(!(await openReceivables()).some((b) => b.kind === "fin_ap_advance"));
+    const over = await make(333_001);
+    assert.ok(!over.ok && /Melebihi sisa/.test(over.errors["lines.0.settled"]));
+    assert.ok(!(await make(1_000, { purpose: "customer_receipt" })).ok, "a customer's receipt never settles it");
+  });
+
+  test("Dr Kas & Bank · Beban Bank · Hutang PPh / Cr Uang Muka Pembelian · PPN Masukan, in two parts; no tax document", async () => {
+    let taxed = 0;
+    for (const [settled, charge] of [[111_000, 1_000], [222_000, 0]]) {
+      const r = await make(settled, { bank_charge: charge });
+      assert.ok(r.ok, JSON.stringify(r));
+      assert.match(r.txNo, /^BKM\//);
+      assert.deepEqual(await transitionCashReceipt(r.id, "post", w.actor, undefined, async () => void taxed++), { ok: true });
+      const tx = await prisma.finCashBankTx.findUniqueOrThrow({ where: { id: r.id } });
+      const lines = await prisma.accJournalLine.findMany({ where: { journal_id: tx.journal_id! }, orderBy: { id: "asc" } });
+      const part = settled / 333_000;
+      assert.deepEqual(
+        lines.map((l) => [l.account_id, l.debit_amount.toNumber(), l.kredit_amount.toNumber()]),
+        [
+          [f.bankAcc, 327_000 * part - charge, 0],
+          ...(charge ? [[f.chargeAcc, charge, 0]] : []),
+          [f.pphAcc, 6_000 * part, 0],
+          [f.advAcc, 0, 300_000 * part],
+          [f.vatAcc, 0, 33_000 * part],
+        ]
+      );
+    }
+    assert.equal(taxed, 0);
+    const item = await prisma.finApItem.findFirstOrThrow({ where: { partner_id: w.f.supplier, item_type: "Advance" } });
+    assert.deepEqual([item.current_balance.toNumber(), item.base_current_balance.toNumber(), item.paid_amount.toNumber()], [0, 0, 333_000]);
+    assert.equal((await prisma.finApLedger.findMany({ where: { item_id: item.id, event: "Refunded" } })).length, 2);
+    for (const c of CHECKS.filter((x) => /P431|P127|P133/.test(x.name) || /carries its document's figure/.test(x.name))) assert.deepEqual(await prisma.$queryRawUnsafe(c.sql), [], c.name);
   });
 });

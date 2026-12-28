@@ -46,11 +46,14 @@ export function PurchaseCreditNoteForm({
   note,
   decisions,
   can,
+  refunds = [],
 }: {
   mode: PurchaseCreditNoteMode;
   note: PurchaseCreditNoteView | null;
   decisions: PcnDecision[];
   can: PurchaseCreditNoteAbilities;
+  /** The Penerimaan that brought its credit back (P431). */
+  refunds?: { id: number; txNo: string; status: string; settled: number }[];
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -353,6 +356,14 @@ export function PurchaseCreditNoteForm({
                 <span>Sudah dipakai atau dikembalikan</span>
                 <b>{money(note.total - note.openCredit)}</b>
               </div>
+              {refunds.filter((r) => r.status !== "Cancelled").map((r) => (
+                <div className="ir" key={r.id}>
+                  <Link className="drl" href={`/finance/cash-bank/receipt/${r.id}`}>
+                    <span className="mono">{r.txNo}</span>
+                  </Link>
+                  <span>{r.status === "Draft" ? "draft" : money(r.settled)}</span>
+                </div>
+              ))}
               <div className="ir tot">
                 <span>Kredit terbuka</span>
                 <b>{money(note.openCredit)}</b>

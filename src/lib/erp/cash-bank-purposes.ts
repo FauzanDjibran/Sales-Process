@@ -18,10 +18,10 @@
 
 export type CashBankDirection = "In" | "Out";
 
-export type CashBankPurposeKey = "customer_receipt" | "supplier_payment" | "permit_cost" | "production_cost_payment" | "customer_refund";
+export type CashBankPurposeKey = "customer_receipt" | "supplier_payment" | "permit_cost" | "production_cost_payment" | "customer_refund" | "supplier_refund";
 
 /** The kinds of document a purpose settles, by `sys_doc_type.doc_table`. */
-export type SettledDocKind = "fin_ar_advance" | "fin_ar_invoice" | "fin_ar_permit_advance" | "fin_ar_permit_invoice" | "fin_ar_charge";
+export type SettledDocKind = "fin_ar_advance" | "fin_ar_invoice" | "fin_ar_permit_advance" | "fin_ar_permit_invoice" | "fin_ar_charge" | "fin_ap_advance" | "fin_ap_credit_note";
 
 export const SETTLED_DOC_TEXT: Record<SettledDocKind, string> = {
   fin_ar_advance: "Uang Muka",
@@ -29,6 +29,9 @@ export const SETTLED_DOC_TEXT: Record<SettledDocKind, string> = {
   fin_ar_permit_advance: "UM Perizinan",
   fin_ar_permit_invoice: "Inv. Perizinan",
   fin_ar_charge: "Tagihan Lain",
+  // What a supplier gives back (P431).
+  fin_ap_advance: "Uang Muka",
+  fin_ap_credit_note: "Kredit Retur",
 };
 
 /** An invoice of any flow, a Tagihan Lain-lain included — paid against its Invoice AR item (P98, P137). */
@@ -39,13 +42,15 @@ export const isInvoiceKind = (k: SettledDocKind): k is "fin_ar_invoice" | "fin_a
 export const isAdvanceKind = (k: SettledDocKind): k is "fin_ar_advance" | "fin_ar_permit_advance" =>
   k === "fin_ar_advance" || k === "fin_ar_permit_advance";
 
-/** The agreement a settled document is scoped to, for its AR item (P137, Z20); a Tagihan Lain-lain has none. */
+/** The agreement a settled document is scoped to, for its AR item (P137, Z20); a Tagihan Lain-lain has none, nor what a supplier refunds. */
 export const SCOPE_OF_KIND: Record<SettledDocKind, "sal_customer_order" | "sal_permit_request" | null> = {
   fin_ar_advance: "sal_customer_order",
   fin_ar_invoice: "sal_customer_order",
   fin_ar_permit_advance: "sal_permit_request",
   fin_ar_permit_invoice: "sal_permit_request",
   fin_ar_charge: null,
+  fin_ap_advance: null,
+  fin_ap_credit_note: null,
 };
 
 /** Where a settled document is read. */
@@ -55,10 +60,12 @@ export const SETTLED_DOC_ROUTE: Record<SettledDocKind, string> = {
   fin_ar_permit_advance: "/finance/advance/permit",
   fin_ar_permit_invoice: "/finance/invoice/permit",
   fin_ar_charge: "/finance/invoice/sales-charge",
+  fin_ap_advance: "/finance/advance/purchase",
+  fin_ap_credit_note: "/finance/invoice/purchase-credit-note",
 };
 
 /** The kinds of document a payment to a supplier settles (P127). */
-export type PaidDocKind = "fin_ap_advance" | "fin_ap_invoice" | "sal_permit_realization" | "prd_cost_bill" | "fin_ar_credit_note" | "fin_ap_charge";
+export type PaidDocKind = "fin_ap_advance" | "fin_ap_invoice" | "sal_permit_realization" | "prd_cost_bill" | "fin_ar_credit_note" | "fin_ap_charge" | "fin_ar_advance" | "fin_ar_permit_advance";
 
 export const PAID_DOC_TEXT: Record<PaidDocKind, string> = {
   fin_ap_advance: "Uang Muka",
@@ -67,6 +74,9 @@ export const PAID_DOC_TEXT: Record<PaidDocKind, string> = {
   prd_cost_bill: "Biaya Produksi",
   fin_ar_credit_note: "Kredit Retur",
   fin_ap_charge: "Tagihan Lain",
+  // What is given back to a customer (P431).
+  fin_ar_advance: "Uang Muka",
+  fin_ar_permit_advance: "UM Perizinan",
 };
 
 /** Where a paid document is read. */
@@ -77,7 +87,12 @@ export const PAID_DOC_ROUTE: Record<PaidDocKind, string> = {
   prd_cost_bill: "/costing/cost-bill",
   fin_ar_credit_note: "/finance/invoice/credit-note",
   fin_ap_charge: "/finance/invoice/purchase-charge",
+  fin_ar_advance: "/finance/advance/sales",
+  fin_ar_permit_advance: "/finance/advance/permit",
 };
+
+/** An advance bill whose money is given back to the customer (P431). */
+export const isRefundedAdvance = (k: PaidDocKind): k is "fin_ar_advance" | "fin_ar_permit_advance" => k === "fin_ar_advance" || k === "fin_ar_permit_advance";
 
 /** One paid document's key, unique across both kinds. */
 export const paidKey = (kind: PaidDocKind, id: number) => `${kind}:${id}`;
@@ -101,6 +116,8 @@ export type CashBankPurpose = {
   docNoun: string;
   /** Whether the settled documents carry PPh a partner may withhold. */
   withholding: boolean;
+  /** Money given back rather than a bill paid (P431): the form's words, and never a tax document. */
+  refund?: boolean;
 };
 
 export const CASH_BANK_PURPOSES = [
@@ -166,21 +183,39 @@ export const CASH_BANK_PURPOSES = [
     docNoun: "Tagihan",
     withholding: false,
   },
-  // Customer credit left on a Credit Note's Retur item, paid back (P295,
-  // SR10): Dr Piutang Usaha / Cr Kas & Bank, no tax — the PPN was reversed by
-  // the Credit Note itself.
+  // What the company still holds of a customer's money, paid back (P295, P431):
+  // the open balance of an Uang Muka item, with its PPN and PPh reversed, or
+  // credit left on a Credit Note's Retur item, without tax — the Credit Note
+  // reversed it. The bill's own status never moves (U-D2).
   {
     key: "customer_refund",
     direction: "Out",
     name: "Pengembalian Dana Customer",
     short: "Refund Customer",
     desc:
-      "Mengembalikan kredit retur customer yang tidak terpakai oleh invoice — sisa Credit Note " +
-      "Penjualan. Mengurangi kredit di Piutang Usaha, tanpa pajak.",
+      "Mengembalikan uang muka yang tidak terpakai (DPP + PPN − PPh) dan sisa kredit Credit Note " +
+      "Penjualan. Status tagihan uang muka tidak berubah.",
     partnerCategory: "Customer",
-    settles: ["fin_ar_credit_note"],
-    docNoun: "Kredit Retur",
-    withholding: false,
+    settles: ["fin_ar_advance", "fin_ar_permit_advance", "fin_ar_credit_note"],
+    docNoun: "Uang Muka / Kredit Retur",
+    withholding: true,
+    refund: true,
+  },
+  // The supplier side mirrored (P431): an Uang Muka Pembelian not used, or the
+  // credit of a Credit Note Pembelian, comes back as money.
+  {
+    key: "supplier_refund",
+    direction: "In",
+    name: "Pengembalian Dana dari Supplier",
+    short: "Refund Supplier",
+    desc:
+      "Menerima kembali uang muka pembelian yang tidak terpakai (DPP + PPN − PPh) dan sisa kredit " +
+      "Credit Note Pembelian. Status tagihan uang muka tidak berubah.",
+    partnerCategory: "Supplier",
+    settles: ["fin_ap_advance", "fin_ap_credit_note"],
+    docNoun: "Uang Muka / Kredit Retur",
+    withholding: true,
+    refund: true,
   },
 ] as const satisfies readonly CashBankPurpose[];
 

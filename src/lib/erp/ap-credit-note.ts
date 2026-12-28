@@ -642,3 +642,46 @@ export async function purchaseCreditNoteNumbersByIds(ids: number[]): Promise<Map
   const rows = await prisma.finApCreditNote.findMany({ where: { id: { in: ids } }, select: { id: true, credit_no: true } });
   return new Map(rows.map((r) => [r.id, r.credit_no]));
 }
+
+
+/** A posted Credit Note Pembelian as a supplier's refund reads it (P431): `refundableCreditNotes` mirrored. */
+export type RefundableSupplierCredit = {
+  id: number;
+  creditNo: string;
+  creditDate: string;
+  status: CreditNoteStatus;
+  supplierId: number;
+  invoiceNo: string;
+  apItemId: number;
+  /** What the credit came to: refunded + open. */
+  total: number;
+  paid: number;
+  currency: string;
+};
+
+/** Posted Credit Notes Pembelian with credit left (`openOnly`), or the ones named. */
+export async function refundableSupplierCredits(filter: { ids?: number[]; openOnly?: boolean }, db: Db = prisma): Promise<RefundableSupplierCredit[]> {
+  const notes = await db.finApCreditNote.findMany({
+    where: { status: "Posted", ap_item_id: { not: null }, ...(filter.ids ? { id: { in: filter.ids } } : {}) },
+    include: { currency: true, invoice: { select: { invoice_no: true } } },
+    orderBy: [{ credit_date: "asc" }, { id: "asc" }],
+  });
+  const items = await apItemBalances(db, notes.map((n) => n.ap_item_id!));
+  return notes
+    .map((n) => {
+      const i = items.get(n.ap_item_id!)!;
+      return {
+        id: n.id,
+        creditNo: n.credit_no,
+        creditDate: isoDay(n.credit_date),
+        status: n.status as CreditNoteStatus,
+        supplierId: n.supplier_id,
+        invoiceNo: n.invoice.invoice_no,
+        apItemId: n.ap_item_id!,
+        total: Math.round((i.paid + i.balance) * 100) / 100,
+        paid: i.paid,
+        currency: n.currency.currency_label,
+      };
+    })
+    .filter((n) => !filter.openOnly || n.total > n.paid);
+}

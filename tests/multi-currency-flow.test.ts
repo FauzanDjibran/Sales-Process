@@ -92,7 +92,7 @@ const fxOf = async (journalId: number | null) =>
   (await journalLines(journalId)).filter((l) => l.account_id === f.fx).reduce((a, l) => a + l.debit_amount.toNumber() - l.kredit_amount.toNumber(), 0);
 const balanced = async (journalId: number | null) => {
   const ls = await journalLines(journalId);
-  return Math.round(ls.reduce((a, l) => a + l.debit_amount.toNumber() * 100 - l.kredit_amount.toNumber() * 100, 0));
+  return Math.round(ls.reduce((a, l) => a + l.debit_amount.toNumber() * 100 - l.kredit_amount.toNumber() * 100, 0)) || 0;
 };
 const arItem = async (sourceTable: string, sourceId: number) => {
   const i = await prisma.finArItem.findFirstOrThrow({ where: { source_doc_id: sourceId, source_doc_type: { doc_table: sourceTable } } });
@@ -432,5 +432,71 @@ describe("purchasing in USD (stages 5–6)", () => {
     assert.equal(await fxOf(tx.journal_id), 305_200, "a loss is debited");
     const bank = await prisma.cashBankBalance.findUniqueOrThrow({ where: { cash_bank_id: f.apBank } });
     assert.deepEqual([bank.balance.toNumber(), bank.base_balance.toNumber()], [1_455, 22_989_000]);
+  });
+});
+
+describe("an Uang Muka in USD given back (P431)", () => {
+  test("to the customer: the item, its PPN and PPh leave at the rate they came at, the bank at its average", async () => {
+    const co = await createCustomerOrder(
+      { order_date: today, currency_id: f.usd, exchange_rate: 16_000, customer_id: f.customer, address_id: f.address, term_id: f.term, price_mode: "Exclude", is_taxable: true, po_no: "", po_date: "", salesperson: "", note: "" },
+      [{ item_id: f.item, uom_id: f.pcs, qty: 10, price: 100, discount_type: null, discount_value: null, withholding_tax_id: f.wht, note: "" }],
+      actor
+    );
+    assert.ok(co.ok, JSON.stringify(co));
+    ids.co.push(co.id);
+    await transitionCustomerOrder(co.id, "submit", actor);
+    await transitionCustomerOrder(co.id, "approve", actor);
+    const adv = await createSalesAdvance({ order_id: co.id, advance_date: today, due_date: today, cash_bank_id: f.arBank, description: "UM", note: "", amount_type: "Amount", amount_value: 300 }, actor);
+    assert.ok(adv.ok, JSON.stringify(adv));
+    ids.adv.push(adv.id);
+    await transitionSalesAdvance(adv.id, "issue", actor);
+    const rc = await createCashReceipt(
+      { purpose: "customer_receipt", tx_date: today, partner_id: f.customer, cash_bank_id: f.arBank, bank_ref: "", note: "", bank_charge: 0, exchange_rate: 15_500, lines: [{ doc_id: adv.id, settled: 333 }] },
+      actor
+    );
+    assert.ok(rc.ok, JSON.stringify(rc));
+    ids.tx.push(rc.id);
+    assert.deepEqual(await transitionCashReceipt(rc.id, "post", actor), { ok: true });
+
+    const back = await createCashPayment(
+      { purpose: "customer_refund", tx_date: today, partner_id: f.customer, cash_bank_id: f.arBank, bank_ref: "", note: "", bank_charge: 0, lines: [{ doc_type: "fin_ar_advance", doc_id: adv.id, settled: 333 }] },
+      actor
+    );
+    assert.ok(back.ok, JSON.stringify(back));
+    ids.tx.push(back.id);
+    assert.deepEqual(await transitionCashPayment(back.id, "post", actor), { ok: true });
+    assert.deepEqual(await arItem("fin_ar_advance", adv.id), [0, 0]);
+    const tx = await prisma.finCashBankTx.findUniqueOrThrow({ where: { id: back.id }, include: { lines: true } });
+    const out = await prisma.cashBankLedger.findFirstOrThrow({ where: { cash_bank_id: f.arBank }, orderBy: { id: "desc" } });
+    assert.equal(tx.cash_amount.toNumber(), 328.5);
+    // 333 × 15.500 released, against the bank's base and 4,5 × 15.500 of PPh.
+    const fx = Math.round((5_161_500 + out.base_movement.toNumber() - 69_750) * 100) / 100;
+    assert.equal(tx.lines[0].fx_difference.toNumber(), fx);
+    assert.equal(await fxOf(tx.journal_id), -fx);
+    assert.equal(await balanced(tx.journal_id), 0);
+  });
+
+  test("from the supplier at 16.000: held at 15.800, the money brings a selisih kurs gain", async () => {
+    const po = await w.openPO([{ item: w.f.stock, qty: 10, price: 50, wht: w.f.wht }], { currencyId: f.usd, rate: 15_000 });
+    const bill = await createPurchaseAdvance({ order_id: po.id, advance_date: today, due_date: today, supplier_ref_no: "", description: "UM", note: "", amount_type: "Percent", amount_value: 30 }, actor);
+    assert.ok(bill.ok, JSON.stringify(bill));
+    pids.bill.push(bill.id);
+    await transitionPurchaseAdvance(bill.id, "issue", actor);
+    const line = { doc_type: "fin_ap_advance" as const, doc_id: bill.id, settled: 166.5 };
+    const pay = await createCashPayment({ purpose: "supplier_payment", tx_date: today, partner_id: w.f.supplier, cash_bank_id: f.apBank, bank_ref: "", note: "", bank_charge: 0, lines: [line] }, actor);
+    assert.ok(pay.ok, JSON.stringify(pay));
+    ids.tx.push(pay.id);
+    assert.deepEqual(await transitionCashPayment(pay.id, "post", actor), { ok: true });
+
+    const back = await createCashReceipt({ purpose: "supplier_refund", tx_date: today, partner_id: w.f.supplier, cash_bank_id: f.apBank, bank_ref: "", note: "", bank_charge: 0, exchange_rate: 16_000, lines: [line] }, actor);
+    assert.ok(back.ok, JSON.stringify(back));
+    ids.tx.push(back.id);
+    assert.deepEqual(await transitionCashReceipt(back.id, "post", actor), { ok: true });
+    assert.deepEqual(await apItem("fin_ap_advance", bill.id), [0, 0]);
+    const tx = await prisma.finCashBankTx.findUniqueOrThrow({ where: { id: back.id }, include: { lines: true } });
+    // 166,5 × 15.800 released; 163,5 × 16.000 of money and 3 × 15.800 of PPh.
+    assert.deepEqual([tx.lines[0].base_settled_amount.toNumber(), tx.lines[0].base_transaction_amount.toNumber()], [2_630_700, 2_663_400]);
+    assert.equal(await fxOf(tx.journal_id), -32_700, "a gain is credited");
+    assert.equal(await balanced(tx.journal_id), 0);
   });
 });

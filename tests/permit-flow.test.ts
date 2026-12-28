@@ -2,7 +2,7 @@ import test, { after, before, describe } from "node:test";
 import assert from "node:assert/strict";
 
 import { createCashReceipt, transitionCashReceipt, type CashReceiptInput } from "../src/lib/erp/cash-bank-tx";
-import { createCashPayment, paidPermitCostRefusal, transitionCashPayment } from "../src/lib/erp/cash-payment";
+import { cashPaymentOptions, createCashPayment, paidPermitCostRefusal, transitionCashPayment } from "../src/lib/erp/cash-payment";
 import { createPermitRealization, getPermitRealization, transitionPermitRealization } from "../src/lib/erp/permit-realization";
 import {
   createPermitRequest,
@@ -249,6 +249,19 @@ describe("Invoice Perizinan scenarios (P397 §8 step 6)", () => {
   test("realised lower: the Uang Muka left stays on its item, to be refunded later", async () => {
     const r = await scenario([400_000, 100_000, 200_000], 700_000);
     assert.deepEqual(r, { figures: [700_000, 700_000, 77_000, 77_000, 0, 0], status: "Closed", advanceLeft: 100_000 });
+
+    // The leftover goes back to the customer (P431): its DPP and PPN, less its share of the PPh.
+    const bill = (await cashPaymentOptions()).bills.find((b) => b.kind === "fin_ar_permit_advance" && b.id === advances.at(-1))!;
+    assert.deepEqual([bill.open, bill.dpp, bill.ppn], [111_000, 100_000, 11_000]);
+    const p = await createCashPayment(
+      { purpose: "customer_refund", tx_date: today, partner_id: f.customer, cash_bank_id: f.bank, bank_ref: "", note: "", bank_charge: 0, lines: [{ doc_type: "fin_ar_permit_advance", doc_id: bill.id, settled: bill.open }] },
+      actor
+    );
+    assert.ok(p.ok, JSON.stringify(p));
+    receipts.push(p.id);
+    assert.deepEqual(await transitionCashPayment(p.id, "post", actor), { ok: true });
+    const item = await prisma.finArItem.findFirstOrThrow({ where: { source_doc_type: { doc_table: "fin_ar_permit_advance" }, source_doc_id: bill.id } });
+    assert.deepEqual([item.current_balance.toNumber(), item.paid_amount.toNumber()], [0, 888_000]);
   });
 });
 

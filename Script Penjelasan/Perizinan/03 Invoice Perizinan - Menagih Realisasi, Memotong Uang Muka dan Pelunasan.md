@@ -135,7 +135,7 @@ Muka 800.000). Angka: DPP · DPP dipakai · PPN penuh · PPN dipakai · PPN · T
 | **Lebih rendah** | 400 + 100 + 200 = 700.000 | 700.000 · 700.000 · 77.000 · 77.000 · 0 · **0** | Ditutup | **100.000** |
 
 Pada *lebih rendah*, DPP dipakai tidak boleh melebihi DPP Invoice, jadi 100.000 tetap di AR item Uang
-Muka. **Refund belum dibangun** (RZ12): sisa itu terlihat di laporan Uang Muka Customer, dan Pengajuan
+Muka. **Refund lewat Pengeluaran › *Pengembalian Dana Customer*** (P431): sisa itu terlihat di laporan Uang Muka Customer, dan Pengajuan
 tetap bisa Ditutup dengan sisa itu.
 
 ### 3.1 Dua Realisasi, dua Invoice, uang muka bertahap

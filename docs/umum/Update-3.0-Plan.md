@@ -1,6 +1,6 @@
 # Update 3.0 — Rencana
 
-> Status: **disetujui user 17/12/2026, belum dibangun** (P401). Hanya tahap B
+> Status: **disetujui user 17/12/2026** (P401); **tahap D dibangun 29/12/2026** (P431), lainnya belum. Hanya tahap B
 > yang masih perlu dibahas ulang sebelum dibangun.
 > Asal: kartu-kartu papan user 17/12/2026 dan jawaban user atas daftar kartu.
 > Rencana ini mengumpulkan enam perubahan dalam satu urutan bangun. Tiap tahap
@@ -273,7 +273,8 @@ Refund menjadi tujuan sendiri di Pengeluaran dan Penerimaan. Isinya menarik
   Credit Note, lencana jenis, dan sisa.
 - **Refund boleh sebagian.** Tidak boleh melebihi sisa item, dan draft refund
   menahan jumlahnya terhadap Penerapan Kredit (aturan yang sudah ada di P332).
-- **Bisa dari bank valas atau rupiah**, memakai tahap C.
+- **Bisa dari bank valas atau rupiah**, memakai tahap C. Sampai tahap C dibangun,
+  refund hanya dari bank dengan currency yang sama (P431).
 
 ### 5.4 Jurnal per jenis item
 
@@ -448,8 +449,8 @@ Operasi gudang yang mengubah satu barang menjadi dua atau lebih
 | A3 | Timbangan dan konversi satuan dibulatkan half up ke desimal satuan dasar | — |
 | C1 | `movement_rate` dan `bank_amount` di baris, `maySettle` dibuka untuk bank rupiah, Pilih Tagihan semua currency | — |
 | C2 | Selisih kurs per baris, form, Dampak Transaksi, reconcile, tes alur | — |
-| D1 | `customer_refund` menarik item Uang Muka dan Retur, event `Refunded`, jurnal Uang Muka | — |
-| D2 | `supplier_refund` (Penerimaan), cermin D1 | — |
+| D1 | `customer_refund` menarik item Uang Muka dan Retur, event `Refunded`, jurnal Uang Muka | ✓ P431 |
+| D2 | `supplier_refund` (Penerimaan), cermin D1 | ✓ P431 |
 | E1 | Pengajuan Barang Customer | — |
 | E2 | Receipt Note purpose `customer_goods` | — |
 | F1 | Assembly / Disassembly: dokumen, posting, reconcile | — |

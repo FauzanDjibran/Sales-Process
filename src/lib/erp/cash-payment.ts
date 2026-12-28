@@ -12,17 +12,21 @@ import { InsufficientFunds, recordCashBankEntry } from "./cash-bank";
 import { ApItemOverdrawn, lockApItems, payAdvance, settleApItem } from "./ap-item";
 import { lockPurchaseInvoices, purchaseInvoiceNumbersByIds, settlementPurchaseInvoices, unpaidPurchaseInvoiceIds } from "./ap-invoice";
 import { apChargeNumbersByIds, lockApCharges, settlementApCharges, unpaidApChargeIds } from "./ap-charge";
-import { cashBankTxPage } from "./cash-bank-tx";
+import { cashBankTxPage, refundLineBase } from "./cash-bank-tx";
+import { salesAdvanceNumbersByIds, settlementAdvances as settlementSalesAdvances } from "./ar-advance";
+import { reservedAdvances } from "./ar-invoice";
+import { permitAdvanceNumbersByIds, settlementPermitAdvances } from "./permit-advance";
+import { reservedByDrafts } from "./permit-invoice";
 import { checkAccountIsLeaf } from "./records";
 import { lockPurchaseAdvances, purchaseAdvanceNumbersByIds, settlementAdvances, unpaidAdvanceIds } from "./ap-advance";
-import { settleBill, settledProblem, taxScale, type SettlementLine } from "./sales-tax";
+import { advanceRefund, settleBill, settledProblem, taxScale, type SettlementLine } from "./sales-tax";
 import { postingAccounts } from "./system-settings";
-import { CASH_BANK_PREFIX, cashBankPurpose, paidKey, purposesFor, type CashBankPurpose, type PaidDocKind } from "./cash-bank-purposes";
+import { CASH_BANK_PREFIX, PAID_DOC_TEXT, cashBankPurpose, isRefundedAdvance, paidKey, purposesFor, type CashBankPurpose, type PaidDocKind } from "./cash-bank-purposes";
 import { lockPermitRealizations, permitCostDocs, permitRealizationNumbersByIds, recordPermitCostPaid } from "./permit-realization";
 import { costBillNumbersByIds, lockCostBills, payableCostBills, recordCostBillPaid } from "./production-cost-bill";
 import { creditNoteNumbersByIds, refundableCreditNotes } from "./ar-credit-note";
 import { creditHeldByDraftApplications } from "./ar-credit-application";
-import { ArItemOverdrawn, lockArItems, settleArItem } from "./ar-item";
+import { ArItemOverdrawn, advanceItemsForInvoice, lockArItems, settleArItem } from "./ar-item";
 import {
   CASH_PAYMENT_TRANSITIONS,
   cashBankTxIsEditable,
@@ -47,6 +51,12 @@ import { formatMoney } from "@/lib/format";
  * item Uang Muka** at the DPP paid (B26). An **Invoice line** posts Dr Hutang
  * Usaha / Cr Kas & Bank and records *Pembayaran* on the Invoice AP item; its
  * PPh was booked at the invoice, so the item's balance is what is paid (B27).
+ *
+ * **Pengembalian Dana Customer** (P295, P431) gives money back instead: a Credit
+ * Note's open credit, or what an Uang Muka item still holds — Dr Uang Muka · Dr
+ * PPN Keluaran / Cr Kas & Bank · Cr PPh Dibayar Dimuka — which lowers the item
+ * (*Refunded*) and leaves the bill's paid amount and status alone (U-D2).
+ *
  * Money leaving a resource it does not hold is refused: *Saldo Cash & Bank
  * tidak mencukupi* (P104).
  */
@@ -102,7 +112,7 @@ export type OpenPayable = {
   apItemId: number | null;
   /** A Tagihan Biaya's payable, the account its payment debits. */
   payableAccountId?: number;
-  /** A Credit Note's Retur AR item, which a refund lowers (P295). */
+  /** The AR item a refund lowers: a Credit Note's Retur (P295), an advance bill's Uang Muka (P431). */
   arItemId?: number;
   paid: number;
   open: number;
@@ -110,11 +120,61 @@ export type OpenPayable = {
   currency: string;
 };
 
+/**
+ * What may be given back of customers' advance bills (P431): each bill's one
+ * Uang Muka item, less what Draft Invoices reserve of it, as a bill of its own
+ * (`advanceRefund`). The bill's own status does not matter — a closed bill's
+ * money is refunded too — only what the item still holds.
+ */
+async function refundableAdvances(db: Db, kind: "fin_ar_advance" | "fin_ar_permit_advance", ids?: number[]): Promise<OpenPayable[]> {
+  const items = await advanceItemsForInvoice({ sources: { table: kind, ids } }, db);
+  if (!items.length) return [];
+  const itemIds = items.map((i) => i.id);
+  const docIds = items.map((i) => i.sourceId);
+  const [bills, held] = await Promise.all([
+    kind === "fin_ar_advance"
+      ? settlementSalesAdvances({ ids: docIds }, db)
+      : settlementPermitAdvances({ ids: docIds }, db).then((l) => l.map((b) => ({ ...b, currency: BASE_CURRENCY_LABEL }))),
+    kind === "fin_ar_advance" ? reservedAdvances(db, itemIds) : reservedByDrafts(db, itemIds),
+  ]);
+  const billOf = new Map(bills.map((b) => [b.id, b]));
+  return items.map((i) => {
+    const b = billOf.get(i.sourceId)!;
+    const left = advanceRefund({
+      bill: b,
+      rates: b.rates,
+      paid: b.paid,
+      original: i.original,
+      free: Math.max(0, c100(i.balance) - c100(held.get(i.id) ?? 0)) / 100,
+      scale: taxScale(b.currency),
+    });
+    return {
+      kind,
+      key: paidKey(kind, b.id),
+      id: b.id,
+      no: b.advanceNo,
+      // From the day its money first came in.
+      date: i.date,
+      dueDate: i.date,
+      status: b.status,
+      supplierId: b.customerId,
+      orderId: b.orderId,
+      orderNo: b.orderNo,
+      ...left,
+      apItemId: null,
+      arItemId: i.id,
+      paid: 0,
+      open: left.total,
+      currency: b.currency,
+    };
+  });
+}
+
 async function openPayables(
   db: Db,
-  filter: { advanceIds?: number[]; invoiceIds?: number[]; costIds?: number[]; billIds?: number[]; creditIds?: number[]; chargeIds?: number[]; openOnly?: boolean }
+  filter: { advanceIds?: number[]; invoiceIds?: number[]; costIds?: number[]; billIds?: number[]; creditIds?: number[]; chargeIds?: number[]; salesAdvanceIds?: number[]; permitAdvanceIds?: number[]; openOnly?: boolean }
 ): Promise<OpenPayable[]> {
-  const [advances, invoices, costs, bills, credits, charges] = await Promise.all([
+  const [advances, invoices, costs, bills, credits, charges, salesAdvances, permitAdvances] = await Promise.all([
     filter.openOnly
       ? unpaidAdvanceIds(db).then((ids) => settlementAdvances({ ids }, db))
       : filter.advanceIds?.length
@@ -146,6 +206,8 @@ async function openPayables(
       : filter.chargeIds?.length
         ? settlementApCharges({ ids: filter.chargeIds }, db)
         : Promise.resolve([]),
+    filter.openOnly || filter.salesAdvanceIds?.length ? refundableAdvances(db, "fin_ar_advance", filter.openOnly ? undefined : filter.salesAdvanceIds) : Promise.resolve([]),
+    filter.openOnly || filter.permitAdvanceIds?.length ? refundableAdvances(db, "fin_ar_permit_advance", filter.openOnly ? undefined : filter.permitAdvanceIds) : Promise.resolve([]),
   ]);
   const held = credits.length ? await creditHeldByDraftApplications(db) : new Map<number, number>();
   // A document's open amount is what it asks less what it records as paid
@@ -283,13 +345,15 @@ async function openPayables(
       // Rupiah only for now.
       currency: BASE_CURRENCY_LABEL,
     })),
+    ...salesAdvances,
+    ...permitAdvances,
   ];
   return out.sort((a, b) => (a.dueDate === b.dueDate ? a.id - b.id : a.dueDate < b.dueDate ? -1 : 1));
 }
 
-/** Every document still open to pay, for the register's overview tiles. */
+/** Every document still open to pay, for the register's overview tiles. A customer's Uang Muka waits for its Invoice, not for a payment. */
 export async function openPayablesNow(): Promise<OpenPayable[]> {
-  return (await openPayables(prisma, { openOnly: true })).filter((b) => b.open > 0);
+  return (await openPayables(prisma, { openOnly: true })).filter((b) => b.open > 0 && !isRefundedAdvance(b.kind));
 }
 
 /** What Draft refunds take of each Credit Note, for the Penerapan Kredit (P332). */
@@ -335,6 +399,8 @@ export async function cashPaymentOptions(current: { id: number; docs: { kind: Pa
         billIds: missing.filter((d) => d.kind === "prd_cost_bill").map((d) => d.id),
         creditIds: missing.filter((d) => d.kind === "fin_ar_credit_note").map((d) => d.id),
         chargeIds: missing.filter((d) => d.kind === "fin_ap_charge").map((d) => d.id),
+        salesAdvanceIds: missing.filter((d) => d.kind === "fin_ar_advance").map((d) => d.id),
+        permitAdvanceIds: missing.filter((d) => d.kind === "fin_ar_permit_advance").map((d) => d.id),
       })
     : [];
   return {
@@ -428,9 +494,7 @@ export async function checkCashPayment(db: Db, input: CashPaymentInput): Promise
   const lines: CheckedLine[] = [];
   if (!raw.length) errors._lines = "Pilih minimal satu tagihan yang dibayar.";
   const kindOf = (l: CashPaymentLineInput): PaidDocKind =>
-    l.doc_type === "fin_ap_invoice" || l.doc_type === "sal_permit_realization" || l.doc_type === "prd_cost_bill" || l.doc_type === "fin_ar_credit_note" || l.doc_type === "fin_ap_charge"
-      ? l.doc_type
-      : "fin_ap_advance";
+    Object.hasOwn(PAID_DOC_TEXT, l.doc_type) ? l.doc_type : "fin_ap_advance";
   const bills = new Map(
     (
       await openPayables(
@@ -442,6 +506,8 @@ export async function checkCashPayment(db: Db, input: CashPaymentInput): Promise
           billIds: raw.filter((l) => kindOf(l) === "prd_cost_bill").map((l) => Number(l.doc_id)).filter(Boolean),
           creditIds: raw.filter((l) => kindOf(l) === "fin_ar_credit_note").map((l) => Number(l.doc_id)).filter(Boolean),
           chargeIds: raw.filter((l) => kindOf(l) === "fin_ap_charge").map((l) => Number(l.doc_id)).filter(Boolean),
+          salesAdvanceIds: raw.filter((l) => kindOf(l) === "fin_ar_advance").map((l) => Number(l.doc_id)).filter(Boolean),
+          permitAdvanceIds: raw.filter((l) => kindOf(l) === "fin_ar_permit_advance").map((l) => Number(l.doc_id)).filter(Boolean),
         }
       )
     ).map((b) => [b.key, b])
@@ -451,7 +517,7 @@ export async function checkCashPayment(db: Db, input: CashPaymentInput): Promise
     const kind = kindOf(l);
     const bill = bills.get(paidKey(kind, Number(l.doc_id)));
     if (!bill) {
-      errors[lineKey(i, "doc_id")] = "Tagihan tidak ditemukan.";
+      errors[lineKey(i, "doc_id")] = isRefundedAdvance(kind) ? "Uang muka ini belum menerima dana." : "Tagihan tidak ditemukan.";
       continue;
     }
     if (purpose && !purpose.settles.includes(kind)) {
@@ -568,9 +634,9 @@ async function lineRows(db: Db, lines: CheckedLine[], actorId: number, bases?: P
     base_transaction_amount: bases?.[i].tx ?? l.settled,
     fx_difference: bases ? (c100(bases[i].settled) - c100(bases[i].tx)) / 100 : 0,
     withhold: l.withhold,
-    // Only an advance books its DPP and PPN here; an Invoice's PPN was booked at the Invoice (P382).
-    dpp_part: l.kind === "fin_ap_advance" ? l.dppPart : 0,
-    ppn_part: l.kind === "fin_ap_advance" ? l.ppnPart : 0,
+    // Only an advance, paid or given back, books its DPP and PPN here; an Invoice's PPN was booked at the Invoice (P382).
+    dpp_part: l.kind === "fin_ap_advance" || isRefundedAdvance(l.kind) ? l.dppPart : 0,
+    ppn_part: l.kind === "fin_ap_advance" || isRefundedAdvance(l.kind) ? l.ppnPart : 0,
     pph_amount: l.pph,
     created_by: actorId,
     whts: { create: l.withholdings.map((w) => ({ withholding_tax_id: Number(w.key), rate: w.rate, dpp_amount: w.dpp, amount: w.amount })) },
@@ -692,6 +758,9 @@ function paymentBases(c: Checked, bankBase: number): PaymentBases {
  *      Cr Kas & Bank            what left the bank, at its average
  *      Cr Hutang PPh            per Jenis PPh the company withheld
  *   ± Selisih Kurs           Hutang released less what the bank paid (MC12)
+ *
+ * A refund (P431) turns the customer's receipt round: Dr Uang Muka Penjualan /
+ * Perizinan · Dr PPN Keluaran / Cr Kas & Bank · Cr PPh Dibayar Dimuka.
  */
 async function buildPosting(
   db: Db,
@@ -705,11 +774,16 @@ async function buildPosting(
   const costs = c.lines.filter((l) => l.kind === "sal_permit_realization");
   const productionBills = c.lines.filter((l) => l.kind === "prd_cost_bill");
   const refunds = c.lines.filter((l) => l.kind === "fin_ar_credit_note");
+  const givenBack = c.lines.filter((l) => isRefundedAdvance(l.kind));
+  const isRefund = Boolean(cashBankPurpose(c.data.purpose)?.refund);
   const baseOf = new Map(c.lines.map((l, i) => [l, b.lines[i]]));
   const fx = b.lines.reduce((a, l) => a + c100(l.settled) - c100(l.tx), 0) / 100;
-  type Key = "purchase_advance_account" | "input_vat_account" | "bank_charge_account" | "payable_account" | "permit_cost_account" | "receivable_account" | "fx_account";
+  type Key = "purchase_advance_account" | "input_vat_account" | "bank_charge_account" | "payable_account" | "permit_cost_account" | "receivable_account" | "sales_advance_account" | "permit_advance_account" | "output_vat_account" | "fx_account";
   const keys: Key[] = [
     ...(refunds.length ? (["receivable_account"] as const) : []),
+    ...(givenBack.some((l) => l.kind === "fin_ar_advance") ? (["sales_advance_account"] as const) : []),
+    ...(givenBack.some((l) => l.kind === "fin_ar_permit_advance") ? (["permit_advance_account"] as const) : []),
+    ...(givenBack.some((l) => l.ppnPart > 0) ? (["output_vat_account"] as const) : []),
     ...(costs.length ? (["permit_cost_account"] as const) : []),
     ...(advances.length ? (["purchase_advance_account", "input_vat_account"] as const) : []),
     ...(invoices.length ? (["payable_account"] as const) : []),
@@ -722,7 +796,7 @@ async function buildPosting(
   const taxes = new Map((await db.refWithholdingTax.findMany({ where: { id: { in: whtIds } } })).map((t) => [t.id, t]));
   for (const id of whtIds) {
     const t = taxes.get(id);
-    if (!t?.account_id || (await accountProblem(db, t.account_id))) missing.push(`Account Hutang PPh pada Jenis PPh ${t?.wht_label ?? id}`);
+    if (!t?.account_id || (await accountProblem(db, t.account_id))) missing.push(`Account ${isRefund ? "PPh Dibayar Dimuka" : "Hutang PPh"} pada Jenis PPh ${t?.wht_label ?? id}`);
   }
   if (await accountProblem(db, c.cashBankAccountId)) missing.push("Account pada Kas & Bank yang dipilih");
   // A production bill is paid on the payable it was posted on, not today's mapping.
@@ -735,7 +809,7 @@ async function buildPosting(
   const accounts = new Map(
     (
       await db.accAccount.findMany({
-        where: { id: { in: [c.cashBankAccountId, ids.purchase_advance_account, ids.input_vat_account, ids.bank_charge_account, ids.payable_account, ids.permit_cost_account, ids.receivable_account, ...billPayables, ...[...taxes.values()].map((t) => t.account_id)].filter((x): x is number => Boolean(x)) } },
+        where: { id: { in: [c.cashBankAccountId, ids.purchase_advance_account, ids.input_vat_account, ids.bank_charge_account, ids.payable_account, ids.permit_cost_account, ids.receivable_account, ids.sales_advance_account, ids.permit_advance_account, ids.output_vat_account, ...billPayables, ...[...taxes.values()].map((t) => t.account_id)].filter((x): x is number => Boolean(x)) } },
         select: { id: true, require_partner: true },
       })
     ).map((a) => [a.id, a])
@@ -776,9 +850,16 @@ async function buildPosting(
   for (const l of refunds) {
     out.push(line(ids.receivable_account!, l.settled, 0, baseOf.get(l)!.settled, `Pengembalian kredit retur ${l.bill.no} (${l.bill.orderNo})`, c.data.partner_id));
   }
+  // An advance given back leaves its liability at the item's own rate, its PPN with it.
+  for (const l of givenBack) {
+    const x = baseOf.get(l)!;
+    const acc = l.kind === "fin_ar_permit_advance" ? ids.permit_advance_account! : ids.sales_advance_account!;
+    out.push(line(acc, l.dppPart, 0, (c100(x.settled) - c100(x.ppn)) / 100, `Pengembalian uang muka ${l.bill.no}${l.settled < l.bill.open ? " (sebagian)" : ""} (${l.bill.orderNo})`, c.data.partner_id));
+    if (l.ppnPart > 0) out.push(line(ids.output_vat_account!, l.ppnPart, 0, x.ppn, `PPN Keluaran uang muka ${l.bill.no} dikembalikan`));
+  }
   if (c.data.bank_charge > 0) out.push(line(ids.bank_charge_account!, c.data.bank_charge, 0, b.charge, "Biaya transfer bank"));
   const ref = c.data.bank_ref ? ` · ref ${c.data.bank_ref}` : "";
-  out.push(line(c.cashBankAccountId, 0, c.data.cash_amount, b.bank, c.data.partner_id ? `Dana dibayar ke ${partnerName}${ref}` : `Dana dibayar${ref}`));
+  out.push(line(c.cashBankAccountId, 0, c.data.cash_amount, b.bank, c.data.partner_id ? `Dana ${isRefund ? "dikembalikan" : "dibayar"} ke ${partnerName}${ref}` : `Dana dibayar${ref}`));
   const pphByType = new Map<number, { amount: number; base: number }>();
   for (const l of c.lines) {
     for (const [j, w] of l.withholdings.entries()) {
@@ -790,7 +871,7 @@ async function buildPosting(
   }
   for (const [k, g] of pphByType) {
     const t = taxes.get(k)!;
-    if (g.amount > 0) out.push(line(t.account_id!, 0, g.amount, g.base, `${t.wht_label} dipotong atas ${partnerName}`, c.data.partner_id));
+    if (g.amount > 0) out.push(line(t.account_id!, 0, g.amount, g.base, isRefund ? `${t.wht_label} atas uang muka yang dikembalikan ke ${partnerName}` : `${t.wht_label} dipotong atas ${partnerName}`, c.data.partner_id));
   }
   // Hutang released at its own rate, the bank at its average: the rest is
   // selisih kurs (MC12) — a gain when more Hutang left than the bank paid.
@@ -802,10 +883,10 @@ async function buildPosting(
       rate: 1,
       debit: Math.max(0, -fx),
       credit: Math.max(0, fx),
-      description: `Selisih kurs pelunasan — ${invoices.map((l) => l.bill.no).join(", ")}`,
+      description: `Selisih kurs ${isRefund ? "pengembalian dana" : "pelunasan"} — ${(isRefund ? c.lines : invoices).map((l) => l.bill.no).join(", ")}`,
     });
   }
-  return { ok: true, description: `Pembayaran ${c.lines.map((l) => l.bill.no).join(", ")} — ${partnerName}`, lines: out };
+  return { ok: true, description: `${isRefund ? "Pengembalian dana" : "Pembayaran"} ${c.lines.map((l) => l.bill.no).join(", ")} — ${partnerName}`, lines: out };
 }
 
 export async function previewCashPaymentPosting(id: number, actorId: number): Promise<JournalPreviewResult> {
@@ -867,6 +948,11 @@ export async function transitionCashPayment(
       await lockPermitRealizations(tx, stored.lines.filter((l) => l.doc_type === "sal_permit_realization").map((l) => Number(l.doc_id)));
       await lockCostBills(tx, stored.lines.filter((l) => l.doc_type === "prd_cost_bill").map((l) => Number(l.doc_id)));
       const creditIds = stored.lines.filter((l) => l.doc_type === "fin_ar_credit_note").map((l) => Number(l.doc_id));
+      // An advance given back: its item, locked against an Invoice using it meanwhile.
+      for (const table of ["fin_ar_advance", "fin_ar_permit_advance"] as const) {
+        const ids = stored.lines.filter((l) => l.doc_type === table).map((l) => Number(l.doc_id));
+        if (ids.length) await lockArItems(tx, (await advanceItemsForInvoice({ sources: { table, ids } }, tx)).map((i) => i.id));
+      }
       if (creditIds.length) await lockArItems(tx, (await refundableCreditNotes({ ids: creditIds }, tx)).map((n) => n.arItemId));
       if (invoiceIds.length) await lockApItems(tx, (await settlementPurchaseInvoices({ ids: invoiceIds }, tx)).flatMap((i) => (i.apItemId ? [i.apItemId] : [])));
       if (chargeIds.length) await lockApItems(tx, (await settlementApCharges({ ids: chargeIds }, tx)).flatMap((i) => (i.apItemId ? [i.apItemId] : [])));
@@ -880,7 +966,7 @@ export async function transitionCashPayment(
 
       const typeId = await docTypeId(tx, "fin_cash_bank_tx");
       const date = isoDay(t.tx_date);
-      const note = `${t.tx_no} · Pembayaran ${r.c.lines.map((l) => l.bill.no).join(", ")} — ${t.partner?.partner_name ?? "Tanpa partner"}`;
+      const note = `${t.tx_no} · ${cashBankPurpose(t.purpose)?.refund ? "Pengembalian dana" : "Pembayaran"} ${r.c.lines.map((l) => l.bill.no).join(", ")} — ${t.partner?.partner_name ?? "Tanpa partner"}`;
       const fmt = (v: number) => formatMoney(v, r.c.lines[0]?.bill.currency ?? BASE_CURRENCY_LABEL);
       // The money leaves first, at the bank's moving average (P37, MC11): what
       // it released in base is what every line and the charge are worth.
@@ -953,6 +1039,21 @@ export async function transitionCashPayment(
         });
       }
 
+      // An advance given back lowers its item by the DPP (*Refunded*), its PPN and PPh following at the same rate (P431).
+      for (const [i, l] of r.c.lines.entries()) {
+        if (!isRefundedAdvance(l.kind) || !l.bill.arItemId) continue;
+        const released = await settleArItem(tx, {
+          itemId: l.bill.arItemId,
+          event: "Refunded",
+          amount: l.dppPart,
+          date,
+          doc: { docTypeId: typeId, docId: id, no: t.tx_no },
+          note: `Dikembalikan ${fmt(l.cash)}`,
+          actorId,
+        });
+        bases.lines[i] = refundLineBase(l, bases.lines[i], released);
+      }
+
       const posting = await buildPosting(tx, r.c, t.partner?.partner_name ?? "Tanpa partner", bases);
       if (!posting.ok) throw new Refused({ _form: posting.message });
       const journalLines = posting.lines;
@@ -1001,13 +1102,15 @@ export type CashPaymentListRow = {
 export async function listCashPayments(query: RegisterQuery): Promise<Paged<CashPaymentListRow>> {
   const { rows, ...page } = await cashBankTxPage("Out", query);
   const idsOf = (kind: PaidDocKind) => [...new Set(rows.flatMap((r) => r.lines.filter((l) => l.doc_type.doc_table === kind).map((l) => l.doc_id)))];
-  const [advanceNos, invoiceNos, costNos, billNos, creditNos, chargeNos] = await Promise.all([
+  const [advanceNos, invoiceNos, costNos, billNos, creditNos, chargeNos, salesAdvanceNos, permitAdvanceNos] = await Promise.all([
     purchaseAdvanceNumbersByIds(idsOf("fin_ap_advance")),
     purchaseInvoiceNumbersByIds(idsOf("fin_ap_invoice")),
     permitRealizationNumbersByIds(idsOf("sal_permit_realization")),
     costBillNumbersByIds(idsOf("prd_cost_bill")),
     creditNoteNumbersByIds(idsOf("fin_ar_credit_note")),
     apChargeNumbersByIds(idsOf("fin_ap_charge")),
+    salesAdvanceNumbersByIds(idsOf("fin_ar_advance")),
+    permitAdvanceNumbersByIds(idsOf("fin_ar_permit_advance")),
   ]);
   const numbersOf: Record<PaidDocKind, Map<number, string>> = {
     fin_ap_advance: advanceNos,
@@ -1016,6 +1119,8 @@ export async function listCashPayments(query: RegisterQuery): Promise<Paged<Cash
     prd_cost_bill: billNos,
     fin_ar_credit_note: creditNos,
     fin_ap_charge: chargeNos,
+    fin_ar_advance: salesAdvanceNos,
+    fin_ar_permit_advance: permitAdvanceNos,
   };
   return {
     ...page,

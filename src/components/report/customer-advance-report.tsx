@@ -66,7 +66,7 @@ export function CustomerAdvanceReport({
               <ReportSummary
                 figures={[
                   { label: "Diterima", value: money(received) },
-                  { label: "Terpakai", value: money(used), zero: !used },
+                  { label: "Dipakai / Dikembalikan", value: money(used), zero: !used },
                   { label: "Sisa", value: money(open), key: true },
                 ]}
               />
@@ -81,7 +81,7 @@ export function CustomerAdvanceReport({
                     <th style={{ width: 150 }}>Penerimaan</th>
                     <th>PO Customer / Pengajuan</th>
                     <th className="num" style={{ width: 130 }}>Diterima (DPP)</th>
-                    <th className="num" style={{ width: 130 }}>Terpakai</th>
+                    <th className="num" style={{ width: 170 }}>Dipakai / Dikembalikan</th>
                     <th className="num" style={{ width: 130 }}>Sisa</th>
                   </tr>
                 </thead>

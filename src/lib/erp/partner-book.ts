@@ -29,7 +29,7 @@ export const BOOK_WORDS = {
     notes: {
       Invoice:
         "Bertambah saat invoice terbit; berkurang oleh pembayaran, uang muka yang diterapkan ke invoice dan Credit Note. Kredit retur yang belum dipakai bersaldo minus.",
-      Advance: "Bertambah saat uang muka diterima; berkurang saat dipakai invoice. Nilainya bagian DPP, yang tercatat di account Uang Muka.",
+      Advance: "Bertambah saat uang muka diterima; berkurang saat dipakai invoice atau dikembalikan. Nilainya bagian DPP, yang tercatat di account Uang Muka.",
     },
   },
   ap: {
@@ -40,7 +40,7 @@ export const BOOK_WORDS = {
     advanceIn: "Uang Muka Dibayar",
     notes: {
       Invoice: "Bertambah saat invoice terbit; berkurang oleh pembayaran dan uang muka yang diterapkan ke invoice.",
-      Advance: "Bertambah saat uang muka dibayar; berkurang saat dipakai invoice. Nilainya bagian DPP, yang tercatat di account Uang Muka.",
+      Advance: "Bertambah saat uang muka dibayar; berkurang saat dipakai invoice atau dikembalikan. Nilainya bagian DPP, yang tercatat di account Uang Muka.",
     },
   },
 } as const;
@@ -51,7 +51,8 @@ export const BOOK_WORDS = {
  * birth is the Credit Note, its use the part applied to an Invoice.
  */
 export function bookEventText(side: BookSide, type: BookKind | "Return", event: string): string {
-  if (type === "Return") return event === "Create" ? "Credit Note" : "Retur Dipakai Invoice";
+  if (type === "Return") return event === "Create" ? "Credit Note" : event === "Payment" ? "Dikembalikan" : "Retur Dipakai Invoice";
+  if (event === "Refunded") return "Dikembalikan";
   if (event === "Create") return type === "Invoice" ? "Invoice Terbit" : BOOK_WORDS[side].advanceIn;
   if (event === "AdvanceReceived") return BOOK_WORDS[side].advanceIn;
   if (event === "AdvanceUsed") return "Dipakai Invoice";

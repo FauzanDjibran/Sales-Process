@@ -11,7 +11,10 @@ import {
   updateCashReceipt,
   type CashReceiptInput,
 } from "../src/lib/erp/cash-bank-tx";
-import { createSalesAdvance, transitionSalesAdvance } from "../src/lib/erp/ar-advance";
+import { createCashPayment, cashPaymentOptions, openPayablesNow, transitionCashPayment, updateCashPayment } from "../src/lib/erp/cash-payment";
+import { arBookEntriesPage } from "../src/lib/erp/ar-item";
+import { CHECKS } from "../scripts/reconcile";
+import { createSalesAdvance, getSalesAdvance, transitionSalesAdvance } from "../src/lib/erp/ar-advance";
 import { createCustomerOrder, transitionCustomerOrder, type CustomerOrderLineInput } from "../src/lib/erp/customer-order";
 import { availableCashReceiptActions, cashReceiptAbilities } from "../src/lib/erp/cash-bank-tx-workflow";
 import { cashBankLedgerReport } from "../src/lib/erp/cash-bank";
@@ -456,6 +459,96 @@ describe("posting a receipt of two bills (P66)", () => {
     assert.ok(!late.ok && /Melebihi|Belum bisa diposting/.test(late.errors._form));
     assert.deepEqual(await transitionCashReceipt(b.id, "cancel", actor, "duplikat"), { ok: true });
     assert.equal((await getCashReceipt(b.id))!.status, "Cancelled");
+  });
+});
+
+describe("Pengembalian Dana Customer gives an Uang Muka back (P431)", () => {
+  const refund = (settled: number, over: Record<string, unknown> = {}) => ({
+    purpose: "customer_refund",
+    tx_date: today,
+    partner_id: f.customer,
+    cash_bank_id: f.bank,
+    bank_ref: "",
+    note: "",
+    bank_charge: 0,
+    lines: [{ doc_type: "fin_ar_advance" as const, doc_id: f.bill3, settled }],
+    ...over,
+  });
+  const make = async (settled: number, over: Record<string, unknown> = {}) => {
+    const r = await createCashPayment(refund(settled, over), actor);
+    if (r.ok) receipts.push(r.id);
+    return r;
+  };
+  const item = () => prisma.finArItem.findFirstOrThrow({ where: { source_doc_type: { doc_table: "fin_ar_advance" }, source_doc_id: f.bill3 } });
+  const journalOf = async (id: number) => {
+    const t = await prisma.finCashBankTx.findUniqueOrThrow({ where: { id } });
+    return (await prisma.accJournalLine.findMany({ where: { journal_id: t.journal_id! }, orderBy: { id: "asc" } })).map((l) => [l.account_id, l.debit_amount.toNumber(), l.kredit_amount.toNumber(), l.partner_id]);
+  };
+
+  test("the picker offers what the item still holds, PPN and PPh with it; the register's open bills do not", async () => {
+    const bill = (await cashPaymentOptions()).bills.find((b) => b.kind === "fin_ar_advance" && b.id === f.bill3)!;
+    assert.deepEqual([bill.open, bill.dpp, bill.ppn, bill.withholdings[0].amount, bill.supplierId], [999_000, 900_000, 99_000, 9_000, f.customer]);
+    assert.ok(!(await openPayablesNow()).some((b) => b.kind === "fin_ar_advance"));
+  });
+
+  test("refused: more than is left, another customer's, an advance not paid yet, a day before its money came", async () => {
+    const over = await make(999_001);
+    assert.ok(!over.ok && /Melebihi sisa/.test(over.errors["lines.0.settled"]));
+    const wrong = await make(1_000, { partner_id: f.other });
+    assert.ok(!wrong.ok && /bukan tagihan partner/.test(wrong.errors["lines.0.doc_id"]));
+    const unpaid = await make(1_000, { partner_id: f.other, lines: [{ doc_type: "fin_ar_advance", doc_id: f.otherBill, settled: 1_000 }] });
+    assert.ok(!unpaid.ok && /belum menerima dana/.test(unpaid.errors["lines.0.doc_id"]), JSON.stringify(unpaid));
+    const early = await make(1_000, { tx_date: "2026-09-12" });
+    assert.ok(!early.ok && early.errors["lines.0.doc_id"]);
+    const asBill = await make(1_000, { purpose: "supplier_payment" });
+    assert.ok(!asBill.ok, "only a refund gives an advance back");
+  });
+
+  test("a part: Dr Uang Muka · PPN Keluaran · Beban Bank / Cr Kas & Bank · PPh Dibayar Dimuka; the bill keeps its standing", async () => {
+    const r = await make(100_000, { bank_charge: 2_500 });
+    assert.ok(r.ok, JSON.stringify(r));
+    assert.match(r.txNo, /^BKK\//);
+    // A Draft may still be changed: a third of the advance.
+    assert.ok((await updateCashPayment(r.id, refund(333_000, { bank_charge: 2_500 }), actor)).ok);
+    assert.deepEqual(await transitionCashPayment(r.id, "post", actor), { ok: true });
+    assert.deepEqual(await journalOf(r.id), [
+      [f.advAcc, 300_000, 0, f.customer],
+      [f.vatAcc, 33_000, 0, null],
+      [f.feeAcc, 2_500, 0, null],
+      [f.bankAcc, 0, 332_500, null],
+      [f.pphAcc, 0, 3_000, null],
+    ]);
+    const i = await item();
+    assert.deepEqual([i.current_balance.toNumber(), i.original_amount.toNumber(), i.paid_amount.toNumber()], [600_000, 900_000, 999_000]);
+    const last = await prisma.finArLedger.findFirstOrThrow({ where: { item_id: i.id }, orderBy: { id: "desc" } });
+    assert.deepEqual([last.event, last.movement.toNumber(), last.doc_id], ["Refunded", -300_000, r.id]);
+    const book = await arBookEntriesPage("Advance", f.customer, { from: today, to: today }, null);
+    assert.ok(book.entries.some((e) => e.eventText === "Dikembalikan" && e.movement === -300_000));
+    const bill = (await getSalesAdvance(f.bill3))!;
+    assert.deepEqual([bill.status, bill.paid], ["Issued", 999_000], "the refund never touches the bill's lifecycle (U-D2)");
+  });
+
+  test("a closed bill's rest comes back whole; two Drafts cannot both take it", async () => {
+    assert.deepEqual(await transitionSalesAdvance(f.bill3, "close", actor, "pesanan batal"), { ok: true });
+    const a = await make(666_000);
+    const b = await make(666_000);
+    assert.ok(a.ok && b.ok, JSON.stringify([a, b]));
+    assert.deepEqual(await transitionCashPayment(a.id, "post", actor), { ok: true });
+    const late = await transitionCashPayment(b.id, "post", actor);
+    assert.ok(!late.ok && /Belum bisa diposting/.test(late.errors._form));
+    assert.deepEqual(await transitionCashPayment(b.id, "cancel", actor, "duplikat"), { ok: true });
+    const i = await item();
+    assert.deepEqual([i.current_balance.toNumber(), i.base_current_balance.toNumber(), i.paid_amount.toNumber()], [0, 0, 999_000]);
+    const parts = await prisma.finCashBankTxLine.findMany({ where: { doc_id: f.bill3, tx: { status: "Posted", purpose: "customer_refund" } } });
+    const sum = (k: "dpp_part" | "ppn_part" | "pph_amount") => parts.reduce((x, l) => x + l[k].toNumber(), 0);
+    assert.deepEqual([sum("dpp_part"), sum("ppn_part"), sum("pph_amount")], [900_000, 99_000, 9_000], "exactly what was received");
+    assert.ok(!(await cashPaymentOptions()).bills.some((x) => x.kind === "fin_ar_advance" && x.id === f.bill3));
+  });
+
+  test("the checks that read advances agree while the refunds stand", async () => {
+    const mine = CHECKS.filter((c) => /P431|P133|P361/.test(c.name) || /carries its document's figure/.test(c.name));
+    assert.ok(mine.length >= 6);
+    for (const c of mine) assert.deepEqual(await prisma.$queryRawUnsafe(c.sql), [], c.name);
   });
 });
 

@@ -51,7 +51,7 @@ async function rows<K extends string>(docs: (Doc & { kind: K })[], order: K[], t
 
 export async function openReceivableRows(): Promise<OpenBillRow[]> {
   const docs = (await openReceivables()).map((b) => ({ ...b, partnerId: b.customerId }));
-  const order: SettledDocKind[] = ["fin_ar_invoice", "fin_ar_advance", "fin_ar_permit_invoice", "fin_ar_permit_advance", "fin_ar_charge"];
+  const order: SettledDocKind[] = ["fin_ar_invoice", "fin_ar_advance", "fin_ar_permit_invoice", "fin_ar_permit_advance", "fin_ar_charge", "fin_ap_credit_note"];
   return rows(docs, order, SETTLED_DOC_TEXT, SETTLED_DOC_ROUTE);
 }
 

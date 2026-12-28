@@ -165,6 +165,9 @@ pemeriksaan RZ4 (tutup sendiri).
 
 ## 6. Refund — ditunda
 
+> **Dibangun 29/12/2026** (P431): sisa Uang Muka Perizinan dikembalikan lewat
+> Pengeluaran › *Pengembalian Dana Customer*.
+
 **RZ12.** Refund sisa uang muka **tidak dibangun di plan ini** (user
 16/12/2026): akan dianalisis sebagai satu proses refund untuk semua uang
 muka (penjualan, perizinan, pembelian), termasuk koreksi faktur pajak uang

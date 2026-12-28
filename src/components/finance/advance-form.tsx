@@ -116,7 +116,7 @@ const VARIANT = {
 } as const;
 
 /** A receipt that names this bill, as its page lists them (P66). */
-export type AdvancePayment = { id: number; txNo: string; date: string; status: string; settled: number };
+export type AdvancePayment = { id: number; txNo: string; date: string; status: string; settled: number; direction: "In" | "Out" };
 
 export function AdvanceForm({
   mode,
@@ -487,7 +487,7 @@ export function AdvanceForm({
                 )
               )}
             </Field>
-            {!editing && advance?.status === "Issued" && (
+            {!editing && (advance?.status === "Issued" || (advance?.status === "Closed" && payments.length > 0)) && (
               <Field label="Pembayaran" span={12}>
                 {payments.length
                   ? ro(
@@ -505,10 +505,11 @@ export function AdvanceForm({
                           // A fragment, not a span: the row's flex gap spaces each part.
                           <Fragment key={p.id}>
                             <span className="rx">·</span>
-                            <Link className="drl" href={`/finance/cash-bank/receipt/${p.id}`}>
+                            <Link className="drl" href={`/finance/cash-bank/${p.direction === "In" ? "receipt" : "payment"}/${p.id}`}>
                               <span className="mono">{p.txNo}</span>
                             </Link>
                             <span className="rx">
+                              {p.direction === "Out" && "dikembalikan "}
                               {p.status === "Posted" ? money(p.settled) : p.status === "Draft" ? "draft" : "dibatalkan"}
                             </span>
                           </Fragment>

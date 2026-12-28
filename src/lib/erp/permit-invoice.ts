@@ -106,7 +106,7 @@ async function billedElsewhere(db: Db, realizationIds: number[], selfId: number 
 }
 
 /** What Draft invoices other than `selfId` reserve of each Uang Muka item. */
-async function reservedByDrafts(db: Db, itemIds: number[], selfId: number | null): Promise<Map<number, number>> {
+export async function reservedByDrafts(db: Db, itemIds: number[], selfId: number | null = null): Promise<Map<number, number>> {
   if (!itemIds.length) return new Map();
   const rows = await db.finArPermitInvoiceAdvanceDeduction.findMany({
     where: { ar_item_id: { in: itemIds }, invoice: { status: "Draft", ...(selfId ? { id: { not: selfId } } : {}) } },

@@ -63,7 +63,7 @@ export function SupplierAdvanceReport({
               <ReportSummary
                 figures={[
                   { label: "Dibayar", value: money(received) },
-                  { label: "Terpakai", value: money(used), zero: !used },
+                  { label: "Dipakai / Dikembalikan", value: money(used), zero: !used },
                   { label: "Sisa", value: money(open), key: true },
                 ]}
               />
@@ -78,7 +78,7 @@ export function SupplierAdvanceReport({
                     <th style={{ width: 150 }}>Penerimaan</th>
                     <th>Purchase Order</th>
                     <th className="num" style={{ width: 130 }}>Dibayar (DPP)</th>
-                    <th className="num" style={{ width: 130 }}>Terpakai</th>
+                    <th className="num" style={{ width: 170 }}>Dipakai / Dikembalikan</th>
                     <th className="num" style={{ width: 130 }}>Sisa</th>
                   </tr>
                 </thead>

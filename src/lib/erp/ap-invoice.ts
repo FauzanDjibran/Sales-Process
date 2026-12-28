@@ -139,7 +139,7 @@ async function billedReceiptLines(db: Db, lineIds: number[], exceptId: number | 
 }
 
 /** What other Draft invoices reserve of each Uang Muka item. */
-async function reservedAdvances(db: Db, itemIds: number[], exceptId: number | null): Promise<Map<number, number>> {
+export async function reservedAdvances(db: Db, itemIds: number[], exceptId: number | null = null): Promise<Map<number, number>> {
   if (!itemIds.length) return new Map();
   const rows = await db.finApInvoiceAdvanceDeduction.groupBy({
     by: ["ap_item_id"],
