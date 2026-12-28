@@ -8,6 +8,7 @@
 | Receipt Note retur | bagian kumulatif biaya keluar lot itu | Dr Persediaan / Cr Barang Terkirim Belum Ditagih (belum ditagih) atau Penampung Retur Penjualan (sudah ditagih) |
 | Invoice (Kasus A) | harga PO Customer untuk qty kirim − retur | Dr Piutang / Cr Penjualan · PPN Keluaran; Dr HPP / Cr Barang Terkirim Belum Ditagih |
 | Credit Note (Kasus B), dari Keputusan Retur *Ganti Uang* (P421) | bagian kumulatif baris Invoice | Dr Retur Penjualan · PPN Keluaran / Cr Piutang; Dr Penampung Retur Penjualan / Cr HPP |
+| Delivery Note *Ganti Barang* / *Dikembalikan* (Kasus B, P421) | rata-rata bergerak saat keluar | Dr Penampung Retur Penjualan ± Selisih Retur Penjualan / Cr Persediaan |
 | Penerapan Kredit | nilai yang dipotong | rupiah: tanpa jurnal |
 | Pengembalian Dana | nilai yang dikembalikan | Dr Piutang / Cr Kas & Bank |
 
@@ -79,21 +80,21 @@ WHERE c.credit_no = 'CNS/2026/11/0001';
 Pengembalian dananya ada di `fin_cash_bank_tx_line` dengan `doc_type` `fin_ar_credit_note`.
 Halaman Credit Note menampilkan keduanya di tab *Penggunaan Kredit*.
 
-## 6a. Credit Note dan Receipt Note retur yang sama (P402)
+## 6a. Receipt Note retur, keputusannya dan Credit Note-nya (P405, P421)
 
-Keduanya tidak saling menyimpan id; pertemuannya *No. Nota Retur customer* dari Sales Return.
+Keputusan Retur menyimpan `receipt_note_id`, dan Credit Note menyimpan `return_decision_id`.
 
 ```sql
-SELECT n.rn_no, n.rn_date, c.credit_no, c.credit_date, c.customer_return_no, c.total_amount
+SELECT n.rn_no, n.rn_date, k.decision_no, k.status AS status_keputusan,
+       c.credit_no, c.status AS status_credit, c.total_amount
 FROM log_receipt_note n
-JOIN sal_return r ON r.id = n.source_doc_id
-JOIN fin_ar_credit_note c ON c.customer_return_no = r.customer_return_no
+JOIN sal_return_decision k ON k.receipt_note_id = n.id
+LEFT JOIN fin_ar_credit_note c ON c.return_decision_id = k.id
 WHERE n.purpose = 'sales_return' AND n.status = 'Posted'
-  AND COALESCE(r.customer_return_no, '') <> ''
-ORDER BY n.rn_date, n.rn_no;
+ORDER BY n.rn_date, n.rn_no, k.decision_no;
 ```
 
-Sales Return tanpa No. Nota Retur tidak muncul di sini; cari lewat tanggal dan Customer Order.
+Tanpa Credit Note berarti keputusan itu belum dijalankan, atau hasilnya Ganti Barang / Dikembalikan (Delivery Note, script 08).
 
 ## 7. `npm run db:reconcile`
 
@@ -121,6 +122,5 @@ Semua cek harus *agree*; satu yang gagal menampilkan barisnya.
 | --- | --- |
 | No. Nota Retur customer wajib untuk customer PKP (SR6) | modul Pajak dibuka |
 | Nota Retur di `tax_faktur`, Perlu Pembetulan bukti potong (QR2) | modul Pajak dibuka |
-| Tukar barang yang membuka lagi qty PO Customer (SR5) | fase terpisah |
-| Kredit sebagai sumber dana di Penerimaan; Debit Note Pembelian (SR18) | langkah 10 |
+| Kredit sebagai sumber dana di Penerimaan (SR18) | langkah 10 |
 | QR1–QR4: Nota Retur non-PKP, batas waktu, faktur tanpa NSFP, penyajian kredit di Neraca | konsultan pajak |

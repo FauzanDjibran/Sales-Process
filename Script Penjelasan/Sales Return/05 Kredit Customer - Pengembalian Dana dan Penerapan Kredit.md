@@ -115,8 +115,8 @@ bukan yang diposting lewat form.
 
 ## 7. Belum dibangun (SR18)
 
-Kredit sebagai sumber dana langsung di Penerimaan dari Customer, dan Debit Note Pembelian untuk
-retur pembelian dengan mesin yang sama di AP.
+Kredit sebagai sumber dana langsung di Penerimaan dari Customer. Di sisi pembelian, Credit Note Pembelian
+sudah ada (`Purchasing/09`), tetapi penerapan kredit dan pengembalian dana supplier belum.
 
 ## 8. Cek
 

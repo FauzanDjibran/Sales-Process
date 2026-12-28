@@ -17,7 +17,9 @@ Aturan: P288, SR1, SR3, SR4, SR5. Angka contoh diuji `tests/sales-return.test.ts
    Satu baris Delivery Note hanya sekali per Sales Return.
 3. **Sales Return tidak memposting apa pun.** Tidak ada jurnal, tidak ada stok. Ini hanya
    permintaan dan persetujuan; barang kembali lewat Receipt Note (script 02).
-4. **Tidak ada tukar barang** di fase ini (SR5). Barang pengganti dikirim lewat order baru.
+4. **Sales Return tidak menentukan uang atau barang.** Barang yang sudah ditagih diputuskan sesudah diterima,
+   di Keputusan Retur (script 09). Barang yang kembali sebelum ditagih tidak diputuskan; penggantinya
+   dijual lewat PO Customer baru (SR36).
 
 ## 2. Header
 
