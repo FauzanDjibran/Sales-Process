@@ -6,6 +6,8 @@ Penutupan HPP Makloon (P403). Simulasi: artifact "Closing Biaya Produksi"
 (<https://claude.ai/artifact/LMsnnNQ1fvJBu7n1HzM36S>), sumber di
 `Script Penjelasan/Artifact Closing Produksi/`.
 
+> **Ditahan user 28/12/2026 (P430).** Tahap 3–4 menunggu pilihan: per Line seperti di bawah, atau glondongan satu varians per bulan. Lihat `Line-Awal-Plan.md` §5.
+
 ## 1. Yang disepakati
 
 | # | Keputusan |
