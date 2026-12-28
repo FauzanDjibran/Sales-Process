@@ -3,7 +3,7 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@/generated/prisma/client";
 import { nextDocumentNumber } from "./document-number";
-import { costedPeriodRefusal, makloonClosedRefusal } from "./period-lock";
+import { makloonClosedRefusal } from "./period-lock";
 import { locationDisplayLabel, lotKey } from "./warehouse-location";
 
 /**
@@ -390,9 +390,6 @@ async function move(
     actorId: number;
   }
 ) {
-  // A costed period takes no stock posting (R15).
-  const costed = await costedPeriodRefusal(m.date, tx);
-  if (costed) throw new InventoryRefusal(costed);
   const bucketAfter = m.bucket.qty.add(m.qty);
   const poolQty = m.pool.qty.add(m.qty);
   const poolValue = m.pool.value.add(m.value);
@@ -730,8 +727,6 @@ export async function revaluePool(
 ): Promise<void> {
   if (!Number.isInteger(r.value)) throw new InventoryRefusal("Nilai penyesuaian harus rupiah utuh.");
   if (r.value === 0) return;
-  const costed = await costedPeriodRefusal(r.date, tx);
-  if (costed) throw new InventoryRefusal(costed);
   const item = await stockItem(tx, r.itemId);
   if (item.is_makloon_fg !== Boolean(r.makloonClose)) {
     throw new InventoryRefusal(item.is_makloon_fg ? makloonValueRefusal(item.item_label) : `${item.item_label} bukan Barang Jadi Makloon.`);

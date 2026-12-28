@@ -4145,6 +4145,58 @@ table prd_rate_version_line {
   }
 }
 
+// Penutupan Biaya Produksi (P426): one per fiscal period, final; its journal is the variance only
+table prd_cost_close {
+  id                          int [pk, increment, not null]
+
+  close_no                    varchar [not null, unique] // PBP/YYYY/MM/NNNN
+  fiscal_period_id            int [not null, unique, ref : - acc_fiscal_period.id] // one close per period
+  close_date                  date [not null] // the period's last day, the journal's date
+  share_basis                 varchar [not null] // how the actual cost was shared over the Lines: standard_cost
+  base_standard_amount        decimal(18,2) [not null]
+  base_actual_amount          decimal(18,2) [not null]
+  base_variance_amount        decimal(18,2) [not null] // actual - standard (CHECK)
+  journal_id                  int // weak, the variance journal; none when there is no variance
+
+  closed_at                   timestamptz [not null, default: `now()`]
+  closed_by                   int [not null]
+}
+
+// One Line of a close; HPP per unit is derived from these
+table prd_cost_close_line {
+  id                          int [pk, increment, not null]
+
+  close_id                    int [not null, ref : > prd_cost_close.id] // cascade
+  line_id                     int [ref : > prd_line.id] // null: cost no Line can be named for
+  uom_id                      int [ref : > ref_uom.id] // null without output, or with more than one unit
+  base_issued_amount          decimal(18,2) [not null] // Bahan ke Produksi, by its Kirim date
+  base_aux_amount             decimal(18,2) [not null] // bahan penolong used
+  base_scrap_amount           decimal(18,2) [not null]
+  base_returned_amount        decimal(18,2) [not null] // BSTB Pengeluaran
+  base_output_amount          decimal(18,2) [not null] // Production Issue ke Finish Goods, as frozen at Kirim
+  output_qty                  decimal(18,6) [not null]
+  share_weight                decimal(18,2) [not null] // what the actual cost was shared by
+  base_standard_amount        decimal(18,2) [not null]
+  base_actual_amount          decimal(18,2) [not null]
+  base_variance_amount        decimal(18,2) [not null] // actual - standard (CHECK)
+
+  indexes {
+    (close_id, line_id) [unique] // NULLS NOT DISTINCT
+  }
+}
+
+table prd_cost_close_cost {
+  id                          int [pk, increment, not null]
+
+  close_id                    int [not null, ref : > prd_cost_close.id] // cascade
+  account_id                  int [not null, ref : > acc_account.id] // an expense account of the Jenis Biaya
+  base_amount                 decimal(18,2) [not null] // its net debit in the period
+
+  indexes {
+    (close_id, account_id) [unique]
+  }
+}
+
 // What Produksi has used of the ERP's masters and periods (P341 step 6): written by its book the first
 // time an item, a Unit's process, a routing or a fiscal period appears in it; the ERP locks and closes from it.
 table connect_prd_usage {

@@ -567,6 +567,7 @@ const BY_ENTITY: Record<string, Record<string, AuditEventLabel>> = {
   mkl_receipt: makloonEvents("receipt"),
   mkl_issue: makloonEvents("issue"),
   mkl_cost_payment: makloonEvents("cost-payment"),
+  prd_cost_close: { ...COMMON, create: { label: "Ditutup", icon: "lock", tone: "primary" } },
   mkl_close: { ...COMMON, create: { label: "Ditutup", icon: "lock", tone: "primary" } },
   log_stock_revaluation: STOCK_REVALUATION_EVENTS,
   log_stock_transfer: STOCK_TRANSFER_EVENTS,

@@ -202,6 +202,7 @@ const TABLE_OWNERS: Record<string, string[]> = {
   connectPrdPostingCost: ["src/lib/erp/production-posting.ts"],
   // The month-end close (R10–R15, R25): its record, named only by its module; the lock only by the kernel.
   accFiscalPeriodLock: ["src/lib/erp/period-lock.ts"],
+  prdCostClose: ["src/lib/erp/production-close.ts"],
   // Billing documents: Finance owns them since P107; Sales holds only orders.
   finArAdvance: ["src/lib/erp/ar-advance.ts"],
   finArPermitAdvance: ["src/lib/erp/permit-advance.ts"],

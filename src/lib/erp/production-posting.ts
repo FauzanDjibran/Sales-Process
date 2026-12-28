@@ -125,3 +125,26 @@ export async function lastUnitCostDate(db: Pick<Tx, "connectPrdPosting">): Promi
   const row = await db.connectPrdPosting.findFirst({ where: { costs: { some: {} } }, orderBy: { posting_date: "desc" }, select: { posting_date: true } });
   return row?.posting_date ?? null;
 }
+
+export type LineUnitCost = { lineId: number | null; unitId: number; unitLabel: string; unitName: string; qty: number; amount: number };
+
+/** What production's postings of [from, to] did per Line: the standard cost per Unit, bahan penolong used and value no output received (Penutupan Biaya Produksi). */
+export async function postedOfLines(from: Date, to: Date, db: Pick<Tx, "connectPrdPosting" | "connectPrdPostingCost" | "refUnit">): Promise<{ costs: LineUnitCost[]; used: { lineId: number | null; aux: number; scrap: number }[] }> {
+  const range = { gte: from, lte: to };
+  const [costs, used] = await Promise.all([
+    db.connectPrdPostingCost.groupBy({ by: ["line_id", "unit_id"], where: { prd_posting: { posting_date: range } }, _sum: { base_qty: true, base_process_amount: true } }),
+    db.connectPrdPosting.groupBy({ by: ["line_id"], where: { posting_date: range }, _sum: { base_aux_amount: true, base_scrap_amount: true } }),
+  ]);
+  const units = new Map((await db.refUnit.findMany({ where: { id: { in: costs.map((c) => c.unit_id) } }, select: { id: true, unit_label: true, unit_name: true } })).map((u) => [u.id, u]));
+  return {
+    costs: costs.map((c) => ({
+      lineId: c.line_id,
+      unitId: c.unit_id,
+      unitLabel: units.get(c.unit_id)?.unit_label ?? "",
+      unitName: units.get(c.unit_id)?.unit_name ?? "",
+      qty: c._sum.base_qty?.toNumber() ?? 0,
+      amount: c._sum.base_process_amount?.toNumber() ?? 0,
+    })),
+    used: used.map((u) => ({ lineId: u.line_id, aux: u._sum.base_aux_amount?.toNumber() ?? 0, scrap: u._sum.base_scrap_amount?.toNumber() ?? 0 })),
+  };
+}

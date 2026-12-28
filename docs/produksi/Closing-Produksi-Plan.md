@@ -1,6 +1,6 @@
 # Closing Produksi: HPP Standar vs Aktual per Line
 
-**Disepakati 23/12/2026 (P415, P416, W171). Tahap 1 dibangun 27/12/2026 (P425)**, tahap 2–4 belum (§7); yang ditunda ada di §8.
+**Disepakati 23/12/2026 (P415, P416, W171). Tahap 1 dibangun 27/12/2026 (P425), tahap 2 dibangun 28/12/2026 (P426)**, tahap 3–4 belum (§7); yang ditunda ada di §8.
 Dasarnya [Produksi Walet (Real).md](<Produksi Walet (Real).md>) §10; bentuk menunya mengikuti
 Penutupan HPP Makloon (P403). Simulasi: artifact "Closing Biaya Produksi"
 (<https://claude.ai/artifact/LMsnnNQ1fvJBu7n1HzM36S>), sumber di
@@ -123,7 +123,8 @@ Penutupan menyimpan `S`, `A`, `V` dan rincian per Line. Final.
 
 **Syarat:** period sudah berakhir; period sebelumnya sudah ditutup; tidak ada Tagihan Biaya atau
 jurnal biaya Draft; tidak ada Grading, Assign, Mixing, Packing Draft di period itu; akun sudah
-di-mapping.
+di-mapping, dan keduanya bukan akun Jenis Biaya. Period tanpa produksi dan tanpa biaya tidak perlu
+ditutup; period dengan gerakan tetapi tanpa biaya ditutup tanpa jurnal.
 
 **Sesudahnya**, yang ditolak pada tanggal di period itu hanya dokumen produksi dan akun biaya
 (Jenis Biaya, Biaya Produksi Dibebankan), karena keduanya mengubah varians yang sudah dijurnal.
@@ -138,14 +139,12 @@ Production Issue.
    itu, karena satu dokumen hanya untuk satu Line (kini Cabut juga). Data lama diisi migrasi. Akun
    beban Makloon dipisah di `db:seed-accounts` / `db:seed-makloon`, dan satu akun ditolak bila
    sudah dipakai sisi lain (`cost-account.ts`, CP11).
-2. **Tabel, perhitungan dan tutup period.** `prd_cost_close` + rincian per Line (migrasi, DBML);
-   satu fungsi hitung untuk proyeksi dan tutup (`accountNetMovements`, `costPoolAccountIds` sudah
-   ada). Yang harus ikut diubah:
-   - `inventory.ts` memanggil `costedPeriodRefusal` di dua tempat, jadi period yang ditutup kini
-     mengunci stok. Keduanya dilepas (CP9).
-   - Terima gudang atas Production Issue mengeluarkan barang dari buku produksi, dan buku itu
-     menolak period yang sudah ditutup. Gerakan ini dikecualikan, karena hasilnya sudah dihitung
-     saat Kirim.
+2. **Tabel, perhitungan dan tutup period — dibangun 28/12/2026 (P426).** `prd_cost_close(_line, _cost)`,
+   nomor `PBP/YYYY/MM/NNNN`. `production-close-shape.ts` berisi hitungannya (`splitActual` satu-satunya
+   tempat cara membagi); `production-close.ts` membaca angka, menjalankan syarat dan menutup. Proyeksi
+   dan tutup memakai fungsi yang sama; period yang sudah ditutup membaca angka yang disimpan. Stok
+   tidak lagi dikunci, dan gudang tetap bisa Terima barang Production Issue bertanggal di period itu.
+   Belum ada menunya: penutupan baru bisa dijalankan dari kode.
 3. **Menu dan layarnya** (§2).
 4. **Cek `db:reconcile` dan tes satu bulan penuh.**
 

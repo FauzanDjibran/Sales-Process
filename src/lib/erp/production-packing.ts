@@ -443,3 +443,8 @@ export async function packingNumbersByIds(ids: number[]): Promise<Map<number, st
   const rows = await prisma.prdPacking.findMany({ where: { id: { in: ids } }, select: { id: true, packing_no: true } });
   return new Map(rows.map((r) => [r.id, r.packing_no]));
 }
+
+/** Drafts dated from `from` to `to`: they would still charge the period (Penutupan Biaya Produksi's checklist). */
+export async function draftPackingNos(from: Date, to: Date, db: Db = prisma): Promise<string[]> {
+  return (await db.prdPacking.findMany({ where: { status: "Draft", packing_date: { gte: from, lte: to } }, select: { packing_no: true } })).map((r) => r.packing_no);
+}

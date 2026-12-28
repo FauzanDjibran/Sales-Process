@@ -574,7 +574,7 @@ export async function recordCostBillPaid(tx: Prisma.TransactionClient, id: numbe
 }
 
 
-/** Drafts dated up to a day — the month-end close's checklist (R28). */
-export async function draftCostBillsUpTo(to: Date, db: Db = prisma): Promise<number> {
-  return db.prdCostBill.count({ where: { status: "Draft", bill_date: { lte: to } } });
+/** Drafts dated from `from` to `to` (Penutupan Biaya Produksi's checklist). */
+export async function draftCostBillNos(from: Date, to: Date, db: Db = prisma): Promise<string[]> {
+  return (await db.prdCostBill.findMany({ where: { status: "Draft", bill_date: { gte: from, lte: to } }, select: { bill_no: true } })).map((b) => b.bill_no);
 }

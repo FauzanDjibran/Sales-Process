@@ -1737,14 +1737,10 @@ export const CHECKS: Check[] = [
   },
   {
     area: "production",
-    name: "a costed period takes nothing after its close: no stock, production or locked-account journal row dated in it (R15)",
+    name: "a costed period takes nothing after its close: no production row but the warehouse taking in what was sent, no journal row on a locked account (R15, P426)",
     sql: `SELECT 'production' AS book, l.id, l.source_no, l.posting_date FROM prd_ledger l
             JOIN acc_fiscal_period fp ON l.posting_date BETWEEN fp.start_date AND fp.end_date
-           WHERE l.created_at > fp.production_costed_at
-          UNION ALL
-          SELECT 'stock', l.id, l.source_no, l.posting_date FROM log_stock_valuation_ledger l
-            JOIN acc_fiscal_period fp ON l.posting_date BETWEEN fp.start_date AND fp.end_date
-           WHERE l.created_at > fp.production_costed_at
+           WHERE l.created_at > fp.production_costed_at AND l.movement <> 'Released'
           UNION ALL
           SELECT 'journal', l.id, j.journal_no, j.posting_date FROM acc_journal_line l JOIN acc_journal j ON j.id = l.journal_id AND j.status = 'Posted'
             JOIN acc_fiscal_period fp ON j.posting_date BETWEEN fp.start_date AND fp.end_date

@@ -534,3 +534,8 @@ export async function gradingNumbersByIds(ids: number[]): Promise<Map<number, st
   const rows = await prisma.prdGrading.findMany({ where: { id: { in: ids } }, select: { id: true, grading_no: true } });
   return new Map(rows.map((r) => [r.id, r.grading_no]));
 }
+
+/** Drafts dated from `from` to `to`: they would still charge the period (Penutupan Biaya Produksi's checklist). */
+export async function draftGradingNos(from: Date, to: Date, db: Db = prisma): Promise<string[]> {
+  return (await db.prdGrading.findMany({ where: { status: "Draft", grading_date: { gte: from, lte: to } }, select: { grading_no: true } })).map((r) => r.grading_no);
+}

@@ -265,7 +265,8 @@ function costedRefusal(tx: Tx, date: Date): Promise<string | null> {
 // -------------------------------------------------------------- writing
 
 async function write(tx: Tx, b: Bucket, m: { movement: Movement; qty: Dec; value: Dec; date: Date; source: ProductionSource; actorId: number }) {
-  const costed = await costedRefusal(tx, m.date);
+  // The warehouse taking in what was sent stays open: the close counted it at its Kirim (CP3, CP9).
+  const costed = m.movement === "Released" ? null : await costedRefusal(tx, m.date);
   if (costed) throw new ProductionRefusal(costed);
   const qty = b.qty.add(m.qty);
   const value = b.value.add(m.value);

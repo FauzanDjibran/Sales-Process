@@ -202,6 +202,7 @@ const DOC_TYPES: [label: string, table: string][] = [
   ["Keputusan Retur", "sal_return_decision"],
   // The same for goods sent back to a supplier (P423); its Credit Note and Receipt Note name it.
   ["Keputusan Retur Pembelian", "pur_return_decision"],
+  ["Penutupan Biaya Produksi", "prd_cost_close"],
 ];
 
 /**

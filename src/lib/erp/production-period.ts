@@ -43,7 +43,7 @@ export async function holdProductionPeriod(tx: Tx, date: Date | string): Promise
   if (why) throw new ProductionPeriodShut(why);
 }
 
-/** The book's own guard (R15): a costed period takes no production movement, whatever document moves it. */
+/** The book's own guard (R15): a costed period takes no production movement, whatever document moves it, but the warehouse taking in what was sent. */
 export async function productionCostedRefusal(db: Tx, date: Date | string): Promise<string | null> {
   const day = asDay(date);
   const p = await db.connectAccFiscalPeriod.findFirst({ where: { start_date: { lte: day }, end_date: { gte: day }, production_costed_at: { not: null } }, select: { period_name: true } });

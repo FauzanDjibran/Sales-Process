@@ -1240,3 +1240,9 @@ export async function ledgerPartnerOptions() {
     active: true,
   }));
 }
+
+/** Draft manual journals with a line on these accounts, dated in a range (Penutupan Biaya Produksi's checklist). */
+export async function draftJournalNos(accountIds: number[], from: Date, to: Date, db: Prisma.TransactionClient | typeof prisma = prisma): Promise<string[]> {
+  const rows = await db.accJournal.findMany({ where: { status: "Draft", posting_date: { gte: from, lte: to }, lines: { some: { account_id: { in: accountIds } } } }, select: { journal_no: true } });
+  return rows.map((r) => r.journal_no);
+}

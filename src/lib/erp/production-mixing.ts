@@ -425,3 +425,8 @@ export async function mixingNumbersByIds(ids: number[]): Promise<Map<number, str
   const rows = await prisma.prdMixing.findMany({ where: { id: { in: ids } }, select: { id: true, mixing_no: true } });
   return new Map(rows.map((r) => [r.id, r.mixing_no]));
 }
+
+/** Drafts dated from `from` to `to`: they would still charge the period (Penutupan Biaya Produksi's checklist). */
+export async function draftMixingNos(from: Date, to: Date, db: Db = prisma): Promise<string[]> {
+  return (await db.prdMixing.findMany({ where: { status: "Draft", mixing_date: { gte: from, lte: to } }, select: { mixing_no: true } })).map((r) => r.mixing_no);
+}

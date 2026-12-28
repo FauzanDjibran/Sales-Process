@@ -600,9 +600,10 @@ model RefUom {
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  base_items     MItem[]       @relation("ItemBaseUom")
-  mkl_hpp_groups MklHppGroup[]
-  item_uoms      MItemUom[]
+  base_items      MItem[]            @relation("ItemBaseUom")
+  prd_close_lines PrdCostCloseLine[]
+  mkl_hpp_groups  MklHppGroup[]
+  item_uoms       MItemUom[]
 
   customer_order_lines  SalCustomerOrderLine[]
   delivery_note_lines   LogDeliveryNoteLine[]
@@ -1130,6 +1131,7 @@ model PrdLine {
   postings      ConnectPrdPosting[]
   posting_costs ConnectPrdPostingCost[]
   issue_lines   ConnectPrdIssueLine[]
+  close_lines   PrdCostCloseLine[]
   stock_issues  LogStockIssue[]
 
   @@map("prd_line")
@@ -1328,7 +1330,7 @@ model ConnectPrdPosting {
   /// A production document works the goods of one Line.
   line_id            Int?
 
-  line  PrdLine?                @relation(fields: [line_id], references: [id])
+  line  PrdLine?                @relation(fields: [line_id], references: [id], onDelete: Restrict)
   moves ConnectPrdPostingMove[]
   costs ConnectPrdPostingCost[]
 
@@ -1949,6 +1951,7 @@ model AccAccount {
   mkl_cost_types     MklCostType[]            @relation("MklCostTypeExpense")
   charge_types       RefChargeType[]          @relation("ChargeTypeAccount")
   cost_bills         PrdCostBill[]            @relation("CostBillPayable")
+  prd_close_costs    PrdCostCloseCost[]
 
   mkl_cost_payment_lines MklCostPaymentLine[]
 
@@ -1995,8 +1998,8 @@ model AccFiscalPeriod {
   end_date             DateTime           @db.Date
   note                 String?
   status               FiscalPeriodStatus @default(Open)
-  /// Set by the Penutupan Biaya Produksi (R15): the period then takes no stock
-  /// or production posting, and no journal line on an account in its locks.
+  /// Set by the Penutupan Biaya Produksi (R15, P416): the period then takes no production
+  /// document, and no journal line on an account in its locks. Stock is not locked.
   production_costed_at DateTime?          @db.Timestamptz(6)
   production_costed_by Int?
   /// Set by Penutupan HPP Makloon (step 5): the period then takes no Makloon
@@ -2012,6 +2015,7 @@ model AccFiscalPeriod {
   fiscal_year AccFiscalYear         @relation(fields: [fiscal_year_id], references: [id])
   locks       AccFiscalPeriodLock[]
   mkl_close   MklClose?
+  prd_close   PrdCostClose?
 
   @@index([fiscal_year_id])
   @@map("acc_fiscal_period")
@@ -6341,7 +6345,7 @@ model ConnectPrdIssueLine {
   line_id          Int?
 
   prd_issue ConnectPrdIssue           @relation(fields: [prd_issue_id], references: [id])
-  line      PrdLine?                  @relation(fields: [line_id], references: [id])
+  line      PrdLine?                  @relation(fields: [line_id], references: [id], onDelete: Restrict)
   item      MItem                     @relation(fields: [item_id], references: [id])
   receipts  LogStockReceiptTracking[]
 
@@ -7642,4 +7646,71 @@ enum MklDocStatus {
   Draft
   Posted
   Cancelled
+}
+
+/// Penutupan Biaya Produksi (P426): one per fiscal period, final. Its journal is the variance only (CP7).
+model PrdCostClose {
+  id                   Int      @id @default(autoincrement())
+  /// PBP/YYYY/MM/NNNN.
+  close_no             String   @unique
+  fiscal_period_id     Int      @unique
+  /// The period's last day, the journal's date.
+  close_date           DateTime @db.Date
+  /// How the actual cost was shared over the Lines, e.g. standard_cost (CP5).
+  share_basis          String
+  base_standard_amount Decimal  @db.Decimal(18, 2)
+  base_actual_amount   Decimal  @db.Decimal(18, 2)
+  base_variance_amount Decimal  @db.Decimal(18, 2)
+  journal_id           Int?
+  closed_at            DateTime @default(now()) @db.Timestamptz(6)
+  closed_by            Int
+
+  period AccFiscalPeriod    @relation(fields: [fiscal_period_id], references: [id])
+  lines  PrdCostCloseLine[]
+  costs  PrdCostCloseCost[]
+
+  @@map("prd_cost_close")
+}
+
+/// One Line of a close: what it used, made and bore. HPP per unit is derived (P213).
+model PrdCostCloseLine {
+  id                   Int     @id @default(autoincrement())
+  close_id             Int
+  /// Null: cost no Line can be named for.
+  line_id              Int?
+  /// The unit its output is counted in; null without output, or with more than one unit.
+  uom_id               Int?
+  base_issued_amount   Decimal @db.Decimal(18, 2)
+  base_aux_amount      Decimal @db.Decimal(18, 2)
+  base_scrap_amount    Decimal @db.Decimal(18, 2)
+  base_returned_amount Decimal @db.Decimal(18, 2)
+  base_output_amount   Decimal @db.Decimal(18, 2)
+  output_qty           Decimal @db.Decimal(18, 6)
+  /// What the actual cost was shared by.
+  share_weight         Decimal @db.Decimal(18, 2)
+  base_standard_amount Decimal @db.Decimal(18, 2)
+  base_actual_amount   Decimal @db.Decimal(18, 2)
+  base_variance_amount Decimal @db.Decimal(18, 2)
+
+  close PrdCostClose @relation(fields: [close_id], references: [id], onDelete: Cascade)
+  line  PrdLine?     @relation(fields: [line_id], references: [id], onDelete: Restrict)
+  uom   RefUom?      @relation(fields: [uom_id], references: [id], onDelete: Restrict)
+
+  /// NULLS NOT DISTINCT, hand-written in the migration.
+  @@unique([close_id, line_id])
+  @@map("prd_cost_close_line")
+}
+
+/// The actual cost of a close, per expense account of the Jenis Biaya.
+model PrdCostCloseCost {
+  id          Int     @id @default(autoincrement())
+  close_id    Int
+  account_id  Int
+  base_amount Decimal @db.Decimal(18, 2)
+
+  close   PrdCostClose @relation(fields: [close_id], references: [id], onDelete: Cascade)
+  account AccAccount   @relation(fields: [account_id], references: [id])
+
+  @@unique([close_id, account_id])
+  @@map("prd_cost_close_cost")
 }

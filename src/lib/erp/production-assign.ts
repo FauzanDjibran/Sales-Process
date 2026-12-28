@@ -402,3 +402,8 @@ export async function assignNumbersByIds(ids: number[]): Promise<Map<number, str
   const rows = await prisma.prdAssign.findMany({ where: { id: { in: ids } }, select: { id: true, assign_no: true } });
   return new Map(rows.map((r) => [r.id, r.assign_no]));
 }
+
+/** Drafts dated from `from` to `to`: they would still charge the period (Penutupan Biaya Produksi's checklist). */
+export async function draftAssignNos(from: Date, to: Date, db: Db = prisma): Promise<string[]> {
+  return (await db.prdAssign.findMany({ where: { status: "Draft", assign_date: { gte: from, lte: to } }, select: { assign_no: true } })).map((r) => r.assign_no);
+}

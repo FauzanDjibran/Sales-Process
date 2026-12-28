@@ -734,3 +734,15 @@ export async function stockReceiptNumbersByIds(ids: number[]): Promise<Map<numbe
   const rows = await prisma.logStockReceipt.findMany({ where: { id: { in: ids } }, select: { id: true, receipt_no: true } });
   return new Map(rows.map((r) => [r.id, r.receipt_no]));
 }
+
+/**
+ * What production sent the warehouse from `from` to `to`, by its Kirim date and per item and Line, received or
+ * not (Penutupan Biaya Produksi, CP3). Bahan penolong sent back has no Line and is no Line's material.
+ */
+export async function sentFromLines(from: Date, to: Date, db: Db = prisma): Promise<{ purpose: string; lineId: number | null; uomId: number; uom: string; qty: number; value: number }[]> {
+  const rows = await db.connectPrdIssueLine.findMany({
+    where: { prd_issue: { issue_date: { gte: from, lte: to } }, OR: [{ line_id: { not: null } }, { prd_issue: { purpose: "finish_goods" } }] },
+    select: { line_id: true, base_qty: true, base_cost_amount: true, prd_issue: { select: { purpose: true } }, item: { select: { base_uom_id: true, base_uom: { select: { uom_label: true } } } } },
+  });
+  return rows.map((r) => ({ purpose: r.prd_issue.purpose, lineId: r.line_id, uomId: r.item.base_uom_id, uom: r.item.base_uom.uom_label, qty: r.base_qty.toNumber(), value: r.base_cost_amount.toNumber() }));
+}

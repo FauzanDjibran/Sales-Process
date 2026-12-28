@@ -813,3 +813,13 @@ export async function stockIssueLocationUse(warehouseId: number, locationIds: nu
 export async function draftStockIssuesUpTo(to: Date, db: Db = prisma): Promise<number> {
   return db.logStockIssue.count({ where: { status: { in: ["Draft", "InTransit"] }, issue_date: { lte: to } } });
 }
+
+/** Bahan ke Produksi sent from `from` to `to`, by its Kirim date and value, per Line (Penutupan Biaya Produksi). */
+export async function issuedToLines(from: Date, to: Date, db: Db = prisma): Promise<Map<number | null, number>> {
+  const rows = await db.logStockIssue.groupBy({
+    by: ["line_id"],
+    where: { purpose: "production_issue", status: { in: ["InTransit", "Received"] }, issue_date: { gte: from, lte: to } },
+    _sum: { base_cost_amount: true },
+  });
+  return new Map(rows.map((r) => [r.line_id, r._sum.base_cost_amount?.toNumber() ?? 0]));
+}
