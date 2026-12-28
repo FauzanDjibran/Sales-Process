@@ -694,20 +694,35 @@ async function syncRoles(system: number): Promise<void> {
  * data, the user only fills in who signs. Created when missing, never touched
  * after, so a name or image the user set stays. Only documents with a printout.
  */
-const SIGNATURE_SLOTS: [table: string, key: string, label: string][] = [
-  ["fin_ar_advance", "issuer", "Hormat kami"],
-  ["fin_ar_permit_advance", "issuer", "Hormat kami"],
-  ["fin_ar_invoice", "issuer", "Hormat kami"],
-  ["fin_ar_permit_invoice", "issuer", "Hormat kami"],
+const SIGNATURE_SLOTS: [table: string, key: string, seq: number, label: string][] = [
+  ["fin_ar_advance", "issuer", 1, "Hormat kami"],
+  ["fin_ar_permit_advance", "issuer", 1, "Hormat kami"],
+  ["fin_ar_invoice", "issuer", 1, "Hormat kami"],
+  ["fin_ar_permit_invoice", "issuer", 1, "Hormat kami"],
+  ["sal_order", "maker", 1, "Dibuat oleh"],
+  ["sal_order", "approver", 2, "Disetujui oleh"],
+  ["sal_order", "receiver", 3, "Diterima oleh"],
+  ["sal_delivery_order", "maker", 1, "Dibuat oleh"],
+  ["sal_delivery_order", "approver", 2, "Disetujui oleh"],
+  ["sal_delivery_order", "receiver", 3, "Diterima oleh"],
+  ["log_delivery_note", "receiver", 1, "Diterima oleh"],
+  ["log_delivery_note", "carrier", 2, "Dibawa oleh"],
+  ["log_delivery_note", "preparer", 3, "Disiapkan oleh"],
+  ["log_delivery_note", "approver", 4, "Disetujui oleh"],
+  ["pur_order", "maker", 1, "Dibuat oleh"],
+  ["pur_order", "receiver", 2, "Diterima oleh"],
+  ["pur_order", "acknowledger", 3, "Mengetahui"],
+  ["pur_request", "giver", 1, "Yang Menyerahkan"],
+  ["pur_request", "receiver", 2, "Yang Menerima"],
 ];
 
 async function ensureSignatureSlots(): Promise<void> {
-  for (const [table, key, label] of SIGNATURE_SLOTS) {
+  for (const [table, key, seq, label] of SIGNATURE_SLOTS) {
     const type = await prisma.sysDocType.findFirst({ where: { doc_table: table } });
     if (!type) continue;
     const made = await create(
       () => prisma.sysDocSignature.findUnique({ where: { doc_type_id_slot_key: { doc_type_id: type.id, slot_key: key } } }),
-      () => prisma.sysDocSignature.create({ data: { doc_type_id: type.id, slot_key: key, seq: 1, label } })
+      () => prisma.sysDocSignature.create({ data: { doc_type_id: type.id, slot_key: key, seq, label } })
     );
     tally("signature slots", made);
   }

@@ -675,6 +675,14 @@ export const ENTITIES: Entity[] = [
         help: "nama lengkap, tercetak di dokumen",
       },
       {
+        name: "sample_code",
+        label: "Kode Sampel",
+        type: "text",
+        visibleWhen: "itemIsGoods",
+        placeholder: "ACC-2611-014",
+        help: "sampel yang disetujui, tercetak di Sales Order",
+      },
+      {
         name: "can_sell",
         label: "Penjualan",
         type: "bool",

@@ -709,6 +709,8 @@ model MItem {
   category_id Int
   /// The unit quantities are counted in; every conversion is to this unit.
   base_uom_id Int
+  /// The approved sample's code, printed on the Sales Order as Kode Sampel ACC (P427).
+  sample_code String?
 
   /// Offered on a Sales Order.
   can_sell         Boolean @default(true)

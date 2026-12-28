@@ -26,6 +26,15 @@ test("an uploaded image is kept as what its bytes say it is, up to 1 MB (P412)",
   assert.ok("error" in (await storeImage(new File([big], "big.png"), actor)));
 });
 
+test("every printed document has as many slots as its template has signatures (P427)", async () => {
+  const labels = async (table: string) => (await printSigners(table)).map((s) => s.label);
+  assert.deepEqual(await labels("sal_order"), ["Dibuat oleh", "Disetujui oleh", "Diterima oleh"]);
+  assert.deepEqual(await labels("sal_delivery_order"), ["Dibuat oleh", "Disetujui oleh", "Diterima oleh"]);
+  assert.deepEqual(await labels("log_delivery_note"), ["Diterima oleh", "Dibawa oleh", "Disiapkan oleh", "Disetujui oleh"]);
+  assert.deepEqual(await labels("pur_order"), ["Dibuat oleh", "Diterima oleh", "Mengetahui"]);
+  assert.deepEqual(await labels("pur_request"), ["Yang Menyerahkan", "Yang Menerima"]);
+});
+
 test("a signature slot comes with its key and label; the user fills name and image only (P412)", async () => {
   const actor = await systemUserId();
   const docs = await allDocSlots();

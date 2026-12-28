@@ -74,3 +74,41 @@ tinggal membaca. Isian Profil atau Tanda Tangan yang kosong dicetak kosong, tida
 
 Saat dibangun, keputusan ini dicatat sebagai P411 di `Claude-ERP.md` §12. P411 mengubah P362
 (slot Jabatan dan Kota Penandatanganan) dan P363 (isian rekening opsional).
+
+## 4. Template Excel dan kesiapan cetak (28/12/2026)
+
+Template: `Contoh Dokumen Transaksi/Untuk sistem/` (delapan berkas; `files.zip` di sana masih versi sebelum perubahan ini).
+
+**Keputusan user 28/12/2026**
+
+- *Kode* dan *Barang* menjadi dua kolom di semua template.
+- Uang Muka tidak menampilkan No. Sales Order.
+- Kode form (No. Dokumen FM-…) **tetap perlu tampil**, letaknya masih dibahas. Ia teks di template Excel, bukan data sistem. Mengubah PS1.
+
+**Yang sudah siap:** kop, logo, penanda tangan dan rekening lewat `printHeader` dan Kas & Bank, untuk Uang Muka dan Invoice.
+
+**Yang belum**
+
+| # | Celah | Dokumen |
+| --- | --- | --- |
+| K1 | Belum ada kode cetak: tombol, pengisi template, terbilang | semua |
+| K3 | Template memuat 8 baris barang; perlu aturan untuk dokumen yang lebih panjang | semua |
+| K5 | Kota tercetak *Kabupaten Klaten*, bukan *Klaten*; kelurahan dan kecamatan tidak ikut di alamat kop | semua |
+| K7 | Format *Rp* dan terbilang Rupiah saja; belum ada untuk USD | Invoice, Uang Muka, PO |
+| K9 | Bagian di bawah label (*Marketing*, *Finance & Accounting*) tidak ada di sistem; cukup teks di template | lima dokumen |
+| K11 | Keterangan per baris ada kolomnya di database tetapi tidak bisa diisi di form | DO, Surat Jalan |
+| K12 | Template PO tanpa kolom Diskon, padahal PO bisa berdiskon | PO |
+| K13 | Belum ada template: Uang Muka Perizinan, Invoice Perizinan; judul untuk Proforma Invoice | tiga dokumen |
+
+K2, K4, K6, K8 dan K10 selesai lewat §5.
+
+## 5. Template kosong, slot dan bentuk cetak (28/12/2026, P427)
+
+- **Hasil cetak adalah PDF.** Template Excel menjadi acuan tata letaknya.
+- **Template kosong** di `Contoh Dokumen Transaksi/Untuk sistem/Template Kosong/`: placeholder `[nama kolom]`, tanpa rumus dan tanpa sheet *Terbilang*; sumber tiap placeholder di `Daftar Placeholder.md` di folder yang sama. Berkas di luar folder itu hanya contoh terisi.
+- **Tanggal `dd/mm/yyyy`**, juga di baris kota (menegaskan PS7).
+- **Slot tanda tangan sebanyak di template:** Sales Order 3, Delivery Order 3, Surat Jalan 4, Purchase Order 3, Purchase Request 2; empat bon penjualan tetap 1. Label dari data, nama boleh kosong.
+- **Departemen tidak dicetak** di Request Order. Bagian di bawah label tanda tangan (*Marketing*, …) tetap teks tetap template (K9).
+- **Kode Sampel ACC** dari isian baru *Kode Sampel* di master Item (`m_item.sample_code`, opsional).
+- **Status BPOM** menunggu sistemnya sendiri; sampai saat itu dicetak kosong.
+- Alamat gudang di PO: yang ada di sistem hanya nama gudang.

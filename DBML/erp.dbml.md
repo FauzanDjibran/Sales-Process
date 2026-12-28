@@ -659,6 +659,7 @@ table m_item {
 
   category_id                 int [not null, ref : > sys_item_category.id]
   base_uom_id                 int [not null, ref : > ref_uom.id]
+  sample_code                 varchar // the approved sample's code, printed on the Sales Order (P427)
 
   can_sell                    boolean [not null, default: true]
   can_buy                     boolean [not null, default: false]
