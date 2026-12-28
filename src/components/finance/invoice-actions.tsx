@@ -21,6 +21,7 @@ import {
   type InvoiceAction,
   type InvoiceStatus,
 } from "@/lib/erp/ar-invoice-workflow";
+import { PrintLink } from "@/components/ui/print-link";
 import { useInitialAction } from "@/components/ui/save-buttons";
 
 /** Why a final note offers no button, for the lock chip. */
@@ -132,6 +133,7 @@ export function InvoiceActions({
 
   return (
     <>
+      {variant === "sales" && status === "Posted" && <PrintLink doc="sales-invoice" id={id} />}
       {buttons.length ? (
         buttons.map((b) => b.node)
       ) : (

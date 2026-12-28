@@ -47,7 +47,7 @@ test("a signature slot comes with its key and label; the user fills name and ima
     assert.equal((await saveDocSlots([{ id: slot.id, name: "x", fileId: 2147483000 }], actor)).ok, false);
     assert.deepEqual(await saveDocSlots([{ id: slot.id, name: "  Indri  ", fileId: null }], actor), { ok: true, changed: 1 });
     const printed = await printSigners("fin_ar_invoice");
-    assert.deepEqual(printed.map((r) => [r.seq, r.label, r.name, r.signatureUrl]), [[1, "Hormat kami", "Indri", null]]);
+    assert.deepEqual(printed.map((r) => [r.seq, r.label, r.name, r.signatureFileId]), [[1, "Hormat kami", "Indri", null]]);
     assert.deepEqual(await saveDocSlots([{ id: slot.id, name: "Indri", fileId: null }], actor), { ok: true, changed: 0 });
     // An empty name still prints its slot, as a blank line.
     await saveDocSlots([{ id: slot.id, name: " ", fileId: null }], actor);

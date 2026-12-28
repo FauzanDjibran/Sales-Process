@@ -177,14 +177,14 @@ export async function printHeader(docTable: string) {
   const values = await systemDefaults();
   const id = Number(values.company_village_id);
   const place = id ? await villageRegion(id) : null;
-  const logoId = Number(values.company_logo_file_id);
   return {
     ...documentPrintHeader(values, {
+      village: place?.villageName ?? null,
+      district: place?.districtName ?? null,
       city: place?.cityName ?? null,
-      province: place?.provinceName ?? null,
       postalCode: place?.postalCode || null,
     }),
-    logoUrl: logoId ? `/api/files/${logoId}` : null,
+    logoFileId: Number(values.company_logo_file_id) || null,
     signers: await printSigners(docTable),
   };
 }

@@ -65,6 +65,21 @@ export function formatAddress(a: {
     .join(", ");
 }
 
+/** A city as a printed document names it: *Klaten*, not *Kabupaten Klaten* (P428). */
+export const printCity = (name: string): string => name.replace(/^(Kabupaten|Kota)( Administrasi| Adm\.)?\s+/i, "");
+
+/** An address as a printed document writes it, street first: `Jl. Veteran No. 12, Penumping, Laweyan, Surakarta 57141` (P428). */
+export function printAddress(a: {
+  street?: string | null;
+  villageName?: string | null;
+  districtName?: string | null;
+  cityName?: string | null;
+  postalCode?: string | null;
+}): string {
+  const city = [a.cityName, a.postalCode].filter(Boolean).join(" ");
+  return [a.street?.trim(), a.villageName, a.districtName, city].filter(Boolean).join(", ");
+}
+
 /** Reads a submitted collection, or null when it is not a list of objects. */
 export function parseList<T>(raw: unknown): T[] | null {
   if (raw == null || raw === "") return [];

@@ -1,4 +1,6 @@
 import test, { after, before, describe } from "node:test";
+import { PRINT_DOCS } from "../src/lib/erp/print-documents";
+import { placeholdersOf, printPdf } from "../src/lib/erp/print-pdf";
 import assert from "node:assert/strict";
 
 import { createCustomerOrder, transitionCustomerOrder } from "../src/lib/erp/customer-order";
@@ -546,6 +548,32 @@ describe("Posting recognises Piutang, revenue and PPN once", () => {
     assert.equal(v.gross_amount.toNumber(), sum((l) => l.gross_amount.toNumber()));
     assert.equal(v.discount_amount.toNumber(), sum((l) => l.discount_amount.toNumber()));
     assert.equal(v.gross_amount.toNumber() - v.discount_amount.toNumber(), v.amount.toNumber());
+  });
+
+  test("Cetak: the Invoice and its Uang Muka fill every placeholder of their template with the stored figures (P428)", async () => {
+    const load = async (doc: string, id: number) => {
+      const p = await PRINT_DOCS[doc].load(id);
+      assert.ok(p && "data" in p, JSON.stringify(p));
+      const given = new Set([...Object.keys(p.data.values), ...Object.keys(p.data.images), ...Object.keys(p.data.lines[0])]);
+      assert.deepEqual((await placeholdersOf(p.data.template)).filter((k) => !given.has(k)), []);
+      const pdf = Buffer.from(await printPdf(p.data));
+      assert.equal(pdf.subarray(0, 5).toString(), "%PDF-");
+      return p.data;
+    };
+    const inv = await load("sales-invoice", ids.inv[0]);
+    assert.deepEqual(
+      ["dpp_amount", "full_ppn_amount", "face_amount", "advance_amount", "total_amount", "terbilang"].map((k) => inv.values[k]),
+      ["Rp 596.000", "Rp 65.560", "Rp 661.560", "(Rp 111.000)", "Rp 550.560", "Lima Ratus Lima Puluh Ribu Lima Ratus Enam Puluh Rupiah"]
+    );
+    assert.deepEqual(inv.lines.map((l) => [l.qty, l.price, l.discount_amount, l.amount]), [
+      ["4", "Rp 100.000", "Rp 4.000", "Rp 396.000"],
+      ["4", "Rp 50.000", "Rp 0", "Rp 200.000"],
+    ]);
+    assert.match(inv.values.partner_address, /^Keuangan, /);
+
+    const bill = await prisma.finArAdvance.findFirstOrThrow({ where: { customer_order_id: order.co, status: "Issued" }, orderBy: { id: "asc" } });
+    const adv = await load("sales-advance", bill.id);
+    assert.deepEqual([adv.values.doc_title, adv.values.subtotal_amount, adv.values.amount, adv.values.total_amount], ["INVOICE UANG MUKA", "Rp 1.190.000", "Rp 300.000", "Rp 333.000"]);
   });
 
   test("a posted Invoice is final", async () => {

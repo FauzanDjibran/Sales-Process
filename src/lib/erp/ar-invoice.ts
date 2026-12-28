@@ -1062,7 +1062,7 @@ export type InvoiceView = {
   dueDate: string;
   /** As stored: what was computed at the last save, or at Posting. */
   stored: {
-    lines: { delivery_note_line_id: number; gross: number; discount: number; amount: number; dpp: number; advanceDpp: number; netDpp: number; ppn: number }[];
+    lines: { delivery_note_line_id: number; qty: number; price: number; gross: number; discount: number; amount: number; dpp: number; advanceDpp: number; netDpp: number; ppn: number }[];
     gross: number;
     discount: number;
     amount: number;
@@ -1099,6 +1099,8 @@ export async function getInvoice(id: number): Promise<InvoiceView | null> {
     stored: {
       lines: n.lines.map((l) => ({
         delivery_note_line_id: l.delivery_note_line_id,
+        qty: l.qty.toNumber(),
+        price: l.price.toNumber(),
         gross: l.gross_amount.toNumber(),
         discount: l.discount_amount.toNumber(),
         amount: l.amount.toNumber(),

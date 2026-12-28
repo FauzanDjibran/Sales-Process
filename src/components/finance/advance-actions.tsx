@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Icon } from "@/components/icon";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Field } from "@/components/ui/form";
+import { PrintLink } from "@/components/ui/print-link";
 import { useToast } from "@/components/ui/toast";
 import { transitionSalesAdvanceAction } from "@/app/actions/ar-advance";
 import { transitionPermitAdvanceAction } from "@/app/actions/permit-advance";
@@ -113,14 +114,19 @@ export function AdvanceActions({
     (i) => i.tone
   );
 
+  // Between the final steps and the primary one, like any neutral button.
+  if (variant === "sales" && (status === "Issued" || status === "Closed")) {
+    const at = buttons.findIndex((b) => b.tone !== "danger");
+    buttons.splice(at < 0 ? buttons.length : at, 0, { key: "print", tone: "neutral", node: <PrintLink key="print" doc="sales-advance" id={id} /> });
+  }
+
   const t = confirm ? TRANSITIONS[confirm] : null;
   const money = (n: number) => formatMoney(n, "IDR");
 
   return (
     <>
-      {buttons.length ? (
-        buttons.map((b) => b.node)
-      ) : (
+      {buttons.map((b) => b.node)}
+      {!buttons.some((b) => b.key !== "print") && (
         <span className="lockchip">
           <Icon name="lock" size={13} /> {status === "Cancelled" ? "Tagihan dibatalkan" : status === "Closed" ? "Tagihan ditutup" : "Terkunci"}
         </span>

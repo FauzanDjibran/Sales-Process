@@ -1,6 +1,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // The print templates are read at run time, so the deployed function must carry them (P428).
+  outputFileTracingIncludes: {
+    "/api/print/**": ["./Contoh Dokumen Transaksi/Untuk sistem/Template Kosong/*.xlsx"],
+  },
   experimental: {
     /**
      * Enables `forbidden()` and the `forbidden.tsx` convention, so an

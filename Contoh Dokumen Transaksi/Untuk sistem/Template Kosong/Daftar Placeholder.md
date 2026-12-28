@@ -38,7 +38,7 @@ Semua tanggal dicetak `dd/mm/yyyy`.
 | Purchase Order | `pur_order` | `[warehouse_name]` = Gudang Tujuan |
 | Request Order | `pur_request` | `[requester]` `[needed_date]` |
 | Invoice | `fin_ar_invoice` | `[dn_no]` per baris; `[advance_nos]` = Uang Muka yang dipotong; lihat di bawah |
-| Uang Muka | `fin_ar_advance` | `[line_amount]` dan `[subtotal_amount]` = nilai PO Customer; `[amount]` = nilai uang muka |
+| Uang Muka | `fin_ar_advance` | `[line_amount]` dan `[subtotal_amount]` = nilai PO Customer; `[amount]` = nilai uang muka; `[doc_title]` = INVOICE UANG MUKA atau PROFORMA INVOICE |
 | Master | — | kerangka umum, bukan dokumen sistem |
 
 Angka Invoice yang bukan satu kolom:

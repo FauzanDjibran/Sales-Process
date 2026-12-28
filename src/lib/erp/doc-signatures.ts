@@ -71,6 +71,6 @@ export async function printSigners(docTable: string) {
     key: r.slot_key,
     label: r.label,
     name: r.signer_name,
-    signatureUrl: r.signature_file_id ? `/api/files/${r.signature_file_id}` : null,
+    signatureFileId: r.signature_file_id,
   }));
 }

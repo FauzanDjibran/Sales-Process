@@ -91,16 +91,13 @@ Template: `Contoh Dokumen Transaksi/Untuk sistem/` (delapan berkas; `files.zip` 
 
 | # | Celah | Dokumen |
 | --- | --- | --- |
-| K1 | Belum ada kode cetak: tombol, pengisi template, terbilang | semua |
-| K3 | Template memuat 8 baris barang; perlu aturan untuk dokumen yang lebih panjang | semua |
-| K5 | Kota tercetak *Kabupaten Klaten*, bukan *Klaten*; kelurahan dan kecamatan tidak ikut di alamat kop | semua |
 | K7 | Format *Rp* dan terbilang Rupiah saja; belum ada untuk USD | Invoice, Uang Muka, PO |
 | K9 | Bagian di bawah label (*Marketing*, *Finance & Accounting*) tidak ada di sistem; cukup teks di template | lima dokumen |
 | K11 | Keterangan per baris ada kolomnya di database tetapi tidak bisa diisi di form | DO, Surat Jalan |
 | K12 | Template PO tanpa kolom Diskon, padahal PO bisa berdiskon | PO |
 | K13 | Belum ada template: Uang Muka Perizinan, Invoice Perizinan; judul untuk Proforma Invoice | tiga dokumen |
 
-K2, K4, K6, K8 dan K10 selesai lewat §5.
+K2, K4, K6, K8 dan K10 selesai lewat §5; K1, K3 dan K5 lewat §6 (K1 untuk dua dokumen), K7 juga untuk dua dokumen itu.
 
 ## 5. Template kosong, slot dan bentuk cetak (28/12/2026, P427)
 
@@ -112,3 +109,15 @@ K2, K4, K6, K8 dan K10 selesai lewat §5.
 - **Kode Sampel ACC** dari isian baru *Kode Sampel* di master Item (`m_item.sample_code`, opsional).
 - **Status BPOM** menunggu sistemnya sendiri; sampai saat itu dicetak kosong.
 - Alamat gudang di PO: yang ada di sistem hanya nama gudang.
+
+## 6. Cetak PDF: Uang Muka dan Invoice Penjualan (28/12/2026, P428)
+
+- **Template Excel dibaca setiap kali mencetak** (`print-pdf.ts`): tata letak, huruf, garis dan teks tetap berasal dari berkas di *Template Kosong*. Mengubah template di Excel, termasuk menambah kode form, mengubah hasil cetak tanpa mengubah kode.
+- **Baris `[line_no]` berulang** per barang. Barang lebih banyak dari baris template berlanjut ke halaman berikut dengan kop dan judul tabel diulang; bagian total sampai tanda tangan tidak terpotong. Lebih dari satu halaman memuat *Halaman n / m*.
+- **Angka diambil dari yang tersimpan**, tidak dihitung ulang (`print-documents.ts`). Terbilang untuk IDR dan USD (`terbilang.ts`).
+- **Tombol Cetak** ada di Uang Muka Penjualan yang Diterbitkan atau Ditutup dan Invoice Penjualan yang Diposting; Draft dan yang dibatalkan tidak dicetak. Izinnya sama dengan izin melihat dokumen.
+- **Proforma Invoice** memakai template Uang Muka dengan judul *PROFORMA INVOICE*.
+- **Alamat cetak** mulai dari jalan, dengan kota tanpa *Kabupaten* / *Kota*: `Jl. …, Penumping, Laweyan, Surakarta 57141`.
+- Nama penanda tangan yang kosong tercetak sebagai garis.
+- Huruf PDF bawaan hanya memuat aksara Latin; karakter lain tercetak `?`.
+- **Belum:** Sales Order, Delivery Order, Surat Jalan, Purchase Order, Request Order (tinggal mengisi datanya di `print-documents.ts`).

@@ -28,6 +28,7 @@
  * forms read the same catalogue the Server Action writes against.
  */
 import type { IconName } from "@/components/icon";
+import { printAddress, printCity } from "./partner-shape";
 
 export type SystemDefaultKey =
   | "company_name"
@@ -957,7 +958,7 @@ export function numberSettingProblem(
  */
 export function documentPrintHeader(
   values: SystemDefaultValues,
-  region_: { city: string | null; province: string | null; postalCode: string | null }
+  place: { village: string | null; district: string | null; city: string | null; postalCode: string | null }
 ) {
   const v = (key: SystemDefaultKey) => values[key]?.trim() || null;
   const phone = v("company_phone");
@@ -972,14 +973,19 @@ export function documentPrintHeader(
         : fax
           ? `Fax : ${fax}`
           : null;
-  const region = [region_.city, [region_.province, region_.postalCode].filter(Boolean).join(" ")]
-    .filter(Boolean)
-    .join(", ");
+  const city = place.city ? printCity(place.city) : null;
   return {
     name: v("company_name"),
-    addressLines: [v("company_address"), region || null].filter((l): l is string => !!l),
+    address:
+      printAddress({
+        street: v("company_address"),
+        villageName: place.village,
+        districtName: place.district,
+        cityName: city,
+        postalCode: place.postalCode,
+      }) || null,
     contact,
-    city: region_.city,
+    city,
   };
 }
 
