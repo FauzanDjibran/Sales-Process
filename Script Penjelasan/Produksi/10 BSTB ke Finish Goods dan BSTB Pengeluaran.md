@@ -30,7 +30,7 @@ Dua jalan keluar produksi, masing-masing **dua dokumen bernomor sama** (P317):
 | # | Siapa | Di mana | Langkah |
 | --: | --- | --- | --- |
 | 1 | Unit | Workspace › Stand By UP5 › **Kirim ke Finish Goods**; atau Persiapan / Stand By › **BSTB Pengeluaran** | barang, Gudang Tujuan, Tanggal, (Pengeluaran) **Nilai** → **Kirim** |
-| 2 | Gudang | ERP › Persediaan › Operasi Gudang › **Stock Receipt** › kartu *Menunggu Diterima* › **Terima**, atau **Buat Stock Receipt** › pilih tujuan dan kiriman | pilih lokasi (bila ada) dan status tiap No. Stok → **Simpan & Terima** |
+| 2 | Gudang | ERP › Persediaan › Penerimaan Barang › **Stock Receipt** › kartu *Menunggu Diterima* › **Terima**, atau **Buat Stock Receipt** › pilih tujuan dan kiriman | pilih lokasi (bila ada) dan status tiap No. Stok → **Simpan & Terima** |
 
 Production Issue: `InTransit (Dalam Perjalanan) → Received (Diterima)`, tanpa Draft.
 Stock Receipt (P339): `Draft → Received`, Batalkan hanya Draft dan kirimannya kembali menunggu;

@@ -78,7 +78,7 @@ mendaftar Uang Muka, Realisasi dan Invoice — ditautkan, tidak ditanam.
 
 ## 2. Uang Muka Perizinan (`UMP/…`)
 
-Menu Finance › Uang Muka › Uang Muka Perizinan (`/finance/advance/permit`). Tabel
+Menu Finance › Perizinan › Uang Muka Perizinan (`/finance/advance/permit`). Tabel
 `fin_ar_permit_advance`. Kodenya mesin Uang Muka Penjualan dengan sumber ditukar, jadi rumusnya sama.
 
 | | Uang Muka Penjualan | Uang Muka Perizinan |

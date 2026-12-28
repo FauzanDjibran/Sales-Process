@@ -30,7 +30,7 @@ WHERE r.return_no = 'SR/2026/11/0001';
 
 ```sql
 SELECT dn.dn_no, l.line_no, i.item_label, l.base_qty AS keluar, l.returned_qty AS kembali,
-       l.base_cost_amount AS hpp,
+       l.base_cost_amount AS nilai_keluar,
        (SELECT COALESCE(SUM(il.qty), 0) FROM fin_ar_invoice_line il JOIN fin_ar_invoice v ON v.id = il.invoice_id
          WHERE il.delivery_note_line_id = l.id AND v.status = 'Posted') AS ditagih
 FROM log_delivery_note dn JOIN log_delivery_note_line l ON l.delivery_note_id = dn.id

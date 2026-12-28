@@ -1,6 +1,6 @@
 # Alur Produksi 01 — Stock Issue: Kirim bahan dari gudang ke Unit
 
-Awal dari seluruh alur. Dokumen ini ada di **ERP** (Persediaan › Operasi Gudang ›
+Awal dari seluruh alur. Dokumen ini ada di **ERP** (Persediaan › Pengeluaran Barang ›
 Stock Issue). Ia mengeluarkan bahan dari gudang dan **memindahkan nilainya dari
 Persediaan ke WIP** pada saat Kirim, sehingga barang yang sedang di jalan sudah dihitung
 sebagai barang dalam proses.

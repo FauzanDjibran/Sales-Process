@@ -5,7 +5,7 @@ Dokumen ini menjelaskan dua dokumen yang berurutan:
 1. **Delivery Note** (`SJ/…`, Persediaan › Delivery Note) — barang keluar dari
    gudang. Ia menghitung **berapa nilai stok yang keluar** dan memindahkannya
    ke *Barang Terkirim Belum Ditagih* (P413).
-2. **Invoice Penjualan** (`INV/…`, Finance › Invoice › Invoice Penjualan) —
+2. **Invoice Penjualan** (`INV/…`, Finance › Piutang › Invoice Penjualan) —
    tagihan ke customer. Ia **mengambil baris Delivery Note**, memberi harga dari
    Customer Order, **memotong Uang Muka**, lalu menulis jurnal Piutang,
    HPP barang yang ditagih, dan AR item.

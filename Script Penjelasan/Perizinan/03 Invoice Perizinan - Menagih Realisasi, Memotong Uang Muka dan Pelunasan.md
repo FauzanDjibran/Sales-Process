@@ -5,7 +5,7 @@ P382. Angka diuji `tests/permit-flow.test.ts`.
 
 ## 1. Invoice Perizinan (`INP/…`)
 
-Menu Finance › Invoice › Invoice Perizinan (`/finance/invoice/permit`). Tabel `fin_ar_permit_invoice`,
+Menu Finance › Perizinan › Invoice Perizinan (`/finance/invoice/permit`). Tabel `fin_ar_permit_invoice`,
 `fin_ar_permit_invoice_advance_deduction` (uang muka yang dipotong) dan
 `fin_ar_permit_invoice_realization` (Realisasi yang ditagih: `realization_id` lemah, nomor, DPP, amount).
 

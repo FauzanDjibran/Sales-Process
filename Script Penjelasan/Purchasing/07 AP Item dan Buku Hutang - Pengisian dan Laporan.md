@@ -57,7 +57,7 @@ Hutang dari barang yang belum ditagih ada di account Barang Diterima Belum Ditag
 Selisih 33.000 antara kedua sisi pemakaian adalah PPN uang muka: ia tidak pernah ada di item Uang
 Muka, karena sudah masuk PPN Masukan saat dibayar.
 
-## 5. Laporan (Finance › Laporan)
+## 5. Laporan (Finance › Laporan Hutang)
 
 | Laporan | Isi |
 | --- | --- |

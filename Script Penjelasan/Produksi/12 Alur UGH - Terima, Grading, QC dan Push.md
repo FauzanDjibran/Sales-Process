@@ -89,7 +89,7 @@ Setiap action memanggil `authorizeAction(<izin>)` lalu `assertUnit(actor, unitId
 
 | Kejadian | Aplikasi › Menu | Route | Kode (lib) | Action |
 | --- | --- | --- | --- | --- |
-| K1 | ERP › Persediaan › Operasi Gudang › **Stock Issue** | `/inventory/stock-issue` | `stock-issue.ts` (`transitionStockIssue`, `takeIssueReceived`) | `actions/stock-issue.ts` |
+| K1 | ERP › Persediaan › Pengeluaran Barang › **Stock Issue** | `/inventory/stock-issue` | `stock-issue.ts` (`transitionStockIssue`, `takeIssueReceived`) | `actions/stock-issue.ts` |
 | — | Produksi › Pengerjaan › **Workspace Unit** › UGH | `/production/workspace`, `/production/workspace/UGH` | `production-workspace.ts` (`unitCards`, `unitBoard`), `production-transfer.ts` (`incomingTransfers`), `production-receipt.ts` (`waitingShipments`) | — |
 | K2 | Produksi › Dokumen › **Production Receipt** | `/production/receipt`, `/production/receipt/new?source=<id>` | `production-receipt.ts` (`takeIssueSent`, `createProductionReceipt`, `receiveProductionReceipt`) | `actions/production-handover.ts` |
 | K3, K5 | Produksi › Dokumen › **No. Grading** | `/production/grading/new?job=<id>` · `?bucket=<id>` · `?unit=UGH` | `production-grading.ts` | `actions/production-execution.ts` |
@@ -210,7 +210,7 @@ Contoh yang dipakai sepanjang bagian ini (angka rekaan, tanggal 02/12/2026):
 
 ### K1 — Gudang mengirim bahan ke UGH (ERP · Stock Issue)
 
-**Siapa / menu.** Admin gudang, ERP › Persediaan › Operasi Gudang › Stock Issue ›
+**Siapa / menu.** Admin gudang, ERP › Persediaan › Pengeluaran Barang › Stock Issue ›
 *Buat Stock Issue*. Tujuan **BSTB Issue · Bahan ke Produksi** (`production_issue`),
 Gudang (miliknya), Unit **UGH**, Tanggal, baris per No. Stok + jumlah.
 Simpan Draft → **Kirim** (konfirmasi menampilkan jurnal hasil *dry run*).

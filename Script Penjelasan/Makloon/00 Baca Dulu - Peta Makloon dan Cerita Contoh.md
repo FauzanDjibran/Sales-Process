@@ -38,7 +38,7 @@ folder `Artifact Makloon`.
 | 02 | Pemakaian Bahan `MKI/…` | Makloon › Operasi (`/makloon/issue`) | `mkl_issue(_line, _tracking)` | stok keluar; Dr WIP / Cr Persediaan |
 | 02 | Penerimaan Barang Jadi `MKR/…` | Makloon › Operasi (`/makloon/receipt`) | `mkl_receipt(_line)` | stok masuk nilai 0; tanpa jurnal |
 | 02 | Pengeluaran Biaya `MKP/…` | Makloon › Biaya (`/makloon/cost-payment`) | `mkl_cost_payment(_line)` | Buku Kas & Bank Out; Dr Beban / Cr Kas & Bank |
-| 02 | Delivery Note (penjualan) | Persediaan › Operasi Gudang | `log_delivery_note(…)` | barang jadi Makloon keluar nilai 0, tanpa jurnal |
+| 02 | Delivery Note (penjualan) | Persediaan › Pengeluaran Barang | `log_delivery_note(…)` | barang jadi Makloon keluar nilai 0, tanpa jurnal |
 | 03 | Penutupan HPP Makloon `MKH/…` | Makloon › Biaya (`/makloon/close`) | `mkl_close(_line, _cost, _item)` | revaluasi pool + jurnal persediaan dan HPP; kunci periode |
 | 04 | HPP Makloon per Fiscal Period | Makloon › Laporan (`/makloon/report/hpp`) | dibaca | — |
 

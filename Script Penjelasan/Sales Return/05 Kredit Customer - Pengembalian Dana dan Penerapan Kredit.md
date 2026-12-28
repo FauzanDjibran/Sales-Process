@@ -7,7 +7,7 @@
 | Pengembalian Dana Customer | `src/lib/erp/cash-payment.ts` (purpose `customer_refund`) |
 | Penahanan silang | `refundableCreditNotes` (`ar-credit-note.ts`), `draftRefundsByCreditNotes` (`cash-payment.ts`) |
 
-Aturan: P295 (bagian refund), P329, P330, P332, P335, SR10–SR17. Angka contoh diuji
+Aturan: P295 (bagian refund), P329, P330, P332, P335, P431, SR10–SR17. Angka contoh diuji
 `tests/sales-return.test.ts`.
 
 ## 1. Yang perlu dipahami
@@ -25,8 +25,9 @@ kredit (P329, SR15).
 
 ## 2. Pengembalian Dana Customer
 
-- Purpose `customer_refund` di Pengeluaran. Partner Customer, **tanpa pajak**.
-- *Pilih Kredit Retur* menawarkan Credit Note dengan kredit terbuka.
+- Purpose `customer_refund` di Pengeluaran. Partner Customer. Untuk Credit Note **tanpa pajak**.
+- Pilihannya memuat Credit Note dengan kredit terbuka. Sejak P431 tujuan yang sama juga mengembalikan
+  sisa Uang Muka, yang memakai PPN dan PPh; itu di luar script ini.
 - Tidak melebihi sisa kredit; saldo Kas & Bank tidak boleh minus.
 
 ```
@@ -109,14 +110,15 @@ bukan yang diposting lewat form.
 
 ## 6. Layar
 
-- Finance › Invoice › **Penerapan Kredit**: register dan form, baris dipilih dari kredit terbuka dan
+- Finance › Piutang › **Penerapan Kredit**: register dan form, baris dipilih dari kredit terbuka dan
   Invoice terbuka customer itu.
 - Halaman Credit Note, tab **Penggunaan Kredit**: semua Penerapan dan Pengembalian Dana yang memakainya.
 
 ## 7. Belum dibangun (SR18)
 
 Kredit sebagai sumber dana langsung di Penerimaan dari Customer. Di sisi pembelian, Credit Note Pembelian
-sudah ada (`Purchasing/09`), tetapi penerapan kredit dan pengembalian dana supplier belum.
+sudah ada (`Purchasing/09`) dan supplier bisa mengembalikan uangnya (P431), tetapi penerapan kredit
+ke Invoice Pembelian belum.
 
 ## 8. Cek
 

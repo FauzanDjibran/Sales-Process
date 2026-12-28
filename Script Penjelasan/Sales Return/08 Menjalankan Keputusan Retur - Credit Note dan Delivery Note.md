@@ -13,7 +13,7 @@
 
 | Hasil | Dibuat di | Qty | Lot |
 | --- | --- | --- | --- |
-| **Ganti Uang** | Finance › Invoice › Credit Note Penjualan | terkunci, baris utuh, satu Credit Note per Invoice | – |
+| **Ganti Uang** | Finance › Piutang › Credit Note Penjualan | terkunci, baris utuh, satu Credit Note per Invoice | – |
 | **Ganti Barang** | Persediaan › Delivery Note, Tujuan *Pengiriman Kembali Retur* | boleh bertahap, sampai sisa baris | lot apa pun yang **Tersedia** di gudang yang dipilih |
 | **Dikembalikan** | sama | boleh bertahap | **hanya lot yang diterima** Receipt Note itu, status apa pun |
 

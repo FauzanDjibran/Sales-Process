@@ -18,12 +18,12 @@ Purchase Request ──► Purchase Order ──► Receipt Note ──► Invoi
 | --: | --- | --- | --- | --- |
 | 01 | Purchase Request `PR/…` | Pembelian › Permintaan | `pur_request(_line)` | tidak ada |
 | 02 | Purchase Order `PO/…` | Pembelian › Pesanan | `pur_order(_line)`, `pur_order_line_request` | tidak ada |
-| 03, 04 | Receipt Note `RN/…` | Persediaan › Operasi Gudang | `log_receipt_note(_line, _tracking, _weighting)` | stok; Dr Persediaan atau Beban / Cr Barang Diterima Belum Ditagih |
-| 03 | Stock Receipt bonus `SRC/…` | Persediaan › Operasi Gudang | `log_stock_receipt` | stok bernilai 0, tanpa jurnal |
-| 05 | Uang Muka Pembelian `APA/…` | Finance › Uang Muka | `fin_ap_advance` | tidak ada (tagihan) |
+| 03, 04 | Receipt Note `RN/…` | Persediaan › Penerimaan Barang | `log_receipt_note(_line, _tracking, _weighting)` | stok; Dr Persediaan atau Beban / Cr Barang Diterima Belum Ditagih |
+| 03 | Stock Receipt bonus `SRC/…` | Persediaan › Penerimaan Barang | `log_stock_receipt` | stok bernilai 0, tanpa jurnal |
+| 05 | Uang Muka Pembelian `APA/…` | Finance › Hutang | `fin_ap_advance` | tidak ada (tagihan) |
 | 05 | Pengeluaran `BKK/…` | Finance › Kas & Bank | `fin_cash_bank_tx(_line, _line_wht)` | Buku Kas & Bank, jurnal, AP item |
-| 06 | Invoice Pembelian `PI/…` | Finance › Invoice | `fin_ap_invoice(_line, _advance_deduction)` | jurnal, AP item Invoice |
-| 07 | Buku Hutang | Finance › Laporan | `fin_ap_item`, `fin_ap_ledger` | — |
+| 06 | Invoice Pembelian `PI/…` | Finance › Hutang | `fin_ap_invoice(_line, _advance_deduction)` | jurnal, AP item Invoice |
+| 07 | Buku Hutang | Finance › Laporan Hutang | `fin_ap_item`, `fin_ap_ledger` | — |
 | 09 | Purchase Return `RTB/…` dan Keputusan Retur Pembelian `KRB/…` | Pembelian › Retur | `pur_return(_line)`, `pur_return_decision(_line)` | tidak ada; Delivery Note, Credit Note dan Receipt Note-nya yang memposting |
 
 Dokumen tanpa PPN memakai seri `-NP` (`PO-NP/…`, `RN-NP/…`, `APA-NP/…`, `PI-NP/…`).

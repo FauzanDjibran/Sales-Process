@@ -21,7 +21,7 @@ Kedua sisi tidak saling membaca; mereka hanya saling mengirim pesan.
 
 | # | Siapa | Di mana | Langkah |
 | --: | --- | --- | --- |
-| 1 | Gudang | ERP › Persediaan › Operasi Gudang › Stock Issue | Tujuan, Gudang (milik user), Unit, Tanggal, barang, **Pilih Lot** |
+| 1 | Gudang | ERP › Persediaan › Pengeluaran Barang › Stock Issue | Tujuan, Gudang (milik user), Unit, Tanggal, barang, **Pilih Lot** |
 | 2 | Gudang | tombol | **Kirim**: periksa jurnal, lalu Ya, Kirim |
 | 3 | Unit | Workspace › *Penerimaan*, atau Dokumen › Production Receipt | **Terima** |
 

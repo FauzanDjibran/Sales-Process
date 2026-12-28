@@ -78,5 +78,5 @@ Semua cek harus *agree*; satu yang gagal menampilkan barisnya.
 
 ## 7. Belum ada di purchasing
 
-Pemakaian kredit supplier dari Credit Note Pembelian (retur pembelian sendiri sudah ada, script 09), Faktur Pajak Masukan dan Bukti Potong terbitan sendiri,
+Penerapan kredit supplier ke Invoice Pembelian (retur pembelian dan pengembalian dananya sudah ada, script 09), Faktur Pajak Masukan dan Bukti Potong terbitan sendiri,
 cetak PO, jadwal kirim bertahap. Rinciannya di `Purchase-UOM-Plan.md` §5.

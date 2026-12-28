@@ -9,7 +9,7 @@ Kode: `stock-adjustment.ts`, `stock-adjustment-workflow.ts`, `inventory.ts`
 
 ## 1. Cara pakai
 
-ERP › Persediaan › Operasi Gudang › **Stock Adjustment**
+ERP › Persediaan › Kontrol Stok › **Stock Adjustment**
 
 | # | Langkah |
 | --: | --- |

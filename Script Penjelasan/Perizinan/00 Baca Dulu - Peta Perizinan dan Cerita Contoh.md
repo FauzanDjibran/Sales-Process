@@ -31,11 +31,11 @@ Perizinan seperti Invoice** yang menagih dokumen penerimaan dan memotong uang mu
 | # | Dokumen | Menu | Tabel | Posting |
 | --: | --- | --- | --- | --- |
 | 01 | Pengajuan Perizinan `PRZ/…` | Penjualan › Perizinan › Pengajuan Perizinan | `sal_permit_request(_line)` | tidak ada |
-| 01 | Uang Muka Perizinan `UMP/…` | Finance › Uang Muka › Uang Muka Perizinan | `fin_ar_permit_advance` | tidak ada (tagihan saja) |
+| 01 | Uang Muka Perizinan `UMP/…` | Finance › Perizinan › Uang Muka Perizinan | `fin_ar_permit_advance` | tidak ada (tagihan saja) |
 | 01 | Penerimaan dari Customer `BKM/…` | Finance › Kas & Bank › Penerimaan | `fin_cash_bank_tx(_line, _line_wht)` | Buku Kas & Bank, jurnal, AR item, faktur uang muka |
 | 02 | Realisasi Perizinan `RLZ/…` | Penjualan › Perizinan › Realisasi Perizinan | `sal_permit_realization(_line)` | tidak ada |
 | 02 | Pengeluaran · Biaya Perizinan `BKK/…` | Finance › Kas & Bank › Pengeluaran | `fin_cash_bank_tx(_line)` | Buku Kas & Bank, jurnal |
-| 03 | Invoice Perizinan `INP/…` | Finance › Invoice › Invoice Perizinan | `fin_ar_permit_invoice(_advance_deduction, _realization)` | jurnal, AR item, faktur pajak |
+| 03 | Invoice Perizinan `INP/…` | Finance › Perizinan › Invoice Perizinan | `fin_ar_permit_invoice(_advance_deduction, _realization)` | jurnal, AR item, faktur pajak |
 | — | Jenis Perizinan | Master › Referensi › Jenis Perizinan | `ref_permit_type` | master |
 
 Dokumen tanpa PPN memakai seri `-NP` (`PRZ-NP/…`, `RLZ-NP/…`, `UMP-NP/…`, `INP-NP/…`), mengikuti

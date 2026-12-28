@@ -20,7 +20,7 @@ Cerita dan saldo awal: bagian 00 §3.
 
 | # | Siapa | Menu | Langkah |
 | --: | --- | --- | --- |
-| 1 | Gudang | ERP › Persediaan › Operasi Gudang › **Stock Issue** | tujuan *BSTB Issue*, gudang, Unit, tanggal, barang, pilih lot → Simpan Draft |
+| 1 | Gudang | ERP › Persediaan › Pengeluaran Barang › **Stock Issue** | tujuan *BSTB Issue*, gudang, Unit, tanggal, barang, pilih lot → Simpan Draft |
 | 2 | Gudang | halaman yang sama | **Kirim** (konfirmasi menampilkan jurnal) |
 | 3 | Unit | Produksi › Dokumen › **Production Receipt**, atau Workspace › tab Penerimaan | **Terima** |
 
@@ -117,7 +117,7 @@ dikenal), **semuanya batal**.
 | # | Siapa | Menu | Langkah |
 | --: | --- | --- | --- |
 | 1 | Unit | Workspace › Stand By › **Kirim ke Finish Goods**, atau Persiapan / Stand By › **BSTB Pengeluaran** | barang, gudang tujuan, tanggal → **Kirim** |
-| 2 | Gudang | ERP › Persediaan › Operasi Gudang › **Stock Receipt** | lokasi (bila ada) dan status per baris → **Terima**; Pengeluaran: pilih nilai |
+| 2 | Gudang | ERP › Persediaan › Penerimaan Barang › **Stock Receipt** | lokasi (bila ada) dan status per baris → **Terima**; Pengeluaran: pilih nilai |
 
 ## 6. Simulasi: pengembalian bahan
 
