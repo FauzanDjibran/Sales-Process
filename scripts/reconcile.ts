@@ -736,13 +736,27 @@ export const CHECKS: Check[] = [
   },
   {
     area: "ap",
-    name: "each supplier Retur item's paid amount equals the posted refunds of its Credit Note, and its original less it is its balance (P431)",
+    name: "each supplier Retur item's paid amount equals the posted refunds of its Credit Note, and its original less it and what was used is its balance (P431, P432)",
     sql: `SELECT c.credit_no, i.original_amount, i.paid_amount, i.current_balance, COALESCE(p.paid, 0) AS refunds
           FROM fin_ap_credit_note c JOIN fin_ap_item i ON i.id = c.ap_item_id
           LEFT JOIN (SELECT l.doc_id, SUM(l.settled_amount) AS paid FROM fin_cash_bank_tx_line l
                      JOIN fin_cash_bank_tx t ON t.id = l.tx_id AND t.status = 'Posted'
                      WHERE l.doc_type_id = ${docType("fin_ap_credit_note")} GROUP BY l.doc_id) p ON p.doc_id = c.id
-          WHERE i.paid_amount <> COALESCE(p.paid, 0) OR i.original_amount - i.paid_amount <> i.current_balance`,
+          WHERE i.paid_amount <> COALESCE(p.paid, 0)
+             OR i.original_amount - i.paid_amount
+                - COALESCE((SELECT -SUM(e.movement) FROM fin_ap_ledger e WHERE e.item_id = i.id AND e.event = 'ReturnUsed'), 0) <> i.current_balance`,
+  },
+  {
+    area: "ap",
+    name: "each posted Penerapan Kredit Pembelian line moved its Retur item and its Invoice item by its amount and bases, and only those (P432)",
+    sql: `WITH l AS (SELECT l.* FROM fin_ap_credit_application_line l JOIN fin_ap_credit_application a ON a.id = l.application_id AND a.status = 'Posted'),
+          want AS (SELECT application_id, return_item_id AS item_id, invoice_item_id AS counter, 'ReturnUsed' AS event, amount, base_return_amount AS base FROM l
+                   UNION ALL SELECT application_id, invoice_item_id, return_item_id, 'ReturnApplied', amount, base_invoice_amount FROM l),
+          got AS (SELECT doc_id, item_id, counter_item_id AS counter, event::text AS event, -movement AS amount, -base_movement AS base
+                  FROM fin_ap_ledger WHERE doc_type_id = ${docType("fin_ap_credit_application")})
+          SELECT w.application_id, w.event, w.amount, g.amount AS booked FROM want w FULL JOIN got g
+            ON g.doc_id = w.application_id AND g.item_id = w.item_id AND g.counter = w.counter AND g.event = w.event
+          WHERE w.amount IS DISTINCT FROM g.amount OR w.base IS DISTINCT FROM g.base`,
   },
   {
     area: "ar",
@@ -1142,7 +1156,7 @@ export const CHECKS: Check[] = [
   },
   {
     area: "ap",
-    name: "each Invoice Pembelian's paid amount, held by its item, equals its posted payment lines, and what it owes less it equals the item's balance (P214)",
+    name: "each Invoice Pembelian's paid amount, held by its item, equals its posted payment lines, and what it owes less it and the supplier credit applied equals the item's balance (P214, P432)",
     sql: `SELECT v.invoice_no, COALESCE(i.paid_amount, 0), COALESCE(p.paid, 0) AS lines, i.current_balance
           FROM fin_ap_invoice v
           LEFT JOIN fin_ap_item i ON i.id = v.ap_item_id
@@ -1151,7 +1165,8 @@ export const CHECKS: Check[] = [
                      WHERE l.doc_type_id = ${docType("fin_ap_invoice")} GROUP BY l.doc_id) p ON p.doc_id = v.id
           WHERE COALESCE(i.paid_amount, 0) <> COALESCE(p.paid, 0)
              OR (v.status = 'Posted' AND v.ap_item_id IS NOT NULL
-                 AND v.payable_amount - v.advance_dpp_amount - v.advance_ppn_amount - COALESCE(i.paid_amount, 0) <> i.current_balance)
+                 AND v.payable_amount - v.advance_dpp_amount - v.advance_ppn_amount - COALESCE(i.paid_amount, 0)
+                     - COALESCE((SELECT -SUM(e.movement) FROM fin_ap_ledger e WHERE e.item_id = i.id AND e.event = 'ReturnApplied'), 0) <> i.current_balance)
              OR (v.status <> 'Posted' AND COALESCE(i.paid_amount, 0) <> 0)`,
   },
   {

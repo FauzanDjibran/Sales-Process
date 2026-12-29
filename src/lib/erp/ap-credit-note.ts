@@ -651,11 +651,14 @@ export type RefundableSupplierCredit = {
   creditDate: string;
   status: CreditNoteStatus;
   supplierId: number;
+  supplierLabel: string;
+  supplierName: string;
   invoiceNo: string;
   apItemId: number;
-  /** What the credit came to: refunded + open. */
+  /** What the credit came to, less what Penerapan Kredit used: refunded + open. */
   total: number;
   paid: number;
+  currencyId: number;
   currency: string;
 };
 
@@ -663,7 +666,7 @@ export type RefundableSupplierCredit = {
 export async function refundableSupplierCredits(filter: { ids?: number[]; openOnly?: boolean }, db: Db = prisma): Promise<RefundableSupplierCredit[]> {
   const notes = await db.finApCreditNote.findMany({
     where: { status: "Posted", ap_item_id: { not: null }, ...(filter.ids ? { id: { in: filter.ids } } : {}) },
-    include: { currency: true, invoice: { select: { invoice_no: true } } },
+    include: { currency: true, supplier: true, invoice: { select: { invoice_no: true } } },
     orderBy: [{ credit_date: "asc" }, { id: "asc" }],
   });
   const items = await apItemBalances(db, notes.map((n) => n.ap_item_id!));
@@ -676,10 +679,13 @@ export async function refundableSupplierCredits(filter: { ids?: number[]; openOn
         creditDate: isoDay(n.credit_date),
         status: n.status as CreditNoteStatus,
         supplierId: n.supplier_id,
+        supplierLabel: n.supplier.partner_label,
+        supplierName: n.supplier.partner_name,
         invoiceNo: n.invoice.invoice_no,
         apItemId: n.ap_item_id!,
         total: Math.round((i.paid + i.balance) * 100) / 100,
         paid: i.paid,
+        currencyId: n.currency_id,
         currency: n.currency.currency_label,
       };
     })

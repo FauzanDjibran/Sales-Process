@@ -15,12 +15,11 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { SaveButtons, firstStep, withStep } from "@/components/ui/save-buttons";
 import { useToast } from "@/components/ui/toast";
 import { CreditApplicationActions } from "@/components/finance/credit-application-actions";
-import { createCreditApplicationAction, updateCreditApplicationAction } from "@/app/actions/ar-credit-application";
+import { CREDIT_APPLICATION_SIDE, type CreditApplicationSide } from "@/components/finance/credit-application-side";
 import type { ApplicableCredit, CreditApplicationHeaderInput, CreditApplicationOptions, CreditApplicationView } from "@/lib/erp/ar-credit-application";
 import {
   CREDIT_APPLICATION_STATUS_BADGE,
   CREDIT_APPLICATION_STATUS_TEXT,
-  CREDIT_APPLICATION_TRANSITIONS,
   availableCreditApplicationActions,
   type CreditApplicationAbilities,
 } from "@/lib/erp/ar-credit-application-workflow";
@@ -28,23 +27,24 @@ import { isBaseCurrency } from "@/lib/erp/currency";
 import { formatDate, formatMoney, todayIso } from "@/lib/format";
 
 /**
- * A Penerapan Kredit in all three modes (P332): each line takes part of one
- * Credit Note's open credit off one open Invoice of the same customer and
+ * A Penerapan Kredit in all three modes, of either side (P332, P432): each line takes part of one
+ * Credit Note's open credit off one open Invoice of the same partner and
  * currency. Nothing is paired for the user; picking both fills the most that
  * line can take, which they may lower.
  */
 
 type LineState = { key: number; credit_note_id: number | null; invoice_id: number | null; amount: string };
 
-const BASE = "/finance/invoice/credit-application";
 const cents = (n: number) => Math.round(n * 100);
 
 export function CreditApplicationForm({
+  side = "sales",
   mode,
   application,
   options,
   can,
 }: {
+  side?: CreditApplicationSide;
   mode: "new" | "edit" | "view";
   application: CreditApplicationView | null;
   options: CreditApplicationOptions;
@@ -53,9 +53,11 @@ export function CreditApplicationForm({
   const router = useRouter();
   const toast = useToast();
   const editing = mode !== "view";
+  const words = CREDIT_APPLICATION_SIDE[side];
+  const who = words.partner.toLowerCase();
 
   const [header, setHeader] = useState<CreditApplicationHeaderInput>(
-    () => application?.header ?? { customer_id: null, currency_id: null, application_date: todayIso(), note: "" }
+    () => application?.header ?? { partner_id: null, currency_id: null, application_date: todayIso(), note: "" }
   );
   const [lines, setLines] = useState<LineState[]>(
     () => application?.lines.map((l, i) => ({ key: i, credit_note_id: l.credit_note_id, invoice_id: l.invoice_id, amount: String(l.amount) })) ?? []
@@ -65,17 +67,17 @@ export function CreditApplicationForm({
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  const ofHeader = (c: ApplicableCredit) => c.customerId === header.customer_id && c.currencyId === header.currency_id;
+  const ofHeader = (c: ApplicableCredit) => c.partnerId === header.partner_id && c.currencyId === header.currency_id;
   const credits = options.credits.filter(ofHeader);
   const picked = credits[0];
   const currency = application?.currency ?? picked?.currency ?? "IDR";
-  const invoices = options.invoices.filter((i) => i.customerId === header.customer_id && i.currency === currency);
+  const invoices = options.invoices.filter((i) => i.partnerId === header.partner_id && i.currency === currency);
   const money = (n: number) => formatMoney(n, currency);
   const creditOf = (id: number | null) => credits.find((c) => c.id === id);
   const invoiceOf = (id: number | null) => invoices.find((i) => i.id === id);
 
-  // A customer with credit in two currencies is two choices: one document is one currency.
-  const parties = [...new Map(options.credits.map((c) => [`${c.customerId}:${c.currencyId}`, c])).values()];
+  // A partner with credit in two currencies is two choices: one document is one currency.
+  const parties = [...new Map(options.credits.map((c) => [`${c.partnerId}:${c.currencyId}`, c])).values()];
 
   const changed = () => {
     setDirty(true);
@@ -106,12 +108,12 @@ export function CreditApplicationForm({
   };
 
   const total = lines.reduce((a, l) => a + cents(Number(l.amount) || 0), 0) / 100;
-  const next = firstStep(availableCreditApplicationActions("Draft", can), CREDIT_APPLICATION_TRANSITIONS);
+  const next = firstStep(availableCreditApplicationActions("Draft", can), words.transitions);
 
   async function onSave(step?: string) {
     setSaving(true);
     const payload = lines.map(({ credit_note_id, invoice_id, amount }) => ({ credit_note_id, invoice_id, amount }));
-    const result = mode === "edit" ? await updateCreditApplicationAction(application!.id, header, payload) : await createCreditApplicationAction(header, payload);
+    const result = mode === "edit" ? await words.update(application!.id, header, payload) : await words.create(header, payload);
     setSaving(false);
     if (!result.ok) {
       setErrors(result.errors);
@@ -119,8 +121,8 @@ export function CreditApplicationForm({
       return;
     }
     setDirty(false);
-    toast("Penerapan Kredit disimpan", `${result.applicationNo} · Draft`, "ok");
-    router.push(withStep(`${BASE}/${result.id}`, step));
+    toast(`${words.title} disimpan`, `${result.applicationNo} · Draft`, "ok");
+    router.push(withStep(`${words.path}/${result.id}`, step));
   }
 
   const status = application?.status ?? "Draft";
@@ -137,7 +139,7 @@ export function CreditApplicationForm({
           <p>{editing ? "Setiap baris memotongkan kredit satu Credit Note ke satu Invoice, sebagian atau seluruhnya." : "Nilai yang dipotongkan dari setiap Credit Note ke Invoice."}</p>
         </div>
         {editing && (
-          <button type="button" className="btn sm" disabled={!header.customer_id} onClick={addLine}>
+          <button type="button" className="btn sm" disabled={!header.partner_id} onClick={addLine}>
             <Icon name="plus" size={14} /> Tambah Baris
           </button>
         )}
@@ -155,7 +157,7 @@ export function CreditApplicationForm({
           <div className="ic">
             <Icon name="file" size={18} />
           </div>
-          <h4>{header.customer_id ? "Belum ada baris" : "Pilih Customer dulu…"}</h4>
+          <h4>{header.partner_id ? "Belum ada baris" : `Pilih ${words.partner} dulu…`}</h4>
           <p>Tambah baris, lalu pilih Credit Note dan Invoice yang dipotong.</p>
         </div>
       ) : (
@@ -165,7 +167,7 @@ export function CreditApplicationForm({
               <tr>
                 <th style={{ width: 40 }}>No</th>
                 <th>Credit Note</th>
-                <th>Invoice Penjualan</th>
+                <th>{words.invoice}</th>
                 <th className="num" style={{ width: 200 }}>
                   Dipotong
                 </th>
@@ -192,7 +194,7 @@ export function CreditApplicationForm({
                           onChange={(id) => pick(l, { credit_note_id: id })}
                         />
                       ) : (
-                        <Link className="drl" href={`/finance/invoice/credit-note/${l.credit_note_id}`}>
+                        <Link className="drl" href={`${words.creditPath}/${l.credit_note_id}`}>
                           <span className="mono">{c?.no}</span>
                         </Link>
                       )}
@@ -205,12 +207,12 @@ export function CreditApplicationForm({
                           value={l.invoice_id}
                           options={invoices.map((x) => ({ id: x.id, label: x.no, name: `sisa ${money(x.free)}`, active: true }))}
                           placeholder="Pilih Invoice…"
-                          emptyText="Tidak ada Invoice terbuka customer ini dalam currency yang sama."
+                          emptyText={`Tidak ada Invoice terbuka ${who} ini dalam currency yang sama.`}
                           invalid={Boolean(errors[`lines.${i}.invoice_id`])}
                           onChange={(id) => pick(l, { invoice_id: id })}
                         />
                       ) : (
-                        <Link className="drl" href={`/finance/invoice/sales/${l.invoice_id}`}>
+                        <Link className="drl" href={`${words.invoicePath}/${l.invoice_id}`}>
                           <span className="mono">{v?.no}</span>
                         </Link>
                       )}
@@ -277,10 +279,10 @@ export function CreditApplicationForm({
     <>
       <DocumentHeader
         module="Finance"
-        trail={[{ label: "Penerapan Kredit", href: BASE }]}
+        trail={[{ label: words.title, href: words.path }]}
         icon="file"
         number={application?.applicationNo}
-        placeholder="Penerapan Kredit Baru"
+        placeholder={`${words.title} Baru`}
         status={status}
         statusLabel={{ text: CREDIT_APPLICATION_STATUS_TEXT[status], tone: CREDIT_APPLICATION_STATUS_BADGE[status] }}
         editing={mode === "edit"}
@@ -288,11 +290,11 @@ export function CreditApplicationForm({
       >
         {editing ? (
           <>
-            <CancelButton href={application ? `${BASE}/${application.id}` : BASE} dirty={dirty} disabled={saving} />
+            <CancelButton href={application ? `${words.path}/${application.id}` : words.path} dirty={dirty} disabled={saving} />
             <SaveButtons saving={saving} onSave={onSave} next={next} />
           </>
         ) : (
-          <CreditApplicationActions id={application!.id} subject={application!.applicationNo} status={status} can={can} />
+          <CreditApplicationActions side={side} id={application!.id} subject={application!.applicationNo} status={status} can={can} />
         )}
       </DocumentHeader>
 
@@ -300,19 +302,19 @@ export function CreditApplicationForm({
         <div>
           <div className="card">
             <FormBody>
-              <FormSection title="Penerapan Kredit">
+              <FormSection title={words.title}>
                 <FormRow>
-                  <Field label="Customer" span={6} required={mode === "new"} locked={mode === "edit"} help={mode === "new" ? "yang punya kredit terbuka" : undefined} error={errors.customer_id}>
+                  <Field label={words.partner} span={6} required={mode === "new"} locked={mode === "edit"} help={mode === "new" ? "yang punya kredit terbuka" : undefined} error={errors.partner_id}>
                     {mode === "new" ? (
                       <Combobox
                         value={picked?.id ?? null}
-                        options={parties.map((c) => ({ id: c.id, label: c.customerLabel, name: `${c.customerName} · ${c.currency}`, active: true }))}
-                        placeholder="Pilih Customer…"
-                        emptyText="Belum ada customer dengan kredit terbuka."
-                        invalid={Boolean(errors.customer_id)}
+                        options={parties.map((c) => ({ id: c.id, label: c.partnerLabel, name: `${c.partnerName} · ${c.currency}`, active: true }))}
+                        placeholder={`Pilih ${words.partner}…`}
+                        emptyText={`Belum ada ${who} dengan kredit terbuka.`}
+                        invalid={Boolean(errors.partner_id)}
                         onChange={(id) => {
                           const c = options.credits.find((x) => x.id === id);
-                          setHeader((h) => ({ ...h, customer_id: c?.customerId ?? null, currency_id: c?.currencyId ?? null }));
+                          setHeader((h) => ({ ...h, partner_id: c?.partnerId ?? null, currency_id: c?.currencyId ?? null }));
                           setLines([]);
                           changed();
                         }}
@@ -320,14 +322,14 @@ export function CreditApplicationForm({
                     ) : (
                       ro(
                         <>
-                          <span className="lab">{application!.customerLabel}</span>
-                          <span>{application!.customerName}</span>
+                          <span className="lab">{application!.partnerLabel}</span>
+                          <span>{application!.partnerName}</span>
                         </>
                       )
                     )}
                   </Field>
                   <Field label="Currency" span={3}>
-                    {header.currency_id ? ro(<span className="mono">{currency}</span>) : <div className="ro nil">menunggu Customer</div>}
+                    {header.currency_id ? ro(<span className="mono">{currency}</span>) : <div className="ro nil">menunggu {words.partner}</div>}
                   </Field>
                   <Field label="Tanggal" span={3} required={editing} error={errors.application_date}>
                     {editing ? (

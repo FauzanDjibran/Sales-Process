@@ -11,6 +11,7 @@ import { DocumentHeader } from "@/components/ui/document-header";
 import { JournalReference } from "@/components/ui/journal-reference";
 import { Field, FormBody, FormRow, FormSection } from "@/components/ui/form";
 import { useToast } from "@/components/ui/toast";
+import { CreditUsageCard, type CreditUsage } from "@/components/finance/credit-usage-card";
 import { PurchaseCreditNoteActions } from "@/components/finance/purchase-credit-note-actions";
 import { createPurchaseCreditNoteAction, updatePurchaseCreditNoteAction } from "@/app/actions/ap-credit-note";
 import { creditLine } from "@/lib/erp/ar-credit-note-workflow";
@@ -46,14 +47,14 @@ export function PurchaseCreditNoteForm({
   note,
   decisions,
   can,
-  refunds = [],
+  usage = [],
 }: {
   mode: PurchaseCreditNoteMode;
   note: PurchaseCreditNoteView | null;
   decisions: PcnDecision[];
   can: PurchaseCreditNoteAbilities;
-  /** The Penerimaan that brought its credit back (P431). */
-  refunds?: { id: number; txNo: string; status: string; settled: number }[];
+  /** What used a posted note's credit: Penerapan Kredit Pembelian and refunds (P432). */
+  usage?: CreditUsage[];
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -356,14 +357,6 @@ export function PurchaseCreditNoteForm({
                 <span>Sudah dipakai atau dikembalikan</span>
                 <b>{money(note.total - note.openCredit)}</b>
               </div>
-              {refunds.filter((r) => r.status !== "Cancelled").map((r) => (
-                <div className="ir" key={r.id}>
-                  <Link className="drl" href={`/finance/cash-bank/receipt/${r.id}`}>
-                    <span className="mono">{r.txNo}</span>
-                  </Link>
-                  <span>{r.status === "Draft" ? "draft" : money(r.settled)}</span>
-                </div>
-              ))}
               <div className="ir tot">
                 <span>Kredit terbuka</span>
                 <b>{money(note.openCredit)}</b>
@@ -427,6 +420,7 @@ export function PurchaseCreditNoteForm({
           <FormTabs
             tabs={[
               { key: "lines", label: "Barang Dikredit", icon: "box", count: lines.length, bad: tabHasError(errors, "_lines", "lines.", "line."), content: linesCard },
+              ...(status === "Posted" ? [{ key: "usage", label: "Penggunaan Kredit", icon: "wallet" as const, count: usage.length, content: <CreditUsageCard usage={usage} currency={currency} hint="Potongkan ke Invoice lewat Finance › Hutang › Penerapan Kredit Pembelian, atau catat pengembaliannya lewat Finance › Kas & Bank › Penerimaan, tujuan Pengembalian Dana dari Supplier." /> }] : []),
             ]}
           />
         </div>

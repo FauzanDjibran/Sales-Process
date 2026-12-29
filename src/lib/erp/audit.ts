@@ -26,6 +26,7 @@ import { purchaseReturnDecisionNumbersByIds } from "./purchase-return-decision";
 import { creditNoteNumbersByIds } from "./ar-credit-note";
 import { purchaseCreditNoteNumbersByIds } from "./ap-credit-note";
 import { creditApplicationNumbersByIds } from "./ar-credit-application";
+import { purchaseCreditApplicationNumbersByIds } from "./ap-credit-application";
 import { deliveryNoteNumbersByIds } from "./delivery-note";
 import { receiptNoteNumbersByIds } from "./receipt-note";
 import { costBillNumbersByIds } from "./production-cost-bill";
@@ -156,6 +157,7 @@ const EXTRA_SUBJECTS: Record<string, Subject> = {
   fin_ar_credit_note: { label: "Credit Note Penjualan", resolve: creditNoteNumbersByIds },
   fin_ap_credit_note: { label: "Credit Note Pembelian", resolve: purchaseCreditNoteNumbersByIds },
   fin_ar_credit_application: { label: "Penerapan Kredit", resolve: creditApplicationNumbersByIds },
+  fin_ap_credit_application: { label: "Penerapan Kredit Pembelian", resolve: purchaseCreditApplicationNumbersByIds },
   fin_ar_permit_invoice: { label: "Invoice Perizinan", resolve: permitInvoiceNumbersByIds },
   fin_ap_invoice: { label: "Invoice Pembelian", resolve: purchaseInvoiceNumbersByIds },
   fin_ar_charge: { label: "Tagihan Lain-lain Penjualan", resolve: arChargeNumbersByIds },

@@ -26,7 +26,7 @@ import { ENTRY_PAGE_SIZE, afterBookCursor, type BookCursor } from "./register-qu
 type Db = Prisma.TransactionClient | typeof prisma;
 
 export type ApItemType = "Advance" | "Invoice" | "Return";
-export type ApEvent = "Create" | "Payment" | "AdvanceUsed" | "AdvanceApplied" | "AdvanceReceived" | "Refunded";
+export type ApEvent = "Create" | "Payment" | "AdvanceUsed" | "AdvanceApplied" | "AdvanceReceived" | "ReturnApplied" | "ReturnUsed" | "Refunded";
 
 /** Which way an item moves Hutang Usaha: an Invoice raises it, an Uang Muka lowers it. */
 export const AP_SIGN: Record<ApItemType, 1 | -1> = { Invoice: 1, Advance: -1, Return: -1 };
@@ -236,6 +236,51 @@ export async function settleApItem(
     },
   });
   return relief.base;
+}
+
+/**
+ * Supplier credit applied to an Invoice Pembelian (P432, `applyReturnCredit`
+ * mirrored): its item lowered by *Retur Diterapkan*, the Retur item by
+ * *ReturnUsed*, each naming the other. Returns the base relieved on each side:
+ * `fx` = the Invoice's less the credit's, nil in rupiah.
+ */
+export async function applySupplierCredit(
+  db: Prisma.TransactionClient,
+  move: {
+    returnItemId: number;
+    invoiceItemId: number;
+    amount: number;
+    date: string;
+    doc: { docTypeId: number; docId: number; no: string };
+    /** Printed on the Invoice's entry and on the Retur's. */
+    notes: { invoice: string; ret: string };
+    actorId: number;
+  }
+): Promise<{ invoiceBase: number; returnBase: number; fx: number }> {
+  const { returnItemId, invoiceItemId, notes, ...shared } = move;
+  const invoiceBase = await settleApItem(db, { ...shared, itemId: invoiceItemId, event: "ReturnApplied", counterItemId: returnItemId, note: notes.invoice });
+  const returnBase = await settleApItem(db, { ...shared, itemId: returnItemId, event: "ReturnUsed", counterItemId: invoiceItemId, note: notes.ret });
+  return { invoiceBase, returnBase, fx: (cents(invoiceBase) - cents(returnBase)) / 100 };
+}
+
+/**
+ * What supplier credit lowered each document's item by (P432), keyed by the
+ * document's id: its open amount is what it owes less what was paid and less this.
+ */
+export async function apReturnAppliedByDocument(db: Db, docTable: string, ids: number[]): Promise<Map<number, number>> {
+  if (!ids.length) return new Map();
+  const items = await db.finApItem.findMany({
+    where: { source_doc_type: { doc_table: docTable }, source_doc_id: { in: ids } },
+    select: { id: true, source_doc_id: true },
+  });
+  if (!items.length) return new Map();
+  const sums = await db.finApLedger.groupBy({
+    by: ["item_id"],
+    where: { item_id: { in: items.map((i) => i.id) }, event: "ReturnApplied" },
+    _sum: { movement: true },
+  });
+  const byItem = new Map(sums.map((r) => [r.item_id, Math.abs(r._sum.movement?.toNumber() ?? 0)]));
+  return new Map(items.map((i) => [i.source_doc_id, byItem.get(i.id) ?? 0]));
 }
 
 /**

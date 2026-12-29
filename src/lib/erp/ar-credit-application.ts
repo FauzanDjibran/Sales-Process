@@ -35,7 +35,7 @@ import { postingAccounts } from "./system-settings";
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
-export type CreditApplicationHeaderInput = { customer_id: number | null; currency_id: number | null; application_date: string; note: string };
+export type CreditApplicationHeaderInput = { partner_id: number | null; currency_id: number | null; application_date: string; note: string };
 export type CreditApplicationLineInput = { credit_note_id: number | null; invoice_id: number | null; amount: number | string };
 export type CreditApplicationResult = { ok: true; id: number; applicationNo: string } | { ok: false; errors: Record<string, string> };
 
@@ -85,16 +85,16 @@ export type ApplicableCredit = {
   no: string;
   date: string;
   itemId: number;
-  customerId: number;
-  customerLabel: string;
-  customerName: string;
+  partnerId: number;
+  partnerLabel: string;
+  partnerName: string;
   currencyId: number;
   currency: string;
   invoiceNo: string;
   /** Open, less what Drafts hold. */
   free: number;
 };
-export type ApplicableInvoice = { id: number; no: string; date: string; dueDate: string; itemId: number; customerId: number; currency: string; free: number };
+export type ApplicableInvoice = { id: number; no: string; date: string; dueDate: string; itemId: number; partnerId: number; currency: string; free: number };
 export type CreditApplicationOptions = { credits: ApplicableCredit[]; invoices: ApplicableInvoice[] };
 
 async function sources(
@@ -115,9 +115,9 @@ async function sources(
       no: n.creditNo,
       date: n.creditDate,
       itemId: n.arItemId,
-      customerId: n.customerId,
-      customerLabel: n.customerLabel,
-      customerName: n.customerName,
+      partnerId: n.customerId,
+      partnerLabel: n.customerLabel,
+      partnerName: n.customerName,
       currencyId: n.currencyId,
       currency: n.currency,
       invoiceNo: n.invoiceNo,
@@ -131,7 +131,7 @@ async function sources(
         date: b.invoiceDate,
         dueDate: b.dueDate,
         itemId: b.arItemId!,
-        customerId: b.customerId,
+        partnerId: b.customerId,
         currency: b.currency,
         free: Math.max(0, cents(b.total) - cents(b.paid) - (holds.invoice.get(b.id) ?? 0)) / 100,
       })),
@@ -163,7 +163,7 @@ type CheckedLine = { line_no: number; amount: number; credit: ApplicableCredit; 
 type Checked = {
   data: { customer_id: number; currency_id: number; application_date: Date; note: string | null; total_amount: number };
   currency: string;
-  customerName: string;
+  partnerName: string;
   lines: CheckedLine[];
 };
 
@@ -192,9 +192,9 @@ async function checkApplication(
   const src = await lockedSources(tx, lines, exceptId, refundHolds);
   const credits = new Map(src.credits.map((c) => [c.id, c]));
   const invoices = new Map(src.invoices.map((i) => [i.id, i]));
-  const customer = Number(header.customer_id) || 0;
+  const customer = Number(header.partner_id) || 0;
   const currencyId = Number(header.currency_id) || 0;
-  if (!customer || !currencyId) errors.customer_id = "Pilih customer.";
+  if (!customer || !currencyId) errors.partner_id = "Pilih customer.";
   if (!lines.length) errors._lines = "Isi minimal satu baris kredit.";
 
   const out: CheckedLine[] = [];
@@ -207,8 +207,8 @@ async function checkApplication(
     const invoice = invoices.get(Number(l.invoice_id));
     if (!credit) return at("credit_note_id", "Pilih Credit Note yang sudah diposting.");
     if (!invoice) return at("invoice_id", "Pilih Invoice Penjualan yang sudah diposting.");
-    if (credit.customerId !== customer || credit.currencyId !== currencyId) return at("credit_note_id", `${credit.no} bukan kredit customer dan currency ini.`);
-    if (invoice.customerId !== customer || invoice.currency !== credit.currency) return at("invoice_id", `${invoice.no} bukan Invoice customer dan currency ini.`);
+    if (credit.partnerId !== customer || credit.currencyId !== currencyId) return at("credit_note_id", `${credit.no} bukan kredit customer dan currency ini.`);
+    if (invoice.partnerId !== customer || invoice.currency !== credit.currency) return at("invoice_id", `${invoice.no} bukan Invoice customer dan currency ini.`);
     if (DAY.test(date) && date < credit.date) return at("credit_note_id", `Tanggal sebelum tanggal ${credit.no}.`);
     if (DAY.test(date) && date < invoice.date) return at("invoice_id", `Tanggal sebelum tanggal ${invoice.no}.`);
     const pair = `${credit.id}:${invoice.id}`;
@@ -237,7 +237,7 @@ async function checkApplication(
       total_amount: out.reduce((a, l) => a + cents(l.amount), 0) / 100,
     },
     currency: out[0].credit.currency,
-    customerName: out[0].credit.customerName,
+    partnerName: out[0].credit.partnerName,
     lines: out,
   };
 }
@@ -314,8 +314,8 @@ export async function updateCreditApplication(
   const current = await prisma.finArCreditApplication.findUnique({ where: { id } });
   if (!current) return { ok: false, errors: { _form: "Penerapan Kredit tidak ditemukan." } };
   if (!creditApplicationIsEditable(current.status)) return { ok: false, errors: { _form: "Penerapan Kredit yang sudah diposting atau dibatalkan tidak dapat diubah." } };
-  if (Number(header.customer_id) !== current.customer_id || Number(header.currency_id) !== current.currency_id) {
-    return { ok: false, errors: { customer_id: "Customer tidak dapat diganti. Buat Penerapan Kredit baru." } };
+  if (Number(header.partner_id) !== current.customer_id || Number(header.currency_id) !== current.currency_id) {
+    return { ok: false, errors: { partner_id: "Customer tidak dapat diganti. Buat Penerapan Kredit baru." } };
   }
   return refusable(async () => {
     await prisma.$transaction(async (tx) => {
@@ -440,7 +440,7 @@ export async function transitionCreditApplication(
       }
       if (journal.length) {
         const j = await postJournal(tx, {
-          description: `${a.application_no} · Penerapan Kredit — ${c.customerName} (${formatMoney(c.data.total_amount, c.currency)})`,
+          description: `${a.application_no} · Penerapan Kredit — ${c.partnerName} (${formatMoney(c.data.total_amount, c.currency)})`,
           sourceDocTypeId: typeId,
           sourceDocId: id,
           postingDate: a.application_date,
@@ -462,7 +462,7 @@ type Stored = Prisma.FinArCreditApplicationGetPayload<{ include: { lines: true }
 
 function asInput(a: Stored): { header: CreditApplicationHeaderInput; lines: CreditApplicationLineInput[] } {
   return {
-    header: { customer_id: a.customer_id, currency_id: a.currency_id, application_date: isoDay(a.application_date), note: a.note ?? "" },
+    header: { partner_id: a.customer_id, currency_id: a.currency_id, application_date: isoDay(a.application_date), note: a.note ?? "" },
     lines: [...a.lines]
       .sort((x, y) => x.line_no - y.line_no)
       .map((l) => ({ credit_note_id: l.credit_note_id, invoice_id: l.invoice_id, amount: l.amount.toNumber() })),
@@ -474,8 +474,8 @@ export type CreditApplicationListRow = {
   applicationNo: string;
   date: string;
   status: CreditApplicationStatus;
-  customerLabel: string;
-  customerName: string;
+  partnerLabel: string;
+  partnerName: string;
   currency: string;
   total: number;
   lines: number;
@@ -491,8 +491,8 @@ export async function listCreditApplications(): Promise<CreditApplicationListRow
     applicationNo: r.application_no,
     date: isoDay(r.application_date),
     status: r.status,
-    customerLabel: r.customer.partner_label,
-    customerName: r.customer.partner_name,
+    partnerLabel: r.customer.partner_label,
+    partnerName: r.customer.partner_name,
     currency: r.currency.currency_label,
     total: r.total_amount.toNumber(),
     lines: r._count.lines,
@@ -505,8 +505,8 @@ export type CreditApplicationView = {
   status: CreditApplicationStatus;
   header: CreditApplicationHeaderInput;
   lines: CreditApplicationLineInput[];
-  customerLabel: string;
-  customerName: string;
+  partnerLabel: string;
+  partnerName: string;
   currency: string;
   total: number;
   journalId: number | null;
@@ -522,8 +522,8 @@ export async function getCreditApplication(id: number): Promise<CreditApplicatio
     applicationNo: a.application_no,
     status: a.status,
     ...asInput(a),
-    customerLabel: a.customer.partner_label,
-    customerName: a.customer.partner_name,
+    partnerLabel: a.customer.partner_label,
+    partnerName: a.customer.partner_name,
     currency: a.currency.currency_label,
     total: a.total_amount.toNumber(),
     journalId: a.journal_id,

@@ -15,7 +15,16 @@ import {
   type PurchaseReturnDecisionLineInput,
 } from "../src/lib/erp/purchase-return-decision";
 import type { ReturnOutcome } from "../src/lib/erp/return-decision-workflow";
-import { createCashReceipt, openReceivables, transitionCashReceipt } from "../src/lib/erp/cash-bank-tx";
+import { createCashReceipt, draftRefundsByPurchaseCreditNotes, openReceivables, transitionCashReceipt } from "../src/lib/erp/cash-bank-tx";
+import { createCashPayment, openPayablesNow, transitionCashPayment } from "../src/lib/erp/cash-payment";
+import {
+  applicationsOfPurchaseCreditNote,
+  createPurchaseCreditApplication,
+  purchaseCreditApplicationOptions,
+  purchaseCreditApplicationPreview,
+  transitionPurchaseCreditApplication,
+} from "../src/lib/erp/ap-credit-application";
+import { purchaseInvoicePayStates } from "../src/lib/erp/ap-invoice";
 import { apBookEntriesPage } from "../src/lib/erp/ap-item";
 import { CASH_BANK_SUBCATEGORY } from "../src/lib/erp/records";
 import { CHECKS } from "../scripts/reconcile";
@@ -32,7 +41,7 @@ import { purchasingWorld, type PurchasingWorld } from "./purchasing-helpers";
 const today = new Date().toISOString().slice(0, 10);
 let w: PurchasingWorld;
 const f = { vat: 0, pay: 0, pph: 0, hold: 0, diff: 0, bank: 0 };
-const ids = { rn: [] as number[], ret: [] as number[], dn: [] as number[], inv: [] as number[], cn: [] as number[], krb: [] as number[], tx: [] as number[] };
+const ids = { rn: [] as number[], ret: [] as number[], dn: [] as number[], inv: [] as number[], cn: [] as number[], krb: [] as number[], tx: [] as number[], ca: [] as number[] };
 
 before(async () => {
   await openFiscalYear();
@@ -70,6 +79,7 @@ after(async () => {
   await prisma.finApLedger.deleteMany({ where: { item_id: { in: items } } });
   await prisma.finApItem.deleteMany({ where: { id: { in: items } } });
   await prisma.finCashBankTx.deleteMany({ where: { id: { in: ids.tx } } });
+  await prisma.finApCreditApplication.deleteMany({ where: { id: { in: ids.ca } } });
   await prisma.finApCreditNote.deleteMany({ where: { id: { in: ids.cn } } });
   await prisma.finApInvoice.deleteMany({ where: { id: { in: ids.inv } } });
   await prisma.purReturnDecisionLine.deleteMany({ where: { decision_id: { in: ids.krb } } });
@@ -82,7 +92,7 @@ after(async () => {
   await prisma.logReceiptNoteTracking.deleteMany({ where: { line: { receipt_note_id: { in: ids.rn } } } });
   await prisma.logReceiptNoteLine.deleteMany({ where: { receipt_note_id: { in: ids.rn } } });
   await prisma.logReceiptNote.deleteMany({ where: { id: { in: ids.rn } } });
-  for (const [k, list] of Object.entries({ log_delivery_note: ids.dn, pur_return: ids.ret, log_receipt_note: ids.rn, fin_ap_invoice: ids.inv, fin_ap_credit_note: ids.cn, pur_return_decision: ids.krb, fin_cash_bank_tx: ids.tx })) {
+  for (const [k, list] of Object.entries({ log_delivery_note: ids.dn, pur_return: ids.ret, log_receipt_note: ids.rn, fin_ap_invoice: ids.inv, fin_ap_credit_note: ids.cn, pur_return_decision: ids.krb, fin_cash_bank_tx: ids.tx, fin_ap_credit_application: ids.ca })) {
     await prisma.auditLog.deleteMany({ where: { entity_key: k, row_id: { in: list } } });
   }
   await prisma.mPartnerAddress.deleteMany({ where: { partner_id: { in: [w.f.supplier].filter(Boolean) } } });
@@ -323,4 +333,100 @@ describe("goods sent back after billing", () => {
       await reconciles();
     });
   }
+});
+
+// ------------------------------- Penerapan Kredit Pembelian (P432)
+
+describe("a Penerapan Kredit Pembelian takes supplier credit off an unpaid Invoice", () => {
+  const checks = async () => {
+    const mine = CHECKS.filter((c) => /P432/.test(c.name));
+    assert.equal(mine.length, 3);
+    for (const c of mine) assert.deepEqual(await prisma.$queryRawUnsafe(c.sql), [], c.name);
+  };
+  const refund = (doc_id: number, settled: number) =>
+    createCashReceipt(
+      { purpose: "supplier_refund", tx_date: today, partner_id: w.f.supplier, cash_bank_id: f.bank, bank_ref: "", note: "", bank_charge: 0, lines: [{ doc_type: "fin_ap_credit_note", doc_id, settled }] },
+      w.actor
+    );
+
+  test("billed, nothing paid, then part returned: the same Invoice is lowered and the rest is paid", async () => {
+    const idr = (await prisma.refCurrency.findFirstOrThrow({ where: { currency_label: "IDR" } })).id;
+    const b = await bought({ item: w.f.stock, qty: 20, price: 10_000 }, "PKB");
+    const s = await sentBack(b.po, b.rnLine, 5);
+    const cn = await credit(await decided(s.dn, s.line.id, [["Refund", 5]]), b.inv);
+    assert.equal(cn.total_amount.toNumber(), 55_500);
+    const open = async () => (await openPayablesNow()).find((p) => p.kind === "fin_ap_invoice" && p.id === b.inv)?.open;
+    assert.equal(await open(), 222_000, "a Credit Note never lowers the Invoice itself");
+
+    const head = (over = {}) => ({ partner_id: w.f.supplier, currency_id: idr, application_date: today, note: "", ...over });
+    const make = (amount: number, over = {}) =>
+      createPurchaseCreditApplication(head(over), [{ credit_note_id: cn.id, invoice_id: b.inv, amount }], w.actor, draftRefundsByPurchaseCreditNotes);
+    const beyond = await make(55_501);
+    assert.ok(!beyond.ok && /Melebihi sisa kredit/.test(beyond.errors["lines.0.amount"]));
+    const stranger = await make(1, { partner_id: w.f.noNpwp });
+    assert.ok(!stranger.ok && /bukan kredit supplier/.test(stranger.errors["lines.0.credit_note_id"]));
+
+    // A Draft refund and a Draft application each hold the credit against the other.
+    const rc = must(await refund(cn.id, 55_500));
+    ids.tx.push(rc.id);
+    assert.equal((await make(1)).ok, false, "a Draft refund holds the credit");
+    must(await transitionCashReceipt(rc.id, "cancel", w.actor, "uji"));
+    const a = must(await make(55_500));
+    ids.ca.push(a.id);
+    assert.match(a.applicationNo, /^PKB\//);
+    assert.equal((await refund(cn.id, 1)).ok, false, "a Draft application holds the credit");
+    assert.equal((await purchaseCreditApplicationOptions()).credits.some((c) => c.id === cn.id), false);
+
+    const owed = await net(f.pay);
+    assert.deepEqual(await purchaseCreditApplicationPreview(a.id, w.actor), { ok: true, lines: [] });
+    must(await transitionPurchaseCreditApplication(a.id, "post", w.actor));
+    assert.equal(await net(f.pay), owed, "one supplier's Hutang on both sides: no journal in rupiah");
+    assert.equal(await open(), 166_500);
+    assert.deepEqual((await purchaseInvoicePayStates([b.inv]))[b.inv].state, "Unpaid", "credit is not a payment");
+    assert.equal((await applicationsOfPurchaseCreditNote(cn.id))[0].invoiceId, b.inv);
+    assert.equal((await transitionPurchaseCreditApplication(a.id, "cancel", w.actor, "x")).ok, false, "a posted one is final");
+
+    const pay = (settled: number) =>
+      createCashPayment(
+        { purpose: "supplier_payment", tx_date: today, partner_id: w.f.supplier, cash_bank_id: f.bank, bank_ref: "", note: "", bank_charge: 0, lines: [{ doc_type: "fin_ap_invoice", doc_id: b.inv, settled }] },
+        w.actor
+      );
+    assert.equal((await pay(166_501)).ok, false, "never more than what is left");
+    const bk = must(await pay(166_500));
+    ids.tx.push(bk.id);
+    must(await transitionCashPayment(bk.id, "post", w.actor));
+    assert.deepEqual((await purchaseInvoicePayStates([b.inv]))[b.inv], { state: "Paid", open: 0, overdue: false });
+    assert.equal(await open(), undefined);
+    const events = (await apBookEntriesPage("Invoice", w.f.supplier, { from: today, to: today }, null)).entries.map((e) => e.eventText);
+    assert.ok(events.includes("Retur Diterapkan") && events.includes("Retur Dipakai Invoice"));
+    await checks();
+  });
+
+  test("in USD each side leaves at its own rate and the difference is selisih kurs", async () => {
+    const usd = (await prisma.refCurrency.findFirstOrThrow({ where: { currency_label: "USD" } })).id;
+    const fx = await makeAccount({ subcategoryLabel: (await prisma.accAccountSubcategory.findFirstOrThrow({ where: { subcategory_label: { startsWith: "5" } } })).subcategory_label });
+    await w.setMapping("fx_account", String(fx));
+    const old = await bought({ item: w.f.stock, qty: 4, price: 10 }, "FXA", { currencyId: usd, rate: 15_000, taxable: false });
+    const s = await sentBack(old.po, old.rnLine, 4);
+    const cn = await credit(await decided(s.dn, s.line.id, [["Refund", 4]]), old.inv);
+    // Another Purchase Order's Invoice, at a dearer rate: clearing it with cheaper credit is a gain.
+    const next = await bought({ item: w.f.stock, qty: 10, price: 10 }, "FXB", { currencyId: usd, rate: 16_000, taxable: false });
+    const owed = await net(f.pay);
+    const a = must(
+      await createPurchaseCreditApplication(
+        { partner_id: w.f.supplier, currency_id: usd, application_date: today, note: "" },
+        [{ credit_note_id: cn.id, invoice_id: next.inv, amount: 30.5 }],
+        w.actor
+      )
+    );
+    ids.ca.push(a.id);
+    const preview = await purchaseCreditApplicationPreview(a.id, w.actor);
+    assert.ok(preview.ok && preview.lines.length === 3, JSON.stringify(preview));
+    must(await transitionPurchaseCreditApplication(a.id, "post", w.actor));
+    const l = await prisma.finApCreditApplicationLine.findFirstOrThrow({ where: { application_id: a.id } });
+    assert.deepEqual([l.base_return_amount.toNumber(), l.base_invoice_amount.toNumber(), l.fx_difference.toNumber()], [457_500, 488_000, 30_500]);
+    assert.equal(await net(fx), -30_500, "a gain is credited");
+    assert.equal((await net(f.pay)) - owed, 30_500);
+    await checks();
+  });
 });

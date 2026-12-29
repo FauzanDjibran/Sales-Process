@@ -39,7 +39,7 @@ export const BOOK_WORDS = {
     Advance: "Uang Muka Supplier",
     advanceIn: "Uang Muka Dibayar",
     notes: {
-      Invoice: "Bertambah saat invoice terbit; berkurang oleh pembayaran dan uang muka yang diterapkan ke invoice.",
+      Invoice: "Bertambah saat invoice terbit; berkurang oleh pembayaran, uang muka yang diterapkan ke invoice dan Credit Note. Kredit retur yang belum dipakai bersaldo minus.",
       Advance: "Bertambah saat uang muka dibayar; berkurang saat dipakai invoice atau dikembalikan. Nilainya bagian DPP, yang tercatat di account Uang Muka.",
     },
   },

@@ -765,6 +765,14 @@ export const MODULES: NavModule[] = [
             desc: "Koreksi Invoice Pembelian atas barang yang dikirim balik ke supplier: mengurangi hutang, PPN Masukan dan Barang Diterima Belum Ditagih.",
             permission: "PURCHASE_CREDIT_NOTE_VIEW",
           },
+          {
+            key: "fin_ap_credit_application",
+            slug: "invoice/purchase-credit-application",
+            name: "Penerapan Kredit Pembelian",
+            icon: "file",
+            desc: "Memotongkan kredit supplier dari Credit Note Pembelian ke Invoice Pembelian yang masih terbuka.",
+            permission: "PURCHASE_CREDIT_APPLICATION_VIEW",
+          },
         ],
       },
       {

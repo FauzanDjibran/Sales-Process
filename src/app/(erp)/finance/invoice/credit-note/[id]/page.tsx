@@ -7,7 +7,7 @@ import { creditNoteAbilities } from "@/lib/erp/ar-credit-note-workflow";
 import { applicationsOfCreditNote } from "@/lib/erp/ar-credit-application";
 import { invoiceNumbersByIds } from "@/lib/erp/ar-invoice";
 import { settlementsOfDocument } from "@/lib/erp/cash-bank-tx";
-import type { CreditUsage } from "@/components/finance/credit-note-form";
+import type { CreditUsage } from "@/components/finance/credit-usage-card";
 
 export const dynamic = "force-dynamic";
 

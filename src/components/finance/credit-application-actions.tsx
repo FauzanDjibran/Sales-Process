@@ -7,10 +7,9 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Field } from "@/components/ui/form";
 import { JournalPreview } from "@/components/ui/journal-preview";
 import { useToast } from "@/components/ui/toast";
-import { previewCreditApplicationPostingAction, transitionCreditApplicationAction } from "@/app/actions/ar-credit-application";
+import { CREDIT_APPLICATION_SIDE, type CreditApplicationSide } from "@/components/finance/credit-application-side";
 import { headerButtonClass, orderForHeader, type ActionTone } from "@/lib/erp/header-actions";
 import {
-  CREDIT_APPLICATION_TRANSITIONS,
   availableCreditApplicationActions,
   creditApplicationIsEditable,
   type CreditApplicationAbilities,
@@ -25,7 +24,8 @@ const LOCK_TEXT: Partial<Record<CreditApplicationStatus, string>> = { Posted: "P
  * A Penerapan Kredit's lifecycle as header buttons: Ubah and Batalkan on a Draft,
  * Posting with its journal by dry run (P103). Ordered danger → neutral → primary.
  */
-export function CreditApplicationActions({ id, subject, status, can }: { id: number; subject: string; status: CreditApplicationStatus; can: CreditApplicationAbilities }) {
+export function CreditApplicationActions({ side = "sales", id, subject, status, can }: { side?: CreditApplicationSide; id: number; subject: string; status: CreditApplicationStatus; can: CreditApplicationAbilities }) {
+  const words = CREDIT_APPLICATION_SIDE[side];
   const toast = useToast();
   const [confirm, setConfirm] = useState<CreditApplicationAction | null>(useInitialAction<CreditApplicationAction>(availableCreditApplicationActions(status, can)));
   const [reason, setReason] = useState("");
@@ -34,12 +34,12 @@ export function CreditApplicationActions({ id, subject, status, can }: { id: num
   const [postable, setPostable] = useState(false);
 
   const run = async (action: CreditApplicationAction) => {
-    if (CREDIT_APPLICATION_TRANSITIONS[action].reason && !reason.trim()) {
+    if (words.transitions[action].reason && !reason.trim()) {
       setReasonError("Alasan wajib diisi.");
       return;
     }
     setBusy(true);
-    const result = await transitionCreditApplicationAction(id, action, reason);
+    const result = await words.transition(id, action, reason);
     setBusy(false);
     if (!result.ok) {
       if (result.errors.reason) {
@@ -63,7 +63,7 @@ export function CreditApplicationActions({ id, subject, status, can }: { id: num
               key: "edit",
               tone: "neutral" as ActionTone,
               node: (
-                <Link key="edit" className="btn" href={`/finance/invoice/credit-application/${id}/edit`}>
+                <Link key="edit" className="btn" href={`${words.path}/${id}/edit`}>
                   <Icon name="pen" size={15} /> Ubah
                 </Link>
               ),
@@ -71,7 +71,7 @@ export function CreditApplicationActions({ id, subject, status, can }: { id: num
           ]
         : []),
       ...availableCreditApplicationActions(status, can).map((a) => {
-        const t = CREDIT_APPLICATION_TRANSITIONS[a];
+        const t = words.transitions[a];
         return {
           key: a,
           tone: t.tone,
@@ -96,7 +96,7 @@ export function CreditApplicationActions({ id, subject, status, can }: { id: num
     (i) => i.tone
   );
 
-  const t = confirm ? CREDIT_APPLICATION_TRANSITIONS[confirm] : null;
+  const t = confirm ? words.transitions[confirm] : null;
 
   return (
     <>
@@ -124,7 +124,7 @@ export function CreditApplicationActions({ id, subject, status, can }: { id: num
           onConfirm={() => run(confirm)}
           onCancel={() => setConfirm(null)}
         >
-          {confirm === "post" && <JournalPreview load={() => previewCreditApplicationPostingAction(id)} onReady={setPostable} />}
+          {confirm === "post" && <JournalPreview load={() => words.preview(id)} onReady={setPostable} />}
           {t.reason && (
             <Field label="Alasan" span={12} required error={reasonError}>
               <textarea

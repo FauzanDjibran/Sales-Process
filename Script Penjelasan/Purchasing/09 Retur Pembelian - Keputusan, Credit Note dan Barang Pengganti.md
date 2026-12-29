@@ -107,9 +107,19 @@ Credit Note melahirkan item *Retur* di Buku Hutang, sebesar DPP + PPN − PPh. *
 | Jalan | Dokumen | Keadaan |
 | --- | --- | --- |
 | Supplier mengembalikan uang | Finance › Kas & Bank › Penerimaan, tujuan *Pengembalian Dana dari Supplier*: Dr Kas & Bank / Cr Hutang Usaha | **ada** (P431), boleh bertahap |
-| Dipotongkan ke Invoice lain | Penerapan Kredit Pembelian | **belum dibangun** |
+| Dipotongkan ke Invoice yang belum lunas, termasuk Invoice asalnya | Finance › Hutang › **Penerapan Kredit Pembelian** (`PKB/…`): rupiah tanpa jurnal, valas hanya selisih kurs | **ada** (P432), boleh bertahap |
 
 Pada contoh B, supplier mentransfer 166.500 (atau 66.500 lalu 100.000) dan item Retur menjadi 0.
+
+**Bila Invoice-nya belum dibayar sama sekali**, tidak perlu ada uang yang kembali. Contoh: Invoice 20 pcs × 10.000 + PPN = 222.000, lalu 5 pcs diretur dengan hasil Ganti Uang.
+
+| Langkah | Sisa kredit | Sisa Invoice |
+| --- | --- | --- |
+| Credit Note Pembelian 55.500 diposting | 55.500 | 222.000 |
+| Penerapan Kredit Pembelian 55.500 ke Invoice yang sama | 0 | 166.500 |
+| Pengeluaran 166.500 | 0 | 0, *Lunas* |
+
+Draft Penerapan Kredit dan Draft pengembalian dana saling menahan kredit yang sama. Yang memakai kredit terlihat di tab *Penggunaan Kredit* pada Credit Note-nya.
 
 ## 7. Yang ditolak
 
@@ -148,8 +158,8 @@ ORDER BY n.dn_date, n.dn_no, l.line_no, k.decision_no, d.line_no;
 Kredit supplier yang masih terbuka:
 
 ```sql
-SELECT p.partner_label, c.credit_no, c.credit_date, i.original_amount,
-       i.paid_amount AS dikembalikan, i.current_balance AS sisa
+SELECT p.partner_label, c.credit_no, c.credit_date, i.original_amount, i.paid_amount AS dikembalikan,
+       i.original_amount - i.paid_amount - i.current_balance AS dipotongkan, i.current_balance AS sisa
 FROM fin_ap_item i
 JOIN fin_ap_credit_note c ON c.ap_item_id = i.id
 JOIN m_partner p ON p.id = i.partner_id
@@ -161,6 +171,6 @@ ORDER BY p.partner_label, c.credit_date;
 
 ## 9. Belum ada
 
-- **Penerapan Kredit Pembelian** (memotong kredit supplier ke Invoice).
+- Kredit supplier dipotongkan ke Tagihan Lain-lain Pembelian.
 - Klaim yang direlakan (*Tidak Diganti*): qty-nya tetap *Belum Diputuskan* dan nilainya tetap di Penampung.
 - Retur jasa, barang tanpa Kelola Stok dan bonus; Nota Retur di modul Pajak.

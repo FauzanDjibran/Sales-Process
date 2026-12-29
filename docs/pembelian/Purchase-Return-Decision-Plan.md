@@ -1,5 +1,7 @@
 # Keputusan Retur Pembelian — Plan
 
+> **Penerapan Kredit (B5) dibangun 29/12/2026 (P432)** dan Pengembalian Dana Supplier (B6) 29/12/2026 (P431); kata *ditunda* di bawah untuk keduanya tidak berlaku lagi.
+>
 > **Disepakati 27/12/2026 (P423, user). Dibangun 27/12/2026 (P424), langkah 7 dan 8 sekaligus.**
 > Cermin `penjualan/Sales-Return-Decision-Plan.md` (P413, P418–P422) dengan peran dibalik.
 > Melanjutkan `Purchase-Return-Plan.md`: langkah 1–4 yang sudah dibangun (P384, P385, P392,

@@ -539,20 +539,21 @@ model RefCurrency {
 
   ap_items FinApItem[] @relation("ApItemCurrency")
 
-  exchange_rates      RefExchangeRate[]
-  coCurrency          SalCustomerOrder[]       @relation("CoCurrency")
-  arInvoiceCurrency   FinArInvoice[]           @relation("ArInvoiceCurrency")
-  arAdvanceCurrency   FinArAdvance[]           @relation("ArAdvanceCurrency")
-  cashBankTxCurrency  FinCashBankTx[]          @relation("CashBankTxCurrency")
-  poCurrency          PurOrder[]               @relation("PoCurrency")
-  apAdvanceCurrency   FinApAdvance[]           @relation("ApAdvanceCurrency")
-  apInvoiceCurrency   FinApInvoice[]           @relation("ApInvoiceCurrency")
-  sales_partners      MPartner[]               @relation("PartnerSalesCurrency")
-  purchase_partners   MPartner[]               @relation("PartnerPurchaseCurrency")
-  credit_notes        FinArCreditNote[]        @relation("CreditNoteCurrency")
-  ap_credit_notes     FinApCreditNote[]        @relation("ApCreditNoteCurrency")
-  credit_applications FinArCreditApplication[]
-  cash_transfers      FinCashBankTransfer[]
+  exchange_rates         RefExchangeRate[]
+  coCurrency             SalCustomerOrder[]       @relation("CoCurrency")
+  arInvoiceCurrency      FinArInvoice[]           @relation("ArInvoiceCurrency")
+  arAdvanceCurrency      FinArAdvance[]           @relation("ArAdvanceCurrency")
+  cashBankTxCurrency     FinCashBankTx[]          @relation("CashBankTxCurrency")
+  poCurrency             PurOrder[]               @relation("PoCurrency")
+  apAdvanceCurrency      FinApAdvance[]           @relation("ApAdvanceCurrency")
+  apInvoiceCurrency      FinApInvoice[]           @relation("ApInvoiceCurrency")
+  sales_partners         MPartner[]               @relation("PartnerSalesCurrency")
+  purchase_partners      MPartner[]               @relation("PartnerPurchaseCurrency")
+  credit_notes           FinArCreditNote[]        @relation("CreditNoteCurrency")
+  ap_credit_notes        FinApCreditNote[]        @relation("ApCreditNoteCurrency")
+  credit_applications    FinArCreditApplication[]
+  ap_credit_applications FinApCreditApplication[]
+  cash_transfers         FinCashBankTransfer[]
 
   @@map("ref_currency")
 }
@@ -1494,29 +1495,30 @@ model MPartner {
   ap_advances     FinApAdvance[]    @relation("ApAdvanceSupplier")
   contacts        MPartnerContact[]
 
-  customer_orders     SalCustomerOrder[]
-  permit_requests     SalPermitRequest[]
-  permit_advances     FinArPermitAdvance[]     @relation("PermitAdvanceCustomer")
-  permit_invoices     FinArPermitInvoice[]     @relation("PermitInvoiceCustomer")
-  ar_charges          FinArCharge[]            @relation("ArChargeCustomer")
-  ap_charges          FinApCharge[]            @relation("ApChargeSupplier")
-  sales_orders        SalOrder[]
-  sales_returns       SalReturn[]
-  return_decisions    SalReturnDecision[]
-  purchase_returns    PurReturn[]
-  purchase_decisions  PurReturnDecision[]
-  credit_notes        FinArCreditNote[]        @relation("CreditNoteCustomer")
-  ap_credit_notes     FinApCreditNote[]        @relation("ApCreditNoteSupplier")
-  credit_applications FinArCreditApplication[]
-  delivery_orders     SalDeliveryOrder[]
-  delivery_notes      LogDeliveryNote[]
-  stock_trackings     LogStockTracking[]
-  tax_fakturs         TaxFaktur[]
-  tax_slips           TaxWithholdingSlip[]
-  invoices            FinArInvoice[]
-  sales_advances      FinArAdvance[]
-  cash_bank_txs       FinCashBankTx[]
-  ar_items            FinArItem[]
+  customer_orders        SalCustomerOrder[]
+  permit_requests        SalPermitRequest[]
+  permit_advances        FinArPermitAdvance[]     @relation("PermitAdvanceCustomer")
+  permit_invoices        FinArPermitInvoice[]     @relation("PermitInvoiceCustomer")
+  ar_charges             FinArCharge[]            @relation("ArChargeCustomer")
+  ap_charges             FinApCharge[]            @relation("ApChargeSupplier")
+  sales_orders           SalOrder[]
+  sales_returns          SalReturn[]
+  return_decisions       SalReturnDecision[]
+  purchase_returns       PurReturn[]
+  purchase_decisions     PurReturnDecision[]
+  credit_notes           FinArCreditNote[]        @relation("CreditNoteCustomer")
+  ap_credit_notes        FinApCreditNote[]        @relation("ApCreditNoteSupplier")
+  credit_applications    FinArCreditApplication[]
+  ap_credit_applications FinApCreditApplication[]
+  delivery_orders        SalDeliveryOrder[]
+  delivery_notes         LogDeliveryNote[]
+  stock_trackings        LogStockTracking[]
+  tax_fakturs            TaxFaktur[]
+  tax_slips              TaxWithholdingSlip[]
+  invoices               FinArInvoice[]
+  sales_advances         FinArAdvance[]
+  cash_bank_txs          FinCashBankTx[]
+  ar_items               FinArItem[]
 
   journal_lines AccJournalLine[]
 
@@ -3028,6 +3030,60 @@ model FinArCreditApplicationLine {
   @@index([credit_note_id])
   @@index([invoice_id])
   @@map("fin_ar_credit_application_line")
+}
+
+/// A Penerapan Kredit Pembelian (P432): the only way supplier credit lowers an
+/// Invoice Pembelian. One customer, one currency; no journal in rupiah.
+model FinApCreditApplication {
+  id               Int                     @id @default(autoincrement())
+  /// `PKB/YYYY/MM/NNNN`.
+  application_no   String                  @unique
+  application_date DateTime                @db.Date
+  status           CreditApplicationStatus @default(Draft)
+
+  supplier_id  Int
+  currency_id  Int
+  total_amount Decimal @default(0) @db.Decimal(18, 2)
+  note         String?
+
+  journal_id    Int?
+  cancel_reason String?
+
+  created_by Int
+  updated_by Int?
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  supplier MPartner                     @relation(fields: [supplier_id], references: [id])
+  currency RefCurrency                  @relation(fields: [currency_id], references: [id])
+  lines    FinApCreditApplicationLine[]
+
+  @@index([status, application_date])
+  @@map("fin_ap_credit_application")
+}
+
+/// Part of one Credit Note's Retur item taken off one Invoice's item; the bases
+/// are what Posting relieved from each.
+model FinApCreditApplicationLine {
+  id                  Int     @id @default(autoincrement())
+  application_id      Int
+  line_no             Int
+  credit_note_id      Int
+  return_item_id      Int
+  invoice_id          Int
+  invoice_item_id     Int
+  amount              Decimal @db.Decimal(18, 2)
+  base_return_amount  Decimal @default(0) @db.Decimal(18, 2)
+  base_invoice_amount Decimal @default(0) @db.Decimal(18, 2)
+  fx_difference       Decimal @default(0) @db.Decimal(18, 2)
+
+  application FinApCreditApplication @relation(fields: [application_id], references: [id], onDelete: Cascade)
+
+  @@unique([application_id, line_no])
+  @@unique([application_id, credit_note_id, invoice_id])
+  @@index([credit_note_id])
+  @@index([invoice_id])
+  @@map("fin_ap_credit_application_line")
 }
 
 /// One credited quantity of one Invoice line, at its cumulative share of the

@@ -10,7 +10,7 @@ import { PostingDryRun, describeJournalLines, journalNumbersByIds, postJournal, 
 import { checkAccountIsLeaf } from "./records";
 import { lockPurchaseOrder, purchaseInvoiceSources, purchaseOrderNumbersByIds, type PurchaseInvoiceSource } from "./purchase-order";
 import { apInvoiceSourceLines, billReceiptNoteLines, postedReceiptLineIds, type ApInvoiceSourceLine } from "./receipt-note";
-import { ApItemOverdrawn, apAdvanceItems, apItemHeld, apPaidByDocument, createApItem, settleApItem, type ApAdvanceItem } from "./ap-item";
+import { ApItemOverdrawn, apAdvanceItems, apItemHeld, apPaidByDocument, apReturnAppliedByDocument, createApItem, settleApItem, type ApAdvanceItem } from "./ap-item";
 import { advancePpnUsed, taxScale } from "./sales-tax";
 import { formatMoney } from "@/lib/format";
 import { advanceRatesByIds } from "./ap-advance";
@@ -944,11 +944,15 @@ const owedOf = (r: { payable_amount: { toNumber(): number }; advance_dpp_amount:
 export async function purchaseInvoicePayStates(ids: number[]): Promise<Record<number, { state: InvoicePayState; open: number; overdue: boolean }>> {
   if (!ids.length) return {};
   const rows = await prisma.finApInvoice.findMany({ where: { id: { in: ids }, status: "Posted" }, select: { id: true, due_date: true, payable_amount: true, advance_dpp_amount: true, advance_ppn_amount: true } });
-  const paidOf = await apPaidByDocument(prisma, "fin_ap_invoice", rows.map((r) => r.id));
+  const [paidOf, returnedOf] = await Promise.all([
+    apPaidByDocument(prisma, "fin_ap_invoice", rows.map((r) => r.id)),
+    apReturnAppliedByDocument(prisma, "fin_ap_invoice", rows.map((r) => r.id)),
+  ]);
   const today = new Date().toISOString().slice(0, 10);
   return Object.fromEntries(
     rows.map((r) => {
-      const owed = owedOf(r);
+      // What supplier credit took off is no longer owed (P432).
+      const owed = owedOf(r) - (returnedOf.get(r.id) ?? 0);
       const open = owed - (paidOf.get(r.id) ?? 0);
       const state: InvoicePayState = open <= 0 ? "Paid" : open >= owed ? "Unpaid" : "Partial";
       return [r.id, { state, open, overdue: open > 0 && isoDay(r.due_date) < today }];
@@ -973,7 +977,7 @@ export type SettlementPurchaseInvoice = {
   supplierId: number;
   orderId: number;
   orderNo: string;
-  /** What the invoice asks to be paid: its face less the Uang Muka applied. */
+  /** What the invoice asks to be paid: its face less the Uang Muka and the supplier credit applied. */
   owed: number;
   apItemId: number | null;
   /** What posted payments settled of it — a payment's `before` (P133). */
@@ -988,8 +992,11 @@ export async function unpaidPurchaseInvoiceIds(db: Db = prisma): Promise<number[
     where: { status: "Posted", ap_item_id: { not: null } },
     select: { id: true, payable_amount: true, advance_dpp_amount: true, advance_ppn_amount: true },
   });
-  const paidOf = await apPaidByDocument(db, "fin_ap_invoice", rows.map((r) => r.id));
-  return rows.filter((r) => (paidOf.get(r.id) ?? 0) < owedOf(r)).map((r) => r.id);
+  const [paidOf, returnedOf] = await Promise.all([
+    apPaidByDocument(db, "fin_ap_invoice", rows.map((r) => r.id)),
+    apReturnAppliedByDocument(db, "fin_ap_invoice", rows.map((r) => r.id)),
+  ]);
+  return rows.filter((r) => (paidOf.get(r.id) ?? 0) + (returnedOf.get(r.id) ?? 0) < owedOf(r)).map((r) => r.id);
 }
 
 /** Locks invoices' rows, in id order, before a payment reads and pays them (P133). */
@@ -1006,7 +1013,10 @@ export async function settlementPurchaseInvoices(filter: { ids?: number[] }, db:
     include: { currency: true },
   });
   const orders = await purchaseOrderNumbersByIds([...new Set(rows.map((r) => r.purchase_order_id))]);
-  const paidOf = await apPaidByDocument(db, "fin_ap_invoice", rows.map((r) => r.id));
+  const [paidOf, returnedOf] = await Promise.all([
+    apPaidByDocument(db, "fin_ap_invoice", rows.map((r) => r.id)),
+    apReturnAppliedByDocument(db, "fin_ap_invoice", rows.map((r) => r.id)),
+  ]);
   return rows.map((r) => ({
     id: r.id,
     invoiceNo: r.invoice_no,
@@ -1016,7 +1026,7 @@ export async function settlementPurchaseInvoices(filter: { ids?: number[] }, db:
     supplierId: r.supplier_id,
     orderId: r.purchase_order_id,
     orderNo: orders.get(r.purchase_order_id) ?? "",
-    owed: owedOf(r),
+    owed: owedOf(r) - (returnedOf.get(r.id) ?? 0),
     apItemId: r.ap_item_id,
     paid: paidOf.get(r.id) ?? 0,
     currency: r.currency.currency_label,

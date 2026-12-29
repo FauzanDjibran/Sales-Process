@@ -815,7 +815,7 @@ describe("a Penerapan Kredit takes open credit off an open Invoice", () => {
   const credit = () => ids.cn[2];
   const credit2 = () => ids.cn[3];
   const invoice = () => ids.inv[1];
-  const head = (over = {}) => ({ customer_id: f.customer, currency_id: f.idr, application_date: today, note: "", ...over });
+  const head = (over = {}) => ({ partner_id: f.customer, currency_id: f.idr, application_date: today, note: "", ...over });
   const row = (credit_note_id: number, invoice_id: number, amount: number) => ({ credit_note_id, invoice_id, amount });
   const balance = async (source: number, type: "Invoice" | "Return") =>
     (await prisma.finArItem.findFirstOrThrow({ where: { partner_id: f.customer, item_type: type, source_doc_id: source } })).current_balance.toNumber();
@@ -839,7 +839,7 @@ describe("a Penerapan Kredit takes open credit off an open Invoice", () => {
     assert.ok(!part.ok && /rupiah penuh/.test(part.errors["lines.0.amount"]));
     const early = await createCreditApplication(head({ application_date: "2020-01-01" }), [row(credit(), invoice(), 1)], actor);
     assert.ok(!early.ok);
-    const stranger = await createCreditApplication(head({ customer_id: f.customer + 1 }), [row(credit(), invoice(), 1)], actor);
+    const stranger = await createCreditApplication(head({ partner_id: f.customer + 1 }), [row(credit(), invoice(), 1)], actor);
     assert.ok(!stranger.ok && stranger.errors["lines.0.credit_note_id"]);
   });
 
@@ -852,7 +852,7 @@ describe("a Penerapan Kredit takes open credit off an open Invoice", () => {
     assert.equal((await creditApplicationOptions()).credits.find((c) => c.id === credit())?.free, 550);
     assert.equal((await cashPaymentOptions()).bills.find((b) => b.kind === "fin_ar_credit_note" && b.id === credit())?.open, 550);
     assert.ok((await updateCreditApplication(a.id, head(), [row(credit(), invoice(), 3_550)], actor)).ok, "its own hold does not count against it");
-    assert.ok(!(await updateCreditApplication(a.id, head({ customer_id: f.customer + 1 }), [row(credit(), invoice(), 1)], actor)).ok);
+    assert.ok(!(await updateCreditApplication(a.id, head({ partner_id: f.customer + 1 }), [row(credit(), invoice(), 1)], actor)).ok);
     const noReason = await transitionCreditApplication(a.id, "cancel", actor, " ");
     assert.ok(!noReason.ok && noReason.errors.reason);
     assert.deepEqual(await transitionCreditApplication(a.id, "cancel", actor, "salah"), { ok: true });

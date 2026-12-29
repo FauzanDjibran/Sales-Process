@@ -72,6 +72,7 @@ Dua draf yang belum di-commit juga sudah dipindah dan belum didaftar: `penjualan
 | Dokumen | Isi |
 | --- | --- |
 | [Cash-Bank-Transfer-Plan.md](keuangan/Cash-Bank-Transfer-Plan.md) | Transfer Kas & Bank |
+| [Pembatalan-Invoice-Plan.md](keuangan/Pembatalan-Invoice-Plan.md) | Invoice yang sudah diposting ternyata salah: cara membatalkannya agar Delivery Note bisa ditagih lagi (usulan) |
 | [Jaminan-Customer-Plan.md](keuangan/Jaminan-Customer-Plan.md) | Jaminan customer atas bahan lebih karena MoQ (rencana) |
 | [Tagihan-Lain-lain-Plan.md](keuangan/Tagihan-Lain-lain-Plan.md) | Tagihan Lain-lain Penjualan & Pembelian dengan master Jenis Tagihan (P396, dibangun) |
 | [Multi-Currency-Plan.md](keuangan/Multi-Currency-Plan.md) | Dokumen mata uang asing |

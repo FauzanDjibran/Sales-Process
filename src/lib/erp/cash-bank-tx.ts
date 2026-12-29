@@ -13,6 +13,7 @@ import { ApItemOverdrawn, apAdvanceItems, lockApItems, settleApItem } from "./ap
 import { purchaseAdvanceNumbersByIds, settlementAdvances as settlementPurchaseAdvances } from "./ap-advance";
 import { reservedAdvances as reservedPurchaseAdvances } from "./ap-invoice";
 import { purchaseCreditNoteNumbersByIds, refundableSupplierCredits } from "./ap-credit-note";
+import { creditHeldByDraftPurchaseApplications } from "./ap-credit-application";
 import { ArItemOverdrawn, lockArItems, receiveAdvance, settleArItem } from "./ar-item";
 import { checkAccountIsLeaf } from "./records";
 import { lockSalesAdvances, salesAdvanceNumbersByIds, settlementAdvances, unpaidAdvanceIds } from "./ar-advance";
@@ -211,9 +212,10 @@ async function supplierRefundables(db: Db, ids: { advanceIds?: number[]; creditI
     ids && !ids.creditIds?.length ? Promise.resolve([]) : refundableSupplierCredits({ ids: ids?.creditIds, openOnly: !ids }, db),
   ]);
   if (!items.length && !credits.length) return [];
-  const [bills, held] = await Promise.all([
+  const [bills, held, applied] = await Promise.all([
     settlementPurchaseAdvances({ ids: items.map((i) => i.sourceId) }, db),
     reservedPurchaseAdvances(db, items.map((i) => i.id)),
+    credits.length ? creditHeldByDraftPurchaseApplications(db) : Promise.resolve(new Map<number, number>()),
   ]);
   const billOf = new Map(bills.map((b) => [b.id, b]));
   const side = { scopeTable: null, rates: null, arItemId: null };
@@ -266,7 +268,8 @@ async function supplierRefundables(db: Db, ids: { advanceIds?: number[]; creditI
       withholdings: [],
       apItemId: n.apItemId,
       paid: n.paid,
-      open: (c100(n.total) - c100(n.paid)) / 100,
+      // What a Draft Penerapan Kredit Pembelian holds is not given back (P432).
+      open: Math.max(0, c100(n.total) - c100(n.paid) - c100(applied.get(n.id) ?? 0)) / 100,
       currency: n.currency,
     })),
   ];
@@ -443,6 +446,17 @@ async function openBills(
   ];
   // Oldest due first: the order the picker lists them and Bagikan Dana spends in.
   return out.sort((a, b) => (a.dueDate === b.dueDate ? (a.date === b.date ? a.id - b.id : a.date < b.date ? -1 : 1) : a.dueDate < b.dueDate ? -1 : 1));
+}
+
+/** What Draft refunds take of each Credit Note Pembelian, for the Penerapan Kredit Pembelian (P432). */
+export async function draftRefundsByPurchaseCreditNotes(db: Db, ids: number[]): Promise<Map<number, number>> {
+  if (!ids.length) return new Map();
+  const rows = await db.finCashBankTxLine.groupBy({
+    by: ["doc_id"],
+    where: { doc_id: { in: ids }, doc_type: { doc_table: "fin_ap_credit_note" }, tx: { status: "Draft" } },
+    _sum: { settled_amount: true },
+  });
+  return new Map(rows.map((r) => [r.doc_id, r._sum.settled_amount?.toNumber() ?? 0]));
 }
 
 /** Every document still open to receive, for the register's overview tiles. An Uang Muka Pembelian waits for its Invoice, not for a refund. */
