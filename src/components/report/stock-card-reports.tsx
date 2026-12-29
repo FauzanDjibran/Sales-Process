@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import Link from "next/link";
 import { loadStockCardEntries } from "@/app/actions/book-entries";
+import { Icon } from "@/components/icon";
 import { BlockHead, CountLine, ReportEmpty } from "@/components/report/report-blocks";
 import { Drill } from "@/components/report/drill";
 import { LazyRows, useLazyEntries } from "@/components/report/lazy-entries";
@@ -24,11 +25,12 @@ import type {
 import { formatDate, formatQty } from "@/lib/format";
 
 /**
- * Kartu Stok and Saldo Stok in two levels, never more: a block per item
- * (*where is this item?*) or per warehouse (*what does this warehouse hold?*),
- * and its rows — the places or the items of Saldo Stok, the movements of Kartu
- * Stok. Anything else a row knows (location, lot, expiry, status) is a column,
- * and a block's figures speak of its own subject only.
+ * Kartu Stok and Saldo Stok: a block per item (*where is this item?*) or per
+ * warehouse (*what does this warehouse hold?*), and its rows — the places or the
+ * items of Saldo Stok, the movements of Kartu Stok. Inside a warehouse the
+ * movements, and the lots when shown, are gathered under their item (P434), so
+ * different items never interleave and each balance runs on its own. Anything
+ * else a row knows (location, lot, status) is a column.
  *
  * A warehouse totals nothing: its items are in different units, so the count of
  * items is its summary.
@@ -115,6 +117,7 @@ const Empty = ({ body }: { body: string }) => <ReportEmpty icon="layers" title="
 export function StockBalanceBody({ positions, groupBy, showLots, asOf }: { positions: StockPosition[]; groupBy: StockGroupBy; showLots: boolean; asOf: string }) {
   const groups = groupCards(positions, groupBy);
   const [open, setOpen] = useState<Set<number>>(() => new Set(groups.map((g) => g.id)));
+  const byItem = showLots && groupBy === "warehouse";
   if (!positions.length) return <Empty body="Tidak ada barang dengan saldo pada tanggal dan filter ini." />;
 
   // A position opens its Kartu Stok over its month to date, so the reader sees how it came to be.
@@ -142,7 +145,12 @@ export function StockBalanceBody({ positions, groupBy, showLots, asOf }: { posit
               ]}
             />
           </BlockHead>
-          {open.has(g.id) && (
+          {open.has(g.id) && byItem && (
+            <div className="tw">
+              <LotsByItem positions={g.cards} />
+            </div>
+          )}
+          {open.has(g.id) && !byItem && (
             <div className="tw">
               <table className="grid" style={{ minWidth: showLots ? 980 : 700, tableLayout: "fixed" }}>
                 <thead>
@@ -196,6 +204,47 @@ export function StockBalanceBody({ positions, groupBy, showLots, asOf }: { posit
   );
 }
 
+/** A warehouse's lots under their items, each item with its total. */
+function LotsByItem({ positions }: { positions: StockPosition[] }) {
+  return (
+    <table className="grid stm" style={{ minWidth: 760, tableLayout: "fixed" }}>
+      <thead>
+        <tr>
+          <th>Barang / No. Stok</th>
+          <th style={{ width: 130 }}>Lokasi</th>
+          <th style={{ width: 110 }}>Kadaluarsa</th>
+          <th style={{ width: 130 }}>Status</th>
+          <th className="num" style={{ width: 140 }}>Jumlah</th>
+          <th style={{ width: 90 }}>Satuan</th>
+        </tr>
+      </thead>
+      <tbody>
+        {positions.map((p) => (
+          <Fragment key={p.item.id}>
+            <tr className="st-cat st-step" style={{ cursor: "default" }}>
+              <td className="stn" colSpan={4}>
+                <div className="stc"><span className="lab">{p.item.label}</span><b>{p.item.name}</b></div>
+              </td>
+              <td className="num"><b><Figure n={p.qty} /></b></td>
+              <td><span className="lab">{p.item.uomLabel}</span></td>
+            </tr>
+            {p.lots.map((l) => (
+              <tr key={`${l.lotNo}|${l.locationLabel}|${l.statusName}`} style={{ cursor: "default" }}>
+                <td className="stn d1"><span className="lab">{l.lotNo}</span></td>
+                <td><Location label={l.locationLabel} name={l.locationName} /></td>
+                <td><Expiry date={l.expiry} /></td>
+                <td><Status name={l.statusName} /></td>
+                <td className="num"><Figure n={l.qty} /></td>
+                <td />
+              </tr>
+            ))}
+          </Fragment>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 const sumQty = (lots: StockLotBalance[]) => round6(lots.reduce((s, l) => s + l.qty, 0));
 
 function byLocation(lots: StockLotBalance[]): StockLotBalance[][] {
@@ -206,61 +255,98 @@ function byLocation(lots: StockLotBalance[]): StockLotBalance[][] {
 
 // ---------------------------------------------------------- Kartu Stok
 
+/** Each entry with the balance after it, carried from the opening. */
+function withBalance(entries: StockLedgerEntry[], opening: number) {
+  const rows: (StockLedgerEntry & { balance: number })[] = [];
+  for (const e of entries) rows.push({ ...e, balance: round6((rows.at(-1)?.balance ?? opening) + e.change) });
+  return rows;
+}
+
+const cardKey = (c: StockCard) => `${c.item.id}:${c.warehouse.id}`;
+const add = (cards: StockCard[], f: "opening" | "totalIn" | "totalOut" | "closing" | "entryCount") => round6(cards.reduce((s, c) => s + c[f], 0));
+
 export function StockLedgerBody({
   cards,
   groupBy,
   range,
-  itemIds,
   warehouseIds,
   lotNos,
 }: {
   cards: StockCard[];
   groupBy: StockGroupBy;
   range: PeriodRange;
-  itemIds: number[];
   warehouseIds: number[];
   lotNos: string[];
 }) {
+  const isItem = groupBy === "item";
   const groups = groupCards(cards, groupBy);
-  const count = (g: Group<StockCard>) => g.cards.reduce((s, c) => s + c.entryCount, 0);
   const [open, setOpen] = useState<Set<number>>(() => new Set(groups.length === 1 ? [groups[0].id] : []));
-  const lazy = useLazyEntries<StockLedgerEntry, BookCursor, number>((id, cursor) =>
-    loadStockCardEntries(groupBy === "item" ? { itemIds: [id], warehouseIds } : { itemIds, warehouseIds: [id] }, range.from, range.to, lotNos, cursor)
-  );
-  /** Opens these blocks, reading the first page of any not read yet. */
+  const [openItems, setOpenItems] = useState<Set<string>>(() => new Set(!isItem && cards.length === 1 ? [cardKey(cards[0])] : []));
+  // What is read together: an item over its warehouses (`item`), or one item in one warehouse (`item:warehouse`).
+  const lazy = useLazyEntries<StockLedgerEntry, BookCursor, string>((key, cursor) => {
+    const [item, warehouse] = key.split(":").map(Number);
+    return loadStockCardEntries({ itemIds: [item], warehouseIds: warehouse ? [warehouse] : warehouseIds }, range.from, range.to, lotNos, cursor);
+  });
+  const load = (key: string, count: number) => {
+    if (count > 0 && !lazy.get(key)) void lazy.more(key);
+  };
+  const showItems = (next: Set<string>) => {
+    setOpenItems(next);
+    for (const c of cards) if (next.has(cardKey(c))) load(cardKey(c), c.entryCount);
+  };
   const show = (next: Set<number>) => {
     setOpen(next);
-    for (const g of groups) if (next.has(g.id) && count(g) > 0 && !lazy.get(g.id)) void lazy.more(g.id);
+    if (isItem) for (const g of groups) if (next.has(g.id)) load(String(g.id), add(g.cards, "entryCount"));
+  };
+  // Buka / Tutup Semua reaches the items inside the warehouses too.
+  // shortcut: one request per item that moved, answered in turn; read a warehouse at once when hundreds move in a period.
+  const showAll = (next: Set<number>) => {
+    show(next);
+    if (!isItem) showItems(new Set(next.size ? cards.map(cardKey) : []));
   };
   useEffect(() => {
     // One block has nothing to scan past: its movements open with the page.
-    if (groups.length === 1 && count(groups[0]) > 0) void lazy.more(groups[0].id);
+    if (isItem && groups.length === 1) load(String(groups[0].id), add(groups[0].cards, "entryCount"));
+    if (!isItem && cards.length === 1) load(cardKey(cards[0]), cards[0].entryCount);
     // Once per run: the page remounts this on a new run through its key.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   if (!cards.length) return <Empty body="Tidak ada saldo maupun mutasi untuk filter dan rentang tanggal ini." />;
 
-  const isItem = groupBy === "item";
   return (
     <>
-      <CountLine
-        count={groups.length}
-        noun={isItem ? "barang" : "gudang"}
-        when={`${formatDate(range.from)} – ${formatDate(range.to)}`}
-        expand={expandOf(groups.map((g) => g.id), open, show)}
-      />
+      <CountLine count={groups.length} noun={isItem ? "barang" : "gudang"} when={`${formatDate(range.from)} – ${formatDate(range.to)}`} expand={expandOf(groups.map((g) => g.id), open, showAll)} />
       {groups.map((g) => {
-        const have = lazy.get(g.id);
-        const n = count(g);
+        const n = add(g.cards, "entryCount");
+        const total = { opening: add(g.cards, "opening"), in: add(g.cards, "totalIn"), out: add(g.cards, "totalOut"), closing: add(g.cards, "closing") };
+        const loaded = isItem ? [lazy.get(String(g.id))] : g.cards.map((c) => lazy.get(cardKey(c)));
+        const seen = loaded.flatMap((l) => l?.entries ?? []);
         // A column no row fills is left out.
-        const located = have?.entries.some((e) => e.locationLabel);
-        const held = have?.entries.some((e) => e.statusName !== AVAILABLE);
-        const cols = 10 + [located, held].filter(Boolean).length;
-        const add = (f: (c: StockCard) => number) => round6(g.cards.reduce((s, c) => s + f(c), 0));
-        const total = { opening: add((c) => c.opening), in: add((c) => c.totalIn), out: add((c) => c.totalOut), closing: add((c) => c.closing) };
-        // An item's balance runs over its warehouses; in a warehouse each item runs on its own.
-        const running = new Map<number, number>();
-        for (const c of g.cards) running.set(c.item.id, round6((running.get(c.item.id) ?? 0) + c.opening));
+        const located = seen.some((e) => e.locationLabel), held = seen.some((e) => e.statusName !== AVAILABLE);
+        const lead = 5 + [isItem, located, held].filter(Boolean).length;
+        const entryRows = (id: string, opening: number, count: number, inset: boolean) => (
+          <>
+            {withBalance(lazy.get(id)?.entries ?? [], opening).map((e) => (
+              <tr key={e.id} style={{ cursor: "default" }}>
+                <td className={`mono mut${inset ? " stn d1" : ""}`} style={{ fontSize: "11.5px" }}>{formatDate(e.date)}</td>
+                <td><Source s={e.source} /></td>
+                <td className="mono mut" style={{ fontSize: "11.5px" }}>{e.ledgerNo}·{e.lineNo}</td>
+                <td className="pri wrapok">{e.source.docName}</td>
+                {isItem && <td><span className="lab">{e.warehouseLabel}</span></td>}
+                {located && <td><Location label={e.locationLabel} name={e.locationName} /></td>}
+                <td><span className="lab">{e.lotNo}</span></td>
+                {held && <td><Status name={e.statusName} /></td>}
+                <td className="num"><Figure n={Math.max(e.change, 0)} /></td>
+                <td className="num"><Figure n={Math.max(-e.change, 0)} /></td>
+                <td className="num"><Figure n={e.balance} /></td>
+              </tr>
+            ))}
+            <LazyRows colSpan={lead + 3} total={count} have={lazy.get(id)} onMore={() => void lazy.more(id)} />
+            {count === 0 && (
+              <tr><td colSpan={lead + 3} className="mut" style={{ textAlign: "center" }}>Tidak ada mutasi pada rentang tanggal ini. Saldo akhir sama dengan saldo awal.</td></tr>
+            )}
+          </>
+        );
         return (
           <div className="cblock" key={g.id}>
             <BlockHead label={g.label} open={open.has(g.id)} onToggle={() => show(flip(open, g.id))} meta={`${g.name} · ${n} mutasi${isItem ? ` · ${g.cards[0].item.uomLabel}` : ""}`}>
@@ -279,69 +365,52 @@ export function StockLedgerBody({
             </BlockHead>
             {open.has(g.id) && (
               <div className="tw">
-                <table className="grid" style={{ minWidth: 940 }}>
+                <table className={`grid${isItem ? "" : " stm"}`} style={{ minWidth: 860 }}>
                   <thead>
                     <tr>
-                      <th style={{ width: 88 }}>Tanggal</th>
+                      <th style={{ width: isItem ? 88 : 104 }}>Tanggal</th>
                       <th style={{ width: 150 }}>Dokumen</th>
                       <th style={{ width: 140 }}>No. Ledger</th>
                       <th>Keterangan</th>
-                      <th style={{ width: 100 }}>{isItem ? "Gudang" : "Barang"}</th>
+                      {isItem && <th style={{ width: 100 }}>Gudang</th>}
                       {located && <th style={{ width: 84 }}>Lokasi</th>}
-                      <th style={{ width: 170 }}>No. Stok</th>
-                      <th style={{ width: 96 }}>Kadaluarsa</th>
+                      <th style={{ width: 150 }}>No. Stok</th>
                       {held && <th style={{ width: 100 }}>Status</th>}
                       <th className="num" style={{ width: 84 }}>Masuk</th>
                       <th className="num" style={{ width: 84 }}>Keluar</th>
-                      <th className="num" style={{ width: 100 }}>{isItem ? "Saldo" : "Saldo Barang"}</th>
+                      <th className="num" style={{ width: 100 }}>Saldo</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {isItem && (
-                      <tr className="totrow">
-                        <td colSpan={cols - 1}>Saldo per {formatDate(range.from)}</td>
-                        <td className="num"><Figure n={total.opening} /></td>
-                      </tr>
-                    )}
-                    {have?.entries.map((e) => {
-                      const balance = round6((running.get(e.itemId) ?? 0) + e.change);
-                      running.set(e.itemId, balance);
-                      return (
-                        <tr key={e.id} style={{ cursor: "default" }}>
-                          <td className="mono mut" style={{ fontSize: "11.5px" }}>{formatDate(e.date)}</td>
-                          <td><Source s={e.source} /></td>
-                          <td className="mono mut" style={{ fontSize: "11.5px" }}>{e.ledgerNo}·{e.lineNo}</td>
-                          <td className="pri wrapok">{e.source.docName}</td>
-                          <td><span className="lab">{isItem ? e.warehouseLabel : e.itemLabel}</span></td>
-                          {located && <td><Location label={e.locationLabel} name={e.locationName} /></td>}
-                          <td><span className="lab">{e.lotNo}</span></td>
-                          <td><Expiry date={e.expiry} /></td>
-                          {held && <td><Status name={e.statusName} /></td>}
-                          <td className="num"><Figure n={Math.max(e.change, 0)} /></td>
-                          <td className="num"><Figure n={Math.max(-e.change, 0)} /></td>
-                          <td className="num"><Figure n={balance} /></td>
-                        </tr>
-                      );
-                    })}
-                    <LazyRows colSpan={cols} total={n} have={have} onMore={() => void lazy.more(g.id)} />
-                    {n === 0 && (
-                      <tr>
-                        <td colSpan={cols} className="mut" style={{ textAlign: "center" }}>
-                          Tidak ada mutasi pada rentang tanggal ini. Saldo akhir sama dengan saldo awal.
-                        </td>
-                      </tr>
+                    {isItem ? (
+                      entryRows(String(g.id), total.opening, n, false)
+                    ) : (
+                      g.cards.map((c) => {
+                        const key = cardKey(c), isOpen = openItems.has(key);
+                        const toggle = () => showItems(flip(openItems, key));
+                        return (
+                          <Fragment key={key}>
+                            <tr className="st-cat st-step" onClick={toggle}>
+                              <td className="stn" colSpan={lead}>
+                                <div className="stc">
+                                  <button type="button" className="tgl" aria-expanded={isOpen} aria-label={`${isOpen ? "Tutup" : "Buka"} ${c.item.label}`} onClick={(e) => { e.stopPropagation(); toggle(); }}>
+                                    <span className={`chev${isOpen ? " o" : ""}`}><Icon name="chev" size={11} /></span>
+                                  </button>
+                                  <span className="lab">{c.item.label}</span>
+                                  <b>{c.item.name}</b>
+                                  <span className="mut">{c.entryCount} mutasi · {c.item.uomLabel} · saldo awal {qty(c.opening)}</span>
+                                </div>
+                              </td>
+                              <td className="num"><b><Figure n={c.totalIn} /></b></td>
+                              <td className="num"><b><Figure n={c.totalOut} /></b></td>
+                              <td className="num"><b><Figure n={c.closing} /></b></td>
+                            </tr>
+                            {isOpen && entryRows(key, c.opening, c.entryCount, true)}
+                          </Fragment>
+                        );
+                      })
                     )}
                   </tbody>
-                  {isItem && (
-                    <tfoot>
-                      <tr className="totrow">
-                        <td colSpan={cols - 3}>Saldo per {formatDate(range.to)}</td>
-                        <td className="num"><Figure n={total.in} /></td>
-                        <td className="num"><Figure n={total.out} /></td>
-                        <td className="num"><b><Figure n={total.closing} /></b></td>
-                      </tr>
-                    </tfoot>
-                  )}
                 </table>
               </div>
             )}

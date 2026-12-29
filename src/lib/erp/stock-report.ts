@@ -42,11 +42,6 @@ export async function stockWarehouseOptions(): Promise<RefOption[]> {
 
 type ItemHead = { id: number; label: string; name: string; uomLabel: string };
 
-async function itemHead(itemId: number): Promise<ItemHead | null> {
-  const i = await prisma.mItem.findUnique({ where: { id: itemId }, include: { base_uom: true } });
-  return i ? { id: i.id, label: i.item_label, name: i.item_name, uomLabel: i.base_uom.uom_label } : null;
-}
-
 export type StockSourceRef = { table: string; id: number; no: string; docName: string };
 
 // ------------------------------------------------- the item × warehouse card
@@ -102,7 +97,6 @@ export type StockLedgerEntry = {
   locationLabel: string | null;
   locationName: string | null;
   lotNo: string;
-  expiry: string | null;
   statusName: string;
   /** Signed: + in, − out. */
   change: number;
@@ -219,7 +213,6 @@ export async function stockCardEntriesPage(
       locationLabel: r.location?.location_label ?? null,
       locationName: r.location?.location_name ?? null,
       lotNo: r.tracking.tracking_no,
-      expiry: r.tracking.expiry_date ? iso(r.tracking.expiry_date) : null,
       statusName: r.stock_status.status_name,
       change: r.qty_change.toNumber(),
     })),
@@ -310,58 +303,79 @@ export type ValuationLedgerEntry = {
   ledgerNo: string;
   lineNo: number;
   source: StockSourceRef;
+  /** Signed; 0 on a row that only changes the value. */
   qtyChange: number;
   valueChange: number;
-  /** |value ÷ qty| of the row. */
-  unitCost: number;
-  qtyBalance: number;
-  valueBalance: number;
-  /** valueBalance ÷ qtyBalance — derived for reading. */
-  average: number;
 };
 
-export type ValuationLedgerReport = {
-  item: ItemHead;
-  range: PeriodRange;
+/** One item's pool over a period, company-wide. In and out go by the value's own sign: a revaluation has no quantity to go by. */
+export type ValuationCard = {
+  item: StockItemRef;
   openingQty: number;
   openingValue: number;
   valueIn: number;
   valueOut: number;
   closingQty: number;
   closingValue: number;
-  entries: ValuationLedgerEntry[];
-  reconciles: boolean;
+  entryCount: number;
 };
 
 const avgOf = (v: Prisma.Decimal, q: Prisma.Decimal) => (q.gt(0) ? v.div(q).toDecimalPlaces(6, D.ROUND_HALF_UP).toNumber() : 0);
 
-/** Every movement of one item's moving-average pool over a period, quantity and value, with the pool after each. */
-export async function valuationLedgerReport(itemId: number, range: PeriodRange): Promise<ValuationLedgerReport | null> {
-  const item = await itemHead(itemId);
-  if (!item) return null;
-  const [before, rows] = await Promise.all([
-    prisma.logStockValuationLedger.aggregate({
-      where: { item_id: itemId, posting_date: { lt: day(range.from) } },
-      _sum: { qty_change: true, value_change: true },
-    }),
-    prisma.logStockValuationLedger.findMany({
-      where: { item_id: itemId, posting_date: { gte: day(range.from), lte: day(range.to) } },
-      orderBy: [{ posting_date: "asc" }, { id: "asc" }],
-      include: { source_doc_type: true },
-    }),
+/** The moving-average pools of the chosen items (none = all) over a period, as figures only; one with neither an opening nor a movement is left out. */
+export async function valuationLedgerReport(itemIds: number[], range: PeriodRange): Promise<ValuationCard[]> {
+  const where = itemIds.length ? { item_id: { in: itemIds } } : {};
+  const within = { ...where, posting_date: { gte: day(range.from), lte: day(range.to) } };
+  const [before, moved, ins] = await Promise.all([
+    prisma.logStockValuationLedger.groupBy({ by: ["item_id"], where: { ...where, posting_date: { lt: day(range.from) } }, _sum: { qty_change: true, value_change: true } }),
+    prisma.logStockValuationLedger.groupBy({ by: ["item_id"], where: within, _sum: { qty_change: true, value_change: true }, _count: { _all: true } }),
+    prisma.logStockValuationLedger.groupBy({ by: ["item_id"], where: { ...within, value_change: { gt: 0 } }, _sum: { value_change: true } }),
   ]);
-  let q = new D(before._sum.qty_change ?? 0);
-  let v = new D(before._sum.value_change ?? 0);
-  const openingQty = q.toNumber();
-  const openingValue = v.toNumber();
-  let valueIn = new D(0);
-  let valueOut = new D(0);
-  const entries = rows.map((r) => {
-    q = q.add(r.qty_change);
-    v = v.add(r.value_change);
-    if (r.qty_change.gt(0)) valueIn = valueIn.add(r.value_change);
-    else valueOut = valueOut.sub(r.value_change);
-    return {
+  const beforeBy = new Map(before.map((g) => [g.item_id, g._sum]));
+  const movedBy = new Map(moved.map((g) => [g.item_id, g]));
+  const inBy = new Map(ins.map((g) => [g.item_id, g._sum.value_change]));
+  const items = await prisma.mItem.findMany({
+    where: { id: { in: [...new Set([...beforeBy.keys(), ...movedBy.keys()])] } },
+    include: { base_uom: true },
+    orderBy: { item_label: "asc" },
+  });
+  return items
+    .map((i) => {
+      const openingQty = new D(beforeBy.get(i.id)?.qty_change ?? 0);
+      const openingValue = new D(beforeBy.get(i.id)?.value_change ?? 0);
+      const m = movedBy.get(i.id);
+      const net = new D(m?._sum.value_change ?? 0);
+      const valueIn = new D(inBy.get(i.id) ?? 0);
+      return {
+        item: { id: i.id, label: i.item_label, name: i.item_name, uomLabel: i.base_uom.uom_label },
+        openingQty: openingQty.toNumber(),
+        openingValue: openingValue.toNumber(),
+        valueIn: valueIn.toNumber(),
+        valueOut: valueIn.sub(net).toNumber(),
+        closingQty: openingQty.add(m?._sum.qty_change ?? 0).toNumber(),
+        closingValue: openingValue.add(net).toNumber(),
+        entryCount: m?._count._all ?? 0,
+      };
+    })
+    .filter((c) => c.openingQty || c.openingValue || c.entryCount);
+}
+
+/** One page of an item's pool movements, by date then posting order. */
+export async function valuationEntriesPage(itemId: number, range: PeriodRange, cursor: BookCursor | null): Promise<{ entries: ValuationLedgerEntry[]; next: BookCursor | null }> {
+  const rows = await prisma.logStockValuationLedger.findMany({
+    where: {
+      item_id: itemId,
+      posting_date: { gte: day(range.from), lte: day(range.to) },
+      ...(cursor ? { OR: [{ posting_date: { gt: day(cursor.date) } }, { posting_date: day(cursor.date), id: { gt: cursor.id } }] } : {}),
+    },
+    orderBy: [{ posting_date: "asc" }, { id: "asc" }],
+    take: ENTRY_PAGE_SIZE + 1,
+    include: { source_doc_type: true },
+  });
+  const page = rows.slice(0, ENTRY_PAGE_SIZE);
+  const last = page[page.length - 1];
+  return {
+    entries: page.map((r) => ({
       id: r.id,
       date: iso(r.posting_date),
       ledgerNo: r.ledger_no,
@@ -369,23 +383,8 @@ export async function valuationLedgerReport(itemId: number, range: PeriodRange):
       source: { table: r.source_doc_type.doc_table, id: r.source_doc_id, no: r.source_no, docName: r.source_doc_type.doc_name },
       qtyChange: r.qty_change.toNumber(),
       valueChange: r.value_change.toNumber(),
-      unitCost: avgOf(r.value_change.abs(), r.qty_change.abs()),
-      qtyBalance: q.toNumber(),
-      valueBalance: v.toNumber(),
-      average: avgOf(v, q),
-    };
-  });
-  return {
-    item,
-    range,
-    openingQty,
-    openingValue,
-    valueIn: valueIn.toNumber(),
-    valueOut: valueOut.toNumber(),
-    closingQty: q.toNumber(),
-    closingValue: v.toNumber(),
-    entries,
-    reconciles: await stockBooksReconcile(itemId),
+    })),
+    next: rows.length > ENTRY_PAGE_SIZE && last ? { date: iso(last.posting_date), id: last.id } : null,
   };
 }
 
@@ -401,11 +400,11 @@ export type ValuationRow = {
   average: number;
 };
 
-/** Each item's pool as of a date — quantity, value, and the average they give. Items with nothing left are left out. */
-export async function valuationReport(asOf: string, itemId: number | null): Promise<ValuationRow[]> {
+/** Each chosen item's pool (none = all) as of a date — quantity, value, and the average they give. Items with nothing left are left out. */
+export async function valuationReport(asOf: string, itemIds: number[]): Promise<ValuationRow[]> {
   const groups = await prisma.logStockValuationLedger.groupBy({
     by: ["item_id"],
-    where: { posting_date: { lte: day(asOf) }, ...(itemId ? { item_id: itemId } : {}) },
+    where: { posting_date: { lte: day(asOf) }, ...(itemIds.length ? { item_id: { in: itemIds } } : {}) },
     _sum: { qty_change: true, value_change: true },
   });
   const live = groups.filter((g) => !(g._sum.qty_change ?? new D(0)).isZero() || !(g._sum.value_change ?? new D(0)).isZero());
@@ -430,8 +429,7 @@ export async function valuationReport(asOf: string, itemId: number | null): Prom
  * V the sums of its valuation rows. A report shows its figures from the
  * ledgers either way and warns when this is false.
  */
-export async function stockBooksReconcile(itemIds: number | number[] | null = null): Promise<boolean> {
-  const ids = itemIds == null ? [] : Array.isArray(itemIds) ? itemIds : [itemIds];
+export async function stockBooksReconcile(ids: number[] = []): Promise<boolean> {
   const item = ids.length ? Prisma.sql`AND b."item_id" IN (${Prisma.join(ids)})` : Prisma.empty;
   const [buckets, pools] = await Promise.all([
     prisma.$queryRaw<{ n: bigint }[]>`

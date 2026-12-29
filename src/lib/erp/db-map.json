@@ -2101,12 +2101,21 @@
    "main": null,
    "w": [],
    "r": [
+    "acc_account",
+    "acc_account_category",
+    "acc_account_subcategory",
+    "acc_journal",
+    "acc_journal_line",
+    "acc_opening_balance",
+    "acc_opening_balance_line",
     "log_stock_balance",
     "log_stock_ledger",
     "log_stock_valuation_balance",
     "log_stock_valuation_ledger",
     "m_item",
+    "m_partner",
     "ref_uom",
+    "sys_account_type",
     "sys_doc_type"
    ]
   },

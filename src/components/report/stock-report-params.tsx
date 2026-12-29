@@ -2,7 +2,6 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Combobox } from "@/components/ui/combobox";
 import { DateInput } from "@/components/ui/date-input";
 import { MultiSelect } from "@/components/ui/multi-select";
 import type { RefOption } from "@/lib/erp/records";
@@ -22,8 +21,8 @@ import { useReportRun } from "./report-run";
  * at once, as Buku does on Buku Piutang: per item answers *where is this item?*,
  * per warehouse *what does this warehouse hold?*, and nothing else may be a
  * grouping. The lots behind Saldo Stok are a checkbox. The
- * valuation reports are one pool per item over every warehouse, so they keep
- * one item and no warehouse.
+ * valuation reports are one pool per item over every warehouse, so they take
+ * items and no warehouse or grouping.
  */
 export function StockReportParams({
   slug,
@@ -40,7 +39,6 @@ export function StockReportParams({
   asOf,
   from,
   to,
-  itemRequired,
 }: {
   slug: string;
   items: RefOption[];
@@ -60,7 +58,6 @@ export function StockReportParams({
   asOf: string;
   from: string;
   to: string;
-  itemRequired: boolean;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -73,92 +70,76 @@ export function StockReportParams({
   const [end, setEnd] = useState(to);
 
   const invalidRange = mode === "period" && isInvalidRange(start, end);
-  const missing = itemRequired && itemSet.length === 0;
 
   const run = () => {
-    if (invalidRange || missing) return;
+    if (invalidRange) return;
     const where = grouped
       ? { group: groupBy, items: itemSet.join(","), warehouses: warehouseSet.join(","), lots: lots === null ? null : lotText.trim(), showLots: withLots ? 1 : null }
-      : { item: itemSet[0] ?? null };
+      : { items: itemSet.join(",") };
     startTransition(() => {
       router.push(reportHref(slug, mode === "asof" ? { ...where, asOf: day } : { ...where, from: start, to: end }));
     });
   };
   useReportRun(run, {
-    blocked: invalidRange || missing,
-    hint: invalidRange ? INVALID_RANGE_HINT : "Pilih Barang terlebih dahulu.",
+    blocked: invalidRange,
+    hint: INVALID_RANGE_HINT,
     pending,
   });
 
   return (
     <>
-      {grouped ? (
-        <>
-          <div className="rrow">
-            <RunToggle
-              label="Kelompok"
-              value={groupBy}
-              options={[
-                { value: "item", label: "Per Barang", href: groupHrefs.item },
-                { value: "warehouse", label: "Per Gudang", href: groupHrefs.warehouse },
-              ]}
-            />
-            <span className="rl">Barang</span>
-            <div className="rf wide">
-              <MultiSelect
-                value={itemSet}
-                options={items}
-                placeholder="Tambah Barang…"
-                emptyPlaceholder="Semua barang"
-                removeTitle="Keluarkan dari laporan"
-                onChange={setItemSet}
-              />
-            </div>
-          </div>
-          {warehouses && (
-            <div className="rrow">
-              <span className="rl">Gudang</span>
-              <div className="rf wide">
-                <MultiSelect
-                  value={warehouseSet}
-                  options={warehouses}
-                  placeholder="Tambah Gudang…"
-                  emptyPlaceholder="Semua gudang"
-                  removeTitle="Keluarkan dari laporan"
-                  onChange={setWarehouseSet}
-                />
-              </div>
-            </div>
-          )}
-          {lots !== null && (
-            <div className="rrow">
-              <span className="rl">Lot</span>
-              <div className="rf wide">
-                <input
-                  className="inp mono"
-                  value={lotText}
-                  placeholder="Semua lot"
-                  title="Beberapa nomor lot dipisah koma"
-                  aria-label="Lot"
-                  onChange={(e) => setLotText(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") run();
-                  }}
-                />
-              </div>
-            </div>
-          )}
-        </>
-      ) : (
+      <div className="rrow">
+        {grouped && (
+          <RunToggle
+            label="Kelompok"
+            value={groupBy}
+            options={[
+              { value: "item", label: "Per Barang", href: groupHrefs.item },
+              { value: "warehouse", label: "Per Gudang", href: groupHrefs.warehouse },
+            ]}
+          />
+        )}
+        <span className="rl">Barang</span>
+        <div className="rf wide">
+          <MultiSelect
+            value={itemSet}
+            options={items}
+            placeholder="Tambah Barang…"
+            emptyPlaceholder="Semua barang"
+            removeTitle="Keluarkan dari laporan"
+            onChange={setItemSet}
+          />
+        </div>
+      </div>
+      {warehouses && (
         <div className="rrow">
-          <span className="rl">Barang</span>
+          <span className="rl">Gudang</span>
           <div className="rf wide">
-            <Combobox
-              value={itemSet[0] ?? null}
-              options={items}
-              placeholder={itemRequired ? "Pilih Barang…" : "Semua barang"}
-              emptyText="Belum ada barang dengan Kelola Stok."
-              onChange={(id) => setItemSet(id ? [id] : [])}
+            <MultiSelect
+              value={warehouseSet}
+              options={warehouses}
+              placeholder="Tambah Gudang…"
+              emptyPlaceholder="Semua gudang"
+              removeTitle="Keluarkan dari laporan"
+              onChange={setWarehouseSet}
+            />
+          </div>
+        </div>
+      )}
+      {lots !== null && (
+        <div className="rrow">
+          <span className="rl">Lot</span>
+          <div className="rf wide">
+            <input
+              className="inp mono"
+              value={lotText}
+              placeholder="Semua lot"
+              title="Beberapa nomor lot dipisah koma"
+              aria-label="Lot"
+              onChange={(e) => setLotText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") run();
+              }}
             />
           </div>
         </div>

@@ -1,8 +1,9 @@
 import { notFound } from "next/navigation";
-import { ReportNeedsSubject, ReportView } from "@/components/report/report-view";
+import { ReportView } from "@/components/report/report-view";
 import { StockReportParams } from "@/components/report/stock-report-params";
 import { StockBalanceBody, StockLedgerBody } from "@/components/report/stock-card-reports";
-import { Mismatch, ValuationBody, ValuationLedgerBody, type InventoryGl } from "@/components/report/stock-reports";
+import { Mismatch, ValuationBody, type InventoryGl } from "@/components/report/stock-reports";
+import { ValuationLedgerBody } from "@/components/report/valuation-card-report";
 import { requirePermission } from "@/lib/erp/auth";
 import { inventoryAccountIds } from "@/lib/erp/item-account";
 import { closingBalances } from "@/lib/erp/ledger";
@@ -31,14 +32,14 @@ export const dynamic = "force-dynamic";
  * the query string; the figures are read from the stock ledgers. Kartu Stok and
  * Saldo Stok take sets of items and warehouses (`items=1,4`, `warehouses=2`)
  * and a grouping (`group=item|warehouse`), Kartu Stok also lot numbers (`lots=`),
- * Saldo Stok its lots (`showLots=1`); the valuation reports one item.
+ * Saldo Stok its lots (`showLots=1`); the valuation reports items only.
  */
 export default async function Page({
   params,
   searchParams,
 }: {
   params: Promise<{ report: string }>;
-  searchParams: Promise<{ item?: string; items?: string; warehouses?: string; group?: string; lots?: string; showLots?: string; asOf?: string; from?: string; to?: string }>;
+  searchParams: Promise<{ items?: string; warehouses?: string; group?: string; lots?: string; showLots?: string; asOf?: string; from?: string; to?: string }>;
 }) {
   const { report: slug } = await params;
   const report = reportBySlug(slug);
@@ -46,7 +47,6 @@ export default async function Page({
   await requirePermission(report.permission, reportHref(slug));
 
   const query = await searchParams;
-  const itemId = positiveInt(query.item);
   const itemIds = idList(query.items);
   const warehouseIds = idList(query.warehouses);
   const lotNos = [...new Set((query.lots ?? "").split(",").map((l) => l.trim()).filter(Boolean))];
@@ -68,7 +68,7 @@ export default async function Page({
       items={items}
       warehouses={warehouses}
       grouped={grouped}
-      itemIds={grouped ? itemIds : itemId ? [itemId] : []}
+      itemIds={itemIds}
       warehouseIds={warehouseIds}
       lots={report.key === "stock_ledger" ? lotNos.join(", ") : null}
       showLots={report.key === "stock_balance" ? showLots : null}
@@ -78,17 +78,8 @@ export default async function Page({
       asOf={asOf}
       from={range.from}
       to={range.to}
-      itemRequired={report.subjectRequired}
     />
   );
-  const needsItem = (
-    <ReportNeedsSubject
-      icon="book"
-      title="Pilih Barang terlebih dahulu"
-      body="Kartu ini selalu milik satu barang. Pilih barang dan rentang tanggal di atas, lalu tekan Tampilkan."
-    />
-  );
-
   if (report.key === "stock_ledger") {
     const [cards, reconciles] = await Promise.all([stockLedgerReport(itemIds, warehouseIds, range, lotNos), stockBooksReconcile(itemIds)]);
     return (
@@ -102,22 +93,23 @@ export default async function Page({
           </>
         }
       >
-        <StockLedgerBody key={runKey} cards={cards} groupBy={groupBy} range={range} itemIds={itemIds} warehouseIds={warehouseIds} lotNos={lotNos} />
+        <StockLedgerBody key={runKey} cards={cards} groupBy={groupBy} range={range} warehouseIds={warehouseIds} lotNos={lotNos} />
         <Mismatch show={!reconciles} />
       </ReportView>
     );
   }
 
   if (report.key === "stock_valuation_ledger") {
-    const data = itemId ? await valuationLedgerReport(itemId, range) : null;
+    const [cards, reconciles, { gl, note }] = await Promise.all([valuationLedgerReport(itemIds, range), stockBooksReconcile(itemIds), inventoryGl(range.to, itemIds)]);
     return (
       <ReportView
         report={report}
         filter={filter}
         runAt={runAt}
-        footnote={<>Nilai rata-rata bergerak per barang untuk seluruh gudang; barang keluar dilepas sebesar nilai × qty ÷ jumlah, dibulatkan ke rupiah.</>}
+        footnote={<>Nilai rata-rata bergerak per barang untuk seluruh gudang; barang keluar dilepas sebesar nilai × qty ÷ jumlah, dibulatkan ke rupiah. Pindah gudang dan pindah status terhitung sebagai Masuk dan Keluar dengan nilai yang sama.{note}</>}
       >
-        {data ? <ValuationLedgerBody report={data} /> : needsItem}
+        <ValuationLedgerBody key={runKey} cards={cards} range={range} gl={gl} />
+        <Mismatch show={!reconciles} />
       </ReportView>
     );
   }
@@ -132,40 +124,40 @@ export default async function Page({
     );
   }
 
-  const reconciles = await stockBooksReconcile(itemId);
-
-  // Nilai Persediaan, checked against every Persediaan account in the General
-  // Ledger: an item posts to its Kategori Item's, else to Account Mapping's (P122).
-  const rows = await valuationReport(asOf, itemId);
-  let gl: InventoryGl;
-  let accounts: { account_label: string; account_name: string }[] = [];
-  if (itemId) {
-    gl = { ok: false, missing: "Pencocokan dengan Buku Besar hanya untuk seluruh barang." };
-  } else {
-    const ids = await inventoryAccountIds((await fallbackAccounts(["inventory_account"] as const)).inventory_account);
-    if (!ids.length) {
-      gl = { ok: false, missing: "Account Persediaan belum diatur di Account Mapping atau Account Kategori Item." };
-    } else {
-      const [balances, named] = await Promise.all([
-        closingBalances(asOf),
-        prisma.accAccount.findMany({ where: { id: { in: ids } }, orderBy: { account_label: "asc" }, select: { account_label: true, account_name: true } }),
-      ]);
-      accounts = named;
-      // Added in cents: a sum over several accounts must not drift into a false difference.
-      const cents = balances.filter((b) => ids.includes(b.accountId)).reduce((sum, b) => sum + Math.round(b.balance * 100), 0);
-      gl = { ok: true, label: named.length === 1 ? named[0].account_label : `${named.length} account Persediaan`, balance: cents / 100 };
-    }
-  }
+  const [rows, reconciles, { gl, note }] = await Promise.all([valuationReport(asOf, itemIds), stockBooksReconcile(itemIds), inventoryGl(asOf, itemIds)]);
   return (
     <ReportView
       report={report}
       filter={filter}
       runAt={runAt}
-      footnote={<>Nilai per {formatDate(asOf)} dari Kartu Nilai Persediaan. Stok yang diinjeksi tidak berjurnal, jadi selisih dengan Buku Besar sebesar nilainya adalah wajar.{accounts.length > 1 && <> Account Buku Besar: {accounts.map((a) => `${a.account_label} ${a.account_name}`).join(", ")}.</>}</>}
+      footnote={<>Nilai per {formatDate(asOf)} dari Kartu Nilai Persediaan.{note}</>}
     >
       <ValuationBody rows={rows} gl={gl} reconciles={reconciles} />
     </ReportView>
   );
+}
+
+/**
+ * What every Persediaan account holds in the General Ledger on a day, to strike
+ * the pools against: an item posts to its Kategori Item's, else to Account
+ * Mapping's (P122). Only for every item, since an account is not one item's.
+ */
+async function inventoryGl(day: string, itemIds: number[]): Promise<{ gl: InventoryGl; note: string }> {
+  if (itemIds.length) return { gl: { ok: false, missing: "Pencocokan dengan Buku Besar hanya untuk seluruh barang." }, note: "" };
+  const ids = await inventoryAccountIds((await fallbackAccounts(["inventory_account"] as const)).inventory_account);
+  if (!ids.length) return { gl: { ok: false, missing: "Account Persediaan belum diatur di Account Mapping atau Account Kategori Item." }, note: "" };
+  const [balances, named] = await Promise.all([
+    closingBalances(day),
+    prisma.accAccount.findMany({ where: { id: { in: ids } }, orderBy: { account_label: "asc" }, select: { account_label: true, account_name: true } }),
+  ]);
+  // Added in cents: a sum over several accounts must not drift into a false difference.
+  const cents = balances.filter((b) => ids.includes(b.accountId)).reduce((sum, b) => sum + Math.round(b.balance * 100), 0);
+  return {
+    gl: { ok: true, label: named.length === 1 ? named[0].account_label : `${named.length} account Persediaan`, balance: cents / 100 },
+    note:
+      " Stok yang diinjeksi tidak berjurnal, jadi selisih dengan Buku Besar sebesar nilainya adalah wajar." +
+      (named.length > 1 ? ` Account Buku Besar: ${named.map((a) => `${a.account_label} ${a.account_name}`).join(", ")}.` : ""),
+  };
 }
 
 function resolveRange(from?: string, to?: string): PeriodRange {
@@ -184,9 +176,4 @@ function isDate(value: string | undefined): value is string {
 /** `1,4,9` → [1, 4, 9]; anything that is not a positive whole number is dropped. */
 function idList(value: string | undefined): number[] {
   return [...new Set((value ?? "").split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0))];
-}
-
-function positiveInt(value: string | undefined): number | null {
-  const n = Number(value);
-  return Number.isInteger(n) && n > 0 ? n : null;
 }

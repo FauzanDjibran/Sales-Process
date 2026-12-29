@@ -8,7 +8,7 @@ import { arBookEntriesPage } from "@/lib/erp/ar-item";
 import { attachDocumentNumbers, withAgreementNumbers } from "@/lib/erp/document-numbers";
 import type { BookEntry, BookKind, BookSide } from "@/lib/erp/partner-book";
 import { productionCardEntriesPage, productionLots, type ProductionCardEntry, type ProductionCardFilter, type ProductionCardKind } from "@/lib/erp/production-report";
-import { stockCardEntriesPage, type StockLedgerEntry } from "@/lib/erp/stock-report";
+import { stockCardEntriesPage, valuationEntriesPage, type StockLedgerEntry, type ValuationLedgerEntry } from "@/lib/erp/stock-report";
 import type { BookCursor } from "@/lib/erp/register-query";
 
 type Page<T> = { ok: true; entries: T[]; next: BookCursor | null } | { ok: false; error: string };
@@ -83,6 +83,21 @@ export async function loadStockCardEntries(
     return { ok: false, error: "Permintaan tidak valid." };
   }
   return { ok: true, ...(await stockCardEntriesPage({ itemIds: filter.itemIds, warehouseIds: filter.warehouseIds }, { from, to }, lotNos, cursor)) };
+}
+
+/** One page of an item's movements in Kartu Nilai Persediaan, read when its block is opened (P434). */
+export async function loadValuationEntries(itemId: number, from: string, to: string, cursor: BookCursor | null): Promise<Page<ValuationLedgerEntry>> {
+  try {
+    await authorizeAction("REPORT_STOCK_VALUATION_LEDGER_VIEW");
+  } catch (error) {
+    if (isAccessDenied(error)) return { ok: false, error: error.message };
+    throw error;
+  }
+  const cursorOk = !cursor || (DAY.test(cursor.date) && Number.isInteger(cursor.id));
+  if (!Number.isInteger(itemId) || !DAY.test(from) || !DAY.test(to) || !cursorOk) {
+    return { ok: false, error: "Permintaan tidak valid." };
+  }
+  return { ok: true, ...(await valuationEntriesPage(itemId, { from, to }, cursor)) };
 }
 
 /** One page of a Kartu Produksi block's rows, read when it is opened (P310). */

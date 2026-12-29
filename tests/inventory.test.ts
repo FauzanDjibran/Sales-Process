@@ -1,12 +1,13 @@
 import test, { after, before, describe } from "node:test";
 import assert from "node:assert/strict";
 
-import { InventoryRefusal, injectStock, issueStock, lotOptions } from "../src/lib/erp/inventory";
+import { InventoryRefusal, injectStock, issueStock, lotOptions, revaluePool } from "../src/lib/erp/inventory";
 import {
   stockBalanceReport,
   stockBooksReconcile,
   stockCardEntriesPage,
   stockLedgerReport,
+  valuationEntriesPage,
   valuationLedgerReport,
   valuationReport,
 } from "../src/lib/erp/stock-report";
@@ -136,7 +137,7 @@ describe("an issue releases from the pool at its moving average (P114)", () => {
     const out = await issue(f.a, f.w2, f.lotA2, 20);
     assert.equal(out.cost, left[1], "everything left, not round(V × 20 ÷ 20) by a separate route");
     assert.deepEqual(await pool(f.a), [0, 0, 0]);
-    assert.ok(await stockBooksReconcile(f.a), "both balances equal their ledgers");
+    assert.ok(await stockBooksReconcile([f.a]), "both balances equal their ledgers");
   });
 
   test("each movement writes one row to each book, sharing the posting's ledger numbers", async () => {
@@ -248,10 +249,28 @@ describe("the reports read the ledgers as of a date", () => {
   });
 
   test("Nilai Persediaan and Kartu Nilai Persediaan as of a past date", async () => {
-    const value = await valuationReport("2026-09-30", f.a);
+    const value = await valuationReport("2026-09-30", [f.a]);
     assert.deepEqual(value.map((v) => [v.qty, v.value, v.average]), [[35, 410_000, 11_714.285714]]);
-    const card = (await valuationLedgerReport(f.a, { from: "2026-10-01", to: "2026-10-01" }))!;
+    const range = { from: "2026-10-01", to: "2026-10-01" };
+    const [card] = await valuationLedgerReport([f.a], range);
     assert.equal(card.openingValue, 410_000);
-    assert.equal(card.entries.length, 3);
+    assert.equal(card.entryCount, 3);
+    assert.equal((await valuationEntriesPage(f.a, range, null)).entries.length, 3);
+    assert.deepEqual((await valuationLedgerReport([f.a, f.b], { from: "2026-08-01", to: "2026-08-31" })), [], "no opening and no movement: left out");
+  });
+
+  test("Kartu Nilai Persediaan: a value change without quantity is Masuk or Keluar by its own sign", async () => {
+    const range = { from: "2026-12-01", to: "2026-12-31" };
+    const [before] = await valuationLedgerReport([f.a], range);
+    const move = (value: number) => prisma.$transaction((tx) => revaluePool(tx, { itemId: f.a, value, date: day("2026-12-05"), source: src, actorId: actor }));
+    await move(700);
+    await move(-200);
+    const [card] = await valuationLedgerReport([f.a], range);
+    assert.deepEqual([card.valueIn - before.valueIn, card.valueOut - before.valueOut], [700, 200]);
+    assert.equal(card.openingValue + card.valueIn - card.valueOut, card.closingValue, "awal + masuk − keluar = akhir");
+    assert.equal(card.closingQty, before.closingQty);
+    const { entries } = await valuationEntriesPage(f.a, range, null);
+    assert.equal(entries.reduce((s, e) => s + e.valueChange, card.openingValue), card.closingValue, "the rows end where the head says");
+    assert.deepEqual((await valuationReport(range.to, [f.a])).map((v) => [v.qty, v.value]), [[card.closingQty, card.closingValue]]);
   });
 });

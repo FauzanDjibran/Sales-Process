@@ -623,7 +623,7 @@ export const MODULES: NavModule[] = [
             slug: "report/stock-ledger",
             name: "Kartu Stok",
             icon: "book",
-            desc: "Mutasi jumlah satu barang per gudang dan lot pada rentang tanggal.",
+            desc: "Mutasi jumlah pada rentang tanggal, per barang atau per gudang.",
             permission: "REPORT_STOCK_LEDGER_VIEW",
           },
           {
@@ -639,7 +639,7 @@ export const MODULES: NavModule[] = [
             slug: "report/stock-valuation-ledger",
             name: "Kartu Nilai Persediaan",
             icon: "book",
-            desc: "Mutasi jumlah dan nilai rata-rata bergerak satu barang pada rentang tanggal.",
+            desc: "Mutasi jumlah dan nilai rata-rata bergerak per barang pada rentang tanggal.",
             permission: "REPORT_STOCK_VALUATION_LEDGER_VIEW",
           },
           {

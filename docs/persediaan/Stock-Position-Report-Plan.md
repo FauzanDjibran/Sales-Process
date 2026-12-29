@@ -5,6 +5,8 @@
 > Tetap: Per Tanggal untuk saldo (K2), Masuk / Keluar (K3), tanpa harga di Produksi (P275),
 > Kartu Nilai Persediaan, Nilai Persediaan dan Telusur tidak disentuh.
 > Tanpa perubahan skema, posting, izin, atau menu.
+>
+> **Diubah P434 (29/12/2026):** Kartu Stok Per Gudang dikelompokkan lagi per barang di dalam gudang (mengubah aturan 3 untuk gudang), tanpa Kadaluarsa dan tanpa baris *Saldo per*; Saldo Stok Per Gudang dengan No. Stok dikelompokkan per barang; Kartu Nilai Persediaan satu blok per barang.
 
 ## 1. Aturan (user, 25/11/2026)
 

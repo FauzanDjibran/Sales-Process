@@ -184,7 +184,7 @@ const REPORTS: Record<string, string[]> = {
   balance_sheet: ["balanceSheetReport"],
   stock_ledger: ["stockLedgerReport", "stockCardEntriesPage", "stockBooksReconcile"],
   stock_balance: ["stockBalanceReport", "stockBooksReconcile"],
-  stock_valuation_ledger: ["valuationLedgerReport"],
+  stock_valuation_ledger: ["valuationLedgerReport", "valuationEntriesPage", "stockBooksReconcile", "closingBalances"],
   stock_valuation: ["valuationReport", "closingBalances"],
   wip_balance: ["wipBalanceReport", "productionBooksReconcile"],
   production_card: ["productionCardReport", "productionCardEntriesPage", "productionLots"],

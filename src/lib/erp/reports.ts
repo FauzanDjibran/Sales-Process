@@ -229,11 +229,11 @@ const FIXED_REPORTS = [
     slug: "stock-valuation-ledger",
     module: "inventory",
     name: "Kartu Nilai Persediaan",
-    desc: "Setiap mutasi jumlah dan nilai satu barang pada rentang tanggal, dengan saldo dan harga rata-rata setelahnya.",
+    desc: "Mutasi jumlah dan nilai per barang pada rentang tanggal, dengan saldo dan harga rata-rata setelahnya.",
     icon: "book",
     permission: "REPORT_STOCK_VALUATION_LEDGER_VIEW",
     params: "stock-period",
-    subjectRequired: true,
+    subjectRequired: false,
   },
   {
     key: "stock_valuation",
