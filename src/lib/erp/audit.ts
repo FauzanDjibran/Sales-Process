@@ -195,6 +195,7 @@ const EXTRA_SUBJECTS: Record<string, Subject> = {
     label: "System Default / Account Mapping",
     resolve: null,
   },
+  sys_doc_signature: { label: "Tanda Tangan Dokumen", resolve: null },
 };
 
 function subjectFor(key: string): Subject | null {

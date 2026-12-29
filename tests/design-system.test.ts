@@ -364,8 +364,8 @@ describe("a text field is the one the design system draws", () => {
       .filter((f) => !PARENT_STYLED.includes(f.rel))
       .filter((f) =>
         inputTags(code(f.text)).some(
-          // A checkbox or radio is drawn by its `.chk` parent (`.chk input`).
-          (tag) => !/className/.test(tag) && !/type=["'](checkbox|radio)["']/.test(tag)
+          // A checkbox or radio is drawn by its `.chk` parent (`.chk input`); a file picker is not a text field.
+          (tag) => !/className/.test(tag) && !/type=["'](checkbox|radio|file)["']/.test(tag)
         )
       );
 

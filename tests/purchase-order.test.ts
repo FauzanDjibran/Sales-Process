@@ -299,7 +299,7 @@ describe("the work tiles above the registers (Purchasing-Overview-Plan.md)", () 
     assert.equal(dueTag("2026-12-12", "2026-12-04"), undefined);
   });
 
-  test("the request tiles count what is left to order, to receive, and what is due", () => {
+  test("the request tiles count what is left to order and to receive (P414)", () => {
     const base = { requestOpen: true, itemLabel: "X", itemName: "X", uomLabel: "PCS", qty: 10 };
     const tiles = requestTiles(
       "goods",
@@ -314,10 +314,11 @@ describe("the work tiles above the registers (Purchasing-Overview-Plan.md)", () 
       [
         ["to-order", 1, 1],
         ["to-receive", 1, 1],
-        ["urgent", 1, 1],
       ]
     );
-    assert.equal(tiles[2].detail, "1 baris sudah lewat tanggal");
+    // A date is a tag on its row, never a tile of its own: the late line says so, the one weeks away does not.
+    assert.ok(tiles[0].rows[0].cells[2].tag);
+    assert.equal(tiles[1].rows[0].cells[2].tag, undefined);
   });
 });
 

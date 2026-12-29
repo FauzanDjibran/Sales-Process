@@ -6,11 +6,11 @@ import { revalidatePath } from "next/cache";
 import { storeImage } from "@/lib/erp/files";
 import { saveDocSlots, type SlotInput } from "@/lib/erp/doc-signatures";
 
-async function upload(permission: string, formData: FormData): Promise<{ ok: true; id: number } | { ok: false; error: string }> {
+async function upload(caller: ReturnType<typeof authorizeAction>, formData: FormData): Promise<{ ok: true; id: number } | { ok: false; error: string }> {
   try {
-    const actor = await authorizeAction(permission);
+    const actor = await caller;
     const file = formData.get("file");
-    if (!(file instanceof File)) return { ok: false, error: "Pilih gambar dulu." };
+    if (!(file instanceof File)) return { ok: false, error: "Gambar belum dipilih." };
     const stored = await storeImage(file, actor.user.id);
     return "error" in stored ? { ok: false, error: stored.error } : { ok: true, id: stored.id };
   } catch (error) {
@@ -21,12 +21,12 @@ async function upload(permission: string, formData: FormData): Promise<{ ok: tru
 
 /** Uploads the logo (P412); the page saves the returned id with its own Simpan. */
 export async function uploadImage(formData: FormData) {
-  return upload("COMPANY_PROFILE_EDIT", formData);
+  return upload(authorizeAction("COMPANY_PROFILE_EDIT"), formData);
 }
 
 /** Uploads a signature image (P412); Tanda Tangan Dokumen saves the returned id with its Simpan. */
 export async function uploadSignatureImage(formData: FormData) {
-  return upload("DOCUMENT_SIGNATURE_EDIT", formData);
+  return upload(authorizeAction("DOCUMENT_SIGNATURE_EDIT"), formData);
 }
 
 /** Saves the names and images of the signature slots (P412). */
