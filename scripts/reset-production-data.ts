@@ -10,7 +10,7 @@
  * WHAT IT DELETES
  *   prd_qc_check(_line), prd_assign(_line), prd_grading(_input, _output), prd_aux_use
  *   prd_tracking_link, connect_prd_posting(_move, _cost), prd_ledger, prd_balance,
- *   prd_tracking_info, prd_job, prd_partai,         the production books
+ *   prd_job, prd_partai,                            the production books
  *   prd_tracking (Produksi's own rows)            and its No. Stok register (P341, P346)
  *   connect_ copies of the shipments and connect_prd_usage (P345, P350)
  *   Delivery Notes of goods production made, with what they delivered on the orders (P374)
@@ -30,7 +30,7 @@
 import { prisma } from "../src/lib/prisma";
 
 const apply = process.argv.includes("--apply");
-const DOCS = ["log_stock_issue", "prd_grading", "prd_assign", "prd_qc_check", "prd_transfer", "prd_cleaning", "prd_job_order", "prd_mixing", "prd_packing", "log_stock_receipt", "prd_receipt", "prd_issue"];
+const DOCS = ["log_stock_issue", "prd_grading", "prd_assign", "prd_qc_check", "prd_transfer", "prd_line_transfer", "prd_cleaning", "prd_job_order", "prd_mixing", "prd_packing", "log_stock_receipt", "prd_receipt", "prd_issue"];
 
 async function main() {
   const types = await prisma.sysDocType.findMany({ where: { doc_table: { in: DOCS } }, select: { id: true } });
@@ -46,6 +46,7 @@ async function main() {
     "Assign": await prisma.prdAssign.count(),
     "QC Check": await prisma.prdQcCheck.count(),
     "Push dan BSTB": await prisma.prdTransfer.count(),
+    "Transfer Line": await prisma.prdLineTransfer.count(),
     "Pengerjaan": await prisma.prdCleaning.count(),
     "Job Order": await prisma.prdJobOrder.count(),
     "Mixing": await prisma.prdMixing.count(),
@@ -108,6 +109,7 @@ async function main() {
         assign: (await tx.prdAssign.findMany({ select: { id: true } })).map((r) => r.id),
         qc: (await tx.prdQcCheck.findMany({ select: { id: true } })).map((r) => r.id),
         transfer: (await tx.prdTransfer.findMany({ select: { id: true } })).map((r) => r.id),
+        lineTransfer: (await tx.prdLineTransfer.findMany({ select: { id: true } })).map((r) => r.id),
         work: (await tx.prdCleaning.findMany({ select: { id: true } })).map((r) => r.id),
         jobOrder: (await tx.prdJobOrder.findMany({ select: { id: true } })).map((r) => r.id),
         mixing: (await tx.prdMixing.findMany({ select: { id: true } })).map((r) => r.id),
@@ -125,6 +127,7 @@ async function main() {
       await tx.prdCleaning.deleteMany({});
       await tx.prdTransferLine.deleteMany({});
       await tx.prdTransfer.deleteMany({});
+      await tx.prdLineTransfer.deleteMany({});
       await tx.prdQcCheckLine.deleteMany({});
       await tx.prdQcCheck.deleteMany({});
       await tx.prdAuxUse.deleteMany({});
@@ -139,7 +142,6 @@ async function main() {
       await tx.connectPrdPosting.deleteMany({});
       await tx.prdLedger.deleteMany({});
       await tx.prdBalance.deleteMany({});
-      await tx.prdTrackingInfo.deleteMany({});
       await tx.prdJob.deleteMany({});
       // Produksi's own No. Stok only: its copies of the ERP's stay, as the ERP keeps them (P346).
       await tx.prdTracking.deleteMany({ where: { id: { gte: 1_000_000_000 } } });
@@ -182,6 +184,7 @@ async function main() {
             { entity_key: "prd_assign", row_id: { in: docIds.assign } },
             { entity_key: "prd_qc_check", row_id: { in: docIds.qc } },
             { entity_key: "prd_transfer", row_id: { in: docIds.transfer } },
+            { entity_key: "prd_line_transfer", row_id: { in: docIds.lineTransfer } },
             { entity_key: "prd_cleaning", row_id: { in: docIds.work } },
             { entity_key: "prd_job_order", row_id: { in: docIds.jobOrder } },
             { entity_key: "prd_mixing", row_id: { in: docIds.mixing } },

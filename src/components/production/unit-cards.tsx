@@ -9,8 +9,8 @@ import type { CardUnit, WorkspaceCards } from "@/lib/erp/production-workspace";
 /**
  * The Workspace's Unit cards: information only — the Unit, its Workstation, its
  * processes in order and where it sits — never what it holds
- * (`Workspace-Alur-Proses-Plan.md` §2.4). Line tabs, a search, the Units before the
- * partai is born first (P379), then each Workstation.
+ * (`Workspace-Alur-Proses-Plan.md` §2.4). Line tabs, a search, then each Workstation in
+ * the order goods meet it, the Persiapan Line's first (P433).
  */
 export const PROCESS_TEXT = { Grading: "Grading", Mixing: "Mixing", JobOrder: "Job Order", Assign: "Assign", Work: "Cabut", Packing: "Packing" } as const;
 
@@ -18,12 +18,10 @@ export function UnitCards({ data, own }: { data: WorkspaceCards; own: boolean })
   const [line, setLine] = useState<number | null>(null);
   const [query, setQuery] = useState("");
   const lineName = new Map(data.lines.map((l) => [l.id, l.name]));
-  const onLine = (u: CardUnit, id: number | null) => id === null || u.pre || u.lineIds.includes(id);
+  const onLine = (u: CardUnit, id: number | null) => id === null || u.lineIds.includes(id);
   const q = query.trim().toLowerCase();
   const shown = data.units.filter((u) => onLine(u, line) && (!q || `${u.label} ${u.name}`.toLowerCase().includes(q)));
-  const pre = shown.filter((u) => u.pre);
-  const post = shown.filter((u) => !u.pre);
-  const groups = [...new Set(post.map((u) => u.workstation ?? "Tanpa Workstation"))];
+  const groups = [...new Set(shown.map((u) => u.workstation ?? "Tanpa Workstation"))];
 
   const card = (u: CardUnit) => (
     <Link key={u.id} className="uw-card" href={`/production/workspace/${encodeURIComponent(u.label)}`}>
@@ -41,16 +39,12 @@ export function UnitCards({ data, own }: { data: WorkspaceCards; own: boolean })
         ))}
       </span>
       <span className="uw-tags">
-        {u.pre ? (
-          <span className="bdg t-slate">Sebelum Partai</span>
-        ) : (
-          u.lineIds.map((id) => (
-            <span key={id} className="bdg t-acc">
-              {lineName.get(id)}
-            </span>
-          ))
-        )}
-        {u.formsPartai && <span className="bdg t-info">Lahir Partai</span>}
+        {u.lineIds.map((id) => (
+          <span key={id} className="bdg t-acc">
+            {lineName.get(id)}
+          </span>
+        ))}
+        {u.endsStart && <span className="bdg t-info">Transfer Line</span>}
         {u.checkpoint && <span className="bdg t-info">Checkpoint</span>}
         {u.allowRework && <span className="bdg t-slate">Reproses</span>}
       </span>
@@ -65,7 +59,7 @@ export function UnitCards({ data, own }: { data: WorkspaceCards; own: boolean })
   return (
     <>
       <div className="card" style={{ marginBottom: 14 }}>
-        {data.lines.length > 0 && data.units.some((u) => !u.pre) && (
+        {data.lines.length > 1 && (
           <div className="qtabs" role="tablist">
             {tabs.map(([id, name, n]) => (
               <button key={id ?? "all"} type="button" role="tab" aria-selected={line === id} className={line === id ? "act" : ""} onClick={() => setLine(id)}>
@@ -77,7 +71,6 @@ export function UnitCards({ data, own }: { data: WorkspaceCards; own: boolean })
         )}
         <div className="toolbar">
           <SearchField value={query} onChange={setQuery} placeholder="Cari kode atau nama Unit…" />
-          <span className="uw-hint">{line === null ? "Unit sebelum partai dipakai semua line." : `Unit pada routing ${lineName.get(line)}, ditambah Unit sebelum partai.`}</span>
           <span className="tspace" />
           <span className="count">
             <b>{shown.length}</b> Unit
@@ -103,16 +96,10 @@ export function UnitCards({ data, own }: { data: WorkspaceCards; own: boolean })
         </div>
       )}
 
-      {pre.length > 0 && (
-        <section>
-          <div className="uw-ws">Sebelum Partai</div>
-          <div className="uw-grid">{pre.map(card)}</div>
-        </section>
-      )}
       {groups.map((g) => (
         <section key={g}>
           <div className="uw-ws">{g}</div>
-          <div className="uw-grid">{post.filter((u) => (u.workstation ?? "Tanpa Workstation") === g).map(card)}</div>
+          <div className="uw-grid">{shown.filter((u) => (u.workstation ?? "Tanpa Workstation") === g).map(card)}</div>
         </section>
       ))}
     </>

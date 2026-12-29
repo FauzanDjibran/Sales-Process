@@ -356,10 +356,10 @@ const PRODUCTION_TABLES = [
   "connect_prd_line", "connect_prd_routing", "connect_prd_routing_step", "connect_prd_rate_version", "connect_prd_rate_version_line",
   "connect_log_stock_issue", "connect_log_stock_issue_line", "connect_log_stock_receipt", "connect_acc_fiscal_period",
   "prd_tracking", "m_employee", "prd_user_unit",
-  "prd_partai", "prd_job", "prd_tracking_info",
+  "prd_partai", "prd_job", 
   "prd_balance", "prd_ledger", "prd_tracking_link",
   "prd_grading", "prd_grading_input", "prd_grading_output", "prd_grading_employee", "prd_mixing", "prd_mixing_input", "prd_mixing_output", "prd_mixing_employee", "prd_assign", "prd_assign_line", "prd_aux_use",
-  "prd_qc_check", "prd_qc_check_line", "prd_transfer", "prd_transfer_line", "prd_receipt", "prd_receipt_line", "prd_issue", "prd_issue_line", "prd_cleaning", "prd_cleaning_line", "prd_cleaning_employee", "prd_job_order", "prd_job_order_line", "prd_job_order_input", "prd_packing", "prd_packing_line", "prd_packing_input",
+  "prd_qc_check", "prd_qc_check_line", "prd_transfer", "prd_transfer_line", "prd_line_transfer", "prd_line_transfer_line", "prd_line_transfer_input", "prd_receipt", "prd_receipt_line", "prd_issue", "prd_issue_line", "prd_cleaning", "prd_cleaning_line", "prd_cleaning_employee", "prd_job_order", "prd_job_order_line", "prd_job_order_input", "prd_packing", "prd_packing_line", "prd_packing_input",
 ];
 
 describe("every table belongs to one application", () => {

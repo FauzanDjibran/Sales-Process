@@ -4,14 +4,14 @@ import assert from "node:assert/strict";
 import { dailySeries, nextDailyNumber } from "../src/lib/erp/document-number";
 import { checkRoutingCollections } from "../src/lib/erp/production-master";
 import { STEPS_KEY } from "../src/lib/erp/production-master-shape";
-import { advanceToStandBy, availableBuckets, formPartai, issueJob, chargeUnit, oneLine, stampReceived, transferBucket } from "../src/lib/erp/production-ledger";
+import { advanceToStandBy, availableBuckets, formPartai, issueJob, chargeUnit, formFirstPartai, transferBucket } from "../src/lib/erp/production-ledger";
 import { postToErp } from "../src/lib/erp/production-doc";
 import { cleanupFixtures, disconnect, prisma } from "./helpers";
 import { cleanupProduction, freeRateDay, lotNoOf, makeProductionFixture, sourceOf, type ProductionFixture, enterProduction } from "./production-helpers";
 
 /**
  * The identities of production (P227): a bucket is No. Stok · Unit · stage ·
- * Partai · Job, a partai keeps the routing and Standard Cost it started on, a
+ * Line · Partai · Job, a partai keeps the routing it started on, a
  * No. Job is one pickup, and standard cost is grams × rate.
  */
 
@@ -53,7 +53,7 @@ before(async () => {
       },
     })
   ).id;
-  await tx((t) => enterProduction(t, { lotId: f.lot, itemId: f.material, unitId: f.wsA, baseQty: 100, value: 100_000, date, source: s, actorId: a }));
+  await tx((t) => enterProduction(t, { lotId: f.lot, itemId: f.material, unitId: f.wsA, lineId: ids.line, baseQty: 100, value: 100_000, date, source: s, actorId: a }));
 });
 
 after(async () => {
@@ -106,17 +106,32 @@ describe("the bucket and its stages (W29)", () => {
 });
 
 describe("a partai keeps what it started on", () => {
-  test("it follows a routing of its own line, the one its goods locked, even once that routing is closed", async () => {
-    await assert.rejects(tx((t) => formPartai(t, { lineId: ids.other, routingId: ids.routing, date, source: s, actorId: f.actor })), /bukan milik line/);
+  test("it follows its line's active routing and keeps it once that routing is closed; a line without one is refused", async () => {
+    await assert.rejects(tx((t) => formPartai(t, { unitLabel: f.key("WSA"), lineId: ids.other, date, source: s, actorId: f.actor })), /routing aktif/);
+    const partai = await tx((t) => formPartai(t, { unitLabel: f.key("WSA"), lineId: ids.line, date, source: s, actorId: f.actor }));
+    assert.match(partai.no, new RegExp(`^P_${f.key("WSA")}_190526_\\d{5}$`), "numbered by the Unit that formed it");
     await prisma.prdRouting.update({ where: { id: ids.routing }, data: { status: "Inactive" } });
     try {
-      const partai = await tx((t) => formPartai(t, { lineId: ids.line, routingId: ids.routing, date, source: s, actorId: f.actor }));
-      assert.match(partai.no, /^P_190526_\d{5}$/);
       const row = await prisma.prdPartai.findUniqueOrThrow({ where: { id: partai.id } });
       assert.deepEqual([row.line_id, row.routing_id], [ids.line, ids.routing]);
       ids.partai = partai.id;
     } finally {
       await prisma.prdRouting.update({ where: { id: ids.routing }, data: { status: "Active" } });
+    }
+  });
+
+  test("the first partai is the No. Stok's own number; the same No. Stok sent again is another partai (P433)", async () => {
+    const line = await prisma.prdLine.create({ data: { line_code: `test.${f.key("LS")}`, line_label: f.key("LS"), line_name: "Persiapan Uji", line_type: "Start", created_by: f.actor } });
+    const routing = await prisma.prdRouting.create({ data: { routing_code: `test.${f.key("RS")}`, routing_label: f.key("RS"), routing_name: "Persiapan", line_id: line.id, created_by: f.actor } });
+    try {
+      const made = [];
+      for (let i = 0; i < 2; i++) made.push((await tx((t) => formFirstPartai(t, { lotId: f.lot, lineId: line.id, date, source: s, actorId: f.actor }))).no);
+      const no = await lotNoOf(f.lot);
+      assert.deepEqual(made, [no, `${no}/2`]);
+    } finally {
+      await prisma.prdPartai.deleteMany({ where: { line_id: line.id } });
+      await prisma.prdRouting.delete({ where: { id: routing.id } });
+      await prisma.prdLine.delete({ where: { id: line.id } });
     }
   });
 
@@ -129,29 +144,7 @@ describe("a partai keeps what it started on", () => {
   });
 });
 
-describe("the Line a No. Stok carries, and standard cost", () => {
-  test("a No. Stok coming in takes its Line and that Line's active routing; held in production, it may not come in for another Line", async () => {
-    await prisma.prdTrackingInfo.deleteMany({ where: { tracking_id: f.lot } }); // entered by the test helper under its own Line
-    const first = await tx((t) => stampReceived(t, { lotId: f.lot, lineId: ids.line, date, actorId: f.actor }));
-    assert.deepEqual(first, { lineId: ids.line, routingId: ids.routing });
-    const again = await tx((t) => stampReceived(t, { lotId: f.lot, lineId: ids.line, date, actorId: f.actor }));
-    assert.deepEqual(again, first, "the same Line keeps its stamp");
-    await assert.rejects(tx((t) => stampReceived(t, { lotId: f.lot, lineId: ids.other, date, actorId: f.actor })), /masih ada di produksi/);
-  });
-
-  test("goods of two Lines never mix (Line-Rate-Plan §3.1)", async () => {
-    const lot2 = await prisma.prdTracking.create({ data: { tracking_no: f.key("L2"), tracking_date: date, item_id: f.material, source_no: s.no, created_by: f.actor } });
-    try {
-      await f.stamp([lot2.id], { lineId: ids.line, routingId: ids.routing });
-      assert.equal((await oneLine(prisma, [f.lot, lot2.id])).lineId, ids.line);
-      await f.stamp([lot2.id], { lineId: ids.other, routingId: ids.routing });
-      await assert.rejects(oneLine(prisma, [f.lot, lot2.id]), /beda Line/);
-    } finally {
-      await prisma.prdTrackingInfo.deleteMany({ where: { tracking_id: lot2.id } });
-      await prisma.prdTracking.delete({ where: { id: lot2.id } });
-    }
-  });
-
+describe("standard cost", () => {
   test("a Unit's rate is the version in force on the posting's date (Line-Rate-Plan §3.3)", async () => {
     const stepA = (await prisma.refUnitStep.findFirstOrThrow({ where: { unit_id: f.wsA } })).id;
     ids.v2 = (
@@ -159,8 +152,8 @@ describe("the Line a No. Stok carries, and standard cost", () => {
         data: { rate_code: `test.${f.key("V2")}`, rate_label: f.key("V2"), rate_name: "V2", status: "Inactive", effective_from: nextDay, created_by: f.actor, lines: { create: [{ unit_id: f.wsA, rate: 200 }] } },
       })
     ).id;
-    const before = await tx((t) => chargeUnit(t, { unitId: f.wsA, stepId: stepA, lotId: f.lot, qty: 10, date }));
-    const after = await tx((t) => chargeUnit(t, { unitId: f.wsA, stepId: stepA, lotId: f.lot, qty: 10, date: nextDay }));
+    const before = await tx((t) => chargeUnit(t, { unitId: f.wsA, stepId: stepA, lotId: f.lot, lineId: ids.line, qty: 10, date }));
+    const after = await tx((t) => chargeUnit(t, { unitId: f.wsA, stepId: stepA, lotId: f.lot, lineId: ids.line, qty: 10, date: nextDay }));
     assert.deepEqual([before.rate, before.charge?.rateVersionId], [182.8637, ids.v1], "the day before the new version: the old one");
     assert.deepEqual([after.rate, after.charge?.rateVersionId], [200, ids.v2], "from its first day: the new one");
   });
@@ -168,14 +161,14 @@ describe("the Line a No. Stok carries, and standard cost", () => {
   test("qty × the locked version's rate, rounded once; a Unit left out costs 0 (V1, W17)", async () => {
     const stepA = (await prisma.refUnitStep.findFirstOrThrow({ where: { unit_id: f.wsA } })).id;
     const stepB = (await prisma.refUnitStep.findFirstOrThrow({ where: { unit_id: f.wsB } })).id;
-    const paid = await tx((t) => chargeUnit(t, { unitId: f.wsA, stepId: stepA, lotId: f.lot, partaiId: ids.partai, qty: 41_865, date }));
+    const paid = await tx((t) => chargeUnit(t, { unitId: f.wsA, stepId: stepA, lotId: f.lot, lineId: ids.line, partaiId: ids.partai, qty: 41_865, date }));
     assert.deepEqual([paid.amount, paid.rate], [7_655_589, 182.8637]);
     assert.equal(await prisma.connectPrdPostingCost.count({ where: { tracking_no: await lotNoOf(f.lot) } }), 0, "production charges; the ERP records (P318)");
     await tx((t) => postToErp(t, { source: s, docTable: "log_stock_issue", date, description: "uji", lineId: null, moves: [], costs: [{ ...paid.charge!, amount: 0 }], actorId: f.actor }));
     const row = await prisma.connectPrdPostingCost.findFirstOrThrow({ where: { tracking_no: await lotNoOf(f.lot), unit_id: f.wsA } });
     assert.equal(row.line_id, ids.line);
     assert.match(row.partai_no ?? "", /^P_/, "by its printed number, not an id of the other side");
-    const free = await tx((t) => chargeUnit(t, { unitId: f.wsB, stepId: stepB, lotId: f.lot, qty: 100, date }));
+    const free = await tx((t) => chargeUnit(t, { unitId: f.wsB, stepId: stepB, lotId: f.lot, lineId: ids.line, qty: 100, date }));
     assert.deepEqual([free.amount, free.rate], [0, 0]);
   });
 
@@ -184,10 +177,10 @@ describe("the Line a No. Stok carries, and standard cost", () => {
     const extra = await prisma.refUnitStep.create({ data: { unit_id: f.wsA, seq: 99, process: "Work" } });
     try {
       const before = await prisma.connectPrdPostingCost.count({ where: { tracking_no: await lotNoOf(f.lot) } });
-      const later = await tx((t) => chargeUnit(t, { unitId: f.wsA, stepId: extra.id, lotId: f.lot, qty: 100, date }));
+      const later = await tx((t) => chargeUnit(t, { unitId: f.wsA, stepId: extra.id, lotId: f.lot, lineId: ids.line, qty: 100, date }));
       assert.deepEqual(later, { amount: 0, rate: 0, charge: null });
       assert.equal(await prisma.connectPrdPostingCost.count({ where: { tracking_no: await lotNoOf(f.lot) } }), before, "no entry for a later step");
-      const firstCharge = await tx((t) => chargeUnit(t, { unitId: f.wsA, stepId: first, lotId: f.lot, qty: 100, date }));
+      const firstCharge = await tx((t) => chargeUnit(t, { unitId: f.wsA, stepId: first, lotId: f.lot, lineId: ids.line, qty: 100, date }));
       assert.equal(firstCharge.rate, 182.8637, "the first step charges the Unit's one rate");
     } finally {
       await prisma.refUnitStep.delete({ where: { id: extra.id } });

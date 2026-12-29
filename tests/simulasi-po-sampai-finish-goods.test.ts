@@ -11,6 +11,7 @@ import { postJobOrder } from "../src/lib/erp/production-job-order";
 import { createMixing, transitionMixing } from "../src/lib/erp/production-mixing";
 import { createPacking, transitionPacking } from "../src/lib/erp/production-packing";
 import { receiveTransfer, sendTransfer } from "../src/lib/erp/production-transfer";
+import { receiveLineTransfer, sendLineTransfer } from "../src/lib/erp/production-line-transfer";
 import { sendProductionIssue } from "../src/lib/erp/production-issue";
 import { getStockReceipt, receiveStockReceipt } from "../src/lib/erp/stock-receipt";
 import { availableBuckets, startProcess, unitStepsOf, type BucketView } from "../src/lib/erp/production-ledger";
@@ -22,9 +23,9 @@ import { purchasingWorld, type PurchasingWorld } from "./purchasing-helpers";
  * SIMULASI 7.8 (P306): dari Purchase Order sampai Gudang Finish Goods, melewati
  * seluruh routing Reguler dengan Unit asli seed:
  *
- *   PO → Receipt Note → BSTB Issue ke UGH → UGH › UPC › UPY (sebelum partai)
- *   → BSTB Penyebaran (partai lahir) → UPW › UCL (Cabut) › UC1 › USR › UDA
- *   (checkpoint) › UML (Mixing, Job Order) › UDB › UWP › UBC
+ *   PO → Receipt Note → BSTB Issue ke UGH → UGH › UPC › UPY (line Persiapan)
+ *   → Transfer Line (partai baru, satu Job per baris) → UPW › UCL (Cabut) › UC1 › USR › UDA
+ *   (checkpoint) › UMD (Mixing, Job Order, Assign) › UDB › UWP › UBC
  *   (checkpoint; 11 keping) › UP5 (Packing 10 keping) → BSTB ke Finish Goods,
  *   dan keping sisa → BSTB Pengeluaran Tanpa nilai.
  *
@@ -35,7 +36,7 @@ import { purchasingWorld, type PurchasingWorld } from "./purchasing-helpers";
 
 const today = new Date().toISOString().slice(0, 10);
 const say = (step: string, detail: string) => console.log(`  [${step}] ${detail}`);
-const ROUTE = ["UPW", "UCL", "UC1", "USR", "UDA", "UML", "UDB", "UWP", "UBC", "UP5"];
+const ROUTE = ["UPW", "UCL", "UC1", "USR", "UDA", "UMD", "UDB", "UWP", "UBC", "UP5"];
 const PRE = ["UGH", "UPC", "UPY"];
 
 let w: PurchasingWorld;
@@ -184,7 +185,8 @@ before(async () => {
     })
   ).id;
   ids.employee = (await prisma.mEmployee.create({ data: { employee_code: `test.${w.key("EMP")}`, employee_label: w.key("EMP"), employee_name: "Simulasi", created_by: w.actor } })).id;
-  ids.line = (await prisma.prdRouting.findFirstOrThrow({ where: { routing_label: "REG-1" }, select: { line_id: true } })).line_id!;
+  ids.line = (await prisma.prdLine.findFirstOrThrow({ where: { line_label: "PSP" } })).id;
+  ids.regular = (await prisma.prdLine.findFirstOrThrow({ where: { line_label: "REG" } })).id;
 });
 
 after(async () => {
@@ -249,26 +251,35 @@ describe("simulasi 7.8: dari PO sampai Gudang Finish Goods", () => {
     assert.ok((await takeIn(si.issueNo, w.actor)).ok);
     const [held] = await at(ugh.id, "Preparation");
     assert.deepEqual([held.qty, held.value], [60, 6_000]);
-    say("Masuk produksi", `${rn.rnNo} → ${si.issueNo}: 60 g, Rp 6.000, ${held.jobNo}`);
+    say("Masuk produksi", `${rn.rnNo} → ${si.issueNo}: 60 g, Rp 6.000, partai ${held.partaiNo}`);
   });
 
-  test("2. Sebelum partai: UGH › UPC › UPY, lalu BSTB Penyebaran melahirkan partai di UPW", async () => {
+  test("2. Line Persiapan: UGH › UPC › UPY, lalu Transfer Line melahirkan partai baru di UPW", async () => {
     await workAt("UGH");
     await moveOn("UGH", "UPC");
     await workAt("UPC");
     await moveOn("UPC", "UPY");
     await workAt("UPY");
-    const r = await moveOn("UPY", "UPW");
-    assert.equal(r.kind, "BstbPartai");
-    const [arrived] = await at((await unit("UPW")).id, "Preparation");
-    assert.ok(arrived.partaiId, "partai lahir saat Terima");
-    // A Job per pickup, all of them the new partai's (P347, W92).
-    const lines = await prisma.prdTransferLine.findMany({ where: { transfer_id: r.id } });
-    assert.ok(lines.every((l) => l.job_id && l.is_new_job), "tiap ambilan mendapat No. Job baru");
-    assert.equal(new Set(lines.map((l) => l.job_id)).size, lines.length, "satu Job per No. Stok");
-    const jobs = await prisma.prdJob.findMany({ where: { id: { in: lines.map((l) => l.job_id!) } } });
-    assert.ok(jobs.every((j) => j.partai_id === arrived.partaiId), "semua Job ber-partai sama setelah Terima");
-    say("Penyebaran", `${r.no}: partai ${arrived.partaiNo}`);
+    const [upy, upw] = [await unit("UPY"), await unit("UPW")];
+    const [spread] = await at(upy.id, "StandBy");
+    assert.deepEqual([spread.partaiId, spread.jobId, spread.qty], [null, null, 60], "Mixing terakhir melepas Partai dan No. Job");
+    // Two rows from the one No. Stok: two wadah of one partai.
+    const send = (lines: { bucket_id: number; qty: number }[][]) => sendLineTransfer({ from_unit_id: upy.id, to_line_id: ids.regular, transfer_date: today, note: "", lines: lines.map((parts) => ({ parts })) }, w.actor);
+    const over = await send([[{ bucket_id: spread.id, qty: 40 }], [{ bucket_id: spread.id, qty: 21 }]]);
+    assert.ok(!over.ok && /melebihi saldo/.test(JSON.stringify(over.errors)));
+    const r = await send([[{ bucket_id: spread.id, qty: 40 }], [{ bucket_id: spread.id, qty: 20 }]]);
+    assert.ok(r.ok, JSON.stringify(r));
+    assert.equal(r.status, "InTransit", "beda workstation: menunggu Terima");
+    assert.equal((await at(upw.id, "Preparation")).length, 0);
+    assert.ok((await receiveLineTransfer(r.id, w.actor)).ok);
+    assert.ok(!(await receiveLineTransfer(r.id, w.actor)).ok, "Terima hanya sekali");
+    const arrived = await at(upw.id, "Preparation");
+    assert.deepEqual(arrived.map((b) => b.qty).sort(), [20, 40]);
+    assert.equal(new Set(arrived.map((b) => b.partaiId)).size, 1, "satu partai");
+    assert.equal(new Set(arrived.map((b) => b.jobId)).size, 2, "satu Job per baris");
+    assert.ok(arrived.every((b) => /^S_UPY_\d{6}_\d{5}$/.test(b.lotNo) && b.lineId === ids.regular), "No. Stok baru, di line Reguler");
+    assert.equal(arrived.reduce((a, b) => a + b.value, 0), spread.value, "nilai ikut utuh");
+    say("Transfer Line", `${r.no}: partai ${arrived[0].partaiNo}`);
   });
 
   test("3. Routing Reguler UPW › … › UBC: setiap Unit dikerjakan menurut prosesnya, lalu dikirim", async () => {
@@ -291,7 +302,7 @@ describe("simulasi 7.8: dari PO sampai Gudang Finish Goods", () => {
       for (const p of waiting.slice(0, 10)) await startProcess(t, { bucketId: p.id, baseQty: p.qty, date: new Date(`${today}T00:00:00Z`), source: s, actorId: w.actor });
     });
     const pieces = await at(up5.id, "Working");
-    const pack = await createPacking({ unit_id: up5.id, packing_date: today, note: "", lines: [{ item_id: ids.box, qty: "1", inputs: pieces.slice(0, 10).map((p) => (p.jobId ? { job_id: p.jobId, bucket_id: null, qty: "" } : { job_id: null, bucket_id: p.id, qty: String(p.qty) })) }], aux: [] }, w.actor);
+    const pack = await createPacking({ unit_id: up5.id, packing_date: today, note: "", lines: [{ item_id: ids.box, qty: "1", inputs: pieces.slice(0, 10).map((p) => ({ bucket_id: p.id, qty: String(p.qty) })) }], aux: [] }, w.actor);
     assert.ok(pack.ok, JSON.stringify(pack));
     docs.pack.push(pack.id);
     const posted = await transitionPacking(pack.id, "post", w.actor);

@@ -108,9 +108,9 @@ export function StockIssueForm({
   const choices = useMemo<StockChoice[]>(
     () =>
       header.warehouse_id
-        ? options.items.flatMap((i) => (options.lots[header.warehouse_id!]?.[i.id] ?? []).map((o) => ({ ...o, itemId: i.id })))
+        ? options.items.filter((i) => !(purpose?.needsLine && i.isBjl)).flatMap((i) => (options.lots[header.warehouse_id!]?.[i.id] ?? []).map((o) => ({ ...o, itemId: i.id })))
         : [],
-    [header.warehouse_id, options]
+    [header.warehouse_id, options, purpose?.needsLine]
   );
   const choiceOf = (r: RowState) => choices.find((c) => c.itemId === r.item_id && c.id === r.lot_id && c.locationId === r.location_id);
 
@@ -216,13 +216,13 @@ export function StockIssueForm({
               )}
             </Field>
             {purpose?.needsLine && (
-              <Field label="Line Produksi" span={5} required={editing} help={editing ? "barang hanya dipakai di Line ini" : undefined} error={errors.line_id}>
+              <Field label="Line Produksi" span={5} required={editing} help={editing ? "bahan selalu masuk lewat line Persiapan" : undefined} error={errors.line_id}>
                 {editing ? (
                   <Combobox
                     value={header.line_id ?? null}
                     options={options.lines.filter((l) => l.active || l.id === header.line_id)}
                     placeholder="Pilih Line…"
-                    emptyText="Belum ada Line dengan routing aktif."
+                    emptyText="Belum ada line Persiapan dengan routing aktif."
                     invalid={Boolean(errors.line_id)}
                     onChange={(v) => {
                       set("line_id", v);
@@ -250,13 +250,15 @@ export function StockIssueForm({
               )}
             </Field>
             {toUnit && (
-            <Field label="Unit" span={6} required={editing} help={editing ? "tempat barang masuk produksi" : undefined} error={errors.unit_id}>
-              {editing ? (
+            <Field label="Unit" span={6} required={editing} locked={editing && purpose?.firstUnitOnly} help={editing ? (purpose?.firstUnitOnly ? "unit pertama routing aktif line" : "tempat barang masuk produksi") : undefined} error={errors.unit_id}>
+              {editing && purpose?.firstUnitOnly ? (
+                unit ? place(unit) : <div className="ro nil">pilih Line dulu…</div>
+              ) : editing ? (
                 <Combobox
                   value={header.unit_id}
-                  options={options.units.filter((w) => (w.active || w.id === header.unit_id) && (!purpose?.firstUnitOnly || w.id === firstUnitOf(header.line_id ?? null)))}
+                  options={options.units.filter((w) => w.active || w.id === header.unit_id)}
                   placeholder="Pilih Unit…"
-                  emptyText={purpose?.firstUnitOnly ? "Pilih Line dulu…" : "Belum ada Unit yang aktif."}
+                  emptyText="Belum ada Unit yang aktif."
                   invalid={Boolean(errors.unit_id)}
                   onChange={(v) => set("unit_id", v)}
                 />

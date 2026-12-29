@@ -17,7 +17,7 @@
  *     B  at Cleaning: one Job Sedang Dikerjakan, one waiting for QC; a QC Balik
  *        was worked again at Grading Halus on the way
  *     C  in Stand By at Pre Wash
- *     D  on its way: a BSTB Penyebaran nobody has taken in yet
+ *     D  on its way: a Transfer Line nobody has taken in yet
  *     E  a BSTB Issue sent, not yet taken in
  *     F  in Persiapan at Grading Halus
  *   and the BJL of every grading, returned to Gudang Hasil Samping
@@ -40,6 +40,7 @@ import { availableBuckets, unitStepsOf, type BucketView } from "../src/lib/erp/p
 import { createQcCheck, transitionQcCheck } from "../src/lib/erp/production-qc";
 import { takeInShipment } from "../src/lib/erp/production-receipt";
 import { receiveTransfer, sendTransfer, startProcessDoc } from "../src/lib/erp/production-transfer";
+import { receiveLineTransfer, sendLineTransfer } from "../src/lib/erp/production-line-transfer";
 import { createAssign, transitionAssign } from "../src/lib/erp/production-assign";
 import { createPurchaseOrder, transitionPurchaseOrder } from "../src/lib/erp/purchase-order";
 import { createPurchaseRequest, transitionPurchaseRequest } from "../src/lib/erp/purchase-request";
@@ -157,12 +158,18 @@ async function receive(poId: number, warehouseLabel: string, dn: string, lines: 
 // --------------------------------------------------------------- production
 
 const goods = (b: BucketView[]) => b.filter((x) => !x.auxiliary && x.qty > 0);
-/** A batch is known by its lot: every No. Stok made from it carries the number in front. */
-const of = (batch: string) => (b: BucketView) => b.lotNo === batch || b.lotNo.startsWith(`${batch}-`);
+/** A batch is known by its lot and every No. Stok made from it, whatever its number (P433). */
+async function familyOf(batch: string) {
+  const rows = await prisma.$queryRaw<{ id: number }[]>`WITH RECURSIVE f AS (
+      SELECT id FROM prd_tracking WHERE tracking_no = ${batch}
+      UNION SELECT k.to_tracking_id FROM prd_tracking_link k JOIN f ON f.id = k.from_tracking_id) SELECT id FROM f`;
+  return new Set(rows.map((r) => r.id));
+}
 
 async function at(label: string, stage: BucketView["stage"], batch: string): Promise<BucketView[]> {
   const u = await unit(label);
-  return goods(await availableBuckets({ unitIds: [u.id], stage })).filter(of(batch));
+  const family = await familyOf(batch);
+  return goods(await availableBuckets({ unitIds: [u.id], stage })).filter((b) => family.has(b.lotId));
 }
 
 async function issue(purpose: "production_issue" | "auxiliary_issue", from: string, to: string, picks: { item: string; lotNo: string; qty: number }[], take = true) {
@@ -170,7 +177,7 @@ async function issue(purpose: "production_issue" | "auxiliary_issue", from: stri
   const lines = await Promise.all(
     picks.map(async (p) => ({ item_id: (await item(p.item)).id, qty: p.qty, note: "", picks: [{ tracking_id: (await lot(p.lotNo)).id, location_id: null, qty: p.qty }] }))
   );
-  const si = ok(await createStockIssue({ purpose, warehouse_id: await warehouse(from), unit_id: u.id, line_id: purpose === "production_issue" ? (await prisma.prdLine.findFirstOrThrow({ where: { line_label: "REG" } })).id : null, issue_date: day(), note: "" }, lines, actor), "Stock Issue");
+  const si = ok(await createStockIssue({ purpose, warehouse_id: await warehouse(from), unit_id: u.id, line_id: purpose === "production_issue" ? (await prisma.prdLine.findFirstOrThrow({ where: { line_label: "PSP" } })).id : null, issue_date: day(), note: "" }, lines, actor), "Stock Issue");
   ok(await transitionStockIssue(si.id, "submit", actor), `Kirim ${si.issueNo}`);
   if (take) ok(await takeInShipment(si.issueNo, actor), `Terima ${si.issueNo}`);
 }
@@ -192,8 +199,7 @@ function outputsOf(label: string, b: BucketView): Share[] {
 async function start(label: string, batch: string, rows?: BucketView[]) {
   const take = rows ?? (await at(label, "Preparation", batch));
   if (!take.length) return;
-  // A Job moves whole: one line names it through its first bucket.
-  const lines = [...new Map(take.map((b) => [b.jobId ? `j${b.jobId}` : `b${b.id}`, b])).values()].map((b) => ({ bucket_id: b.id, qty: b.qty }));
+  const lines = take.map((b) => ({ bucket_id: b.id, qty: b.qty }));
   ok(await startProcessDoc({ unit_id: (await unit(label)).id, transfer_date: day(), note: "", lines }, actor), `Mulai Proses ${label}`);
 }
 
@@ -230,11 +236,12 @@ async function assign(label: string, batch: string, opts: { qcReturn?: boolean; 
       const target = (await item("MLD-A")).id;
       ok(await postJobOrder({ unit_id: u.id, job_order_date: day(), note: "", lines: [{ target_item_id: target, parts: rows.map((b) => ({ bucket_id: b.id, qty: b.qty })) }] }, actor), `Job Order ${label}`);
     } else if (step.process === "Mixing") {
-      // One pool, mixed into one jenis of the same gram (P374).
+      // One pool, given out again jenis by jenis at the same qty (P374).
       const jobs = [...new Set(rows.flatMap((b) => (b.jobId ? [b.jobId] : [])))];
       const inputs = [...jobs.map((j) => ({ job_id: j, bucket_id: null, qty: "" })), ...rows.filter((b) => !b.jobId).map((b) => ({ job_id: null, bucket_id: b.id, qty: String(b.qty) }))];
-      const total = round(rows.reduce((a, b) => a + b.qty, 0), 2);
-      const d = ok(await createMixing({ unit_id: u.id, mixing_date: day(), note: "", inputs, outputs: [{ item_id: (rows.find((b) => !b.isBjl) ?? rows[0]).itemId, qty: String(total) }], aux: [], employee_ids: [ani] }, actor), `Mixing ${label}`);
+      const totals = new Map<number, number>();
+      for (const b of rows) totals.set(b.itemId, round((totals.get(b.itemId) ?? 0) + b.qty, 2));
+      const d = ok(await createMixing({ unit_id: u.id, mixing_date: day(), note: "", inputs, outputs: [...totals].map(([item_id, qty]) => ({ item_id, qty: String(qty) })), aux: [], employee_ids: [ani] }, actor), `Mixing ${label}`);
       ok(await transitionMixing(d.id, "post", actor), `Posting Mixing ${label}`);
     } else throw new Error(`${label}: proses ${step.process} dijalankan tersendiri`);
   }
@@ -261,15 +268,21 @@ async function qc(label: string, batch: string, returnOne = false) {
   ok(await transitionQcCheck(d.id, "post", actor), `Posting QC ${label}`);
 }
 
+type Sent = { id: number; line: boolean } | null;
+
 /** Stand By of the batch to the next Unit, its BJL left behind; returns the BSTB still to be taken in. */
-async function send(from: string, to: string, batch: string): Promise<number | null> {
+async function send(from: string, to: string, batch: string): Promise<Sent> {
   const [a, b] = [await unit(from), await unit(to)];
   const rows = (await at(from, "StandBy", batch)).filter((x) => !x.isBjl);
-  const r = ok(await sendTransfer({ from_unit_id: a.id, to_unit_id: b.id, transfer_date: day(), note: "", lines: rows.map((x) => ({ bucket_id: x.id, qty: x.qty })) }, actor), `Kirim ${from} → ${to}`);
-  return r.status === "InTransit" ? r.id : null;
+  // Penyebaran ends the Persiapan line: one Job per No. Stok, one new partai (P433).
+  const line = from === "UPY";
+  const r = line
+    ? ok(await sendLineTransfer({ from_unit_id: a.id, to_line_id: (await prisma.prdLine.findFirstOrThrow({ where: { line_label: "REG" } })).id, transfer_date: day(), note: "", lines: rows.map((x) => ({ parts: [{ bucket_id: x.id, qty: x.qty }] })) }, actor), `Transfer Line ${from} → ${to}`)
+    : ok(await sendTransfer({ from_unit_id: a.id, to_unit_id: b.id, transfer_date: day(), note: "", lines: rows.map((x) => ({ bucket_id: x.id, qty: x.qty })) }, actor), `Kirim ${from} → ${to}`);
+  return r.status === "InTransit" ? { id: r.id, line } : null;
 }
-const take = async (id: number | null) => {
-  if (id) ok(await receiveTransfer(id, actor), "Terima BSTB");
+const take = async (t: Sent) => {
+  if (t) ok(await (t.line ? receiveLineTransfer : receiveTransfer)(t.id, actor), "Terima BSTB");
 };
 
 /** BJL in Stand By, back to Gudang Hasil Samping; worth nothing either way. */
@@ -303,7 +316,7 @@ function walk(batch: string, start: number, route: string[]) {
     });
     const next = route[i + 1];
     if (next) {
-      let waiting: number | null = null;
+      let waiting: Sent = null;
       on(d, `${batch} ${label} → ${next}`, async () => (waiting = await send(label, next, batch)));
       on(d + 1, `${batch} terima ${next}`, () => take(waiting));
     }
@@ -390,20 +403,20 @@ function plan() {
   on(5, "Bahan penolong ke Packing 95", () => issue("auxiliary_issue", "GBP", "UP5", [{ item: "GRMS", lotNo: "WL-GRMS", qty: 20 }, { item: "STK-DAUN", lotNo: "WL-DAUN", qty: 20 }]));
   let d = walk(A, 4, ["UGH", "UPC", "UPY", "UPW"]);
   work(A, d, true);
-  d = walkFrom(A, d + 1, "UCL", ["UC1", "USR", "UDA", "UML", "UDB", "UWP", "UBC", "UP5"]);
+  d = walkFrom(A, d + 1, "UCL", ["UC1", "USR", "UDA", "UMD", "UDB", "UWP", "UBC", "UP5"]);
   on(d, "Packing di Packing 95", async () => {
     const up5 = await unit("UP5");
     const bmk50 = await prisma.mItem.findFirstOrThrow({ where: { item_label: "BMK50" } });
-    const lines: { item_id: number; qty: string; inputs: { job_id: number | null; bucket_id: number | null; qty: string }[] }[] = [];
+    const lines: { item_id: number; qty: string; inputs: { bucket_id: number; qty: string }[] }[] = [];
     const used = new Set<number>();
+    // The keping of one Job start together: a Job is never split (P433).
+    await start("UP5", A);
     for (let k = 0; k < 4; k++) {
-      const ten = (await at("UP5", "Preparation", A)).filter((b) => b.itemLabel === "PCS-A");
-      // Five of each weight, so each finished good weighs 50 g; only those start the Packing process.
-      await start("UP5", A, [...ten.filter((b) => b.qty === 4.9).slice(0, 5), ...ten.filter((b) => b.qty === 5.1).slice(0, 5)]);
+      // Five of each weight, so each finished good weighs 50 g.
       const working = (await at("UP5", "Working", A)).filter((b) => b.itemLabel === "PCS-A" && !used.has(b.id));
       const pick = [...working.filter((b) => b.qty === 4.9).slice(0, 5), ...working.filter((b) => b.qty === 5.1).slice(0, 5)];
       pick.forEach((p) => used.add(p.id));
-      lines.push({ item_id: bmk50.id, qty: "1", inputs: pick.map((p) => (p.jobId ? { job_id: p.jobId, bucket_id: null, qty: "" } : { job_id: null, bucket_id: p.id, qty: String(p.qty) })) });
+      lines.push({ item_id: bmk50.id, qty: "1", inputs: pick.map((p) => ({ bucket_id: p.id, qty: String(p.qty) })) });
     }
     const held = (await availableBuckets({ unitIds: [up5.id], stage: "Preparation" })).filter((b) => b.auxiliary && b.qty >= 4);
     const p = ok(await createPacking({ unit_id: up5.id, packing_date: day(), note: "", lines, aux: [...held.map((b) => ({ bucket_id: b.id, qty: "4" }))] }, actor), "Packing");
@@ -414,9 +427,9 @@ function plan() {
     const kotak = goods(await availableBuckets({ unitIds: [(await unit("UP5")).id], stage: "StandBy" })).slice(0, 3);
     await (await bstbOut("UP5", "finish_goods", "GFG", kotak))();
   });
-  on(d + 2, "Keping rusak keluar tanpa nilai", async () => {
-    const left = (await at("UP5", "Preparation", A)).slice(0, 1);
-    await (await bstbOut("UP5", "return", "GHS", left, "none"))();
+  on(23, "Satu Job rusak keluar tanpa nilai", async () => {
+    const [first] = await at("UPW", "StandBy", C);
+    await (await bstbOut("UPW", "return", "GHS", [first], "none"))();
   });
   on(d + 3, "Kirim 2 kotak ke customer", deliver);
 
@@ -427,7 +440,7 @@ function plan() {
     await assign("UGH", B);
     await returnBjl("UGH", B);
   });
-  let w: number | null = null;
+  let w: Sent = null;
   on(10, "B UGH → UPC", async () => (w = await send("UGH", "UPC", B)));
   on(11, "B terima UPC", () => take(w));
   const dB = walk(B, 11, ["UPC", "UPY", "UPW"]);
@@ -437,7 +450,7 @@ function plan() {
   on(15, "C masuk produksi", () => issue("production_issue", "GBB", "UGH", [{ item: "SM-A", lotNo: C, qty: 600 }]));
   walk(C, 16, ["UGH", "UPC", "UPY", "UPW"]);
 
-  // ---- produksi D: BSTB Penyebaran belum diterima
+  // ---- produksi D: Transfer Line belum diterima
   on(20, "D masuk produksi", () => issue("production_issue", "GBB", "UGH", [{ item: "SM-C", lotNo: D, qty: 700 }]));
   walk(D, 21, ["UGH", "UPC", "UPY"]);
   on(24, "D dalam perjalanan", () => send("UPY", "UPW", D));
@@ -455,7 +468,7 @@ function walkFrom(batch: string, start: number, from: string, route: string[]) {
   let prev = from;
   for (const [i, label] of route.entries()) {
     const was = prev;
-    let waiting: number | null = null;
+    let waiting: Sent = null;
     on(d, `${batch} ${was} → ${label}`, async () => (waiting = await send(was, label, batch)));
     on(d, `${batch} terima ${label}`, () => take(waiting));
     if (i < route.length - 1) {

@@ -3,7 +3,7 @@
 The current schema as DBML, kept in step with `prisma/schema.prisma`: every
 migration updates this file in the same change (Claude-ERP.md §9).
 
-- **As of migration:** `20261124120000_stock_adjustment`
+- **As of migration:** `20270115090000_line_flow`
 - **Source of truth:** `prisma/schema.prisma` — this file is its readable
   mirror; where they differ, the schema wins and this file is corrected.
 - **Layout: three parts, one per owner** (P254, `production_app_plan.md` §5):
@@ -919,6 +919,7 @@ table prd_line {
 
   line_label                  varchar [not null]
   line_name                   varchar [not null]
+  line_type                   enum('Start', 'Main') [not null, default: 'Main'] // Persiapan or Lanjutan; fixed once saved (P433)
 
   note                        varchar
 
@@ -961,7 +962,6 @@ table prd_routing_step {
   unit_id                     int [not null, ref : > ref_unit.id]
   is_checkpoint               boolean [not null, default: false] // from here a partai moves whole (W28)
   is_skippable                boolean [not null, default: false]
-  forms_partai                boolean [not null, default: false] // Buat Partai: what leaves this step becomes one partai; at most one per routing (P379)
 
   indexes {
     (routing_id, seq) [unique]
@@ -4767,6 +4767,7 @@ table connect_prd_line {
   line_code                   varchar [not null, unique]
   line_label                  varchar [not null]
   line_name                   varchar [not null]
+  line_type                   enum('Start', 'Main') [not null] // Persiapan or Lanjutan; fixed once saved (P433)
   status                      enum('Active', 'Inactive') [not null]
 }
 
@@ -4792,7 +4793,6 @@ table connect_prd_routing_step {
   unit_id                     int [not null, ref : > connect_ref_unit.id]
   is_checkpoint               boolean [not null]
   is_skippable                boolean [not null]
-  forms_partai                boolean [not null, default: false]
 
   indexes {
     (routing_id, seq) [unique]
@@ -4851,7 +4851,7 @@ table connect_log_stock_issue {
   issue_date                  date [not null]
   unit_id                     int [not null, ref : > connect_ref_unit.id]
   warehouse_id                int [not null, ref : > connect_ref_warehouse.id]
-  line_id                     int [ref : > connect_prd_line.id] // Bahan ke Produksi: the Line its No. Stok are stamped with (P378)
+  line_id                     int [ref : > connect_prd_line.id] // Bahan ke Produksi: the Persiapan Line it enters (P433)
   note                        varchar
 
   indexes {
@@ -4953,11 +4953,12 @@ table prd_tracking {
   }
 }
 
-// A partai (P227): names its line and the routing it follows, both copied from its goods' stamp (P378); born leaving the Buat Partai step (P379)
+// A partai: the boundary of mixing, with the line it is on and the routing it follows. Born at Terima of a
+// Production Receipt (one per No. Stok) and on a Transfer Line (one per document) (P433)
 table prd_partai {
   id                          int [pk, increment, not null]
 
-  partai_no                   varchar [not null, unique] // P_<ddmmyy>_<NNNNN> (W11)
+  partai_no                   varchar [not null, unique] // the No. Stok at Production Receipt, /2 when sent again; P_<unit>_<ddmmyy>_<NNNNN> on a Transfer Line
   partai_date                 date [not null]
   line_id                     int [not null, ref : > connect_prd_line.id]
   routing_id                  int [not null, ref : > connect_prd_routing.id]
@@ -4970,7 +4971,7 @@ table prd_partai {
   created_at                  timestamptz [not null, default: `now()`]
 }
 
-// A No. Job (P227): one pickup of one No. Stok when made (W31)
+// A No. Job: one wadah of one partai, never split (P433)
 table prd_job {
   id                          int [pk, increment, not null]
 
@@ -4988,18 +4989,6 @@ table prd_job {
   created_at                  timestamptz [not null, default: `now()`]
 }
 
-// A No. Stok's stamp (P378, P379): the Line it is for and the routing it follows, set at Terima and inherited by what is made of it
-table prd_tracking_info {
-  id                          int [pk, increment, not null]
-
-  tracking_id                 int [not null, unique, ref : > prd_tracking.id]
-  line_id                     int [not null, ref : > connect_prd_line.id]
-  routing_id                  int [not null, ref : > connect_prd_routing.id] // the Line's active routing, which its partai takes
-
-  created_by                  int [not null]
-  created_at                  timestamptz [not null, default: `now()`]
-}
-
 //////////////////////////////////
 //
 // Buku Produksi
@@ -5011,6 +5000,7 @@ table prd_balance {
 
   tracking_id                 int [not null, ref : > prd_tracking.id] // Produksi's register
   unit_id                     int [not null, ref : > connect_ref_unit.id]
+  line_id                     int [ref : > connect_prd_line.id] // CHECK set unless auxiliary (P433)
   stage                       enum('Preparation', 'Working', 'QcCheck', 'StandBy', 'InTransit') [not null, default: 'Preparation'] // Persiapan of the Unit, a process of it (Working), QC Check (P281), Stand By, Dalam Perjalanan (T4)
   unit_step_id                int [ref : > connect_ref_unit_step.id] // the process goods are in; set exactly when stage is Working (Workspace-Alur-Proses-Plan)
   partai_id                   int [ref : > prd_partai.id]
@@ -5033,9 +5023,10 @@ table prd_balance {
   updated_at                  timestamptz [not null, default: `now()`]
 
   indexes {
-    (tracking_id, unit_id, stage, unit_step_id, partai_id, job_id, qc_check_id, transit_doc_type_id, transit_doc_id) [unique, name: 'prd_balance_bucket_key'] // NULLS NOT DISTINCT
+    (tracking_id, unit_id, line_id, stage, unit_step_id, partai_id, job_id, qc_check_id, transit_doc_type_id, transit_doc_id) [unique, name: 'prd_balance_bucket_key'] // NULLS NOT DISTINCT
     (unit_id, stage, unit_step_id, job_id) [name: 'prd_balance_held_idx'] // WHERE qty_balance > 0, hand-written (W111, P262)
     unit_id
+    line_id
     item_id
   }
 }
@@ -5054,6 +5045,7 @@ table prd_ledger {
   bucket_id                   int [not null, ref : > prd_balance.id]
   tracking_id                 int [not null, ref : > prd_tracking.id]
   unit_id                     int [not null, ref : > connect_ref_unit.id]
+  line_id                     int [ref : > connect_prd_line.id]
   stage                       enum('Preparation', 'Working', 'QcCheck', 'StandBy', 'InTransit') [not null]
   unit_step_id                int [ref : > connect_ref_unit_step.id]
   partai_id                   int [ref : > prd_partai.id]
@@ -5326,7 +5318,7 @@ table prd_receipt_line {
   receipt_id                  int [not null, ref : > prd_receipt.id]
   connect_log_stock_issue_line_idint [not null, ref : > connect_log_stock_issue_line.id]
   tracking_id                 int [not null] // prd_tracking.id, no FK
-  job_id                      int // prd_job.id, no FK; born at Terima (W98), none for bahan penolong
+  partai_id                   int // prd_partai.id, no FK; born at Terima (P433), none for bahan penolong
   bucket_id                   int [not null] // prd_balance.id, no FK
 
   indexes {
@@ -5383,13 +5375,11 @@ table prd_issue_line {
 table prd_transfer {
   id                          int [pk, increment, not null]
   transfer_no                 varchar [not null, unique] // PSH_<from>_ddmmyy_NNNNN, BST_<to>_ddmmyy_NNNNN
-  kind                        enum('Push', 'Bstb', 'BstbPartai', 'Start') [not null] // Start: Mulai Proses inside one Unit, MPS_<unit>_…
+  kind                        enum('Push', 'Bstb', 'Start') [not null] // Start: Mulai Proses inside one Unit, MPS_<unit>_…
   transfer_date               date [not null]
   from_unit_id                int [not null, ref : > connect_ref_unit.id] // CHECK differs from to_unit_id, except a Start (Mulai Proses) inside one Unit
   to_unit_id                  int [not null, ref : > connect_ref_unit.id]
-  partai_id                   int [ref : > prd_partai.id] // born at Terima for BstbPartai
-  line_id                     int [ref : > connect_prd_line.id]
-  routing_id                  int // the routing of the line the new partai follows
+  partai_id                   int [ref : > prd_partai.id]
   status                      enum('InTransit', 'Received') [not null]
   received_at                 date
   received_by                 int
@@ -5421,6 +5411,68 @@ table prd_transfer_line {
 
   indexes {
     (transfer_id, line_no) [unique]
+  }
+}
+
+// Transfer Line (P433): Stand By of a Persiapan Line's last Unit to the first Unit of a Lanjutan Line. A line gathers
+// No. Stok of one item into one new No. Stok with one No. Job; the document is one partai. Every number is born at
+// Kirim; no Draft, no journal, no Unit cost. One Workstation: received at once.
+table prd_line_transfer {
+  id                          int [pk, increment, not null]
+  transfer_no                 varchar [not null, unique] // TRL_<from>_ddmmyy_NNNNN
+  transfer_date               date [not null]
+  from_unit_id                int [not null, ref : > connect_ref_unit.id]
+  to_unit_id                  int [not null, ref : > connect_ref_unit.id] // first Unit of the Line's active routing
+  from_line_id                int [not null, ref : > connect_prd_line.id]
+  to_line_id                  int [not null, ref : > connect_prd_line.id]
+  partai_id                   int [unique, ref : > prd_partai.id] // the partai it forms
+  status                      enum('InTransit', 'Received') [not null]
+  received_at                 date
+  received_by                 int
+  note                        varchar
+
+  created_by                  int [not null]
+  updated_by                  int
+  created_at                  timestamptz [not null, default: `now()`]
+  updated_at                  timestamptz [not null, default: `now()`]
+
+  indexes {
+    from_unit_id
+    (to_unit_id, status)
+  }
+}
+
+table prd_line_transfer_line {
+  id                          int [pk, increment, not null]
+  line_transfer_id            int [not null, ref : > prd_line_transfer.id]
+  line_no                     int [not null]
+  item_id                     int [not null, ref : > connect_m_item.id]
+  base_qty                    decimal(18,6) [not null] // the sum of its inputs
+  base_cost_amount            decimal(18,2) [not null, default: 0]
+  job_id                      int [not null, ref : > prd_job.id]
+  tracking_id                 int [not null] // weak; the No. Stok it made
+  tracking_no                 varchar [not null]
+  transit_bucket_id           int [not null]
+  to_bucket_id                int
+
+  indexes {
+    (line_transfer_id, line_no) [unique]
+    item_id
+  }
+}
+
+table prd_line_transfer_input {
+  id                          int [pk, increment, not null]
+  line_transfer_line_id       int [not null, ref : > prd_line_transfer_line.id]
+  seq                         int [not null]
+  bucket_id                   int [not null]
+  tracking_id                 int [not null] // weak
+  base_qty                    decimal(18,6) [not null]
+  base_cost_amount            decimal(18,2) [not null, default: 0]
+
+  indexes {
+    (line_transfer_line_id, seq) [unique]
+    bucket_id
   }
 }
 

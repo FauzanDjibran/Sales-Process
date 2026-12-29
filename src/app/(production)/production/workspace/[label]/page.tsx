@@ -5,6 +5,7 @@ import { requireUnit } from "@/lib/erp/production-access";
 import { GRADING_WORKFLOW, QC_CHECK_WORKFLOW, ASSIGN_WORKFLOW } from "@/lib/erp/production-execution-workflow";
 import { unitBoard, unitByLabel } from "@/lib/erp/production-workspace";
 import { incomingTransfers } from "@/lib/erp/production-transfer";
+import { listLineTransfers } from "@/lib/erp/production-line-transfer";
 import { waitingShipments } from "@/lib/erp/production-receipt";
 import { runningByBuckets } from "@/lib/erp/production-work";
 import { MIXING_WORKFLOW, PACKING_WORKFLOW } from "@/lib/erp/production-execution-workflow";
@@ -20,7 +21,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   if (!unit) notFound();
   await requireUnit(actor, unit.id);
 
-  const [board, issues, transfers] = await Promise.all([unitBoard(unit.id), waitingShipments(), incomingTransfers()]);
+  const [board, issues, transfers, lineTransfers] = await Promise.all([unitBoard(unit.id), waitingShipments(), incomingTransfers(), listLineTransfers([unit.id], "InTransit")]);
   // Who works each row of the Cabut process and under which Cabut: composed from the Cabut module (§3.1). A row without one waits for its Cabut.
   const working = board.filter((r) => r.stage === "Working").map((r) => r.id);
   const running = await runningByBuckets(working);
@@ -42,10 +43,9 @@ export default async function Page({ params, searchParams }: { params: Promise<{
         label: unit.label,
         name: unit.name,
         workstation: unit.workstation,
-        pre: unit.pre,
         checkpoint: unit.checkpoint,
-        afterCheckpoint: unit.afterCheckpoint,
         endsLine: unit.endsLine,
+        endsStart: unit.endsStart,
         steps: unit.steps,
         hasQc: unit.hasQc,
         lines: unit.lines.map((l) => ({ id: l.id, name: l.name })),
@@ -53,6 +53,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
       rows={rows}
       incoming={incoming}
       transfers={transfers.filter((t) => t.toUnitId === unit.id)}
+      lineTransfers={lineTransfers.filter((t) => t.toUnitId === unit.id)}
       canReceive={actor.permissions.has("PRODUCTION_TRANSFER_RECEIVE")}
       can={{
         grading: GRADING_WORKFLOW.abilities(actor.permissions).create,

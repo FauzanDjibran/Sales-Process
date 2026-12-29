@@ -47,7 +47,8 @@ export function JobOrderForm({
 }) {
   const router = useRouter();
   const toast = useToast();
-  const options = given ?? NO_OPTIONS;
+  // As it was when the form opened: after Posting the page re-renders without what was taken, and the lines still name it.
+  const [options] = useState(given ?? NO_OPTIONS);
   const unit = options.unit;
   const byId = new Map(options.buckets.map((b) => [b.id, b]));
   const [date, setDate] = useState(todayIso());

@@ -27,7 +27,8 @@ import {
   type BucketOption,
   type ValueMove,
 } from "./production-doc";
-import { type CostCharge, availableBuckets, consumeBucket, jobsByIds, unitStepsOf, type BucketView, linkTracking, inheritStamp, oneLine, produceIntoBucket, chargeUnit, registerDerivedStock } from "./production-ledger";
+import { type CostCharge, availableBuckets, consumeBucket, jobsByIds, unitStepsOf, type BucketView, linkTracking, produceIntoBucket, chargeUnit, registerMergedStock } from "./production-ledger";
+import { endsStartLine, routeMap } from "./production-route";
 import { MIXING_WORKFLOW } from "./production-execution-workflow";
 import { prodDocTransitionAllowed, type ProdDocAction, type ProdDocStatus } from "./production-doc-workflow";
 
@@ -38,8 +39,9 @@ import { prodDocTransitionAllowed, type ProdDocAction, type ProdDocStatus } from
  * are not paired, since on the floor the goods are one heap: **the document is one
  * pool** (input value + the Unit rate on the quantity taken, the first process, P370 +
  * bahan penolong) shared over the non-BJL outputs by quantity (P377), and every output is linked
- * to every input. Each output is a new No. Stok `<input of most quantity>-<n>`, **without a
- * No. Job** (P240), the partai kept; it waits in the next process, Job Order.
+ * to every input. Each output is a new No. Stok of the merged series, **without a No. Job**: its
+ * wadah were emptied into the heap. The partai is kept, except at the last Unit of a Persiapan
+ * Line, where the goods leave it for a Transfer Line (P433).
  */
 
 type Db = Prisma.TransactionClient | typeof prisma;
@@ -256,7 +258,7 @@ export async function transitionMixing(id: number, action: ProdDocAction, actorI
       const taken: { bucketId: number; lotId: number; qty: number; value: number; cost: number }[] = [];
       for (const t of c.taken) {
         const out = await consumeBucket(tx, { bucketId: t.bucket_id, baseQty: t.qty, ...common });
-        const cost = await chargeUnit(tx, { unitId: c.data.unit_id, stepId: c.step.id, lotId: out.lotId, partaiId: out.partaiId, qty: t.qty, isRework: out.qcCheckId != null, date });
+        const cost = await chargeUnit(tx, { unitId: c.data.unit_id, stepId: c.step.id, lotId: out.lotId, lineId: out.lineId, partaiId: out.partaiId, qty: t.qty, isRework: out.qcCheckId != null, date });
         costs.push(cost.charge);
         moves.push({ itemId: out.itemId, amount: -out.value });
         taken.push({ bucketId: t.bucket_id, lotId: out.lotId, qty: t.qty, value: out.value, cost: cost.amount });
@@ -273,16 +275,13 @@ export async function transitionMixing(id: number, action: ProdDocAction, actorI
       const total = taken.reduce((x, t) => x + t.value + t.cost, 0) + auxValue;
       const flagged = c.outputs.map((o) => ({ ...o, isBjl: c.items.get(o.item_id)!.is_bjl }));
       const share = shareModal(total, flagged);
-      // Every output is numbered from the input that gave the most quantity (T7), the first of them on a tie.
-      const parent = taken.reduce((a, b) => (b.qty > a.qty ? b : a));
+      const from = c.taken[0].bucket;
+      const partaiId = endsStartLine(await routeMap(), c.data.unit_id, from) ? null : c.data.partai_id;
+      const parentLotIds = taken.map((t) => t.lotId);
       const weights = taken.map((t) => t.qty);
-      // The pool is of one Line; its outputs carry the parent's stamp (Line-Rate-Plan §3.1).
-      const stamp = await oneLine(tx, [parent.lotId, ...taken.map((t) => t.lotId)]);
       for (const [i, o] of flagged.entries()) {
-        const made = await registerDerivedStock(tx, { parentLotId: parent.lotId, itemId: o.item_id, ...common });
-        await inheritStamp(tx, made.id, stamp, actorId);
-        // Outputs carry no No. Job (P240); they wait in the next process, Job Order.
-        const placed = await produceIntoBucket(tx, { lotId: made.id, itemId: o.item_id, unitId: c.data.unit_id, afterStepId: c.step.id, partaiId: c.data.partai_id, jobId: null, baseQty: o.qty, value: share.values[i], ...common });
+        const made = await registerMergedStock(tx, { unitLabel: c.unit.unit_label, parentLotIds, itemId: o.item_id, ...common });
+        const placed = await produceIntoBucket(tx, { lotId: made.id, itemId: o.item_id, unitId: c.data.unit_id, lineId: from.lineId, afterStepId: c.step.id, partaiId, jobId: null, baseQty: o.qty, value: share.values[i], ...common });
         // Every output comes from every input, shared by the inputs' quantity.
         const qtys = shareQty(o.qty, weights);
         const values = shareByWeight(share.values[i], weights);
@@ -296,7 +295,7 @@ export async function transitionMixing(id: number, action: ProdDocAction, actorI
         data: c.taken.map((x, k) => ({ mixing_id: id, line_no: x.line_no, job_id: x.job_id, bucket_id: x.bucket_id, base_qty: x.qty, base_cost_amount: taken[k].value, base_process_amount: taken[k].cost })),
       });
 
-      await postToErp(tx, { source, docTable: "prd_mixing", date, description: `${m.mixing_no} · Mixing ${c.unit.unit_label}`, moves, costs, scrap: share.scrap, aux: auxValue, lineId: stamp.lineId, actorId });
+      await postToErp(tx, { source, docTable: "prd_mixing", date, description: `${m.mixing_no} · Mixing ${c.unit.unit_label}`, moves, costs, scrap: share.scrap, aux: auxValue, lineId: from.lineId, actorId });
       await tx.prdMixing.update({
         where: { id },
         data: {

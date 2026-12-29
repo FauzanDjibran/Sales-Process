@@ -98,7 +98,8 @@ Dua draf yang belum di-commit juga sudah dipindah dan belum didaftar: `penjualan
 | [Production-Process-Convention.md](produksi/Production-Process-Convention.md) | Konvensi dokumen proses produksi: Pola Hasil dan Pola Kerja (usulan) |
 | [Line-Rate-Plan.md](produksi/Line-Rate-Plan.md) | Line dipilih sejak Stock Issue dan tidak boleh tercampur; Standard Cost menurut tanggal posting (dibangun, P378) |
 | [Partai-Flag-Plan.md](produksi/Partai-Flag-Plan.md) | Buat Partai sebagai tanda langkah routing; satu routing per Line (dibangun, P379) |
-| [Line-Awal-Plan.md](produksi/Line-Awal-Plan.md) | Line awal sebelum partai, line tujuan dipilih di akhirnya, Line di bucket (disepakati, belum dibangun, P430) |
+| [Line-Awal-Plan.md](produksi/Line-Awal-Plan.md) | Line awal sebelum partai, line tujuan dipilih di akhirnya, Line di bucket (digantikan Alur-Line-Produksi-Plan, P433) |
+| [Alur-Line-Produksi-Plan.md](produksi/Alur-Line-Produksi-Plan.md) | **Line Persiapan dan Lanjutan, Transfer Line, aturan No. Partai, No. Job, No. Stok dan BJL (dibangun, P433)** |
 | [Simulasi-Gudang-Produksi-Plan.md](produksi/Simulasi-Gudang-Produksi-Plan.md) | Alur PO, Gudang, Produksi, Gudang |
 | [Perintah-Produksi-Concept.md](produksi/Perintah-Produksi-Concept.md) | Usulan konsep Perintah Produksi |
 | [Perintah-Produksi-Plan.md](produksi/Perintah-Produksi-Plan.md) | Rencana, Perintah dan Planning Produksi |

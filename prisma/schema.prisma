@@ -1093,7 +1093,6 @@ model RefUnit {
 enum PrdTransferKind {
   Push
   Bstb
-  BstbPartai
   /// Mulai Proses: Persiapan → the Unit's first process, inside one Unit (Workspace-Alur-Proses-Plan §2.2).
   Start
 }
@@ -1115,6 +1114,11 @@ model RefUnitStep {
   @@map("ref_unit_step")
 }
 
+enum PrdLineType {
+  Start
+  Main
+}
+
 /// A production line (P225). The routing hangs on it; the variance of the
 /// month goes to its account at the close (W23).
 model PrdLine {
@@ -1122,6 +1126,8 @@ model PrdLine {
   line_code  String       @unique
   line_label String
   line_name  String
+  /// Start: where every bahan enters (Persiapan). Main: what a Transfer Line sends it on to (P433).
+  line_type  PrdLineType  @default(Main)
   note       String?
   status     ActiveStatus @default(Active)
 
@@ -1175,8 +1181,6 @@ model PrdRoutingStep {
   /// Goods leave this step only with the whole partai (W71).
   is_checkpoint Boolean @default(false)
   is_skippable  Boolean @default(false)
-  /// Buat Partai: what leaves this step for the next becomes one partai (P379).
-  forms_partai  Boolean @default(false)
 
   routing PrdRouting @relation(fields: [routing_id], references: [id], onDelete: Cascade)
   unit    RefUnit    @relation(fields: [unit_id], references: [id])
@@ -1233,7 +1237,7 @@ model PrdRateVersionLine {
 /// closing the version changes nothing for it (W36).
 model PrdPartai {
   id                 Int      @id @default(autoincrement())
-  /// `P_<ddmmyy>_<NNNNN>` (W11).
+  /// The No. Stok that came in (`<no>/2` when it comes in again), or `P_<unit>_<ddmmyy>_<NNNNN>` from a Transfer Line (P433).
   partai_no          String   @unique
   partai_date        DateTime @db.Date
   line_id            Int
@@ -1249,6 +1253,7 @@ model PrdPartai {
   routing       ConnectPrdRouting @relation(fields: [routing_id], references: [id])
   jobs          PrdJob[]
   transfers     PrdTransfer[]
+  line_transfer PrdLineTransfer?
   cleanings     PrdCleaning[]
   job_orders    PrdJobOrder[]
   mixings       PrdMixing[]
@@ -1280,10 +1285,11 @@ model PrdJob {
   created_by         Int
   created_at         DateTime @default(now()) @db.Timestamptz(6)
 
-  unit            ConnectRefUnit    @relation(fields: [unit_id], references: [id])
-  tracking        PrdTracking?      @relation(fields: [tracking_id], references: [id], onDelete: Restrict)
-  partai          PrdPartai?        @relation(fields: [partai_id], references: [id])
+  unit            ConnectRefUnit        @relation(fields: [unit_id], references: [id])
+  tracking        PrdTracking?          @relation(fields: [tracking_id], references: [id], onDelete: Restrict)
+  partai          PrdPartai?            @relation(fields: [partai_id], references: [id])
   balances        PrdBalance[]
+  line_transfers  PrdLineTransferLine[]
   ledger          PrdLedger[]
   gradings        PrdGrading[]
   transfer_lines  PrdTransferLine[]
@@ -1293,27 +1299,6 @@ model PrdJob {
   @@index([tracking_id])
   @@index([partai_id])
   @@map("prd_job")
-}
-
-/// The stamp of a No. Stok in production (Line-Rate-Plan §3.1): the Line its Stock Issue named and
-/// the routings active when it came in, copied to every No. Stok made from it; goods of two Lines
-/// never mix. Written at Terima of its Production Receipt, inherited by outputs.
-model PrdTrackingInfo {
-  id          Int      @id @default(autoincrement())
-  tracking_id Int      @unique
-  line_id     Int
-  /// The Line's routing, which its partai follows (P379).
-  routing_id  Int
-  created_by  Int
-  created_at  DateTime @default(now()) @db.Timestamptz(6)
-
-  tracking PrdTracking       @relation(fields: [tracking_id], references: [id])
-  line     ConnectPrdLine    @relation(fields: [line_id], references: [id])
-  routing  ConnectPrdRouting @relation(fields: [routing_id], references: [id])
-
-  @@index([line_id])
-  @@index([routing_id])
-  @@map("prd_tracking_info")
 }
 
 /// What a production posting told the ERP (P318, P341 step 5): written by its `ProductionPosted`,
@@ -5359,6 +5344,8 @@ model PrdBalance {
   id                  Int       @id @default(autoincrement())
   tracking_id         Int
   unit_id             Int
+  /// The Line the goods are in (P433); none only for bahan penolong, a balance of the Unit.
+  line_id             Int?
   stage               PrdStage  @default(Preparation)
   /// The process goods are in: set exactly when stage is Working (Workspace-Alur-Proses-Plan §2.1).
   unit_step_id        Int?
@@ -5389,6 +5376,7 @@ model PrdBalance {
   step       ConnectRefUnitStep? @relation("PrdBalanceStep", fields: [unit_step_id], references: [id])
   item       ConnectMItem        @relation("PrdBalanceItem", fields: [item_id], references: [id])
   uom        ConnectRefUom       @relation("PrdBalanceUom", fields: [uom_id], references: [id])
+  line       ConnectPrdLine?     @relation(fields: [line_id], references: [id])
   partai     PrdPartai?          @relation(fields: [partai_id], references: [id])
   job        PrdJob?             @relation(fields: [job_id], references: [id])
   ledger     PrdLedger[]
@@ -5396,13 +5384,14 @@ model PrdBalance {
 
   /// NULLS NOT DISTINCT, hand-written in the migration.
   /// A Dalam Perjalanan row is its document's own, so what it carries stays frozen (P317).
-  @@unique([tracking_id, unit_id, stage, unit_step_id, partai_id, job_id, qc_check_id, transit_doc_type_id, transit_doc_id], map: "prd_balance_bucket_key")
+  @@unique([tracking_id, unit_id, line_id, stage, unit_step_id, partai_id, job_id, qc_check_id, transit_doc_type_id, transit_doc_id], map: "prd_balance_bucket_key")
   /// Also `prd_balance_held_idx` (unit_id, stage, unit_step_id, job_id) WHERE qty_balance > 0,
   /// hand-written in the migration: the Workspace reads only buckets holding goods (W111).
   @@index([unit_id])
   @@index([item_id])
   @@index([partai_id])
   @@index([job_id])
+  @@index([line_id])
   @@map("prd_balance")
 }
 
@@ -5612,8 +5601,8 @@ model PrdReceiptLine {
   receipt_id                      Int
   connect_log_stock_issue_line_id Int
   tracking_id                     Int
-  /// Born at Terima (W98); none for bahan penolong.
-  job_id                          Int?
+  /// The first partai, born at Terima (P433); none for bahan penolong.
+  partai_id                       Int?
   bucket_id                       Int
 
   receipt  PrdReceipt               @relation(fields: [receipt_id], references: [id])
@@ -5688,11 +5677,8 @@ model PrdTransfer {
   transfer_date DateTime        @db.Date
   from_unit_id  Int
   to_unit_id    Int
-  /// The partai of the goods; empty before a partai exists, and born at Terima for a BSTB Partai.
+  /// The partai of the goods; empty when a Mulai Proses takes several.
   partai_id     Int?
-  /// A BSTB Partai: the line, and the routing of it, the new partai follows.
-  line_id       Int?
-  routing_id    Int?
   status        HandoverStatus
   received_at   DateTime?       @db.Date
   received_by   Int?
@@ -5706,7 +5692,6 @@ model PrdTransfer {
   from_unit ConnectRefUnit    @relation("PrdTransferFrom", fields: [from_unit_id], references: [id])
   to_unit   ConnectRefUnit    @relation("PrdTransferTo", fields: [to_unit_id], references: [id])
   partai    PrdPartai?        @relation(fields: [partai_id], references: [id])
-  line      ConnectPrdLine?   @relation(fields: [line_id], references: [id])
   lines     PrdTransferLine[]
 
   @@index([from_unit_id])
@@ -5741,6 +5726,86 @@ model PrdTransferLine {
   @@map("prd_transfer_line")
 }
 
+/// Transfer Line (P433): goods waiting without Partai and Job at the last Unit of a Start line,
+/// merged by jenis into new No. Stok, one per line with a No. Job of its own, and sent as one new
+/// partai to the first Unit of a Main line. Made and sent in one step, never a Draft.
+model PrdLineTransfer {
+  id            Int            @id @default(autoincrement())
+  /// `TRL_<unit>_<ddmmyy>_<NNNNN>`.
+  transfer_no   String         @unique
+  transfer_date DateTime       @db.Date
+  from_unit_id  Int
+  to_unit_id    Int
+  from_line_id  Int
+  to_line_id    Int
+  /// Born at Kirim, on the active routing of the line it goes to; empty only while that posting runs.
+  partai_id     Int?           @unique
+  status        HandoverStatus
+  received_at   DateTime?      @db.Date
+  received_by   Int?
+  note          String?
+
+  created_by Int
+  updated_by Int?
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  from_unit ConnectRefUnit        @relation("PrdLineTransferFrom", fields: [from_unit_id], references: [id])
+  to_unit   ConnectRefUnit        @relation("PrdLineTransferTo", fields: [to_unit_id], references: [id])
+  from_line ConnectPrdLine        @relation("LineTransferFrom", fields: [from_line_id], references: [id])
+  to_line   ConnectPrdLine        @relation("LineTransferTo", fields: [to_line_id], references: [id])
+  partai    PrdPartai?            @relation(fields: [partai_id], references: [id])
+  lines     PrdLineTransferLine[]
+
+  @@index([from_unit_id])
+  @@index([to_unit_id, status])
+  @@map("prd_line_transfer")
+}
+
+/// One wadah: one jenis, one new No. Stok, one No. Job.
+model PrdLineTransferLine {
+  id                Int     @id @default(autoincrement())
+  line_transfer_id  Int
+  line_no           Int
+  item_id           Int
+  /// The sum of its inputs, in the item's base unit.
+  base_qty          Decimal @db.Decimal(18, 6)
+  /// Whole rupiah, the sum of its inputs; never shown on a Produksi screen (P275).
+  base_cost_amount  Decimal @default(0) @db.Decimal(18, 2)
+  job_id            Int
+  tracking_id       Int
+  tracking_no       String
+  /// The Dalam Perjalanan bucket at the sending Unit.
+  transit_bucket_id Int
+  /// The bucket the goods entered at the receiving Unit.
+  to_bucket_id      Int?
+
+  line_transfer PrdLineTransfer        @relation(fields: [line_transfer_id], references: [id], onDelete: Cascade)
+  item          ConnectMItem           @relation(fields: [item_id], references: [id])
+  job           PrdJob                 @relation(fields: [job_id], references: [id])
+  inputs        PrdLineTransferInput[]
+
+  @@unique([line_transfer_id, line_no])
+  @@index([item_id])
+  @@map("prd_line_transfer_line")
+}
+
+model PrdLineTransferInput {
+  id                    Int     @id @default(autoincrement())
+  line_transfer_line_id Int
+  seq                   Int
+  bucket_id             Int
+  tracking_id           Int
+  base_qty              Decimal @db.Decimal(18, 6)
+  base_cost_amount      Decimal @default(0) @db.Decimal(18, 2)
+
+  line_transfer_line PrdLineTransferLine @relation(fields: [line_transfer_line_id], references: [id], onDelete: Cascade)
+
+  @@unique([line_transfer_line_id, seq])
+  @@index([bucket_id])
+  @@map("prd_line_transfer_input")
+}
+
 /// The production ledger (R3): append-only, one row per bucket movement with
 /// the balances after it; one ledger number `MP/…` per posting (P110).
 model PrdLedger {
@@ -5755,6 +5820,7 @@ model PrdLedger {
   bucket_id          Int
   tracking_id        Int
   unit_id            Int
+  line_id            Int?
   stage              PrdStage
   unit_step_id       Int?
   partai_id          Int?
@@ -5768,12 +5834,13 @@ model PrdLedger {
   created_by         Int
   created_at         DateTime    @default(now()) @db.Timestamptz(6)
 
-  bucket   PrdBalance     @relation(fields: [bucket_id], references: [id])
-  tracking PrdTracking    @relation(fields: [tracking_id], references: [id])
-  unit     ConnectRefUnit @relation("PrdLedgerUnit", fields: [unit_id], references: [id])
-  item     ConnectMItem   @relation("PrdLedgerItem", fields: [item_id], references: [id])
-  partai   PrdPartai?     @relation(fields: [partai_id], references: [id])
-  job      PrdJob?        @relation(fields: [job_id], references: [id])
+  bucket   PrdBalance      @relation(fields: [bucket_id], references: [id])
+  tracking PrdTracking     @relation(fields: [tracking_id], references: [id])
+  unit     ConnectRefUnit  @relation("PrdLedgerUnit", fields: [unit_id], references: [id])
+  item     ConnectMItem    @relation("PrdLedgerItem", fields: [item_id], references: [id])
+  line     ConnectPrdLine? @relation(fields: [line_id], references: [id])
+  partai   PrdPartai?      @relation(fields: [partai_id], references: [id])
+  job      PrdJob?         @relation(fields: [job_id], references: [id])
 
   @@unique([ledger_no, line_no])
   @@index([partai_id])
@@ -6930,7 +6997,6 @@ model PrdTracking {
   item         ConnectMItem      @relation(fields: [item_id], references: [id])
   prd_balances PrdBalance[]
   prd_ledger   PrdLedger[]
-  prd_info     PrdTrackingInfo?
   prd_jobs     PrdJob[]
   links_from   PrdTrackingLink[] @relation("LinkFrom")
   links_to     PrdTrackingLink[] @relation("LinkTo")
@@ -6971,16 +7037,17 @@ model ConnectMItem {
   is_bjl      Boolean
   status      ActiveStatus
 
-  base_uom          ConnectRefUom              @relation("ConnectMItem_base_uom_id", fields: [base_uom_id], references: [id])
-  prd_balances      PrdBalance[]               @relation("PrdBalanceItem")
-  prd_issue_lines   PrdIssueLine[]
-  prd_ledger        PrdLedger[]                @relation("PrdLedgerItem")
-  grading_outputs   PrdGradingOutput[]
-  job_order_targets PrdJobOrderLine[]
-  mixing_outputs    PrdMixingOutput[]
-  packing_lines     PrdPackingLine[]
-  prd_trackings     PrdTracking[]
-  stock_issue_lines ConnectLogStockIssueLine[]
+  base_uom            ConnectRefUom              @relation("ConnectMItem_base_uom_id", fields: [base_uom_id], references: [id])
+  prd_balances        PrdBalance[]               @relation("PrdBalanceItem")
+  prd_issue_lines     PrdIssueLine[]
+  prd_ledger          PrdLedger[]                @relation("PrdLedgerItem")
+  grading_outputs     PrdGradingOutput[]
+  job_order_targets   PrdJobOrderLine[]
+  mixing_outputs      PrdMixingOutput[]
+  line_transfer_lines PrdLineTransferLine[]
+  packing_lines       PrdPackingLine[]
+  prd_trackings       PrdTracking[]
+  stock_issue_lines   ConnectLogStockIssueLine[]
 
   @@index([base_uom_id])
   @@map("connect_m_item")
@@ -7025,26 +7092,28 @@ model ConnectRefUnit {
   has_qc         Boolean
   status         ActiveStatus
 
-  workstation   ConnectRefWorkstation?      @relation("ConnectRefUnit_workstation_id", fields: [workstation_id], references: [id])
-  prd_balances  PrdBalance[]                @relation("PrdBalanceUnit")
-  gradings      PrdGrading[]
-  assigns       PrdAssign[]
-  qc_checks     PrdQcCheck[]
-  prd_receipts  PrdReceipt[]
-  prd_issues    PrdIssue[]
-  prd_ledger    PrdLedger[]                 @relation("PrdLedgerUnit")
-  user_units    PrdUserUnit[]
-  transfers_out PrdTransfer[]               @relation("PrdTransferFrom")
-  transfers_in  PrdTransfer[]               @relation("PrdTransferTo")
-  jobs          PrdJob[]
-  cleanings     PrdCleaning[]
-  job_orders    PrdJobOrder[]
-  mixings       PrdMixing[]
-  packings      PrdPacking[]
-  steps         ConnectRefUnitStep[]        @relation("ConnectRefUnitStep_unit_id")
-  routing_steps ConnectPrdRoutingStep[]     @relation("ConnectPrdRoutingStep_unit_id")
-  rate_lines    ConnectPrdRateVersionLine[] @relation("ConnectPrdRateVersionLine_unit_id")
-  stock_issues  ConnectLogStockIssue[]
+  workstation         ConnectRefWorkstation?      @relation("ConnectRefUnit_workstation_id", fields: [workstation_id], references: [id])
+  prd_balances        PrdBalance[]                @relation("PrdBalanceUnit")
+  gradings            PrdGrading[]
+  assigns             PrdAssign[]
+  qc_checks           PrdQcCheck[]
+  prd_receipts        PrdReceipt[]
+  prd_issues          PrdIssue[]
+  prd_ledger          PrdLedger[]                 @relation("PrdLedgerUnit")
+  user_units          PrdUserUnit[]
+  transfers_out       PrdTransfer[]               @relation("PrdTransferFrom")
+  transfers_in        PrdTransfer[]               @relation("PrdTransferTo")
+  line_transfers_from PrdLineTransfer[]           @relation("PrdLineTransferFrom")
+  line_transfers_to   PrdLineTransfer[]           @relation("PrdLineTransferTo")
+  jobs                PrdJob[]
+  cleanings           PrdCleaning[]
+  job_orders          PrdJobOrder[]
+  mixings             PrdMixing[]
+  packings            PrdPacking[]
+  steps               ConnectRefUnitStep[]        @relation("ConnectRefUnitStep_unit_id")
+  routing_steps       ConnectPrdRoutingStep[]     @relation("ConnectPrdRoutingStep_unit_id")
+  rate_lines          ConnectPrdRateVersionLine[] @relation("ConnectPrdRateVersionLine_unit_id")
+  stock_issues        ConnectLogStockIssue[]
 
   @@index([workstation_id])
   @@map("connect_ref_unit")
@@ -7074,12 +7143,15 @@ model ConnectPrdLine {
   line_code  String       @unique
   line_label String
   line_name  String
+  line_type  PrdLineType  @default(Main)
   status     ActiveStatus
 
   partais        PrdPartai[]
-  transfers      PrdTransfer[]
   routings       ConnectPrdRouting[]    @relation("ConnectPrdRouting_line_id")
-  tracking_infos PrdTrackingInfo[]
+  balances       PrdBalance[]
+  ledger         PrdLedger[]
+  transfers_from PrdLineTransfer[]      @relation("LineTransferFrom")
+  transfers_to   PrdLineTransfer[]      @relation("LineTransferTo")
   stock_issues   ConnectLogStockIssue[]
 
   @@map("connect_prd_line")
@@ -7094,10 +7166,9 @@ model ConnectPrdRouting {
   line_id       Int
   status        ActiveStatus
 
-  line           ConnectPrdLine          @relation("ConnectPrdRouting_line_id", fields: [line_id], references: [id])
-  partais        PrdPartai[]
-  tracking_infos PrdTrackingInfo[]
-  steps          ConnectPrdRoutingStep[] @relation("ConnectPrdRoutingStep_routing_id")
+  line    ConnectPrdLine          @relation("ConnectPrdRouting_line_id", fields: [line_id], references: [id])
+  partais PrdPartai[]
+  steps   ConnectPrdRoutingStep[] @relation("ConnectPrdRoutingStep_routing_id")
 
   @@index([line_id])
   @@map("connect_prd_routing")
@@ -7111,7 +7182,6 @@ model ConnectPrdRoutingStep {
   unit_id       Int
   is_checkpoint Boolean
   is_skippable  Boolean
-  forms_partai  Boolean @default(false)
 
   routing ConnectPrdRouting @relation("ConnectPrdRoutingStep_routing_id", fields: [routing_id], references: [id], onDelete: Cascade)
   unit    ConnectRefUnit    @relation("ConnectPrdRoutingStep_unit_id", fields: [unit_id], references: [id])

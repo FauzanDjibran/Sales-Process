@@ -46,7 +46,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
             <Link className="btn" href={back}>
               Workspace {waiting ? doc.toLabel : doc.fromLabel}
             </Link>
-            {waiting && mine && actor.permissions.has("PRODUCTION_TRANSFER_RECEIVE") && <TransferReceiveButton id={doc.id} subject={doc.no} from={doc.fromLabel} partai={doc.kind === "BstbPartai"} />}
+            {waiting && mine && actor.permissions.has("PRODUCTION_TRANSFER_RECEIVE") && <TransferReceiveButton id={doc.id} subject={doc.no} from={doc.fromLabel} />}
           </div>
         </div>
       </div>
@@ -61,7 +61,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
                 {ro(<span className="lab">{doc.fromLabel}</span>)}
               </Field>
               <Field label="Partai" span={3}>
-                {doc.partaiNo ? ro(<span className="mono">{doc.partaiNo}</span>) : <div className="ro nil">{doc.kind === "BstbPartai" ? "lahir saat diterima" : "sebelum partai"}</div>}
+                {doc.partaiNo ? ro(<span className="mono">{doc.partaiNo}</span>) : <div className="ro nil">beberapa partai</div>}
               </Field>
               <Field label="Tujuan" span={3}>
                 {ro(<span className="lab">{doc.toLabel}</span>)}
@@ -69,11 +69,6 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
               <Field label="Jenis" span={3}>
                 {ro(TRANSFER_KIND_TEXT[doc.kind])}
               </Field>
-              {doc.lineName && (
-                <Field label="Line" span={3}>
-                  {ro(doc.lineName)}
-                </Field>
-              )}
               <Field label="Diterima" span={3}>
                 {doc.receivedAt ? ro(formatDate(doc.receivedAt)) : <div className="ro nil">belum</div>}
               </Field>

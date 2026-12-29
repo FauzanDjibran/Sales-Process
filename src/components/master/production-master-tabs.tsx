@@ -49,7 +49,7 @@ export function RoutingStepsTab({ editing, locked, items, error, onChange, conte
   const units = context?.refs._units ?? [];
   const routes = exitRoutes(items.map((s) => units.find((u) => u.id === s.unit_id)?.workstationId ?? null));
 
-  const blank = (): StepDraft => ({ key: newKey("s"), unit_id: null, is_checkpoint: false, is_skippable: false, forms_partai: false });
+  const blank = (): StepDraft => ({ key: newKey("s"), unit_id: null, is_checkpoint: false, is_skippable: false });
   const apply = (s: StepDraft) => {
     onChange(items.some((x) => x.key === s.key) ? items.map((x) => (x.key === s.key ? s : x)) : [...items, s]);
     setOpen(null);
@@ -64,7 +64,7 @@ export function RoutingStepsTab({ editing, locked, items, error, onChange, conte
     <CollectionCard
       icon="tree"
       title="Langkah"
-      desc="Unit berurutan yang dilalui barang. Keluar Lewat dihitung dari Workstation: satu Workstation Dokumen Push, lintas Workstation BSTB. Barang yang keluar dari langkah Buat Partai menjadi satu partai."
+      desc="Unit berurutan yang dilalui barang. Keluar Lewat dihitung dari Workstation: satu Workstation Dokumen Push, lintas Workstation BSTB."
       editing={editing}
       locked={locked}
       addLabel="Tambah Langkah"
@@ -81,13 +81,12 @@ export function RoutingStepsTab({ editing, locked, items, error, onChange, conte
         </div>
       ) : (
         <div className="tw">
-          <table className="grid coll" style={{ minWidth: 810 }}>
+          <table className="grid coll" style={{ minWidth: 700 }}>
             <thead>
               <tr>
                 <th style={{ width: 44 }}>No</th>
                 <th>Unit</th>
                 <th style={{ width: 130 }}>Keluar Lewat</th>
-                <th style={{ width: 110 }}>Buat Partai</th>
                 <th style={{ width: 110 }}>Checkpoint</th>
                 <th style={{ width: 110 }}>Boleh Dilewati</th>
                 {editing && <th style={{ width: 130 }} />}
@@ -101,7 +100,6 @@ export function RoutingStepsTab({ editing, locked, items, error, onChange, conte
                     <UnitCell units={units} id={s.unit_id} />
                   </td>
                   <td>{routes[i] ? EXIT_ROUTE_LABEL[routes[i]] : "—"}</td>
-                  <td>{s.forms_partai ? "Ya" : "—"}</td>
                   <td>{s.is_checkpoint ? "Ya" : "—"}</td>
                   <td>{s.is_skippable ? "Ya" : "—"}</td>
                   {editing && (
@@ -207,14 +205,6 @@ function StepDialog({
               setErrors((e) => ({ ...e, unit_id: "" }));
             }}
           />
-        </Field>
-        <Field label="Buat Partai" span={12} help="barang yang keluar dari langkah ini ke Unit berikutnya menjadi satu partai">
-          <label className="chk sm">
-            <input type="checkbox" checked={s.forms_partai} onChange={(e) => setS((x) => ({ ...x, forms_partai: e.target.checked }))} />
-            <span>
-              <span className="ct">Buat partai saat keluar</span>
-            </span>
-          </label>
         </Field>
         <Field label="Checkpoint" span={6} help="keluar langkah ini seluruh isi partai harus lengkap">
           <label className="chk sm">

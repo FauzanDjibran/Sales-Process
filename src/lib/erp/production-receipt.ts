@@ -5,7 +5,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { holdProductionPeriod } from "./production-period";
 import { HandoverRefusal, deliver, type HandoverMessage } from "./handover";
 import { Refused, asDate, docTypeId, isoDay, nextDailyNumber, refusable, unitSeries } from "./production-doc";
-import { enterProduction, issueJob, jobsByIds, registerReceivedStock, stampReceived } from "./production-ledger";
+import { enterProduction, formFirstPartai, partaiNosByIds, registerReceivedStock } from "./production-ledger";
 import type { ProductionReceiptPurpose, ProductionReceiptStatus } from "./production-handover-shape";
 
 /**
@@ -14,10 +14,9 @@ import type { ProductionReceiptPurpose, ProductionReceiptStatus } from "./produc
  * `connect_log_stock_issue(_line)`, which the ERP's Kirim writes and nothing here changes.
  *
  * The Unit makes it from one waiting shipment, whole (C-4, K4): a Draft names the
- * shipment and its day. **Terima** registers each No. Stok in Produksi's register, locks
- * the active routing of its Line (P347, P379),
- * puts it in the Unit's Persiapan at the value the warehouse froze — bahan under a
- * No. Job of its own (W98), bahan penolong under none — with no journal (the value
+ * shipment and its day. **Terima** registers each No. Stok in Produksi's register and
+ * puts it in the Unit's Persiapan at the value the warehouse froze — bahan in the Line its
+ * Stock Issue named, as a partai of its own (P433), bahan penolong with neither — with no journal (the value
  * became WIP at Kirim), and tells the ERP, which marks its Stock Issue Diterima.
  */
 
@@ -120,14 +119,12 @@ export async function receiveProductionReceipt(id: number, actorId: number): Pro
       const auxiliary = r.shipment.purpose === "auxiliary_issue";
       for (const l of r.shipment.lines) {
         const tracking = await registerReceivedStock(tx, { trackingNo: l.tracking_no, itemId: l.item_id, expiry: l.expiry_date, date, sourceNo: r.receipt_no, actorId });
-        // The No. Stok takes the Line its Stock Issue named and the routings active the day it comes in (Line-Rate-Plan §3.1).
-        if (!auxiliary) {
-          if (!r.shipment.line_id) throw new Refused({ _form: `Stock Issue ${r.shipment.issue_no} tidak menyebut Line.` });
-          await stampReceived(tx, { lotId: tracking.id, lineId: r.shipment.line_id, date, actorId });
-        }
-        const job = auxiliary ? null : await issueJob(tx, { unitId: r.unit_id, lotId: tracking.id, date, source, actorId });
-        const entered = await enterProduction(tx, { jobId: job?.id ?? null, lotId: tracking.id, itemId: l.item_id, unitId: r.unit_id, baseQty: l.base_qty, value: l.base_cost_amount, auxiliary, date, source, actorId });
-        await tx.prdReceiptLine.create({ data: { receipt_id: id, connect_log_stock_issue_line_id: l.id, tracking_id: tracking.id, job_id: job?.id ?? null, bucket_id: entered.bucketId } });
+        if (!auxiliary && !r.shipment.line_id) throw new Refused({ _form: `Stock Issue ${r.shipment.issue_no} tidak menyebut Line.` });
+        const lineId = auxiliary ? null : r.shipment.line_id;
+        // One No. Stok coming in once is the first partai: the boundary of mixing until the last Mixing of its Line (P433).
+        const partai = lineId ? await formFirstPartai(tx, { lotId: tracking.id, lineId, date, source, actorId }) : null;
+        const entered = await enterProduction(tx, { lineId, partaiId: partai?.id, lotId: tracking.id, itemId: l.item_id, unitId: r.unit_id, baseQty: l.base_qty, value: l.base_cost_amount, auxiliary, date, source, actorId });
+        await tx.prdReceiptLine.create({ data: { receipt_id: id, connect_log_stock_issue_line_id: l.id, tracking_id: tracking.id, partai_id: partai?.id ?? null, bucket_id: entered.bucketId } });
       }
       await deliver(tx, { type: "IssueReceived", no: r.shipment.issue_no, receiptNo: r.receipt_no, date: day }, actorId);
       await audit(tx, id, "UPDATE", "receive", actorId);
@@ -150,7 +147,7 @@ export async function cancelProductionReceipt(id: number, reason: string, actorI
 // -------------------------------------------------------------------- reads
 
 /** One shipment line, read: what the warehouse sent. No value on a Produksi screen (P275). */
-export type ShipmentLine = { lineNo: number; lotNo: string; itemLabel: string; itemName: string; uomLabel: string; qty: number; jobNo: string | null };
+export type ShipmentLine = { lineNo: number; lotNo: string; itemLabel: string; itemName: string; uomLabel: string; qty: number; partaiNo: string | null };
 
 /** A shipment waiting in the connector, or the one a receipt takes. */
 export type Shipment = {
@@ -177,7 +174,7 @@ const shipmentOf = (s: ShipmentRow): Shipment => ({
   unitLabel: s.unit.unit_label,
   warehouseName: s.warehouse.warehouse_name,
   note: s.note,
-  lines: s.lines.map((l) => ({ lineNo: l.seq, lotNo: l.tracking_no, itemLabel: l.item.item_label, itemName: l.item.item_name, uomLabel: l.item.base_uom.uom_label, qty: l.base_qty.toNumber(), jobNo: null })),
+  lines: s.lines.map((l) => ({ lineNo: l.seq, lotNo: l.tracking_no, itemLabel: l.item.item_label, itemName: l.item.item_name, uomLabel: l.item.base_uom.uom_label, qty: l.base_qty.toNumber(), partaiNo: null })),
 });
 
 /** What waits for a Unit's Production Receipt: shipments with no live receipt. `units`: the actor's, or null for all. */
@@ -239,8 +236,8 @@ export async function getProductionReceipt(id: number): Promise<ProductionReceip
   const r = await prisma.prdReceipt.findUnique({ where: { id }, include: { unit: true, lines: true, shipment: { include: SHIPMENT_INCLUDE } } });
   if (!r) return null;
   const s = shipmentOf(r.shipment);
-  const jobs = await jobsByIds(r.lines.flatMap((l) => (l.job_id ? [l.job_id] : [])));
-  const jobOf = new Map(r.lines.map((l) => [l.connect_log_stock_issue_line_id, l.job_id ? (jobs.get(l.job_id)?.no ?? null) : null]));
+  const partais = await partaiNosByIds(r.lines.flatMap((l) => (l.partai_id ? [l.partai_id] : [])));
+  const partaiOf = new Map(r.lines.map((l) => [l.connect_log_stock_issue_line_id, l.partai_id ? (partais.get(l.partai_id) ?? null) : null]));
   return {
     id: r.id,
     no: r.receipt_no,
@@ -255,7 +252,7 @@ export async function getProductionReceipt(id: number): Promise<ProductionReceip
     sentDate: s.date,
     note: r.note,
     statusReason: r.status_reason,
-    items: r.shipment.lines.map((l, i) => ({ ...s.lines[i], jobNo: jobOf.get(l.id) ?? null })),
+    items: r.shipment.lines.map((l, i) => ({ ...s.lines[i], partaiNo: partaiOf.get(l.id) ?? null })),
   };
 }
 

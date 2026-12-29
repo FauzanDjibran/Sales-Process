@@ -1,6 +1,6 @@
 /**
- * The Reguler and Mie lines' Workstations, Units and Routings up to Packing 95, as
- * `Produksi Walet (Real).md` §5 and W81 draw them (P229) — `npm run
+ * The Workstations, Units, Lines and Routings of `Alur-Line-Produksi-Plan.md` §3 (P433):
+ * the Persiapan line every bahan enters, then Reguler, Indomie and SMK (P229) — `npm run
  * db:seed-production`, `npm run db:neon-seed-production`. Standard Cost is not
  * here: its rates are the user's to fill.
  *
@@ -25,28 +25,28 @@ const WORKSTATIONS = [
   ...(TEST ? [["TST", "Test"] as const] : []),
 ] as const;
 
-// The units of the Workspace simulation (P274): each an ordered list of steps, a
-// grading always releasing the No. Job; a trailing `+QC` is the Unit's QC feature (P281).
+// Each Unit is an ordered list of processes; a trailing `+QC` is the Unit's QC feature (P281).
 // Packing 98 waits for its plan (W81).
 const UNITS: [label: string, name: string, workstation: string, steps: string][] = [
   ["UGH", "Grading Halus", "BB + PPIC", "Grading+QC"],
-  ["UPC", "Pre Cleaning", "BB + PPIC", "Assign+QC"],
-  ["UPY", "Penyebaran", "BB + PPIC", "Grading"],
+  ["UPC", "Pre Cleaning", "BB + PPIC", "Grading+QC"],
+  ["UPY", "Penyebaran", "BB + PPIC", "Mixing"],
   ["UPW", "Pre Wash", "CL", "Assign+QC"],
   ["UCL", "Cleaning", "CL", "Work+QC"],
   ["UC1", "CCP-1", "CL", "Assign"],
   ["USR", "Sortir", "CL", "Assign"],
   ["UDA", "Dry A", "ML", "Grading+QC"],
-  ["UML", "Moulding", "ML", "Mixing>JobOrder>Assign+QC"],
-  ["UDB", "Dry B", "ML", "Grading+QC"],
+  ["UMD", "Moulding", "ML", "Mixing>JobOrder>Assign+QC"],
+  ["UDB", "Dry B", "ML", "Mixing+QC"],
   ["UWP", "Wrapping", "WP", "Assign+QC"],
   ["UBC", "Barcoding", "WP", "Grading+QC"],
   ["UP5", "Packing 95", "WP", "Packing"],
 ];
 // A short line for testing, only with `--test`: one process per Unit, all in one Workstation
-// (so every move is a Push), no QC. Grading › Assign › Cabut › Mixing + Job Order › Packing.
+// (so every move is at once), no QC. Persiapan Grading › Mixing, then Assign › Cabut › Mixing + Job Order › Packing.
 const TEST_UNITS: typeof UNITS = [
   ["TG", "Test Grading", "TST", "Grading"],
+  ["TX", "Test Penyebaran", "TST", "Mixing"],
   ["TA", "Test Assign", "TST", "Assign"],
   ["TC", "Test Cabut", "TST", "Work"],
   ["TM", "Test Mixing dan Job Order", "TST", "Mixing>JobOrder"],
@@ -55,31 +55,38 @@ const TEST_UNITS: typeof UNITS = [
 // Moulding was two units, UMG and UMP, until the simulation merged them into UML (T1).
 const RETIRED = ["UMP"];
 
-type Step = [unit: string, flags?: { checkpoint?: boolean; skippable?: boolean; partai?: boolean }];
+type Step = [unit: string, flags?: { checkpoint?: boolean; skippable?: boolean }];
 
-// One routing per line from its first Unit; the partai is born leaving Penyebaran (P379).
+// One active routing per line. Indomie runs without Moulding; SMK's order is still to come, so it has none.
 const ROUTINGS: { label: string; name: string; line: string; steps: Step[] }[] = [
-  ...(TEST ? [{ label: "TEST-1", name: "Test, satu proses per Unit", line: "TST", steps: [["TG"], ["TA"], ["TC", { partai: true }], ["TM"], ["TP"]] as Step[] }] : []),
+  ...(TEST ? [
+        { label: "TEST-P", name: "Test Persiapan", line: "TPS", steps: [["TG"], ["TX"]] as Step[] },
+        { label: "TEST-1", name: "Test, satu proses per Unit", line: "TST", steps: [["TA"], ["TC"], ["TM"], ["TP"]] as Step[] },
+      ] : []),
+  { label: "PSP-1", name: "Persiapan, Grading Halus sampai Penyebaran", line: "PSP", steps: [["UGH"], ["UPC"], ["UPY"]] },
   {
     label: "REG-1",
-    name: "Reguler, Grading Halus sampai Packing 95",
+    name: "Reguler, Pre Wash sampai Packing 95",
     line: "REG",
-    steps: [["UGH"], ["UPC"], ["UPY", { partai: true }], ["UPW"], ["UCL"], ["UC1"], ["USR"], ["UDA", { checkpoint: true }], ["UML"], ["UDB"], ["UWP"], ["UBC", { checkpoint: true }], ["UP5"]],
+    steps: [["UPW"], ["UCL"], ["UC1"], ["USR"], ["UDA", { checkpoint: true }], ["UMD"], ["UDB"], ["UWP"], ["UBC", { checkpoint: true }], ["UP5"]],
   },
   {
     label: "MIE-1",
-    name: "Mie, Grading Halus sampai Packing 95 tanpa Moulding",
+    name: "Indomie, Pre Wash sampai Packing 95 tanpa Moulding",
     line: "MIE",
-    steps: [["UGH"], ["UPC"], ["UPY", { partai: true }], ["UPW"], ["UCL"], ["UC1"], ["USR"], ["UDA", { checkpoint: true }], ["UWP"], ["UBC", { checkpoint: true }], ["UP5"]],
+    steps: [["UPW"], ["UCL"], ["UC1"], ["USR"], ["UDA", { checkpoint: true }], ["UWP"], ["UBC", { checkpoint: true }], ["UP5"]],
   },
 ];
 
-// The workspace simulation's two lines (LINES there): Reguler moulds, Mie does not.
-const LINES = [
-  ["REG", "Reguler"],
-  ["MIE", "Mie"],
-  ...(TEST ? [["TST", "Test"] as const] : []),
-] as const;
+// Persiapan is where bahan enters; a Transfer Line sends it on to one of the others.
+const LINES: [label: string, name: string, type: "Start" | "Main", legacy?: string][] = [
+  ["PSP", "Persiapan", "Start"],
+  ["REG", "Reguler", "Main"],
+  ["MIE", "Indomie", "Main"],
+  ["SMK", "SMK", "Main"],
+  // PSP2 is what the line_flow migration named the segment of the old test routing.
+  ...(TEST ? ([["TPS", "Test Persiapan", "Start", "PSP2"], ["TST", "Test", "Main"]] as [string, string, "Start" | "Main", string?][]) : []),
+];
 
 async function nextCode(prefix: string, codes: string[]) {
   const max = codes.reduce((m, c) => Math.max(m, Number(c.split(".")[1]) || 0), 0);
@@ -111,7 +118,7 @@ async function main() {
   const units = new Map<number, RouteUnit>();
   for (const [label, name, workstation, spec] of TEST ? [...UNITS, ...TEST_UNITS] : UNITS) {
     const [stepList, qc] = spec.split("+");
-    const legacy = label === "UML" ? [{ unit_label: "UMG" }, { unit_name: "Moulding (grading)" }] : [];
+    const legacy = label === "UMD" ? [{ unit_label: { in: ["UML", "UMG"] } }] : [];
     const known = await prisma.refUnit.findFirst({ where: { OR: [{ unit_label: label }, { unit_name: name }, ...legacy] } });
     const data = { unit_label: label, unit_name: name, workstation_id: wsId.get(workstation)!, allow_rework: Boolean(qc), has_qc: Boolean(qc) };
     const row = known
@@ -134,15 +141,17 @@ async function main() {
   for (const label of RETIRED) await prisma.refUnit.updateMany({ where: { unit_label: label, status: "Active" }, data: { status: "Inactive", updated_by: actor } });
 
   const lineId = new Map<string, number>();
-  for (const [label, name] of LINES) {
-    const known = await prisma.prdLine.findFirst({ where: { OR: [{ line_label: label }, { line_name: name }] } });
-    const line =
-      known ??
-      (await prisma.prdLine.create({
+  for (const [label, name, type, legacy] of LINES) {
+    const known = await prisma.prdLine.findFirst({ where: { OR: [{ line_label: { in: [label, ...(legacy ? [legacy] : [])] } }, { line_name: name }] } });
+    if (known && known.line_type !== type) throw new Error(`Line ${known.line_label} berkategori ${known.line_type}, seharusnya ${type}. Kategori tidak dapat diubah.`);
+    const line = known
+      ? await prisma.prdLine.update({ where: { id: known.id }, data: { line_label: label, line_name: name, updated_by: actor } })
+      : (await prisma.prdLine.create({
         data: {
           line_code: await nextCode("line", (await prisma.prdLine.findMany({ select: { line_code: true } })).map((l) => l.line_code)),
           line_label: label,
           line_name: name,
+          line_type: type,
           created_by: actor,
         },
       }));
@@ -156,13 +165,12 @@ async function main() {
       unit_id: unitId.get(unit)!,
       is_checkpoint: Boolean(flags?.checkpoint),
       is_skippable: Boolean(flags?.skippable),
-      forms_partai: Boolean(flags?.partai),
     }));
     // The same rules the form applies.
-    const problems = stepRuleErrors(steps, (id) => units.get(id));
+    const problems = stepRuleErrors(steps, (id) => units.get(id), LINES.find((l) => l[0] === r.line)![2]);
     if (problems.length) throw new Error(`${r.label}: ${problems.join(" ")}`);
 
-    const existing = await prisma.prdRouting.findFirst({ where: { routing_label: r.label } });
+    const existing = await prisma.prdRouting.findFirst({ where: { OR: [{ routing_label: r.label }, { line_id: routeLineId, status: "Active" }] } });
     if (existing) {
       if (await routingInUse(existing.id)) {
         console.log(`  ${r.label}: sudah dipakai, dibiarkan`);
@@ -170,7 +178,7 @@ async function main() {
       }
       await prisma.prdRoutingStep.deleteMany({ where: { routing_id: existing.id } });
       await prisma.prdRoutingStep.createMany({ data: steps.map((s) => ({ ...s, routing_id: existing.id })) });
-      await prisma.prdRouting.update({ where: { id: existing.id }, data: { routing_name: r.name, updated_by: actor } });
+      await prisma.prdRouting.update({ where: { id: existing.id }, data: { routing_label: r.label, routing_name: r.name, updated_by: actor } });
     } else {
       await prisma.prdRouting.create({
         data: {
@@ -184,7 +192,7 @@ async function main() {
       });
     }
     const routes = exitRoutes(steps.map((s) => units.get(s.unit_id)?.workstation_id ?? null));
-    console.log(`  ${r.label}: ${r.steps.map((s, i) => `${s[0]}${s[1]?.partai ? "*" : ""}${routes[i] === "BSTB" ? " ⇒" : routes[i] ? " →" : ""}`).join(" ")}`);
+    console.log(`  ${r.label}: ${r.steps.map((s, i) => `${s[0]}${s[1]?.checkpoint ? "*" : ""}${routes[i] === "BSTB" ? " ⇒" : routes[i] ? " →" : ""}`).join(" ")}`);
   }
   console.log(`Workstation ${wsId.size}, Unit ${unitId.size} sesuai rencana.`);
 }

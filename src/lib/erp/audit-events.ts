@@ -274,6 +274,13 @@ const ASSIGN_EVENTS: Record<string, AuditEventLabel> = {
 };
 
 /** Push and BSTB: sent in one step, a BSTB received later. */
+const LINE_TRANSFER_EVENTS: Record<string, AuditEventLabel> = {
+  ...COMMON,
+  create: { label: "Dikirim — langsung masuk Persiapan line tujuan", icon: "truck", tone: "neutral" },
+  send: { label: "Dikirim — barang Dalam Perjalanan", icon: "truck", tone: "neutral" },
+  receive: { label: "Diterima unit pertama line tujuan", icon: "check", tone: "neutral" },
+};
+
 const TRANSFER_EVENTS: Record<string, AuditEventLabel> = {
   ...COMMON,
   create: { label: "Push diposting", icon: "truck", tone: "neutral" },
@@ -584,6 +591,7 @@ const BY_ENTITY: Record<string, Record<string, AuditEventLabel>> = {
   prd_assign: ASSIGN_EVENTS,
   prd_qc_check: QC_EVENTS,
   prd_transfer: TRANSFER_EVENTS,
+  prd_line_transfer: LINE_TRANSFER_EVENTS,
   prd_cleaning: WORK_EVENTS,
   prd_job_order: JOB_ORDER_EVENTS,
   prd_mixing: MIXING_EVENTS,

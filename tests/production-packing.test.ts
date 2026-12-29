@@ -75,8 +75,8 @@ describe("Packing", () => {
     const aux = await lotAt(10, 600, null, { auxiliary: true });
     const r = await create({
       lines: [
-        { item_id: f.product, qty: "30", inputs: [{ job_id: null, bucket_id: a.id, qty: "30" }] },
-        { item_id: f.product, qty: "30", inputs: [{ job_id: null, bucket_id: b.id, qty: "10" }, { job_id: null, bucket_id: c.id, qty: "20" }] },
+        { item_id: f.product, qty: "30", inputs: [{ bucket_id: a.id, qty: "30" }] },
+        { item_id: f.product, qty: "30", inputs: [{ bucket_id: b.id, qty: "10" }, { bucket_id: c.id, qty: "20" }] },
       ],
       aux: [{ bucket_id: aux.id, qty: "6" }],
     });
@@ -111,15 +111,15 @@ describe("Packing", () => {
     const b = await lotAt(10, 1_000, ids.p2);
     const over = await create({
       lines: [
-        { item_id: f.product, qty: "8", inputs: [{ job_id: null, bucket_id: a.id, qty: "8" }] },
-        { item_id: f.product, qty: "3", inputs: [{ job_id: null, bucket_id: a.id, qty: "3" }] },
+        { item_id: f.product, qty: "8", inputs: [{ bucket_id: a.id, qty: "8" }] },
+        { item_id: f.product, qty: "3", inputs: [{ bucket_id: a.id, qty: "3" }] },
       ],
     });
     assert.ok(!over.ok, "8 + 3 of a No. Stok of 10 is refused");
     const r = await create({
       lines: [
-        { item_id: f.product, qty: "15", inputs: [{ job_id: null, bucket_id: a.id, qty: "5" }, { job_id: null, bucket_id: b.id, qty: "10" }] },
-        { item_id: f.product, qty: "5", inputs: [{ job_id: null, bucket_id: a.id, qty: "5" }] },
+        { item_id: f.product, qty: "15", inputs: [{ bucket_id: a.id, qty: "5" }, { bucket_id: b.id, qty: "10" }] },
+        { item_id: f.product, qty: "5", inputs: [{ bucket_id: a.id, qty: "5" }] },
       ],
     });
     assert.ok(r.ok, JSON.stringify(r));
@@ -131,7 +131,7 @@ describe("Packing", () => {
 
   test("the finished good's qty is typed freely, never checked against its inputs (P377); a line needs inputs", async () => {
     const a = await lotAt(10, 1_000, ids.p1);
-    const one = await create({ lines: [{ item_id: f.product, qty: "1", inputs: [{ job_id: null, bucket_id: a.id, qty: "10" }] }] });
+    const one = await create({ lines: [{ item_id: f.product, qty: "1", inputs: [{ bucket_id: a.id, qty: "10" }] }] });
     assert.ok(one.ok);
     assert.ok((await transitionPacking(one.id, "post", f.actor)).ok, "10 in, 1 out: one kotak");
     assert.equal((await getPacking(one.id))!.lines[0].qty, 1);

@@ -44,7 +44,7 @@ function rowsOf(buckets: BucketView[]): Row[] {
   return [...out.values()];
 }
 const qtyOf = (r: Row) => r.buckets.reduce((a, b) => a + b.qty, 0);
-const routeLabel = (r: TransferRoute) => `${r.toLabel}${r.line ? ` · Line ${r.line.name}` : ""}`;
+const routeLabel = (r: TransferRoute) => r.toLabel;
 
 /** `start`: Mulai Proses — Persiapan into the Unit's first process, inside one Unit (Workspace-Alur-Proses-Plan §2.2). */
 export function TransferForm({
@@ -86,13 +86,13 @@ export function TransferForm({
   const partaiChoices = [
     ...new Map(all.filter((w) => w.partaiId).map((w) => [w.partaiId!, { id: w.partaiId!, label: w.partaiNo ?? "", name: `${all.filter((x) => x.partaiId === w.partaiId).length} baris`, active: true }])).values(),
   ];
-  // The route of the goods picked: the one routing they follow (P379).
+  // The route of the goods picked: the one routing their partai follows (P433).
   const first = rows[0]?.buckets[0];
   // Mulai Proses has one route, into the Unit's own first process, whatever routing the goods follow.
   const routes = start
     ? routeOptions
     : routeOptions.filter((r) => !first || r.routingId === first.routingId);
-  const routeId = (r: TransferRoute) => `${r.toUnitId}:${r.line?.id ?? ""}`;
+  const routeId = (r: TransferRoute) => String(r.toUnitId);
   const route = routes.find((r) => routeId(r) === routeKey) ?? (routes.length === 1 ? routes[0] : null);
   const back = fromMenu || !unit ? TRANSFER_PATH : workspaceHref(unit.label, start ? "persiapan" : "standby");
   const place = start ? "Persiapan" : "Stand By";
@@ -183,7 +183,7 @@ export function TransferForm({
                 ) : rows[0]?.partaiNo ? (
                   ro(<span className="mono">{rows[0].partaiNo}</span>)
                 ) : (
-                  <div className="ro nil">{rows.length ? "sebelum partai" : unit ? "tidak ada partai" : "Pilih Unit dulu…"}</div>
+                  <div className="ro nil">{rows.length ? "beberapa partai" : unit ? "tidak ada partai" : "Pilih Unit dulu…"}</div>
                 )}
               </Field>
               <Field
@@ -378,7 +378,7 @@ export function TransferForm({
             ? `${rows.length} baris masuk ${route?.toLabel}. Barang yang sudah masuk proses hanya kembali ke Persiapan lewat QC Balik.`
             : kind === "Push"
               ? `${rows.length} baris langsung masuk Persiapan ${route?.toLabel}. Dokumen yang sudah diposting tidak dapat diubah atau dibatalkan.`
-              : `${rows.length} baris berstatus Dalam Perjalanan sampai ${route?.toLabel} menekan Terima${kind === "BstbPartai" ? "; partai baru lahir saat diterima" : ""}. BSTB yang sudah diajukan tidak dapat dibatalkan.`
+              : `${rows.length} baris berstatus Dalam Perjalanan sampai ${route?.toLabel} menekan Terima. BSTB yang sudah diajukan tidak dapat dibatalkan.`
         }
         confirmLabel={kind === "Push" || start ? "Ya, Posting" : "Ya, Ajukan"}
         busy={busy}

@@ -2,7 +2,7 @@ import "server-only";
 
 import { prisma } from "@/lib/prisma";
 import { availableBuckets, type UnitStep } from "./production-ledger";
-import { endsLine, nextStep, routeMap, type RouteMap, beforePartai } from "./production-route";
+import { endsLine, endsStartLine, nextStep, routeMap, type RouteMap } from "./production-route";
 import { gradingDraftBucketIds } from "./production-grading";
 import { resultNotesOfJobs, assignDraftBucketIds } from "./production-assign";
 import { qcDraftBucketIds } from "./production-qc";
@@ -46,26 +46,20 @@ const toUnit = (u: UnitRow): WorkspaceUnit => ({
   allowRework: u.allow_rework,
 });
 
-/** Where a Unit sits on the routings: the lines it serves, and whether its goods hold no partai yet (P379). */
+/** Where a Unit sits on the active routings: the lines it serves, and what leaving it means (P433). */
 function placesOf(map: RouteMap, unitId: number) {
   const on = map.routings.filter((r) => r.active && r.steps.some((s) => s.unitId === unitId));
   return {
-    pre: on.length > 0 && on.every((r) => beforePartai(map, r.id, unitId)),
     lineIds: [...new Set(on.map((r) => r.lineId))],
     checkpoint: on.some((r) => r.steps.some((s) => s.unitId === unitId && s.checkpoint)),
-    // What leaves the step marked Buat Partai becomes one partai (P379).
-    formsPartai: on.some((r) => r.steps.some((s) => s.unitId === unitId && s.formsPartai)),
+    // Its Stand By leaves a Persiapan Line by Transfer Line (P433).
+    endsStart: on.some((r) => r.start && r.steps.at(-1)?.unitId === unitId),
     // Its Stand By goes to Finish Goods (P303).
     endsLine: endsLine(map, unitId),
-    // Past the checkpoint a Job may hold several partai (W103).
-    afterCheckpoint: on.some((r) => {
-      const cp = r.steps.map((s) => s.checkpoint).lastIndexOf(true);
-      return cp >= 0 && r.steps.findIndex((s) => s.unitId === unitId) > cp;
-    }),
   };
 }
 
-export type CardUnit = WorkspaceUnit & { pre: boolean; lineIds: number[]; checkpoint: boolean; formsPartai: boolean };
+export type CardUnit = WorkspaceUnit & { lineIds: number[]; checkpoint: boolean; endsStart: boolean };
 export type WorkspaceCards = { units: CardUnit[]; lines: RouteMap["lines"] };
 
 /** Active Units and where each sits: information cards, no counts (Workspace-Alur-Proses-Plan §2.4). `only`: the actor's Units, or null for all (P260). */
@@ -75,7 +69,8 @@ export async function unitCards(only: number[] | null = null): Promise<Workspace
     routeMap(),
   ]);
   const order = new Map<number, number>();
-  for (const r of map.routings.filter((x) => x.active)) for (const s of r.steps) if (!order.has(s.unitId)) order.set(s.unitId, order.size);
+  // The Persiapan Line first, as goods meet the Units.
+  for (const r of map.routings.filter((x) => x.active).sort((a, b) => Number(b.start) - Number(a.start))) for (const s of r.steps) if (!order.has(s.unitId)) order.set(s.unitId, order.size);
   return {
     units: units
       .map((u) => ({ ...toUnit(u), ...placesOf(map, u.id) }))
@@ -116,7 +111,7 @@ export type BoardRow = {
   /** Named by a Draft document. */
   inDraft: boolean;
   notes: string[];
-  next: { label: string; exit: "Push" | "BSTB" | "FinishGoods" } | null;
+  next: { label: string; exit: "Push" | "BSTB" | "FinishGoods" | "TransferLine" | "Warehouse" } | null;
 };
 
 /** One Unit's goods by stage, with where each goes next: the Unit page's tables (W111). */
@@ -130,18 +125,20 @@ export async function unitBoard(unitId: number): Promise<BoardRow[]> {
   const goods = buckets.filter((b) => !b.auxiliary && b.qty > 0);
   const notes = await resultNotesOfJobs([...new Set(goods.flatMap((b) => (b.jobId ? [b.jobId] : [])))]);
   const nextIds = new Set<number>();
-  const steps = new Map<string, ReturnType<typeof nextStep>>();
-  const keyOf = (b: (typeof goods)[number]) => String(b.routingId ?? 0);
-  for (const b of goods) {
-    const key = keyOf(b);
-    if (!steps.has(key)) steps.set(key, nextStep(map, unitId, b.routingId));
-    const s = steps.get(key);
-    if (s) nextIds.add(s.unitId);
-  }
+  const steps = new Map(goods.map((b) => [b.id, b.isBjl ? null : nextStep(map, unitId, b)]));
+  for (const s of steps.values()) if (s) nextIds.add(s.unitId);
   const labels = new Map((await prisma.connectRefUnit.findMany({ where: { id: { in: [...nextIds] } }, select: { id: true, unit_label: true } })).map((u) => [u.id, u.unit_label]));
   const toStock = endsLine(map, unitId);
   return goods.map((b) => {
-    const s = steps.get(keyOf(b));
+    const s = steps.get(b.id);
+    // BJL leaves for the warehouse from wherever it appeared; the end of a Persiapan Line by Transfer Line (P433).
+    const after = b.isBjl
+      ? ({ label: "Gudang", exit: "Warehouse" } as const)
+      : endsStartLine(map, unitId, b)
+        ? ({ label: "Transfer Line", exit: "TransferLine" } as const)
+        : toStock
+          ? ({ label: "Finish Goods", exit: "FinishGoods" } as const)
+          : null;
     return {
       id: b.id,
       lotNo: b.lotNo,
@@ -163,7 +160,7 @@ export async function unitBoard(unitId: number): Promise<BoardRow[]> {
       balikQc: b.qcCheckId != null,
       inDraft: drafts.has(b.id),
       notes: b.jobId ? (notes.get(b.jobId) ?? []) : [],
-      next: s ? { label: labels.get(s.unitId) ?? "", exit: s.exit } : toStock ? { label: "Finish Goods", exit: "FinishGoods" } : null,
+      next: s ? { label: labels.get(s.unitId) ?? "", exit: s.exit } : after,
     };
   });
 }

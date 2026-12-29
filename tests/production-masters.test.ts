@@ -59,7 +59,7 @@ after(async () => {
   await disconnect();
 });
 
-const step = (unit: number, over: Record<string, unknown> = {}) => ({ unit_id: unit, is_checkpoint: false, is_skippable: false, forms_partai: false, ...over });
+const step = (unit: number, over: Record<string, unknown> = {}) => ({ unit_id: unit, is_checkpoint: false, is_skippable: false, ...over });
 
 describe("Unit, Workstation and the masters around them", () => {
   test("a Unit belongs to a Workstation and does its steps in order (T1)", async () => {
@@ -104,13 +104,12 @@ describe("a routing is the order of Units (P230)", () => {
     const routing = await prisma.prdRouting.create({
       data: { routing_code: `test.${key("R")}`, routing_label: key("R"), routing_name: "Uji", line_id: f.line, created_by: actor },
     });
-    const values = { line_id: f.line, [STEPS_KEY]: JSON.stringify([step(f.grade, { forms_partai: true }), step(f.mould, { is_checkpoint: true }), step(f.pack, { is_skippable: true })]) };
+    const values = { line_id: f.line, [STEPS_KEY]: JSON.stringify([step(f.grade), step(f.mould, { is_checkpoint: true }), step(f.pack, { is_skippable: true })]) };
     const checked = await checkRoutingCollections(values, routing.id);
     assert.deepEqual(checked.errors, {});
     await prisma.$transaction((tx) => writeRoutingCollections(tx, routing.id, checked.clean));
     const back = (await routingCollections(routing.id)).steps;
     assert.deepEqual(back.map((s) => s.unit_id), [f.grade, f.mould, f.pack]);
-    assert.equal(back[0].forms_partai, true);
     assert.equal(back[1].is_checkpoint, true);
     assert.equal(back[2].is_skippable, true);
   });
@@ -125,17 +124,26 @@ describe("a routing is the order of Units (P230)", () => {
     assert.deepEqual(exitRoutes([null, null]), ["BSTB", null], "no Workstation is never taken for the same one");
   });
 
-  test("one Buat Partai at most, never last; checkpoints and Job Order only after it (P379)", () => {
-    const of = (id: number) => ({ id, processes: [id === 9 ? "JobOrder" : "Grading"], workstation_id: 1 });
-    const mark = { forms_partai: true };
-    assert.deepEqual(stepRuleErrors([step(1), step(2, mark), step(3, { is_checkpoint: true }), step(9), step(4, { is_checkpoint: true })] as never, of), [], "several checkpoints after the mark");
-    assert.deepEqual(stepRuleErrors([step(1), step(2)] as never, of), [], "a routing without a partai");
-    assert.match(stepRuleErrors([step(1, mark), step(2, mark), step(3)] as never, of).join(" "), /Hanya satu/);
-    assert.match(stepRuleErrors([step(1), step(2, mark)] as never, of).join(" "), /terakhir/);
-    assert.match(stepRuleErrors([step(1, { is_checkpoint: true }), step(2, mark), step(3)] as never, of).join(" "), /sesudah langkah Buat Partai/);
-    assert.match(stepRuleErrors([step(1), step(2, { is_checkpoint: true })] as never, of).join(" "), /butuh langkah Buat Partai/);
-    assert.match(stepRuleErrors([step(9), step(2, mark), step(3)] as never, of).join(" "), /Job Order/);
-    assert.match(stepRuleErrors([step(1), step(9)] as never, of).join(" "), /Job Order/, "no partai, no Job Order");
+  test("a Persiapan line ends in Mixing and has no checkpoint, Job Order or Packing (P433)", () => {
+    const process: Record<number, string> = { 1: "Grading", 2: "Mixing", 9: "JobOrder", 8: "Packing" };
+    const of = (id: number) => ({ id, processes: [process[id]], workstation_id: 1 });
+    const start = (...s: unknown[]) => stepRuleErrors(s as never, of, "Start").join(" ");
+    assert.equal(start(step(1), step(2)), "");
+    assert.match(start(step(2), step(1)), /Mixing/);
+    assert.match(start(step(1, { is_checkpoint: true }), step(2)), /checkpoint/);
+    assert.match(start(step(9), step(2)), /Job Order atau Packing/);
+    assert.match(start(step(8), step(2)), /Job Order atau Packing/);
+    assert.deepEqual(stepRuleErrors([step(1), step(9), step(8, { is_checkpoint: true })] as never, of, "Main"), [], "a Lanjutan line is free");
+  });
+
+  test("the category of the line decides the rules its routing is checked by", async () => {
+    await prisma.prdLine.update({ where: { id: f.line2 }, data: { line_type: "Start" } });
+    try {
+      const r = await checkRoutingCollections({ line_id: f.line2, [STEPS_KEY]: JSON.stringify([step(f.grade)]) }, null);
+      assert.match(r.errors[STEPS_KEY], /Mixing/);
+    } finally {
+      await prisma.prdLine.update({ where: { id: f.line2 }, data: { line_type: "Main" } });
+    }
   });
 
   test("another line's routing is only data: a different order of the same Units is accepted", async () => {

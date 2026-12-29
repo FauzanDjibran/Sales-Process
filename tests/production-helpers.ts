@@ -1,4 +1,4 @@
-import { enterProduction as realEnter, stampReceived, startProcess } from "../src/lib/erp/production-ledger";
+import { enterProduction as realEnter, startProcess } from "../src/lib/erp/production-ledger";
 import { takeInShipment } from "../src/lib/erp/production-receipt";
 import { createStockReceipt } from "../src/lib/erp/stock-receipt";
 import { cleanupStock, makeAccount, prisma, stockIn, systemUserId } from "./helpers";
@@ -24,11 +24,9 @@ export type ProductionFixture = {
   wsB: number;
   /** 1.000 base units of the material at Rp 1.000.000. */
   lot: number;
-  /** The fixture's own Line and its one routing (P379). */
+  /** The fixture's own Lanjutan Line and its one routing (P433). */
   line: number;
   lineRouting: number;
-  /** Stamps No. Stok with a Line, as a Production Receipt would (Line-Rate-Plan §3.1); the fixture's by default. */
-  stamp: (lotIds: number[], s?: { lineId: number; routingId: number }) => Promise<void>;
   key: (s: string) => string;
   teardown: () => Promise<void>;
 };
@@ -65,12 +63,6 @@ export async function makeProductionFixture(tag: string): Promise<ProductionFixt
   const items = [material, product, byproduct];
   const line = (await prisma.prdLine.create({ data: { line_code: `test.${key("FLN")}`, line_label: key("FLN"), line_name: "Line Uji", created_by: actor } })).id;
   const lineRouting = (await prisma.prdRouting.create({ data: { routing_code: `test.${key("FRT")}`, routing_label: key("FRT"), routing_name: "Routing Uji", line_id: line, created_by: actor } })).id;
-  const stampLots = async (lotIds: number[], st = { lineId: line, routingId: lineRouting }) => {
-    for (const id of lotIds) {
-      const data = { line_id: st.lineId, routing_id: st.routingId, created_by: actor };
-      await prisma.prdTrackingInfo.upsert({ where: { tracking_id: id }, create: { tracking_id: id, ...data }, update: data });
-    }
-  };
 
   return {
     actor,
@@ -88,7 +80,6 @@ export async function makeProductionFixture(tag: string): Promise<ProductionFixt
     lot,
     line,
     lineRouting,
-    stamp: stampLots,
     key,
     teardown: async () => {
       await cleanupProduction(items);
@@ -118,9 +109,13 @@ export async function cleanupProduction(itemIds: number[]): Promise<void> {
   await prisma.connectPrdPostingMove.deleteMany({ where: { prd_posting_id: { in: postings } } });
   await prisma.connectPrdPostingCost.deleteMany({ where: { prd_posting_id: { in: postings } } });
   await prisma.connectPrdPosting.deleteMany({ where: { id: { in: postings } } });
-  await prisma.prdTrackingInfo.deleteMany({ where: { tracking_id: { in: lots } } });
+  // Transfer Lines of these goods, and every partai born from them (P433).
+  const moved = await prisma.prdLineTransfer.findMany({ where: { lines: { some: { item_id: { in: itemIds } } } }, select: { id: true, partai_id: true } });
+  await prisma.auditLog.deleteMany({ where: { entity_key: "prd_line_transfer", row_id: { in: moved.map((m) => m.id) } } });
+  await prisma.prdLineTransfer.deleteMany({ where: { id: { in: moved.map((m) => m.id) } } });
   await prisma.prdJob.deleteMany({ where: { tracking_id: { in: lots } } });
   await prisma.prdTracking.deleteMany({ where: { id: { in: lots } } });
+  await prisma.prdPartai.deleteMany({ where: { OR: [{ id: { in: moved.flatMap((m) => (m.partai_id ? [m.partai_id] : [])) } }, ...registered.flatMap((l) => [{ partai_no: l.tracking_no }, { partai_no: { startsWith: `${l.tracking_no}/` } }])] } });
   await cleanupTestLine();
 }
 
@@ -215,14 +210,11 @@ export async function freeRateDay(date: Date): Promise<() => Promise<void>> {
 }
 
 /**
- * Production's own entry for tests that put goods in a Unit without a Production Receipt: the goods take
- * a Line as they would at Terima (`stampReceived`), the file's own test Line unless already stamped.
+ * Production's own entry for tests that put goods in a Unit without a Production Receipt: on the
+ * file's own test Line unless the test names one (P433).
  */
-export async function enterProduction(tx: Parameters<typeof realEnter>[0], e: Parameters<typeof realEnter>[1]) {
-  const r = await realEnter(tx, e);
-  if (!(await tx.prdTrackingInfo.findUnique({ where: { tracking_id: e.lotId } })))
-    await stampReceived(tx, { lotId: e.lotId, lineId: await testLine(), date: e.date, actorId: e.actorId });
-  return r;
+export async function enterProduction(tx: Parameters<typeof realEnter>[0], e: Omit<Parameters<typeof realEnter>[1], "lineId"> & { lineId?: number | null }) {
+  return realEnter(tx, { ...e, lineId: e.lineId === undefined ? (e.auxiliary ? null : await testLine()) : e.lineId });
 }
 
 let lineOfFile: Promise<number> | null = null;
@@ -238,11 +230,11 @@ function testLine(): Promise<number> {
   return lineOfFile;
 }
 
-/** Removes the file's test Line once nothing is stamped with it. */
+/** Removes the file's test Line once no goods are on it. */
 export async function cleanupTestLine(): Promise<void> {
   if (!lineOfFile) return;
   const line = await lineOfFile;
-  if (await prisma.prdTrackingInfo.count({ where: { line_id: line } })) return;
+  if (await prisma.prdBalance.count({ where: { line_id: line } })) return;
   await prisma.prdPartai.deleteMany({ where: { line_id: line } });
   await prisma.prdRouting.deleteMany({ where: { line_id: line } });
   await prisma.prdLine.deleteMany({ where: { id: line } });

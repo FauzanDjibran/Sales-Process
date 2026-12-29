@@ -88,9 +88,11 @@ Aturan yang sama di semua bentuk:
 
 ## 5. Identitas: No. Stok dan No. Job
 
+> **Diperbarui P433** (`Alur-Line-Produksi-Plan.md` §2, §4): No. Job bertahan di Grading dan tidak pernah dipecah; No. Partai lahir di Production Receipt dan Transfer Line, lepas hanya di Mixing ujung line Persiapan; barang campuran (Mixing, Job Order, Transfer Line) bernomor seri baru `S_<unit>_<ddmmyy>_<NNNNN>`; BJL tanpa Partai dan Job. Bila tabel di bawah berbeda, yang di dokumen itu berlaku.
+
 | Kejadian | No. Stok hasil | No. Job hasil |
 |---|---|---|
-| Barang dipecah (Grading) | `<induk>-<n>` | lepas bila Unit *Lepas No. Job*, selain itu tetap |
+| Barang dipecah (Grading) | `<induk>-<n>` | tetap (P433) |
 | Barang dicampur (Mixing) | `<input bergram terbesar>-<n>` | **lepas** |
 | Barang disatukan jadi satu target (Job Order) | `<input bergram terbesar>-<n>` | **baru** |
 | Barang jadi produk baru (Packing) | **seri baru** `PCK-<ddmmyy>-<nnn>` | **lepas**; diberi Push berikutnya (W92) |
@@ -143,7 +145,7 @@ Kartu proses yang ada:
 
 | Proses | Pola | Baris | Partai | No. Stok | No. Job | Orang | BP |
 |---|---|---|---|---|---|---|---|
-| Grading | A | 1→banyak | ya | `<induk>-<n>` | lepas/tetap | tab | ya |
+| Grading | A | 1→banyak | ya | `<induk>-<n>` | tetap | tab | ya |
 | Assign | A | 1→1 | ya | tetap | tetap | per baris | ya |
 | Cabut | B | 1→1 | ya | tetap | tetap | per baris / tab (Tipe) | — |
 | QC Check | A | 1→1 | ya | tetap | tetap | tab Pemeriksa | — |

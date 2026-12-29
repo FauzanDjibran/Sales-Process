@@ -10,10 +10,8 @@ import {
   consumeBucket,
   issueJob,
   linkTracking,
-  inheritStamp,
-  oneLine,
   produceIntoBucket,
-  registerDerivedStock,
+  registerMergedStock,
   trackingsByIds,
   unitStepsOf,
   chargeUnit,
@@ -26,7 +24,7 @@ import { shareModal } from "./production-execution";
  * Job Order (P283, T7; made Mixing → Job Order → Assign by P386): at a Unit's Job Order
  * process (Moulding, after Mixing) the operator lists the target lines — one jenis each —
  * and opens each to pick its inputs from the No. Stok waiting there, in part if wanted,
- * from several Mixings. Each line becomes **one new No. Stok** `<largest input>-<n>` with
+ * from several Mixings. Each line becomes **one new No. Stok** of the merged series (P433) with
  * **its own No. Job** and Job Order number `JO_<job no>`, and goes on to the next process
  * (Assign, where the karyawan is named). Posted in one step, no Draft: Job Order only makes
  * the Jobs. Qty is unchanged; the Unit rate is charged only when Job Order is the Unit's
@@ -58,7 +56,7 @@ async function check(db: Db, input: JobOrderInput) {
     (
       await db.connectMItem.findMany({
         where: { id: { in: raw.flatMap((l) => (l.target_item_id ? [Number(l.target_item_id)] : [])) } },
-        select: { id: true, item_type: true, status: true, item_label: true, base_uom: { select: { uom_label: true } } },
+        select: { id: true, item_type: true, status: true, item_label: true, is_bjl: true, base_uom: { select: { uom_label: true } } },
       })
     ).map((i) => [i.id, i])
   );
@@ -69,6 +67,7 @@ async function check(db: Db, input: JobOrderInput) {
     const t = targets.get(Number(l.target_item_id));
     if (!t) errors[key("target_item_id")] = "Pilih jenis.";
     else if (t.status !== "Active" || t.item_type !== "Barang") errors[key("target_item_id")] = `${t.item_label} tidak aktif.`;
+    else if (t.is_bjl) errors[key("target_item_id")] = `${t.item_label} BJL: tidak pernah masuk No. Job.`;
     const parts: { bucket: BucketView; qty: number }[] = [];
     for (const [k, p] of (Array.isArray(l.parts) ? l.parts : []).entries()) {
       const b = buckets.get(Number(p.bucket_id));
@@ -95,8 +94,8 @@ async function check(db: Db, input: JobOrderInput) {
   if (!unit || !step || Object.keys(errors).length) return { ok: false as const, errors };
   const all = lines.flatMap((l) => l.parts);
   if (new Set(all.map((p) => p.bucket.partaiId)).size > 1) return { ok: false as const, errors: { _lines: "Satu dokumen hanya untuk satu partai." } };
-  // Before the partai each No. Stok is held whole: no Job Order there (P347, P379).
-  if (all[0].bucket.partaiId == null) return { ok: false as const, errors: { _lines: "Barang belum berpartai: Job Order hanya sesudah partai lahir." } };
+  // A Job Order makes wadah inside a partai: goods without one leave by a Transfer Line first (P433).
+  if (all[0].bucket.partaiId == null) return { ok: false as const, errors: { _lines: "Barang tidak berpartai: Job Order hanya di dalam satu partai." } };
   return { ok: true as const, unit, step, lines, partaiId: all[0].bucket.partaiId, date: asDate(input.job_order_date), note: text(input.note) };
 }
 
@@ -128,24 +127,19 @@ export async function postJobOrder(input: JobOrderInput, actorId: number): Promi
         for (const p of l.parts) {
           const t = await consumeBucket(tx, { bucketId: p.bucket.id, baseQty: p.qty, ...common });
           // Charges only when Job Order is the Unit's first process (P370).
-          const cost = await chargeUnit(tx, { unitId: c.unit.id, stepId: c.step.id, lotId: t.lotId, partaiId: t.partaiId, qty: p.qty, isRework: t.qcCheckId != null, date: c.date });
+          const cost = await chargeUnit(tx, { unitId: c.unit.id, stepId: c.step.id, lotId: t.lotId, lineId: t.lineId, partaiId: t.partaiId, qty: p.qty, isRework: t.qcCheckId != null, date: c.date });
           costs.push(cost.charge);
           moves.push({ itemId: t.itemId, amount: -t.value });
           taken.push({ bucketId: p.bucket.id, lotId: t.lotId, qty: p.qty, value: t.value, cost: cost.amount });
         }
-        // The new No. Stok is numbered from the input that gave the most quantity (T7).
-        const parent = taken.reduce((a, b) => (b.qty > a.qty ? b : a));
         const qty = taken.reduce((a, t) => a + t.qty, 0);
         // The whole input of the line is one pool, its one output the mix (P370).
-        const target = await tx.connectMItem.findUniqueOrThrow({ where: { id: l.targetId }, select: { is_bjl: true } });
-        const share = shareModal(taken.reduce((a, t) => a + t.value + t.cost, 0), [{ qty, isBjl: target.is_bjl }]);
+        const share = shareModal(taken.reduce((a, t) => a + t.value + t.cost, 0), [{ qty, isBjl: false }]);
         const value = share.values[0];
         scrap += share.scrap;
-        const made = await registerDerivedStock(tx, { parentLotId: parent.lotId, itemId: l.targetId, ...common });
-        // The mix is of one Line and carries its parent's stamp (Line-Rate-Plan §3.1).
-        await inheritStamp(tx, made.id, await oneLine(tx, [parent.lotId, ...taken.map((t) => t.lotId)]), actorId);
+        const made = await registerMergedStock(tx, { unitLabel: c.unit.unit_label, parentLotIds: taken.map((t) => t.lotId), itemId: l.targetId, ...common });
         const job = await issueJob(tx, { unitId: c.unit.id, lotId: made.id, partaiId: c.partaiId, ...common });
-        const placed = await produceIntoBucket(tx, { lotId: made.id, itemId: l.targetId, unitId: c.unit.id, afterStepId: c.step.id, partaiId: c.partaiId, jobId: job.id, baseQty: qty, value, ...common });
+        const placed = await produceIntoBucket(tx, { lotId: made.id, itemId: l.targetId, unitId: c.unit.id, lineId: l.parts[0].bucket.lineId, afterStepId: c.step.id, partaiId: c.partaiId, jobId: job.id, baseQty: qty, value, ...common });
         for (const t of taken) await linkTracking(tx, { fromBucketId: t.bucketId, fromLotId: t.lotId, toLotId: made.id, qty: t.qty, value: t.value, source });
         moves.push({ itemId: l.targetId, amount: value });
         await tx.prdJobOrderLine.create({

@@ -36,7 +36,7 @@ export function SearchField({
         aria-label={placeholder.replace(/…$/, "")}
         autoComplete="off"
       />
-      <button className="x" onClick={() => onChange("")} aria-label="Bersihkan">
+      <button type="button" className="x" onClick={() => onChange("")} aria-label="Bersihkan">
         <Icon name="block" size={13} />
       </button>
     </div>

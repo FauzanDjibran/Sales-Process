@@ -47,6 +47,7 @@ const ROUTES: Record<string, string> = {
   prd_assign: "/production/assign",
   prd_qc_check: "/production/qc-check",
   prd_transfer: "/production/transfer",
+  prd_line_transfer: "/production/line-transfer",
   prd_cleaning: "/production/work",
   prd_job_order: "/production/job-order",
   prd_mixing: "/production/mixing",

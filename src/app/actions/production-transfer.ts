@@ -6,7 +6,8 @@ import { authorizeAction } from "@/lib/erp/auth";
 import { isAccessDenied } from "@/lib/erp/auth-errors";
 import { assertUnit } from "@/lib/erp/production-access";
 import { receiveTransfer, sendTransfer, startProcessDoc, transferUnits, type StartInput, type TransferInput, type TransferResult } from "@/lib/erp/production-transfer";
-import { TRANSFER_PATH } from "@/lib/erp/production-transfer-shape";
+import { LINE_TRANSFER_PATH, TRANSFER_PATH } from "@/lib/erp/production-transfer-shape";
+import { lineTransferToUnit, receiveLineTransfer, sendLineTransfer, type LineTransferInput, type LineTransferResult } from "@/lib/erp/production-line-transfer";
 
 /**
  * Send and receive Push and BSTB (P277). The permission and the Unit are
@@ -60,4 +61,27 @@ export async function receiveTransferAction(id: number): Promise<{ ok: true; mes
   revalidatePath(`${TRANSFER_PATH}/${id}`);
   revalidatePath("/production/workspace", "layout");
   return { ok: true, message: "BSTB diterima" };
+}
+
+/** Kirim of a Transfer Line: the partai, No. Stok and No. Job are born here (P433). */
+export async function sendLineTransferAction(input: LineTransferInput): Promise<LineTransferResult> {
+  const g = await authorize("PRODUCTION_TRANSFER_CREATE", async () => [Number(input.from_unit_id) || null]);
+  if (!g.ok) return g.denial;
+  const result = await sendLineTransfer(input, g.actor.user.id);
+  if (result.ok) {
+    revalidatePath(LINE_TRANSFER_PATH);
+    revalidatePath("/production/workspace", "layout");
+  }
+  return result;
+}
+
+export async function receiveLineTransferAction(id: number): Promise<{ ok: true; message: string } | { ok: false; errors: Record<string, string> }> {
+  const g = await authorize("PRODUCTION_TRANSFER_RECEIVE", async () => [await lineTransferToUnit(id)]);
+  if (!g.ok) return g.denial;
+  const result = await receiveLineTransfer(id, g.actor.user.id);
+  if (!result.ok) return result;
+  revalidatePath(LINE_TRANSFER_PATH);
+  revalidatePath(`${LINE_TRANSFER_PATH}/${id}`);
+  revalidatePath("/production/workspace", "layout");
+  return { ok: true, message: "Transfer Line diterima" };
 }

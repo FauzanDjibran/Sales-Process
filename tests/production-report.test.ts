@@ -151,7 +151,7 @@ describe("Kartu Produksi reads moves off the stage columns", () => {
       // Mulai Proses and the Assign in one go, so the document is one subject of the card.
       const started = await startProcess(tx, { bucketId: bucket.id, baseQty: 100, date, source: work, actorId: f.actor });
       const taken = await consumeBucket(tx, { bucketId: started.toBucketId, baseQty: 100, date, source: work, actorId: f.actor });
-      await produceIntoBucket(tx, { lotId: child.id, itemId: f.product, unitId: f.wsB, afterStepId: taken.stepId!, partaiId: null, jobId: null, baseQty: 97, value: taken.value, date, source: work, actorId: f.actor });
+      await produceIntoBucket(tx, { lotId: child.id, itemId: f.product, unitId: f.wsB, lineId: taken.lineId, afterStepId: taken.stepId!, partaiId: null, jobId: null, baseQty: 97, value: taken.value, date, source: work, actorId: f.actor });
     });
     const all = { unitIds: [f.wsB], itemIds: [], lotIds: [] };
     const { cards } = await productionCardReport("unit", all, range);

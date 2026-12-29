@@ -8,6 +8,12 @@ mana angkanya. Ditulis menurut kode per 23/11/2026 (P306).
 satu cerita dari awal sampai akhir (§6). Nomor dokumen dan rupiahnya sama di
 semua bagian, jadi bagian mana pun bisa dicocokkan dengan bagian lain.
 
+> **Berubah sejak 29/12/2026 (P433):** bahan masuk lewat line Persiapan, No. Partai
+> pertama lahir di Production Receipt, *BSTB Penyebaran* diganti **Transfer Line**, No. Job
+> bertahan di Grading, dan BJL langsung ke Stand By. Aturan yang berlaku ada di
+> `docs/produksi/Alur-Line-Produksi-Plan.md`; bagian 02, 03, 04, 07 dan 08 seri ini
+> masih menurut aturan lama.
+
 ---
 
 ## 1. Urutan membaca

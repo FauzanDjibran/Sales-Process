@@ -96,7 +96,7 @@ export function InputBar({
       <button ref={addButton} type="submit" className="btn sm primary" disabled={!cur}>
         <Icon name="plus" size={14} /> Tambah
       </button>
-      <span className="uw-hint">{error || (part ? "Qty kosong = ambil semua; Enter = Tambah." : `${choices.length} tersedia. Job diambil utuh.`)}</span>
+      <span className="uw-hint">{error || (part ? "Qty kosong = ambil semua; Enter = Tambah." : `${choices.length} tersedia.${choices.some((c) => c.jobNo) ? " Job diambil utuh." : ""}`)}</span>
     </form>
   );
 }

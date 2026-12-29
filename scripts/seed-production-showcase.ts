@@ -75,7 +75,7 @@ const RATES: Record<string, string> = {
   UC1: "2",
   USR: "4",
   UDA: "6",
-  UML: "15",
+  UMD: "15",
   UDB: "6",
   UWP: "8",
   UBC: "5",

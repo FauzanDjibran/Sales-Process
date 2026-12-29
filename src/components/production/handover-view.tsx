@@ -13,11 +13,13 @@ export type HandoverDoc = {
   date: string;
   receivedAt: string | null;
   note: string | null;
-  items: { lineNo: number; lotNo: string; itemName: string; uomLabel: string; jobNo: string | null; qty: number }[];
+  items: { lineNo: number; lotNo: string; itemName: string; uomLabel: string; jobNo?: string | null; partaiNo?: string | null; qty: number }[];
 };
 
 /** A Production Receipt or Production Issue, read (P317). No prices (P275). */
 export function HandoverView({ doc, title, icon, base, purpose, statusText, badge = HANDOVER_STATUS_BADGE, warehouseLabel, reason, value, action }: { doc: HandoverDoc; title: string; icon: IconName; base: string; purpose: string; statusText: Record<string, string>; badge?: Record<string, string>; warehouseLabel: string; reason?: string | null; value?: string | null; action?: React.ReactNode }) {
+  // Goods come in with a partai and no No. Job; they leave with both (P433).
+  const byPartai = doc.items.some((i) => "partaiNo" in i);
   return (
     <>
       <div className="ph">
@@ -74,7 +76,7 @@ export function HandoverView({ doc, title, icon, base, purpose, statusText, badg
             <thead>
               <tr>
                 <th style={{ width: 44 }}>No</th>
-                <th style={{ width: 200 }}>No. Job</th>
+                <th style={{ width: 200 }}>{byPartai ? "Partai" : "No. Job"}</th>
                 <th>No. Stok</th>
                 <th className="num" style={{ width: 130 }}>Jumlah</th>
               </tr>
@@ -83,7 +85,7 @@ export function HandoverView({ doc, title, icon, base, purpose, statusText, badg
               {doc.items.map((l) => (
                 <tr key={l.lineNo}>
                   <td className="no">{l.lineNo}</td>
-                  <td>{l.jobNo ? <span className="mono">{l.jobNo}</span> : <span className="dash">—</span>}</td>
+                  <td>{(byPartai ? l.partaiNo : l.jobNo) ? <span className="mono">{byPartai ? l.partaiNo : l.jobNo}</span> : <span className="dash">—</span>}</td>
                   <td>{idc(l.lotNo, l.itemName)}</td>
                   <td className="num">
                     {qtyText(l.qty)} {l.uomLabel}

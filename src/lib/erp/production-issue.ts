@@ -52,7 +52,7 @@ async function receivingWarehouses(db: Db): Promise<Warehouse[]> {
 }
 
 /** What each purpose may send: Stand By of the line's last Unit, or Persiapan and Stand By anywhere. */
-const sendable = (purpose: ProductionIssuePurpose, b: BucketView) => b.qty > 0 && (purpose === "return" ? b.stage === "Preparation" || b.stage === "StandBy" : b.stage === "StandBy" && !b.auxiliary);
+const sendable = (purpose: ProductionIssuePurpose, b: BucketView) => b.qty > 0 && (purpose === "return" ? b.stage === "Preparation" || b.stage === "StandBy" : b.stage === "StandBy" && !b.auxiliary && !b.isBjl);
 
 // -------------------------------------------------------------------- Kirim
 

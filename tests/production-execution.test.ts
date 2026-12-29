@@ -193,7 +193,9 @@ describe("Dokumen Grading", () => {
     const lot = (await prisma.logStockTracking.findUniqueOrThrow({ where: { id: f.lot } })).tracking_no;
     assert.deepEqual(g.outputs.map((o) => o.trackingNo), [`${lot}-1`, `${lot}-2`]);
     assert.equal((await persiapan(f.wsA)).find((x) => x.id === b.id)?.qty, 400);
-    assert.equal((await inQc(f.wsA)).length, 2, "a Unit with QC holds the result in QC Check");
+    assert.equal((await inQc(f.wsA)).length, 1, "a Unit with QC holds the result in QC Check");
+    const bjl = (await standBy(f.wsA)).filter((x) => x.isBjl);
+    assert.deepEqual(bjl.map((x) => [x.qty, x.value, x.partaiId, x.jobId]), [[250, 0, null, null]], "BJL skips QC and waits in Stand By, without Partai and No. Job (P433)");
 
     const lines = await prisma.accJournalLine.findMany({ where: { journal: { source_doc_id: r.id, source_doc_type_id: (await sourceOf("prd_grading", "x")).docTypeId } } });
     assert.equal(lines.find((l) => l.account_id === ids.absorbed)?.kredit_amount.toNumber(), 60_000);
@@ -262,10 +264,9 @@ describe("QC Check", () => {
   test("Lulus goes to Stand By; Balik returns to Persiapan as its own row, with no journal (A25, W66)", async () => {
     const rows = await inQc(f.wsA);
     const product = rows.filter((b) => b.itemId === f.product);
-    const bjl = rows.filter((b) => b.itemId === f.byproduct);
-    assert.ok(product.length && bjl.length);
+    assert.ok(product.length > 1 && rows.every((b) => !b.isBjl));
     const [ret, ...pass] = product;
-    const qc = await decide(f.wsA, [[ret.id, "Return"], ...pass.map((b) => [b.id, "Pass"] as [number, "Pass"]), ...bjl.map((b) => [b.id, "Pass"] as [number, "Pass"])]);
+    const qc = await decide(f.wsA, [[ret.id, "Return"], ...pass.map((b) => [b.id, "Pass"] as [number, "Pass"])]);
     assert.equal((await inQc(f.wsA)).length, 0);
     const back = (await prep(f.wsA)).find((b) => b.lotId === ret.lotId);
     assert.equal(back?.qcCheckId, qc, "back in the Unit's Persiapan");
@@ -329,8 +330,8 @@ describe("Assign", () => {
   });
 
   test("one document holds one partai (A29)", async () => {
-    const partai = await tx((t) => formPartai(t, { lineId: ids.line, routingId: ids.routing, date, source: s, actorId: f.actor }));
-    const other = await tx((t) => formPartai(t, { lineId: ids.line, routingId: ids.routing, date, source: s, actorId: f.actor }));
+    const partai = await tx((t) => formPartai(t, { unitLabel: f.key("WSA"), lineId: ids.line, date, source: s, actorId: f.actor }));
+    const other = await tx((t) => formPartai(t, { unitLabel: f.key("WSA"), lineId: ids.line, date, source: s, actorId: f.actor }));
     const a = await sendToPasser(partai.id);
     const b = await sendToPasser(other.id);
     const r = await assign({ lines: [{ bucket_id: a.toBucketId, qty: 10, employee_id: ids.ani }, { bucket_id: b.toBucketId, qty: 10, employee_id: ids.budi }] });
@@ -357,7 +358,7 @@ describe("Assign", () => {
     assert.equal(w.lines[0].qty, goods.qty);
   });
 
-  test("a grading drops the No. Job; the partai stays (W92, T2)", async () => {
+  test("a grading keeps the No. Job and the partai (P433)", async () => {
     const b = (await persiapan(f.wsB)).find((x) => !x.auxiliary)!;
     const standing = await tx(async (t) => {
       const j = await issueJob(t, { unitId: f.wsB, lotId: b.lotId, partaiId: b.partaiId, date, source: s, actorId: f.actor });
@@ -375,7 +376,7 @@ describe("Assign", () => {
     assert.ok(r.ok);
     assert.ok((await transitionGrading(r.id, "post", f.actor)).ok);
     const [out] = await standBy(ids.releaser);
-    assert.equal(out.jobId, null);
+    assert.equal(out.jobId, ready.jobId);
     assert.equal(out.partaiId, b.partaiId);
   });
 });
@@ -411,7 +412,7 @@ describe("No. Grading per Job (W97)", () => {
     const origin = (await prisma.logStockTracking.findUniqueOrThrow({ where: { id: f.lot } })).tracking_no;
     assert.ok(g.outputs.every((o) => o.trackingNo?.startsWith(`${origin}-`)), "numbered from the Job's origin No. Stok");
     assert.equal((await persiapan(f.wsA)).filter((b) => b.jobId === job.id).length, 0, "taken whole");
-    assert.equal((await inQc(f.wsA)).filter((b) => b.jobId === job.id).length, 0, "grading always releases the Job (T2)");
+    assert.equal((await inQc(f.wsA)).filter((b) => b.jobId === job.id).length, 2, "its results stay in the Job, one wadah (P433)");
 
     const links = await prisma.prdTrackingLink.findMany({ where: { source_no: r.no } });
     assert.equal(links.length, 4, "every output from every input");
@@ -470,12 +471,8 @@ describe("No. Grading per Job (W97)", () => {
   });
 
   test("QC decides a Job whole: every row of it, one decision (A4.2)", async () => {
-    // Grading releases the Job (T2), so a Job reaches QC by being picked up again.
-    const loose = (await inQc(f.wsA)).filter((b) => b.jobId == null).slice(0, 2);
-    assert.equal(loose.length, 2);
-    const j = await tx((t) => issueJob(t, { unitId: f.wsA, lotId: loose[0].lotId, date, source: s, actorId: f.actor }));
-    await prisma.prdBalance.updateMany({ where: { id: { in: loose.map((b) => b.id) } }, data: { job_id: j.id } });
-    const rows = (await inQc(f.wsA)).filter((b) => b.jobId != null);
+    const waiting = (await inQc(f.wsA)).filter((b) => b.jobId != null);
+    const rows = waiting.filter((b) => b.jobId === waiting.at(-1)!.jobId);
     assert.equal(rows.length, 2);
     const qc = (lines: { bucket_id: number; decision: "Pass" | "Return" }[]) =>
       createQcCheck({ unit_id: f.wsA, qc_date: today, inspector: "", note: "", lines: lines.map((l) => ({ ...l, reason: "" })) }, f.actor);

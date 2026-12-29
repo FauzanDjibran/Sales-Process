@@ -219,6 +219,7 @@ export async function transitionAssign(id: number, action: ProdDocAction, actorI
           unitId: c.data.unit_id,
           stepId: c.step.id,
           lotId: input.lotId,
+          lineId: input.lineId,
           partaiId: input.partaiId,
           // The quantity taken in, at the Unit's first process (P370, P377).
           qty: l.qty,
@@ -250,6 +251,7 @@ export async function transitionAssign(id: number, action: ProdDocAction, actorI
           lotId: x.input.lotId,
           itemId: x.input.itemId,
           unitId: c.data.unit_id,
+          lineId: x.input.lineId,
           afterStepId: c.step.id,
           partaiId: x.input.partaiId,
           jobId: x.input.jobId,

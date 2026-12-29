@@ -225,7 +225,7 @@ export async function closeWork(bucketIds: number[], how: "finish", date: string
           const bucket = views.get(bucketId)!;
           const costs: number[] = [];
           for (const l of mine.filter((x) => x.cleaning_bucket_id === bucketId)) {
-            const c = await chargeUnit(tx, { unitId: k.unit_id, stepId: k.unit_step_id, lotId: l.tracking_id, partaiId: bucket.partaiId, qty: l.base_qty, isRework: l.is_rework, date: on });
+            const c = await chargeUnit(tx, { unitId: k.unit_id, stepId: k.unit_step_id, lotId: l.tracking_id, lineId: bucket.lineId, partaiId: bucket.partaiId, qty: l.base_qty, isRework: l.is_rework, date: on });
             costs.push(c.amount);
             charges.push(c.charge);
           }

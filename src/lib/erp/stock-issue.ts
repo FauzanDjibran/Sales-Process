@@ -98,7 +98,7 @@ async function docTypeId(db: Db, table: string): Promise<number> {
 
 export type StockIssuePlace = { id: number; label: string; name: string; active: boolean };
 
-export type StockIssueItem = { id: number; label: string; name: string; uomId: number; uomLabel: string; active: boolean };
+export type StockIssueItem = { id: number; label: string; name: string; uomId: number; uomLabel: string; isBjl: boolean; active: boolean };
 
 export type StockIssueOptions = {
   warehouses: StockIssuePlace[];
@@ -140,10 +140,11 @@ export async function stockIssueOptions(
     db.mItem.findMany({
       where: { item_type: "Barang", track_stock: true, is_makloon_fg: false, OR: [{ status: "Active" }, ...(current?.itemIds.length ? [{ id: { in: current.itemIds } }] : [])] },
       orderBy: { item_label: "asc" },
-      select: { id: true, item_label: true, item_name: true, status: true, base_uom_id: true, base_uom: { select: { uom_label: true } } },
+      select: { id: true, item_label: true, item_name: true, status: true, is_bjl: true, base_uom_id: true, base_uom: { select: { uom_label: true } } },
     }),
+    // Bahan enters production in a Persiapan Line only; a Transfer Line sends it on (P433).
     db.prdLine.findMany({
-      where: { OR: [{ status: "Active", routings: { some: { status: "Active" } } }, ...(current?.lineId ? [{ id: current.lineId }] : [])] },
+      where: { OR: [{ status: "Active", line_type: "Start", routings: { some: { status: "Active" } } }, ...(current?.lineId ? [{ id: current.lineId }] : [])] },
       orderBy: { line_label: "asc" },
       select: { id: true, line_label: true, line_name: true, status: true, routings: { where: { status: "Active" }, select: { id: true, steps: { orderBy: { seq: "asc" }, take: 1, select: { unit_id: true } } } } },
     }),
@@ -161,7 +162,7 @@ export async function stockIssueOptions(
     units: units.map((w) => ({ id: w.id, label: w.unit_label, name: w.unit_name, active: w.status === "Active" })),
     lines: prodLines.map((l) => ({ id: l.id, label: l.line_label, name: l.line_name, active: l.status === "Active" && l.routings.length > 0 })),
     firstUnitByLine: Object.fromEntries(prodLines.flatMap((l) => (l.routings[0]?.steps[0] ? [[l.id, l.routings[0].steps[0].unit_id]] : []))),
-    items: items.map((i) => ({ id: i.id, label: i.item_label, name: i.item_name, uomId: i.base_uom_id, uomLabel: i.base_uom.uom_label, active: i.status === "Active" })),
+    items: items.map((i) => ({ id: i.id, label: i.item_label, name: i.item_name, uomId: i.base_uom_id, uomLabel: i.base_uom.uom_label, isBjl: i.is_bjl, active: i.status === "Active" })),
     lots,
   };
 }
@@ -242,12 +243,12 @@ export async function checkStockIssue(
     }
   }
 
-  // One Stock Issue, one Line: its goods are stamped with it at Terima (Line-Rate-Plan §3.2).
+  // One Stock Issue, one Line: a Persiapan Line, whose first Unit receives the goods (P433).
   const lineId = Number(header.line_id) || null;
   const prodLine = lineId ? options.lines.find((l) => l.id === lineId) : undefined;
   if (purpose.needsLine) {
     if (!lineId) errors.line_id = "Pilih Line Produksi.";
-    else if (!prodLine || (!prodLine.active && (forPosting || stored?.line_id !== lineId))) errors.line_id = "Line tidak ditemukan, nonaktif, atau belum punya routing aktif.";
+    else if (!prodLine || (!prodLine.active && (forPosting || stored?.line_id !== lineId))) errors.line_id = "Pilih line Persiapan yang aktif dan punya routing aktif.";
   }
 
   if (purpose.noteLabel && !text(header.note)) errors.note = `${purpose.noteLabel} wajib diisi.`;
@@ -276,6 +277,10 @@ export async function checkStockIssue(
     }
     if (!item || !tracked.has(item.id)) {
       errors[lineKey(i, "item_id")] = "Hanya Barang dengan Kelola Stok yang dapat dikeluarkan.";
+      continue;
+    }
+    if (purpose.needsLine && item.isBjl) {
+      errors[lineKey(i, "item_id")] = `${item.label} BJL: tidak bisa menjadi bahan produksi.`;
       continue;
     }
     if (!item.active && forPosting) {

@@ -8,6 +8,7 @@ import { formatQty } from "@/lib/format";
 import { issueWarehouses, issuedOfTrackings } from "./production-issue";
 import { routeMap } from "./production-route";
 import { transferDestinations } from "./production-transfer";
+import { lineTransferDestinations } from "./production-line-transfer";
 import { allPartai, jobsByIds, partaiNosByIds } from "./production-ledger";
 import { ENTRY_PAGE_SIZE, type BookCursor } from "./register-query";
 
@@ -49,7 +50,8 @@ async function unitOrder(): Promise<(unitId: number) => number> {
   const at = new Map<number, number>();
   for (const route of (await routeMap()).routings) {
     route.steps.forEach((step, i) => {
-      const place = i;
+      // A Persiapan Line's Units come before those of the Lines it feeds (P433).
+      const place = route.start ? i : 1000 + i;
       at.set(step.unitId, Math.min(at.get(step.unitId) ?? Infinity, place));
     });
   }
@@ -125,13 +127,20 @@ export async function wipBalanceReport(asOf: string, f: WipFilter): Promise<WipR
       partai: { select: { id: true, partai_no: true } },
     },
   });
-  const docType = new Map((await prisma.sysDocType.findMany({ where: { doc_table: { in: ["prd_transfer", "prd_issue"] } }, select: { id: true, doc_table: true } })).map((d) => [d.id, d.doc_table]));
+  const docType = new Map((await prisma.sysDocType.findMany({ where: { doc_table: { in: ["prd_transfer", "prd_line_transfer", "prd_issue"] } }, select: { id: true, doc_table: true } })).map((d) => [d.id, d.doc_table]));
   const transit = (table: string) => buckets.flatMap((b) => (b.transit_doc_id && docType.get(b.transit_doc_type_id ?? 0) === table ? [b.transit_doc_id] : []));
-  const [order, toUnit, toWarehouse] = await Promise.all([unitOrder(), transferDestinations(transit("prd_transfer")), issueWarehouses(transit("prd_issue"))]);
-  const unitBy = new Map((await prisma.connectRefUnit.findMany({ where: { id: { in: [...toUnit.values()] } }, select: { id: true, unit_label: true } })).map((u) => [u.id, u.unit_label]));
+  const [order, byTransfer, byLineTransfer, toWarehouse] = await Promise.all([
+    unitOrder(),
+    transferDestinations(transit("prd_transfer")),
+    lineTransferDestinations(transit("prd_line_transfer")),
+    issueWarehouses(transit("prd_issue")),
+  ]);
+  const unitBy = new Map((await prisma.connectRefUnit.findMany({ where: { id: { in: [...byTransfer.values(), ...byLineTransfer.values()] } }, select: { id: true, unit_label: true } })).map((u) => [u.id, u.unit_label]));
   const destination = (b: (typeof buckets)[number]) => {
     if (!b.transit_doc_id) return null;
-    return docType.get(b.transit_doc_type_id ?? 0) === "prd_issue" ? (toWarehouse.get(b.transit_doc_id) ?? null) : (unitBy.get(toUnit.get(b.transit_doc_id) ?? 0) ?? null);
+    const table = docType.get(b.transit_doc_type_id ?? 0);
+    if (table === "prd_issue") return toWarehouse.get(b.transit_doc_id) ?? null;
+    return unitBy.get((table === "prd_line_transfer" ? byLineTransfer : byTransfer).get(b.transit_doc_id) ?? 0) ?? null;
   };
   // Persiapan first, then each process in its order, then QC Check, Stand By and Dalam Perjalanan.
   const place = (b: (typeof buckets)[number]) => (b.stage === "Preparation" ? 0 : b.step ? 10 + b.step.seq : 1000 + PRODUCTION_STAGES.indexOf(b.stage));

@@ -31,13 +31,10 @@ import {
   type CostCharge,
   availableBuckets,
   consumeBucket,
-  jobsByIds,
   partaiNosByIds,
   unitStepsOf,
   type BucketView,
   linkTracking,
-  inheritStamp,
-  oneLine,
   ONE_LINE,
   produceIntoBucket,
   chargeUnit,
@@ -49,8 +46,8 @@ import { prodDocTransitionAllowed, type ProdDocAction, type ProdDocStatus } from
 /**
  * Packing (P375, PK1–PK8; `Moulding-Packing-Plan.md` §5), Pola Hasil (P376). At a Unit's
  * Packing process each line is **one finished good**: an item, a quantity typed in its base
- * unit, and the inputs it was made from — a Job taken whole, a No. Stok without one in part
- * (W96). No BoM, piece or CAIQ. Partai may mix within a document (PK4). **Each line is one
+ * unit, and the inputs it was made from, each a No. Stok in part or whole, out of whatever
+ * wadah it is in: Packing empties them (P433). No BoM, piece or CAIQ. Partai may mix within a document (PK4). **Each line is one
  * pool**: its inputs' value + the Unit rate on their quantity (Packing is its Unit's one process,
  * P370) + its share of the document's bahan penolong by quantity (P377). It becomes a new No. Stok
  * `PCK-<ddmmyy>-<nnn>` in Stand By without a Job, linked only to its own inputs; its partai is
@@ -59,15 +56,15 @@ import { prodDocTransitionAllowed, type ProdDocAction, type ProdDocStatus } from
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
-export type PackingTakeInput = { job_id: number | null; bucket_id: number | null; qty: number | string };
+export type PackingTakeInput = { bucket_id: number | null; qty: number | string };
 export type PackingLineInput = { item_id: number | null; qty: number | string; inputs: PackingTakeInput[] };
 export type PackingInput = { unit_id: number | null; packing_date: string; note: string; lines: PackingLineInput[]; aux: AuxInput[] };
 export type PackingResult = { ok: true; id: number; no: string } | { ok: false; errors: Record<string, string> };
 
 
-type Take = { seq: number; job_id: number | null; bucket_id: number; qty: number; bucket: BucketView };
+type Take = { seq: number; bucket_id: number; qty: number; bucket: BucketView };
 
-async function check(db: Db, input: PackingInput, strict: boolean, selfId: number | null = null) {
+async function check(db: Db, input: PackingInput, strict: boolean) {
   const errors: Record<string, string> = {};
   const unitId = Number(input.unit_id) || null;
   const unit = unitId ? await db.connectRefUnit.findUnique({ where: { id: unitId } }) : null;
@@ -89,8 +86,7 @@ async function check(db: Db, input: PackingInput, strict: boolean, selfId: numbe
     ).map((r) => [r.id, r])
   );
 
-  const seenJobs = new Set<number>();
-  const takenOf = new Map<number, number>(); // loose bucket → units taken across lines
+  const takenOf = new Map<number, number>(); // bucket → units taken across lines
   const lines: { line_no: number; item_id: number; qty: number; takes: Take[] }[] = [];
   for (const [li, l] of rawLines.entries()) {
     const k = (f: string) => `lines.${li}.${f}`;
@@ -106,34 +102,17 @@ async function check(db: Db, input: PackingInput, strict: boolean, selfId: numbe
     if (strict && !rawIn.length) errors[k("inputs")] = "Pilih input barang jadi ini.";
     for (const [i, it] of rawIn.entries()) {
       const ik = (f: string) => `lines.${li}.inputs.${i}.${f}`;
-      const jobId = Number(it.job_id) || null;
-      if (jobId) {
-        const job = (await jobsByIds([jobId], db)).get(jobId);
-        const rows = held.filter((b) => b.jobId === jobId).sort((x, y) => x.lotNo.localeCompare(y.lotNo));
-        const twin = job && !strict ? await db.prdPackingInput.findFirst({ where: { job_id: jobId, packing: { status: "Draft", ...(selfId ? { id: { not: selfId } } : {}) } }, select: { packing: { select: { packing_no: true } } } }) : null;
-        if (!job) errors[ik("job_id")] = "No. Job tidak ditemukan.";
-        else if (seenJobs.has(jobId)) errors[ik("job_id")] = `No. Job ${job.no} dipilih lebih dari sekali.`;
-        else if (!rows.length) errors[ik("job_id")] = `No. Job ${job.no} tidak ada di proses Packing unit ini.`;
-        else if (twin) errors[ik("job_id")] = `No. Job ${job.no} sudah ada di Draft ${twin.packing.packing_no}.`;
-        else {
-          seenJobs.add(jobId);
-          // A Job is taken whole (W96).
-          for (const b of rows) takes.push({ seq: takes.length + 1, job_id: jobId, bucket_id: b.id, qty: b.qty, bucket: b });
-        }
-      } else {
-        const bucket = held.find((b) => b.id === Number(it.bucket_id)) ?? null;
-        const q = parseQty(it.qty);
-        const before = bucket ? (takenOf.get(bucket.id) ?? 0) : 0;
-        if (!bucket) errors[ik("bucket_id")] = "Pilih barang dari proses Packing unit ini.";
-        else if (bucket.jobId) errors[ik("bucket_id")] = `No. Stok ${bucket.lotNo} ada di No. Job ${bucket.jobNo}: Packing mengambil Job itu utuh.`;
-        else if (takes.some((t) => t.bucket_id === bucket.id)) errors[ik("bucket_id")] = `No. Stok ${bucket.lotNo} dipilih lebih dari sekali di baris ini.`;
-        else if (!(q > 0)) errors[ik("qty")] = "Isi jumlah yang diambil.";
-        else if (!fourDecimals(q)) errors[ik("qty")] = "Paling banyak 4 angka desimal.";
-        else if (before + units(q) > units(bucket.qty)) errors[ik("qty")] = `Melebihi saldo (${bucket.qty} ${bucket.uomLabel}).`;
-        else {
-          takenOf.set(bucket.id, before + units(q));
-          takes.push({ seq: takes.length + 1, job_id: null, bucket_id: bucket.id, qty: fromUnits(units(q)), bucket });
-        }
+      const bucket = held.find((b) => b.id === Number(it.bucket_id)) ?? null;
+      const q = parseQty(it.qty);
+      const before = bucket ? (takenOf.get(bucket.id) ?? 0) : 0;
+      if (!bucket) errors[ik("bucket_id")] = "Pilih barang dari proses Packing unit ini.";
+      else if (takes.some((t) => t.bucket_id === bucket.id)) errors[ik("bucket_id")] = `No. Stok ${bucket.lotNo} dipilih lebih dari sekali di baris ini.`;
+      else if (!(q > 0)) errors[ik("qty")] = "Isi jumlah yang diambil.";
+      else if (!fourDecimals(q)) errors[ik("qty")] = "Paling banyak 4 angka desimal.";
+      else if (before + units(q) > units(bucket.qty)) errors[ik("qty")] = `Melebihi saldo (${bucket.qty} ${bucket.uomLabel}).`;
+      else {
+        takenOf.set(bucket.id, before + units(q));
+        takes.push({ seq: takes.length + 1, bucket_id: bucket.id, qty: fromUnits(units(q)), bucket });
       }
     }
     if (item && qty > 0) lines.push({ line_no: lines.length + 1, item_id: item.id, qty: fromUnits(units(qty)), takes });
@@ -167,7 +146,7 @@ async function nextNo(tx: Prisma.TransactionClient, series: string) {
 type Checked = Extract<Awaited<ReturnType<typeof check>>, { ok: true }>;
 const rowsOf = (c: Checked) => ({
   lines: { create: c.lines.map((l) => ({ line_no: l.line_no, item_id: l.item_id, base_qty: l.qty })) },
-  inputs: { create: c.lines.flatMap((l) => l.takes.map((t) => ({ line_no: l.line_no, seq: t.seq, job_id: t.job_id, bucket_id: t.bucket_id, base_qty: t.qty }))) },
+  inputs: { create: c.lines.flatMap((l) => l.takes.map((t) => ({ line_no: l.line_no, seq: t.seq, job_id: t.bucket.jobId, bucket_id: t.bucket_id, base_qty: t.qty }))) },
   aux: { create: c.aux.map(({ line_no, bucket_id, qty }) => ({ line_no, bucket_id, base_qty: qty })) },
 });
 
@@ -186,7 +165,7 @@ export async function updatePacking(id: number, input: PackingInput, actorId: nu
   const current = await prisma.prdPacking.findUnique({ where: { id }, select: { status: true, packing_no: true } });
   if (!current) return { ok: false, errors: { _form: "Dokumen tidak ditemukan." } };
   if (current.status !== "Draft") return { ok: false, errors: { _form: "Hanya Draft yang dapat diubah." } };
-  const c = await check(prisma, input, false, id);
+  const c = await check(prisma, input, false);
   if (!c.ok) return c;
   const no = await prisma.$transaction(async (tx) => {
     const series = unitSeries("PCK", c.unit.unit_label, c.data.packing_date);
@@ -203,29 +182,18 @@ export async function updatePacking(id: number, input: PackingInput, actorId: nu
 
 type Stored = Prisma.PrdPackingGetPayload<{ include: { lines: true; inputs: true; aux: true } }>;
 
-/** The stored Draft as its form sent it: a Job once per line, whole; a loose No. Stok with what it takes. */
+/** The stored Draft as its form sent it. */
 const asInput = (p: Stored): PackingInput => ({
   unit_id: p.unit_id,
   packing_date: isoDay(p.packing_date),
   note: p.note ?? "",
   lines: [...p.lines]
     .sort((x, y) => x.line_no - y.line_no)
-    .map((l) => {
-      const jobs = new Set<number>();
-      return {
-        item_id: l.item_id,
-        qty: l.base_qty.toString(),
-        inputs: p.inputs
-          .filter((i) => i.line_no === l.line_no)
-          .sort((x, y) => x.seq - y.seq)
-          .flatMap((i): PackingTakeInput[] => {
-            if (!i.job_id) return [{ job_id: null, bucket_id: i.bucket_id, qty: i.base_qty.toString() }];
-            if (jobs.has(i.job_id)) return [];
-            jobs.add(i.job_id);
-            return [{ job_id: i.job_id, bucket_id: null, qty: "" }];
-          }),
-      };
-    }),
+    .map((l) => ({
+      item_id: l.item_id,
+      qty: l.base_qty.toString(),
+      inputs: p.inputs.filter((i) => i.line_no === l.line_no).sort((x, y) => x.seq - y.seq).map((i) => ({ bucket_id: i.bucket_id, qty: i.base_qty.toString() })),
+    })),
   aux: [...p.aux].sort((x, y) => x.line_no - y.line_no).map((a) => ({ bucket_id: a.bucket_id, qty: a.base_qty.toString() })),
 });
 
@@ -247,7 +215,7 @@ export async function transitionPacking(id: number, action: ProdDocAction, actor
   return refusable(async () => {
     await prisma.$transaction(async (tx) => {
       await holdProductionPeriod(tx, isoDay(p.packing_date));
-      const c = await check(tx, asInput(p), true, id);
+      const c = await check(tx, asInput(p), true);
       if (!c.ok) throw new Refused({ _form: `Belum bisa diposting: ${firstError(c.errors)}` });
       const done = await tx.prdPacking.updateMany({ where: { id, status: "Draft" }, data: { status: "Posted", updated_by: actorId } });
       if (done.count !== 1) throw new Refused({ _form: "Status dokumen sudah berubah. Muat ulang." });
@@ -259,15 +227,15 @@ export async function transitionPacking(id: number, action: ProdDocAction, actor
       const costs: (CostCharge | null)[] = [];
 
       // Every input leaves at its value and, Packing being its Unit's one process, pays qty × the rate in force that day (P370).
-      type Taken = { lineNo: number; seq: number; bucketId: number; lotId: number; partaiId: number | null; qty: number; value: number; cost: number };
+      type Taken = { lineNo: number; seq: number; bucketId: number; jobId: number | null; lotId: number; partaiId: number | null; qty: number; value: number; cost: number };
       const taken: Taken[] = [];
       for (const l of c.lines) {
         for (const t of l.takes) {
           const out = await consumeBucket(tx, { bucketId: t.bucket_id, baseQty: t.qty, ...common });
-          const cost = await chargeUnit(tx, { unitId: c.data.unit_id, stepId: c.step.id, lotId: out.lotId, partaiId: out.partaiId, qty: t.qty, isRework: out.qcCheckId != null, date });
+          const cost = await chargeUnit(tx, { unitId: c.data.unit_id, stepId: c.step.id, lotId: out.lotId, lineId: out.lineId, partaiId: out.partaiId, qty: t.qty, isRework: out.qcCheckId != null, date });
           costs.push(cost.charge);
           moves.push({ itemId: out.itemId, amount: -out.value });
-          taken.push({ lineNo: l.line_no, seq: t.seq, bucketId: t.bucket_id, lotId: out.lotId, partaiId: out.partaiId, qty: t.qty, value: out.value, cost: cost.amount });
+          taken.push({ lineNo: l.line_no, seq: t.seq, bucketId: t.bucket_id, jobId: out.jobId, lotId: out.lotId, partaiId: out.partaiId, qty: t.qty, value: out.value, cost: cost.amount });
         }
       }
       let auxValue = 0;
@@ -293,10 +261,8 @@ export async function transitionPacking(id: number, action: ProdDocAction, actor
         const partais = new Set(ins.map((t) => t.partaiId));
         const partaiId = partais.size === 1 ? ins[0].partaiId : null;
         const made = await registerAssembledStock(tx, { prefix: "PCK", itemId: l.item_id, ...common });
-        // A finished good of one Line, carrying its first input's stamp (Line-Rate-Plan §3.1).
-        await inheritStamp(tx, made.id, await oneLine(tx, ins.map((t) => t.lotId)), actorId);
         // Stand By (or QC Check) without a Job; the next Push gives it one (W92).
-        const placed = await produceIntoBucket(tx, { lotId: made.id, itemId: l.item_id, unitId: c.data.unit_id, afterStepId: c.step.id, partaiId, jobId: null, baseQty: l.qty, value, ...common });
+        const placed = await produceIntoBucket(tx, { lotId: made.id, itemId: l.item_id, unitId: c.data.unit_id, lineId: l.takes[0].bucket.lineId, afterStepId: c.step.id, partaiId, jobId: null, baseQty: l.qty, value, ...common });
         // Linked only to its own line's inputs (PK3), shared by their quantity.
         const weights = ins.map((t) => t.qty);
         const qtys = shareQty(l.qty, weights);
@@ -308,10 +274,9 @@ export async function transitionPacking(id: number, action: ProdDocAction, actor
         });
         moves.push({ itemId: l.item_id, amount: value });
       }
-      // What was taken, as taken: a Job's contents are read again at Posting.
       await tx.prdPackingInput.deleteMany({ where: { packing_id: id } });
       await tx.prdPackingInput.createMany({
-        data: taken.map((t) => ({ packing_id: id, line_no: t.lineNo, seq: t.seq, job_id: c.lines.find((l) => l.line_no === t.lineNo)!.takes.find((x) => x.seq === t.seq)!.job_id, bucket_id: t.bucketId, base_qty: t.qty, base_cost_amount: t.value, base_process_amount: t.cost })),
+        data: taken.map((t) => ({ packing_id: id, line_no: t.lineNo, seq: t.seq, job_id: t.jobId, bucket_id: t.bucketId, base_qty: t.qty, base_cost_amount: t.value, base_process_amount: t.cost })),
       });
 
       await postToErp(tx, { source, docTable: "prd_packing", date, description: `${p.packing_no} · Packing ${c.unit.unit_label}`, moves, costs, scrap, aux: auxValue, lineId: c.lines[0].takes[0].bucket.lineId, actorId });
@@ -337,11 +302,6 @@ export type PackingListRow = { id: number; no: string; date: string; status: Pro
 /** The buckets a Draft names: *Ada di Draft* in the Workspace. */
 export async function packingDraftBucketIds(): Promise<number[]> {
   return (await prisma.prdPackingInput.findMany({ where: { packing: { status: "Draft" } }, select: { bucket_id: true } })).map((r) => r.bucket_id);
-}
-
-/** The Draft that already takes this Job, so opening the Job again opens it. */
-export async function packingDraftOfJob(jobId: number): Promise<number | null> {
-  return (await prisma.prdPackingInput.findFirst({ where: { job_id: jobId, packing: { status: "Draft" } }, select: { packing_id: true } }))?.packing_id ?? null;
 }
 
 export async function packingUnitId(id: number): Promise<number | null> {
@@ -377,8 +337,7 @@ export type PackingView = {
   unitName: string;
   note: string | null;
   reason: string | null;
-  jobNos: Record<number, string>;
-  lines: { lineNo: number; itemId: number; qty: number; isBjl: boolean; trackingNo: string | null; partaiNo: string | null; inputs: { bucketId: number; jobId: number | null; qty: number }[] }[];
+  lines: { lineNo: number; itemId: number; qty: number; isBjl: boolean; trackingNo: string | null; partaiNo: string | null; inputs: { bucketId: number; qty: number }[] }[];
   aux: { bucketId: number; qty: number }[];
 };
 
@@ -388,10 +347,7 @@ export async function getPacking(id: number): Promise<PackingView | null> {
     include: { unit: true, lines: { orderBy: { line_no: "asc" } }, inputs: { orderBy: [{ line_no: "asc" }, { seq: "asc" }] }, aux: { orderBy: { line_no: "asc" } } },
   });
   if (!p) return null;
-  const [jobs, partais] = await Promise.all([
-    jobsByIds(p.inputs.flatMap((i) => (i.job_id ? [i.job_id] : []))),
-    partaiNosByIds(p.lines.flatMap((l) => (l.partai_id ? [l.partai_id] : []))),
-  ]);
+  const partais = await partaiNosByIds(p.lines.flatMap((l) => (l.partai_id ? [l.partai_id] : [])));
   return {
     id: p.id,
     no: p.packing_no,
@@ -402,7 +358,6 @@ export async function getPacking(id: number): Promise<PackingView | null> {
     unitName: p.unit.unit_name,
     note: p.note,
     reason: p.status_reason,
-    jobNos: Object.fromEntries([...jobs].map(([k, v]) => [k, v.no])),
     lines: p.lines.map((l) => ({
       lineNo: l.line_no,
       itemId: l.item_id,
@@ -410,7 +365,7 @@ export async function getPacking(id: number): Promise<PackingView | null> {
       isBjl: l.is_bjl,
       trackingNo: l.tracking_no,
       partaiNo: l.partai_id ? (partais.get(l.partai_id) ?? null) : null,
-      inputs: p.inputs.filter((i) => i.line_no === l.line_no).map((i) => ({ bucketId: i.bucket_id, jobId: i.job_id, qty: i.base_qty.toNumber() })),
+      inputs: p.inputs.filter((i) => i.line_no === l.line_no).map((i) => ({ bucketId: i.bucket_id, qty: i.base_qty.toNumber() })),
     })),
     aux: p.aux.map((a) => ({ bucketId: a.bucket_id, qty: a.base_qty.toNumber() })),
   };

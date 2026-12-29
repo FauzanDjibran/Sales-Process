@@ -74,7 +74,7 @@ describe("Job Order", () => {
     const doc = (await getJobOrder(r.id))!;
     const line = doc.items[0];
     assert.equal(line.qty, 350);
-    assert.ok(line.trackingNo.startsWith(`${b.lotNo}-`), "numbered from the input that gave the most quantity");
+    assert.match(line.trackingNo, new RegExp(`^S_${f.key("M")}_\\d{6}_\\d{5}$`), "mixed goods take a number of the Unit's own series (P433)");
     assert.equal(line.jobOrderNo, `JO_${line.jobNo}`);
     const assign = (await prisma.refUnitStep.findFirstOrThrow({ where: { unit_id: ids.m, process: "Assign" } })).id;
     const made = (await prep(ids.m)).find((x) => x.lotNo === line.trackingNo)!;

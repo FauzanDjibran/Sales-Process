@@ -27,7 +27,7 @@ import {
   type BucketOption,
   type ValueMove,
 } from "./production-doc";
-import { type CostCharge, availableBuckets, bucketsByIds, consumeBucket, jobsByIds, unitStepsOf, type BucketView, linkTracking, inheritStamp, oneLine, ONE_LINE, produceIntoBucket, chargeUnit, registerDerivedStock, type Stamp } from "./production-ledger";
+import { type CostCharge, availableBuckets, bucketsByIds, consumeBucket, jobsByIds, unitStepsOf, type BucketView, linkTracking, ONE_LINE, produceIntoBucket, chargeUnit, registerDerivedStock } from "./production-ledger";
 import { GRADING_WORKFLOW } from "./production-execution-workflow";
 import { prodDocTransitionAllowed, type ProdDocAction, type ProdDocStatus } from "./production-doc-workflow";
 
@@ -158,7 +158,7 @@ async function check(db: Db, input: GradingInput, strict: boolean, selfId: numbe
     if (inputs.length) groups.push({ group_no: g + 1, job_id: jobId, parentLotId: parentLotId!, inputs, outputs });
   }
 
-  // One document, one partai (W76); before a partai the rule does not apply.
+  // One document, one partai (W76).
   const partais = new Set(groups.flatMap((x) => x.inputs.map((i) => i.bucket.partaiId)));
   if (partais.size > 1) errors._items = "Satu dokumen hanya untuk satu partai.";
   // One document, one Line: bahan penolong is shared over all its lines (Line-Rate-Plan §3.1).
@@ -293,22 +293,19 @@ export async function transitionGrading(id: number, action: ProdDocAction, actor
       const costs: (CostCharge | null)[] = [];
       type Taken = { bucketId: number; lotId: number; qty: number; value: number; cost: number; rate: number };
       const takenBy = new Map<number, Taken[]>();
-      const stampBy = new Map<number, Stamp>();
       let partaiId: number | null = null;
       for (const grp of c.groups) {
         const list: Taken[] = [];
         for (const i of grp.inputs) {
           const t = await consumeBucket(tx, { bucketId: i.bucket_id, baseQty: i.qty, ...common });
           // The Unit rate multiplies the quantity taken in, at the Unit's first process (P370), at the version in force that day.
-          const cost = await chargeUnit(tx, { unitId: c.data.unit_id, stepId: c.step.id, lotId: t.lotId, partaiId: t.partaiId, qty: i.qty, isRework: t.qcCheckId != null, date });
+          const cost = await chargeUnit(tx, { unitId: c.data.unit_id, stepId: c.step.id, lotId: t.lotId, lineId: t.lineId, partaiId: t.partaiId, qty: i.qty, isRework: t.qcCheckId != null, date });
           costs.push(cost.charge);
           moves.push({ itemId: t.itemId, amount: -t.value });
           list.push({ bucketId: i.bucket_id, lotId: t.lotId, qty: i.qty, value: t.value, cost: cost.amount, rate: Number(cost.rate) });
           partaiId = t.partaiId;
         }
         takenBy.set(grp.group_no, list);
-        // Its outputs carry the stamp of their line's goods (Line-Rate-Plan §3.1).
-        stampBy.set(grp.group_no, await oneLine(tx, list.map((t) => t.lotId)));
       }
       let auxValue = 0;
       for (const a of c.aux) {
@@ -332,15 +329,15 @@ export async function transitionGrading(id: number, action: ProdDocAction, actor
         const weights = taken.map((t) => t.qty);
         for (const [i, o] of flagged.entries()) {
           const made = await registerDerivedStock(tx, { parentLotId: grp.parentLotId, itemId: o.item_id, ...common });
-          await inheritStamp(tx, made.id, stampBy.get(grp.group_no)!, actorId);
           const placed = await produceIntoBucket(tx, {
             lotId: made.id,
             itemId: o.item_id,
             unitId: c.data.unit_id,
+            lineId: grp.inputs[0].bucket.lineId,
             afterStepId: c.step.id,
             partaiId,
-            // Grading always releases the No. Job; the partai stays (T2).
-            jobId: null,
+            // The jenis change, the wadah does not: No. Job and partai stay (P433).
+            jobId: grp.job_id,
             baseQty: o.qty,
             value: share.values[i],
             ...common,

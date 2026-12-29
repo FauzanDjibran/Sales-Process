@@ -7,6 +7,7 @@ import { routingInUse, routingsInUse, unitStepHasHistory } from "./production-us
 import { lastUnitCostDate } from "./production-posting";
 import {
   RATES_KEY,
+  START_LINE_REFUSED,
   STEPS_KEY,
   STEP_PROCESSES,
   UNIT_STEPS_KEY,
@@ -50,7 +51,6 @@ export async function routingCollections(routingId: number): Promise<{ steps: St
       unit_id: r.unit_id,
       is_checkpoint: r.is_checkpoint,
       is_skippable: r.is_skippable,
-      forms_partai: r.forms_partai,
     })),
   };
 }
@@ -98,7 +98,7 @@ export async function activeRoutingClash(lineId: number | null, routingId: numbe
 async function changesUsedRouting(routingId: number | null, steps: RoutingCollections["steps"]): Promise<boolean> {
   if (!routingId || !(await routingInUse(routingId))) return false;
   const stored = await prisma.prdRoutingStep.findMany({ where: { routing_id: routingId }, orderBy: { seq: "asc" } });
-  const shape = (s: RoutingCollections["steps"][number]) => [s.unit_id, s.is_checkpoint, s.is_skippable, s.forms_partai].join("|");
+  const shape = (s: RoutingCollections["steps"][number]) => [s.unit_id, s.is_checkpoint, s.is_skippable].join("|");
   return stored.map(shape).join(",") !== steps.map(shape).join(",");
 }
 
@@ -133,10 +133,10 @@ export async function checkRoutingCollections(
       unit_id: unit.id,
       is_checkpoint: Boolean(s.is_checkpoint),
       is_skippable: Boolean(s.is_skippable),
-      forms_partai: Boolean(s.forms_partai),
     });
   }
-  if (!problems.length) problems.push(...stepRuleErrors(clean.steps, (id) => units.get(id)));
+  const line = values.line_id ? await prisma.prdLine.findUnique({ where: { id: Number(values.line_id) }, select: { line_type: true } }) : null;
+  if (!problems.length && line) problems.push(...stepRuleErrors(clean.steps, (id) => units.get(id), line.line_type));
   const errors: Record<string, string> = problems.length ? { [STEPS_KEY]: problems.join(" ") } : {};
   const clash = values.status === "Inactive" ? null : await activeRoutingClash(Number(values.line_id) || null, routingId);
   if (clash) errors.status = clash;
@@ -237,10 +237,8 @@ export async function checkUnitCollections(
       if (!next.includes(row.process) && (await stepInUse(row.id))) problems.push(`Proses ${row.process} sudah dipakai barang atau Standard Cost: tidak dapat dihapus.`);
     }
   }
-  // Goods hold no partai up to the Buat Partai step: a Unit there does no Job Order (P347, P379).
-  if (!problems.length && unitId && valid.some((s) => s.process === "JobOrder") && (await unitBeforePartai(unitId))) {
-    problems.push("Unit ini ada di routing sebelum atau pada langkah Buat Partai: proses Job Order tidak diizinkan di sana.");
-  }
+  // The rules of the Start routings it stands on hold for its processes too (P433).
+  if (!problems.length && unitId) problems.push(...(await startLineErrors(unitId, valid.map((s) => s.process!))));
   if (!problems.length) clean.steps = valid.map((s) => ({ process: s.process! }));
   return { errors: problems.length ? { [UNIT_STEPS_KEY]: problems.join(" ") } : {}, clean };
 }
@@ -260,10 +258,17 @@ export async function writeUnitCollections(tx: Prisma.TransactionClient, unitId:
   }
 }
 
-/** Whether the Unit stands, on any routing, at or before its Buat Partai step — or on one without it. */
-async function unitBeforePartai(unitId: number): Promise<boolean> {
-  const at = await prisma.prdRoutingStep.findMany({ where: { unit_id: unitId }, select: { seq: true, routing: { select: { steps: { where: { forms_partai: true }, select: { seq: true } } } } } });
-  return at.some((s) => !s.routing.steps.length || s.seq <= s.routing.steps[0].seq);
+/** What the active Start routings a Unit stands on refuse of its processes. */
+async function startLineErrors(unitId: number, processes: StepProcess[]): Promise<string[]> {
+  const at = await prisma.prdRoutingStep.findMany({
+    where: { unit_id: unitId, routing: { status: "Active", line: { line_type: "Start" } } },
+    select: { seq: true, routing: { select: { routing_label: true, _count: { select: { steps: true } } } } },
+  });
+  const out: string[] = [];
+  if (at.length && processes.some((p) => START_LINE_REFUSED.includes(p))) out.push("Unit ini ada di line Persiapan: proses Job Order dan Packing tidak diizinkan di sana.");
+  const last = at.find((s) => s.seq === s.routing._count.steps);
+  if (last && !processes.includes("Mixing")) out.push(`Unit ini langkah terakhir ${last.routing.routing_label} (line Persiapan): harus punya proses Mixing.`);
+  return out;
 }
 
 // --------------------------------------------------------------- page facts

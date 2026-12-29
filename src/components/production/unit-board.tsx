@@ -13,8 +13,9 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { closeWorkAction } from "@/app/actions/production-work";
 import { todayIso, formatQty } from "@/lib/format";
 import { TransferReceiveButton } from "@/components/production/transfer-receive-button";
-import { TRANSFER_KIND_TEXT } from "@/lib/erp/production-transfer-shape";
+import { LINE_TRANSFER_PATH, TRANSFER_KIND_TEXT } from "@/lib/erp/production-transfer-shape";
 import type { IncomingTransfer } from "@/lib/erp/production-transfer";
+import type { LineTransferRow } from "@/lib/erp/production-line-transfer";
 import { idc } from "@/components/production/execution-parts";
 import { PROCESS_TEXT } from "@/components/production/unit-cards";
 import type { BoardRow } from "@/lib/erp/production-workspace";
@@ -24,11 +25,12 @@ import { formatDate } from "@/lib/format";
 /**
  * One Unit's work (`Workspace-Alur-Proses-Plan.md`). The Alur Proses panel on
  * the left lists its stages — Penerimaan, Persiapan, each process under Proses,
- * QC Check, Stand By — and the chosen stage is one table: a row is a Job, or a
- * No. Stok that has none. Persiapan rows are ticked for Mulai Proses; rows of the
+ * QC Check, Stand By — and the chosen stage is one table, a row per No. Stok with its
+ * Partai and Job (P433). A Job is one wadah, so its rows are picked and opened together.
+ * BJL waits in Stand By for BSTB Pengeluaran only. Persiapan rows are ticked for Mulai Proses; rows of the
  * Cabut process for Mulai Cabut when no Cabut works them yet, else for Selesaikan
  * (P371); elsewhere a row opens its own work (grading, Job Order, Assign,
- * kotak, QC Check, or a Push / BSTB from Stand By), and a No. Job or No. Stok
+ * Packing, QC Check, or a Push / BSTB / Transfer Line from Stand By), and a No. Job or No. Stok
  * typed in the search and confirmed with Enter does the same, so a scanner
  * works. No prices anywhere (P275).
  */
@@ -38,12 +40,11 @@ export type BoardUnit = {
   label: string;
   name: string;
   workstation: string | null;
-  pre: boolean;
   checkpoint: boolean;
-  /** After the checkpoint a Job may hold several partai (W103). */
-  afterCheckpoint: boolean;
   /** Ends a line's routing: Stand By leaves by BSTB ke Finish Goods (P303). */
   endsLine: boolean;
+  /** Ends a Persiapan Line: Stand By leaves by Transfer Line (P433). */
+  endsStart: boolean;
   lines: { id: number; name: string }[];
   steps: { id: number; process: BoardProcess }[];
   hasQc: boolean;
@@ -68,24 +69,12 @@ function groupsOf(rows: BoardRow[]): Group[] {
   return [...out.values()];
 }
 
-const oldest = (rows: BoardRow[]) => rows.map((r) => r.since).filter(Boolean).sort()[0] ?? null;
-
-function PartaiCell({ rows }: { rows: BoardRow[] }) {
-  const partais = [...new Map(rows.filter((r) => r.partaiNo).map((r) => [r.partaiId, r])).values()];
-  if (!partais.length) return <span className="dash">Sebelum partai</span>;
-  return (
-    <>
-      {partais.map((r) => (
-        <div key={r.partaiId}>
-          <span className="mono" style={{ fontSize: 11.5 }}>
-            {r.partaiNo}
-          </span>{" "}
-          {r.lineName && <span className="bdg t-acc">{r.lineName}</span>}
-        </div>
-      ))}
-    </>
-  );
+/** The goods' partai; BJL and what a Persiapan Line's last Mixing made have none. */
+function PartaiCell({ row }: { row: BoardRow }) {
+  return row.partaiNo ? <span className="mono">{row.partaiNo}</span> : <span className="dash">—</span>;
 }
+
+const STAGE_TEXT = { Preparation: "Persiapan", QcCheck: "QC Check", StandBy: "Stand By", InTransit: "Dalam Perjalanan" } as const;
 
 function Notes({ rows }: { rows: BoardRow[] }) {
   const notes = [...new Set(rows.flatMap((r) => r.notes))];
@@ -100,7 +89,7 @@ function Notes({ rows }: { rows: BoardRow[] }) {
 function Next({ row }: { row: BoardRow }) {
   return row.next ? (
     <>
-      <span className="lab">{row.next.label}</span> <span className="uw-hint">{row.next.exit === "Push" ? "Push" : "BSTB"}</span>
+      <span className="lab">{row.next.label}</span> {(row.next.exit === "Push" || row.next.exit === "BSTB") && <span className="uw-hint">{row.next.exit}</span>}
     </>
   ) : (
     <span className="dash">—</span>
@@ -122,6 +111,7 @@ export function UnitBoard({
   rows,
   incoming,
   transfers,
+  lineTransfers,
   canReceive,
   can,
   canTakeIn,
@@ -132,6 +122,7 @@ export function UnitBoard({
   rows: BoardRow[];
   incoming: BoardIncoming[];
   transfers: IncomingTransfer[];
+  lineTransfers: LineTransferRow[];
   canReceive: boolean;
   can: { grading: boolean; assign: boolean; qc: boolean; transfer: boolean; workStart: boolean; workFinish: boolean; jobOrder: boolean; mixing: boolean; packing: boolean; finishGoods: boolean };
   canTakeIn: boolean;
@@ -146,7 +137,8 @@ export function UnitBoard({
   const [query, setQuery] = useState("");
   const [lineFilter, setLineFilter] = useState("");
   const [partaiFilter, setPartaiFilter] = useState("");
-  const [inside, setInside] = useState<Group | null>(null);
+  // A No. Stok scanned that waits in several places: every one of them, to choose from.
+  const [found, setFound] = useState<BoardRow[]>([]);
   const [ticked, setTicked] = useState<Set<string>>(new Set());
   const [finishing, setFinishing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -158,7 +150,8 @@ export function UnitBoard({
   const tabRows = (t: BoardTab): Group[] => {
     if (t === "persiapan") return all.filter((g) => g.rows[0].stage === "Preparation");
     if (t === "qc") return all.filter((g) => g.rows[0].stage === "QcCheck");
-    if (t === "standby") return all.filter((g) => g.rows[0].stage === "StandBy");
+    // BJL last, apart from what still goes on.
+    if (t === "standby") return all.filter((g) => g.rows[0].stage === "StandBy").sort((a, b) => Number(a.rows[0].isBjl) - Number(b.rows[0].isBjl));
     const id = Number(t.slice(1));
     return all.filter((g) => g.rows[0].stage === "Working" && g.rows[0].stepId === id);
   };
@@ -178,7 +171,7 @@ export function UnitBoard({
   const q = query.trim().toLowerCase();
   const hit = (g: Group) => !q || g.rows.some((r) => `${r.lotNo} ${r.jobNo ?? ""} ${r.itemLabel} ${r.itemName}`.toLowerCase().includes(q));
   const filtered = here.filter((g) => hit(g) && (!lineFilter || g.rows.some((r) => String(r.lineId) === lineFilter)) && (!partaiFilter || g.rows.some((r) => String(r.partaiId) === partaiFilter)));
-  const page = usePaging(filtered, `${tab}|${q}|${lineFilter}|${partaiFilter}`);
+  const page = usePaging(filtered.flatMap((g) => g.rows.map((row) => ({ g, row }))), `${tab}|${q}|${lineFilter}|${partaiFilter}`);
   const partaiOptions = [...new Map(here.flatMap((g) => g.rows).filter((r) => r.partaiNo).map((r) => [r.partaiId, r.partaiNo!])).entries()];
   const picked = ticking ? filtered.filter((g) => ticked.has(g.key)) : [];
   const pickedIds = picked.flatMap((g) => g.rows.map((r) => r.id)).join(",");
@@ -206,7 +199,7 @@ export function UnitBoard({
   }
 
   /** A row opens the work of the stage it is in, or sends it on from Stand By (D1). */
-  function open(g: Group) {
+  function open(g: Group, row: BoardRow = g.rows[0]) {
     const t = tabOfGroup(g);
     const ids = g.rows.map((r) => r.id).join(",");
     if (t === null) return toast("Dalam perjalanan", unit.endsLine ? "Barang ini menunggu diterima gudang Finish Goods." : "Barang ini menunggu diterima unit tujuan.");
@@ -214,6 +207,14 @@ export function UnitBoard({
     if (t === "persiapan") {
       if (!can.transfer) return toast("Tidak diizinkan", "Anda tidak boleh memulai proses.", "err");
       return toggle(g);
+    }
+    if (t === "standby" && g.rows[0].isBjl) {
+      if (!can.finishGoods) return toast("Tidak diizinkan", "Anda tidak boleh membuat BSTB Pengeluaran.", "err");
+      return router.push(`/production/issue/return?unit=${at}&bucket=${ids}`);
+    }
+    if (t === "standby" && g.rows[0].next?.exit === "TransferLine") {
+      if (!can.transfer) return toast("Tidak diizinkan", "Anda tidak boleh membuat Transfer Line.", "err");
+      return router.push(`${LINE_TRANSFER_PATH}/new?unit=${at}&bucket=${ids}`);
     }
     if (t === "standby" && unit.endsLine) {
       if (!can.finishGoods) return toast("Tidak diizinkan", "Anda tidak boleh mengirim ke Finish Goods.", "err");
@@ -238,7 +239,7 @@ export function UnitBoard({
     }
     if (p === "Packing") {
       if (!can.packing) return toast("Tidak diizinkan", "Anda tidak boleh membuat Packing.", "err");
-      return router.push(`/production/packing/new?${g.job ? `job=${g.job.id}` : `bucket=${g.rows[0].id}`}`);
+      return router.push(`/production/packing/new?bucket=${row.id}`);
     }
     if (p === "Mixing") {
       if (!can.mixing) return toast("Tidak diizinkan", "Anda tidak boleh membuat Mixing.", "err");
@@ -259,10 +260,16 @@ export function UnitBoard({
   function onEnter() {
     const code = query.trim().toUpperCase();
     if (!code) return;
-    const g = all.find((x) => x.job?.no.toUpperCase() === code || x.rows.some((r) => r.lotNo.toUpperCase() === code));
+    const job = all.find((x) => x.job?.no.toUpperCase() === code);
+    const hits = rows.filter((r) => r.lotNo.toUpperCase() === code);
+    if (!job && hits.length > 1) {
+      setQuery("");
+      return setFound(hits);
+    }
+    const g = job ?? all.find((x) => x.rows.includes(hits[0]));
     if (g) {
       setQuery("");
-      return open(g);
+      return open(g, hits[0]);
     }
     if (incoming.some((d) => d.no.toUpperCase() === code || d.lines.some((l) => l.lotNo.toUpperCase() === code))) {
       setQuery("");
@@ -273,7 +280,7 @@ export function UnitBoard({
 
   const sub = [
     unit.workstation,
-    unit.pre ? "Sebelum partai, semua line" : unit.lines.length ? `Line ${unit.lines.map((l) => l.name).join(", ")}` : null,
+    unit.lines.length ? `Line ${unit.lines.map((l) => l.name).join(", ")}` : null,
     [...unit.steps.map((s) => PROCESS_TEXT[s.process]), ...(unit.hasQc ? ["QC"] : [])].join(" › "),
     unit.checkpoint ? "Checkpoint: seluruh isi partai" : null,
   ]
@@ -292,7 +299,9 @@ export function UnitBoard({
         : standby
           ? unit.endsLine
             ? { label: "Kirim ke Finish Goods", icon: "send", href: `/production/issue/finish-goods?unit=${at}`, allowed: can.finishGoods }
-            : { label: "Kirim", icon: "send", href: `/production/transfer/new?unit=${at}`, allowed: can.transfer }
+            : unit.endsStart
+              ? { label: "Transfer Line", icon: "send", href: `${LINE_TRANSFER_PATH}/new?unit=${at}`, allowed: can.transfer }
+              : { label: "Kirim", icon: "send", href: `/production/transfer/new?unit=${at}`, allowed: can.transfer }
           : stepProcess === "Work"
             ? pickedRunning
               ? { label: `Selesaikan${picked.length > 1 ? ` (${picked.length})` : ""}`, icon: "check", run: () => setFinishing(true), allowed: can.workFinish, needsPick: true }
@@ -329,10 +338,10 @@ export function UnitBoard({
         : tab === "qc"
           ? EMPTY.QC
           : EMPTY[stepProcess ?? "Assign"];
-  const hint = tab === "persiapan" ? "Centang Job, lalu Mulai Proses." : stepProcess === "Work" ? "Centang Job yang belum dikerjakan untuk Mulai Cabut, atau yang sedang dikerjakan untuk Selesaikan. Cabut Team tercentang bersama." : stepProcess === "JobOrder" ? "Klik hasil Mixing untuk membuat Job Order." : standby ? "Tujuan mengikuti routing line tiap partai." : "Klik baris, atau tombol di atas untuk mengisi lewat baris input.";
+  const hint = tab === "persiapan" ? "Centang baris, lalu Mulai Proses." : stepProcess === "Work" ? "Centang Job yang belum dikerjakan untuk Mulai Cabut, atau yang sedang dikerjakan untuk Selesaikan. Cabut Team tercentang bersama." : stepProcess === "JobOrder" ? "Klik hasil Mixing untuk membuat Job Order." : standby ? (unit.endsStart ? "Klik baris untuk Transfer Line. BJL keluar lewat BSTB Pengeluaran." : "Tujuan mengikuti routing partai. BJL keluar lewat BSTB Pengeluaran.") : "Klik baris, atau tombol di atas untuk mengisi lewat baris input.";
 
-  // The stages of the Unit, each a count of rows (a Job, or a No. Stok without one).
-  const count = (t: BoardTab) => (t === "masuk" ? incoming.length + transfers.length : tabRows(t).length);
+  // The stages of the Unit, each a count of its rows, one per No. Stok.
+  const count = (t: BoardTab) => (t === "masuk" ? incoming.length + transfers.length + lineTransfers.length : tabRows(t).reduce((a, g) => a + g.rows.length, 0));
   const procCount = unit.steps.reduce((a, s) => a + count(`p${s.id}`), 0);
   const node = (t: BoardTab, name: string, dot: React.ReactNode, sub = false) => {
     const n = count(t);
@@ -432,7 +441,7 @@ export function UnitBoard({
                 <span className="uw-hint">{hint}</span>
                 <span className="tspace" />
                 <span className="count">
-                  <b>{filtered.length}</b> baris · <b>{filtered.filter((g) => g.job).length}</b> Job · qty <b>{formatQty(filtered.reduce((a, g) => a + g.qty, 0))}</b>
+                  <b>{page.total}</b> No. Stok · <b>{filtered.filter((g) => g.job).length}</b> Job · qty <b>{formatQty(filtered.reduce((a, g) => a + g.qty, 0))}</b>
                 </span>
               </div>
 
@@ -447,14 +456,14 @@ export function UnitBoard({
               ) : (
                 <>
                   <div className="tw">
-                    <table className="grid" style={{ minWidth: standby ? 1100 : 980 }}>
+                    <table className="grid" style={{ minWidth: standby ? 1060 : 940 }}>
                       <thead>
                         <tr>
                           {ticking && <th className="selchk" />}
-                          <th style={{ width: 190 }}>No. Job</th>
+                          <th style={{ width: 160 }}>No. Partai</th>
+                          <th style={{ width: 144 }}>No. Job</th>
                           <th style={{ width: 160 }}>No. Stok</th>
-                          <th>Item</th>
-                          <th style={{ width: 220 }}>Partai</th>
+                          <th>Nama Item</th>
                           <th className="num" style={{ width: 96 }}>Qty</th>
                           {standby && <th style={{ width: 130 }}>Tujuan</th>}
                           <th style={{ width: 96 }}>Sejak</th>
@@ -462,52 +471,36 @@ export function UnitBoard({
                         </tr>
                       </thead>
                       <tbody>
-                        {page.pageRows.map((g) => {
-                          const r = g.rows[0];
+                        {page.pageRows.map(({ g, row: r }) => {
                           return (
-                            <tr key={g.key} className={ticked.has(g.key) ? "sel" : undefined} onClick={() => open(g)}>
+                            <tr key={r.id} className={ticked.has(g.key) ? "sel" : undefined} onClick={() => open(g, r)}>
                               {ticking && (
                                 <td className="selchk">
                                   <input type="checkbox" checked={ticked.has(g.key)} readOnly aria-label={`Pilih ${g.job ? g.job.no : r.lotNo}`} />
                                 </td>
                               )}
-                              <td>{g.job ? <span className="mono">{g.job.no}</span> : <span className="dash">Tanpa No. Job</span>}</td>
                               <td>
-                                {g.rows.length === 1 ? (
-                                  <span className="mono">{r.lotNo}</span>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    className="btn sm ghost"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setInside(g);
-                                    }}
-                                  >
-                                    {g.rows.length} · lihat isi
-                                  </button>
-                                )}
+                                <PartaiCell row={r} />
+                              </td>
+                              <td>{r.jobNo ? <span className="mono">{r.jobNo}</span> : <span className="dash">—</span>}</td>
+                              <td>
+                                <span className="mono">{r.lotNo}</span>
                               </td>
                               <td>
-                                {[...new Map(g.rows.map((x) => [x.itemLabel, x])).values()].map((x) => (
-                                  <div key={x.itemLabel}>
-                                    {idc(x.itemLabel, x.itemName)}
-                                    {x.isBjl && <span className="bdg s-mute">BJL</span>}
-                                  </div>
-                                ))}
+                                {idc(r.itemLabel, r.itemName)}
+                                {r.isBjl && <span className="bdg s-mute">BJL</span>}
                               </td>
-                              <td>
-                                <PartaiCell rows={g.rows} />
+                              <td className="num">
+                                {formatQty(r.qty)} {r.uomLabel}
                               </td>
-                              <td className="num">{formatQty(g.qty)}</td>
                               {standby && (
                                 <td>
                                   <Next row={r} />
                                 </td>
                               )}
-                              <td>{oldest(g.rows) ? formatDate(oldest(g.rows)) : <span className="dash">—</span>}</td>
+                              <td>{r.since ? formatDate(r.since) : <span className="dash">—</span>}</td>
                               <td className="uw-note">
-                                <Notes rows={g.rows} />
+                                <Notes rows={[r]} />
                               </td>
                             </tr>
                           );
@@ -522,18 +515,18 @@ export function UnitBoard({
           )}
 
           {tab === "masuk" &&
-            (incoming.length + transfers.length ? (
+            (count("masuk") ? (
               <div className="tw">
-                <table className="grid" style={{ minWidth: 860 }}>
+                <table className="grid" style={{ minWidth: 730 }}>
                   <thead>
                     <tr>
-                      <th style={{ width: 230 }}>Nomor</th>
+                      <th style={{ width: 184 }}>Nomor</th>
                       <th>Jenis</th>
-                      <th style={{ width: 120 }}>Dari</th>
-                      <th style={{ width: 100 }}>Tanggal</th>
-                      <th className="num" style={{ width: 70 }}>Baris</th>
-                      <th className="num" style={{ width: 96 }}>Qty</th>
-                      <th style={{ width: 110 }} />
+                      <th style={{ width: 96 }}>Dari</th>
+                      <th style={{ width: 92 }}>Tanggal</th>
+                      <th className="num" style={{ width: 60 }}>Baris</th>
+                      <th className="num" style={{ width: 72 }}>Qty</th>
+                      <th style={{ width: 104 }} />
                     </tr>
                   </thead>
                   <tbody>
@@ -547,7 +540,20 @@ export function UnitBoard({
                         <td>{formatDate(t.date)}</td>
                         <td className="num">{t.lines.length}</td>
                         <td className="num">{formatQty(t.lines.reduce((a, l) => a + l.qty, 0))}</td>
-                        <td onClick={(e) => e.stopPropagation()}>{canReceive && <TransferReceiveButton id={t.id} subject={t.no} from={t.fromLabel} partai={t.kind === "BstbPartai"} small />}</td>
+                        <td onClick={(e) => e.stopPropagation()}>{canReceive && <TransferReceiveButton id={t.id} subject={t.no} from={t.fromLabel} small />}</td>
+                      </tr>
+                    ))}
+                    {lineTransfers.map((t) => (
+                      <tr key={`l${t.id}`} onClick={() => router.push(`${LINE_TRANSFER_PATH}/${t.id}`)}>
+                        <td>
+                          <span className="lab">{t.no}</span>
+                        </td>
+                        <td>Transfer Line · {t.partaiNo}</td>
+                        <td>{t.fromLabel}</td>
+                        <td>{formatDate(t.date)}</td>
+                        <td className="num">{t.lines}</td>
+                        <td className="num">{formatQty(t.qty)}</td>
+                        <td onClick={(e) => e.stopPropagation()}>{canReceive && <TransferReceiveButton id={t.id} subject={t.no} from={t.fromLabel} line small />}</td>
                       </tr>
                     ))}
                     {incoming.map((d) => (
@@ -578,47 +584,52 @@ export function UnitBoard({
                   <Icon name="truck" size={18} />
                 </div>
                 <h4>Tidak ada kiriman yang menunggu</h4>
-                <p>{unit.pre ? "Kiriman baru muncul di sini setelah pengirim menekan Kirim." : "Barang dari Unit lain dalam Workstation yang sama masuk lewat Dokumen Push, langsung ke Persiapan tanpa Terima. Kiriman BSTB muncul di sini sampai diterima."}</p>
+                <p>Barang dari Unit lain dalam Workstation yang sama masuk lewat Dokumen Push, langsung ke Persiapan tanpa Terima. Kiriman BSTB muncul di sini sampai diterima.</p>
               </div>
             ))}
         </div>
       </div>
 
       <Dialog
-        open={inside !== null}
+        open={found.length > 0}
         icon="layers"
-        title={inside?.job ? `Isi ${inside.job.no}` : "Isi Job"}
-        subtitle={inside ? `${inside.rows.length} No. Stok · qty ${formatQty(inside.qty)}` : undefined}
-        width={640}
-        onClose={() => setInside(null)}
+        title={found[0]?.lotNo ?? ""}
+        subtitle={`Ada di ${found.length} tempat. Klik yang akan dikerjakan.`}
+        width={760}
+        onClose={() => setFound([])}
       >
-        {inside && (
-          <div className="tw boxed">
-            <table className="grid" style={{ minWidth: 480 }}>
-              <thead>
-                <tr>
-                  <th style={{ width: 160 }}>No. Stok</th>
-                  <th>Item</th>
-                  <th className="num" style={{ width: 96 }}>Qty</th>
+        <div className="tw boxed">
+          <table className="grid" style={{ minWidth: 640 }}>
+            <thead>
+              <tr>
+                <th style={{ width: 140 }}>Tahap</th>
+                <th>No. Partai</th>
+                <th>No. Job</th>
+                <th className="num" style={{ width: 110 }}>Qty</th>
+              </tr>
+            </thead>
+            <tbody>
+              {found.map((r) => (
+                <tr
+                  key={r.id}
+                  onClick={() => {
+                    setFound([]);
+                    open(all.find((g) => g.rows.includes(r))!, r);
+                  }}
+                >
+                  <td>{r.stage === "Working" ? PROCESS_TEXT[stepOf(r.stepId ?? 0)?.process ?? "Assign"] : STAGE_TEXT[r.stage]}</td>
+                  <td>
+                    <PartaiCell row={r} />
+                  </td>
+                  <td>{r.jobNo ? <span className="mono">{r.jobNo}</span> : <span className="dash">—</span>}</td>
+                  <td className="num">
+                    {formatQty(r.qty)} {r.uomLabel}
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {inside.rows.map((r) => (
-                  <tr key={r.id} style={{ cursor: "default" }}>
-                    <td className="mono">{r.lotNo}</td>
-                    <td>
-                      {idc(r.itemLabel, r.itemName)}
-                      {r.isBjl && <span className="bdg s-mute">BJL</span>}
-                    </td>
-                    <td className="num">
-                      {formatQty(r.qty)} {r.uomLabel}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+              ))}
+            </tbody>
+          </table>
+        </div>
       </Dialog>
 
       <ConfirmDialog

@@ -49,8 +49,6 @@ export type StepDraft = {
   unit_id: number | null;
   is_checkpoint: boolean;
   is_skippable: boolean;
-  /** Buat Partai: what leaves this step for the next becomes one partai (P379). */
-  forms_partai: boolean;
 };
 
 export type RateDraft = {
@@ -99,26 +97,28 @@ export function exitRoutes(workstations: (number | null)[]): (ExitRoute | null)[
   });
 }
 
+/** Start: bahan enters here (Persiapan). Main: a Transfer Line brings goods here (P433). */
+export type LineType = "Start" | "Main";
+
+/** What a Unit may not do on a Start line: its goods are not yet one partai of a Main line, so none merge into a Job or a finished good. */
+export const START_LINE_REFUSED: StepProcess[] = ["JobOrder", "Packing"];
+
 /**
- * The rules of a Line's one routing (P379), shared by the Server Action and the seed. At most one
- * step forms the partai, never the last; goods at or before it hold no partai, so no checkpoint
- * (which sends a partai whole) and no Job Order (which mixes No. Stok, P347) stand there. A routing
- * without the mark never has a partai.
+ * The rules of a Line's one active routing (P379, P433), shared by the Server Action and the seed. A
+ * Start line ends in Mixing, where its goods leave their first partai for a Transfer Line; it has
+ * no checkpoint, no Job Order and no Packing.
  */
 export function stepRuleErrors(
-  steps: Pick<StepDraft, "unit_id" | "is_checkpoint" | "forms_partai">[],
-  unitOf: (unitId: number) => RouteUnit | undefined
+  steps: Pick<StepDraft, "unit_id" | "is_checkpoint">[],
+  unitOf: (unitId: number) => RouteUnit | undefined,
+  lineType: LineType
 ): string[] {
-  const out: string[] = [];
   if (steps.length === 0) return ["Routing butuh minimal satu langkah."];
-  const marks = steps.map((s, i) => (s.forms_partai ? i : -1)).filter((i) => i >= 0);
-  if (marks.length > 1) out.push("Hanya satu langkah yang boleh bertanda Buat Partai.");
-  if (marks.includes(steps.length - 1)) out.push("Langkah terakhir tidak bisa Buat Partai: tidak ada Unit sesudahnya.");
-  const born = marks.length ? marks[0] : steps.length - 1; // the last index without a partai
-  if (steps.some((s, i) => s.is_checkpoint && i <= born)) {
-    out.push(marks.length ? "Checkpoint hanya boleh sesudah langkah Buat Partai." : "Checkpoint butuh langkah Buat Partai sebelumnya.");
-  }
-  const jobOrder = steps.findIndex((s, i) => i <= born && unitOf(s.unit_id!)?.processes.includes("JobOrder"));
-  if (jobOrder >= 0) out.push(`Langkah ${jobOrder + 1}: Unit dengan proses Job Order hanya boleh sesudah langkah Buat Partai.`);
+  if (lineType === "Main") return [];
+  const out: string[] = [];
+  if (steps.some((s) => s.is_checkpoint)) out.push("Line Persiapan tidak punya checkpoint.");
+  const refused = steps.findIndex((s) => unitOf(s.unit_id!)?.processes.some((p) => START_LINE_REFUSED.includes(p as StepProcess)));
+  if (refused >= 0) out.push(`Langkah ${refused + 1}: Unit dengan proses Job Order atau Packing tidak boleh di line Persiapan.`);
+  if (!unitOf(steps.at(-1)!.unit_id!)?.processes.includes("Mixing")) out.push("Unit terakhir line Persiapan harus punya proses Mixing: di sana barang keluar dari partai awalnya sebelum Transfer Line.");
   return out;
 }

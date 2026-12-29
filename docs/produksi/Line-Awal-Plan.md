@@ -1,6 +1,8 @@
 # Rencana Line Awal dan Line di Bucket
 
-> **Status:** konsep dari user 28/12/2026 (P430, W172). **Belum dibangun.**
+> **Status: digantikan `Alur-Line-Produksi-Plan.md` (P433, W173, 29/12/2026), yang sudah dibangun.** Dokumen ini tinggal sebagai konsep awal.
+>
+> Konsep dari user 28/12/2026 (P430, W172).
 > Yang bertanda *usul* di §7 belum dikonfirmasi user satu per satu.
 > Membalik P379 (`Partai-Flag-Plan.md`: satu routing dari Unit pertama, tanda Buat Partai) dan P378 (`Line-Rate-Plan.md`) pada bagian Line akhir dipilih di Stock Issue dan stempel per No. Stok. Standard Cost menurut tanggal posting (P378) tetap.
 

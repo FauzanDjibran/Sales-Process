@@ -425,6 +425,7 @@ export const MODULES: NavModule[] = [
         entities: [
           { key: "prd_receipt", slug: "receipt", name: "Production Receipt", icon: "down", desc: "Barang yang dikirim gudang ke Unit; masuk Persiapan saat Unit menekan Terima.", permission: "PRODUCTION_RECEIPT_VIEW" },
           { key: "prd_transfer", slug: "transfer", name: "Push dan BSTB", icon: "truck", desc: "Perpindahan barang dari Stand By ke Unit berikutnya: Push dalam satu Workstation, BSTB lintas Workstation.", permission: "PRODUCTION_TRANSFER_VIEW" },
+          { key: "prd_line_transfer", slug: "line-transfer", name: "Transfer Line", icon: "tree", desc: "Barang dari line Persiapan dibagi ke No. Job baru dan dikirim sebagai satu partai ke line Lanjutan.", permission: "PRODUCTION_TRANSFER_VIEW" },
           { key: "prd_issue", slug: "issue", name: "Production Issue", icon: "send", desc: "Barang keluar produksi ke gudang: BSTB ke Finish Goods dan BSTB Pengeluaran.", permission: "PRODUCTION_ISSUE_VIEW" },
         ],
       },

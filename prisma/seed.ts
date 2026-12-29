@@ -205,6 +205,8 @@ const DOC_TYPES: [label: string, table: string][] = [
   ["Penutupan Biaya Produksi", "prd_cost_close"],
   // Supplier credit applied to an Invoice Pembelian (P432).
   ["Penerapan Kredit Pembelian", "fin_ap_credit_application"],
+  // From a Persiapan Line to a Lanjutan one, as one new partai (P433).
+  ["Transfer Line", "prd_line_transfer"],
 ];
 
 /**

@@ -4,8 +4,8 @@
  * Its twin for the makloon company is `seed-makloon.ts`; one database takes one.
  *
  * `npm run db:seed-walet` runs, in order: `db:seed-accounts` (the chart),
- * `db:seed-production` (Workstations, Units, Lines Reguler and Mie, routings, as
- * the Workspace Unit artifact draws them), `db:seed-production-showcase` (the walet
+ * `db:seed-production` (Workstations, Units, the Lines Persiapan, Reguler,
+ * Indomie and SMK, their routings), `db:seed-production-showcase` (the walet
  * items in grams, Gudang Bahan Baku and Finish Goods, Standard Cost SC-SIM, BoM
  * Packing) and then this file, which adds what a company needs around production:
  *   Gudang Bahan Penolong, Gudang Hasil Samping and the Gudang Transit

@@ -5,8 +5,8 @@
  * it posts real documents, so run it on a database you may fill.
  *
  *   PR → PO → Receipt Note (Gudang Bahan Baku) → BSTB Issue ke UGH (+ bahan
- *   penolong ke UP5) → UGH → UPC → UPY → BSTB Partai → UPW → UCL (Pengerjaan) → UC1
- *   → USR → BSTB → UDA → UML (Grading, Job Order, Assign) → UDB → BSTB → UWP →
+ *   penolong ke UP5) → UGH → UPC → UPY → Transfer Line → UPW → UCL (Pengerjaan) → UC1
+ *   → USR → BSTB → UDA → UMD (Mixing, Job Order, Assign) → UDB → BSTB → UWP →
  *   UBC (keping) → UP5 → Packing BMK50
  *
  * Prints the qty and value the goods carry after every Unit, and at the end
@@ -23,6 +23,7 @@ import { createGrading, transitionGrading, type GradingItemInput } from "../src/
 import { createQcCheck, transitionQcCheck } from "../src/lib/erp/production-qc";
 import { createAssign, transitionAssign } from "../src/lib/erp/production-assign";
 import { receiveTransfer, sendTransfer, startProcessDoc } from "../src/lib/erp/production-transfer";
+import { receiveLineTransfer, sendLineTransfer } from "../src/lib/erp/production-line-transfer";
 import { closeWork, startWork } from "../src/lib/erp/production-work";
 import { postJobOrder } from "../src/lib/erp/production-job-order";
 import { createMixing, transitionMixing } from "../src/lib/erp/production-mixing";
@@ -49,7 +50,7 @@ async function stepId(unitId: number, process: string) {
 async function persiapan(unitId: number, process: string) {
   const prep = goods(await availableBuckets({ unitIds: [unitId], stage: "Preparation" }));
   if (prep.length) {
-    const lines = [...new Map(prep.map((b) => [b.jobId ? `j${b.jobId}` : `b${b.id}`, b])).values()].map((b) => ({ bucket_id: b.id, qty: b.qty }));
+    const lines = prep.map((b) => ({ bucket_id: b.id, qty: b.qty }));
     ok(await startProcessDoc({ unit_id: unitId, transfer_date: today, note: "", lines }, actor), "Mulai Proses");
   }
   const id = await stepId(unitId, process);
@@ -89,10 +90,19 @@ async function qc(label: string) {
   const d = ok(await createQcCheck({ unit_id: u.id, qc_date: today, inspector: "QC", note: "", lines: rows.map((b) => ({ bucket_id: b.id, decision: "Pass", reason: "" })) }, actor), `QC ${label}`);
   ok(await transitionQcCheck(d.id, "post", actor), `Posting QC ${label}`);
 }
-/** Everything in Stand By to the next Unit; a BSTB is received at once. */
+/** Mixing of everything waiting: one pool of one partai, given out as one jenis at the same qty (P374). */
+async function mixing(label: string, itemId?: number) {
+  const u = await unit(label);
+  const rows = await persiapan(u.id, "Mixing");
+  const jobs = [...new Set(rows.flatMap((b) => (b.jobId ? [b.jobId] : [])))];
+  const inputs = [...jobs.map((j) => ({ job_id: j, bucket_id: null, qty: "" })), ...rows.filter((b) => !b.jobId).map((b) => ({ job_id: null, bucket_id: b.id, qty: String(b.qty) }))];
+  const m = ok(await createMixing({ unit_id: u.id, mixing_date: today, note: "", inputs, outputs: [{ item_id: itemId ?? rows[0].itemId, qty: String(rows.reduce((a, b) => a + b.qty, 0)) }], aux: [] }, actor), `Mixing ${label}`);
+  ok(await transitionMixing(m.id, "post", actor), `Posting Mixing ${label}`);
+}
+/** Everything in Stand By to the next Unit, BJL left behind (P433); a BSTB is received at once. */
 async function send(from: string, to: string) {
   const [a, b] = [await unit(from), await unit(to)];
-  const rows = goods(await availableBuckets({ unitIds: [a.id], stage: "StandBy" }));
+  const rows = goods(await availableBuckets({ unitIds: [a.id], stage: "StandBy" })).filter((x) => !x.isBjl);
   const r = ok(await sendTransfer({ from_unit_id: a.id, to_unit_id: b.id, transfer_date: today, note: "", lines: rows.map((x) => ({ bucket_id: x.id, qty: x.qty })) }, actor), `Kirim ${from} → ${to}`);
   if (r.status === "InTransit") ok(await receiveTransfer(r.id, actor), `Terima ${to}`);
 }
@@ -104,7 +114,8 @@ async function main() {
   const gbb = await prisma.refWarehouse.findFirstOrThrow({ where: { warehouse_label: "GBB" } });
   const supplier = await prisma.mPartner.findFirstOrThrow({ where: { partner_label: "SWN" } });
   const [ani, budi] = await Promise.all(["ANI", "BUDI"].map((l) => prisma.mEmployee.findFirstOrThrow({ where: { employee_label: l } })));
-  const line = await prisma.prdLine.findFirstOrThrow({ where: { line_label: "REG" } });
+  const line = await prisma.prdLine.findFirstOrThrow({ where: { line_label: "PSP" } });
+  const regular = await prisma.prdLine.findFirstOrThrow({ where: { line_label: "REG" } });
   const bmk50 = await item("BMK50");
   console.log(`Simulasi Walet ${tag} — ${today}\n`);
 
@@ -152,22 +163,25 @@ async function main() {
   };
   const si1 = await issue("production_issue", ugh.id, [{ item: raw, qty: 1_000 }]);
   const si2 = await issue("auxiliary_issue", up5.id, [{ item: grms, qty: 2 }, { item: stiker, qty: 2 }]);
-  console.log(`2. ${si1}: 1.000 g ke Persiapan UGH (No. Job lahir); ${si2}: bahan penolong ke UP5\n`);
+  console.log(`2. ${si1}: 1.000 g ke Persiapan UGH (partai pertama lahir); ${si2}: bahan penolong ke UP5\n`);
   console.log("Setelah tiap Unit (qty dan nilai yang dibawa barang di Unit itu):");
   await report("UGH");
 
-  // 3. Segmen sebelum partai.
+  // 3. Line Persiapan.
   await grade("UGH", (_b, g) => [{ item_id: halusA.id, qty: String(g - 30) }, { item_id: bjl.id, qty: "30" }]);
   await qc("UGH");
   await report("UGH");
   await send("UGH", "UPC");
-  await assign("UPC", ani.id);
+  await grade("UPC", (b, g) => [{ item_id: b[0].itemId, qty: String(g) }]);
   await qc("UPC");
   await report("UPC");
   await send("UPC", "UPY");
-  await grade("UPY", (b, g) => [{ item_id: b[0].itemId, qty: String(g) }]);
+  await mixing("UPY");
   await report("UPY");
-  await send("UPY", "UPW"); // BSTB Partai: partai lahir saat Terima, Line dari Stock Issue
+  const upy = await unit("UPY");
+  const spread = goods(await availableBuckets({ unitIds: [upy.id], stage: "StandBy" })).filter((b) => !b.isBjl);
+  const tl = ok(await sendLineTransfer({ from_unit_id: upy.id, to_line_id: regular.id, transfer_date: today, note: "", lines: spread.map((b) => ({ parts: [{ bucket_id: b.id, qty: b.qty }] })) }, actor), "Transfer Line");
+  if (tl.status === "InTransit") ok(await receiveLineTransfer(tl.id, actor), "Terima Transfer Line");
 
   // 4. Line Reguler.
   await assign("UPW", ani.id);
@@ -191,34 +205,17 @@ async function main() {
   await grade("UDA", (b, g) => [{ item_id: b[0].itemId, qty: String(g - 10) }, { item_id: bjl.id, qty: "10" }]);
   await qc("UDA");
   await report("UDA");
-  await send("UDA", "UML");
-  // Moulding: Mixing → Job Order + QC (P374); the Unit rate falls at Mixing, its first process (P370).
-  const uml = await unit("UML");
-  const mix = await persiapan(uml.id, "Mixing");
-  const mixJobs = [...new Set(mix.flatMap((b) => (b.jobId ? [b.jobId] : [])))];
-  const mixGrams = (bjl: boolean) => mix.filter((b) => b.isBjl === bjl).reduce((a, b) => a + b.qty, 0);
-  const m = ok(
-    await createMixing(
-      {
-        unit_id: uml.id,
-        mixing_date: today,
-        note: "",
-        inputs: [...mixJobs.map((j) => ({ job_id: j, bucket_id: null, qty: "" })), ...mix.filter((b) => !b.jobId).map((b) => ({ job_id: null, bucket_id: b.id, qty: String(b.qty) }))],
-        outputs: [{ item_id: halusB.id, qty: String(mixGrams(false)) }, ...(mixGrams(true) ? [{ item_id: bjl.id, qty: String(mixGrams(true)) }] : [])],
-        aux: [],
-      },
-      actor
-    ),
-    "Mixing UML"
-  );
-  ok(await transitionMixing(m.id, "post", actor), "Posting Mixing UML");
-  const jo = await persiapan(uml.id, "JobOrder");
-  ok(await postJobOrder({ unit_id: uml.id, job_order_date: today, note: "", lines: [{ target_item_id: mould.id, parts: jo.filter((b) => !b.isBjl).map((b) => ({ bucket_id: b.id, qty: b.qty })) }, ...jo.filter((b) => b.isBjl).map((b) => ({ target_item_id: bjl.id, parts: [{ bucket_id: b.id, qty: b.qty }] }))] }, actor), "Job Order UML");
-  await assign("UML", ani.id);
-  await qc("UML");
-  await report("UML");
-  await send("UML", "UDB");
-  await grade("UDB", (b, g) => [{ item_id: b[0].itemId, qty: String(g) }]);
+  await send("UDA", "UMD");
+  // Moulding: Mixing → Job Order → Assign + QC (P386); the Unit rate falls at Mixing, its first process (P370).
+  const umd = await unit("UMD");
+  await mixing("UMD", halusB.id);
+  const jo = await persiapan(umd.id, "JobOrder");
+  ok(await postJobOrder({ unit_id: umd.id, job_order_date: today, note: "", lines: [{ target_item_id: mould.id, parts: jo.map((b) => ({ bucket_id: b.id, qty: b.qty })) }] }, actor), "Job Order UMD");
+  await assign("UMD", ani.id);
+  await qc("UMD");
+  await report("UMD");
+  await send("UMD", "UDB");
+  await mixing("UDB");
   await qc("UDB");
   await report("UDB");
   await send("UDB", "UWP");
@@ -246,7 +243,7 @@ async function main() {
         unit_id: up5.id,
         packing_date: today,
         note: "",
-        lines: [{ item_id: bmk50.id, qty: "1", inputs: pieces.map((p) => (p.jobId ? { job_id: p.jobId, bucket_id: null, qty: "" } : { job_id: null, bucket_id: p.id, qty: String(p.qty) })) }],
+        lines: [{ item_id: bmk50.id, qty: "1", inputs: pieces.map((p) => ({ bucket_id: p.id, qty: String(p.qty) })) }],
         aux: [grms, stiker].flatMap((it) => auxAt.filter((b) => b.itemId === it.id).slice(0, 1).map((b) => ({ bucket_id: b.id, qty: "1" }))),
       },
       actor

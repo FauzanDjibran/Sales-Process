@@ -1737,9 +1737,9 @@ export const CHECKS: Check[] = [
   },
   {
     area: "production",
-    name: "each production ledger row names its bucket's identity: No. Stok, Unit, stage, Partai, Job (P227)",
+    name: "each production ledger row names its bucket's identity: No. Stok, Unit, Line, stage, Partai, Job (P227, P433)",
     sql: `SELECT l.ledger_no, l.line_no FROM prd_ledger l JOIN prd_balance b ON b.id = l.bucket_id
-          WHERE l.tracking_id <> b.tracking_id OR l.unit_id <> b.unit_id OR l.stage <> b.stage
+          WHERE l.tracking_id <> b.tracking_id OR l.unit_id <> b.unit_id OR l.stage <> b.stage OR l.line_id IS DISTINCT FROM b.line_id
              OR l.partai_id IS DISTINCT FROM b.partai_id OR l.job_id IS DISTINCT FROM b.job_id`,
   },
   {
@@ -1762,25 +1762,32 @@ export const CHECKS: Check[] = [
   },
   {
     area: "production",
-    name: "every No. Stok production holds, bahan penolong aside, carries a Line (Line-Rate-Plan §3.1)",
-    sql: `SELECT DISTINCT t.tracking_no FROM prd_balance b JOIN prd_tracking t ON t.id = b.tracking_id
-          LEFT JOIN prd_tracking_info i ON i.tracking_id = b.tracking_id
-          WHERE b.qty_balance > 0 AND NOT b.auxiliary AND i.id IS NULL`,
+    name: "goods and their partai are in the partai's Line (P433)",
+    sql: `SELECT b.id, p.partai_no FROM prd_balance b JOIN prd_partai p ON p.id = b.partai_id WHERE b.line_id IS DISTINCT FROM p.line_id`,
   },
   {
     area: "production",
-    name: "a partai is of one Line: its goods carry the partai's Line and routing (Line-Rate-Plan §3.1)",
-    sql: `SELECT p.partai_no, t.tracking_no FROM prd_balance b JOIN prd_partai p ON p.id = b.partai_id
-          JOIN prd_tracking t ON t.id = b.tracking_id JOIN prd_tracking_info i ON i.tracking_id = b.tracking_id
-          WHERE NOT b.auxiliary AND (i.line_id <> p.line_id OR i.routing_id <> p.routing_id)`,
+    name: "a No. Job is one wadah: what is held of it stands in one Unit, stage and partai, that of the Job (P433)",
+    sql: `SELECT j.job_no FROM prd_balance b JOIN prd_job j ON j.id = b.job_id WHERE b.qty_balance > 0
+          GROUP BY j.id, j.job_no, j.partai_id
+          HAVING COUNT(DISTINCT (b.unit_id, b.stage, b.unit_step_id)) > 1 OR bool_or(b.partai_id IS DISTINCT FROM j.partai_id)`,
   },
   {
     area: "production",
-    name: "goods of two Lines never mix: every No. Stok made in production has its inputs' Line (Line-Rate-Plan §3.1)",
-    sql: `SELECT DISTINCT tf.tracking_no AS from_no, tt.tracking_no AS to_no FROM prd_tracking_link k
-          JOIN prd_tracking_info f ON f.tracking_id = k.from_tracking_id JOIN prd_tracking_info o ON o.tracking_id = k.to_tracking_id
-          JOIN prd_tracking tf ON tf.id = k.from_tracking_id JOIN prd_tracking tt ON tt.id = k.to_tracking_id
-          WHERE f.line_id <> o.line_id`,
+    name: "BJL holds no Partai and no No. Job, is worth nothing and waits in Stand By or on its way to the warehouse (P433)",
+    sql: `SELECT b.id, i.item_label FROM prd_balance b JOIN connect_m_item i ON i.id = b.item_id
+          WHERE i.is_bjl AND NOT b.auxiliary AND b.qty_balance > 0
+            AND (b.partai_id IS NOT NULL OR b.job_id IS NOT NULL OR b.value_balance <> 0 OR b.stage NOT IN ('StandBy', 'InTransit'))`,
+  },
+  {
+    area: "production",
+    name: "a Transfer Line gives each row exactly what it took, of one jenis, as one Job of the document's partai (P433)",
+    sql: `SELECT t.transfer_no, l.line_no FROM prd_line_transfer t JOIN prd_line_transfer_line l ON l.line_transfer_id = t.id
+          JOIN prd_job j ON j.id = l.job_id JOIN prd_partai p ON p.id = t.partai_id JOIN prd_line ln ON ln.id = t.from_line_id JOIN prd_line lt ON lt.id = t.to_line_id
+          LEFT JOIN (SELECT x.line_transfer_line_id, SUM(x.base_qty) AS q, SUM(x.base_cost_amount) AS v, COUNT(DISTINCT k.item_id) AS items, MIN(k.item_id) AS item_id
+                       FROM prd_line_transfer_input x JOIN prd_tracking k ON k.id = x.tracking_id GROUP BY 1) s ON s.line_transfer_line_id = l.id
+          WHERE l.base_qty <> COALESCE(s.q, 0) OR l.base_cost_amount <> COALESCE(s.v, 0) OR s.items <> 1 OR s.item_id <> l.item_id
+             OR j.partai_id IS DISTINCT FROM t.partai_id OR p.line_id <> t.to_line_id OR ln.line_type <> 'Start' OR lt.line_type <> 'Main'`,
   },
   {
     area: "production",
@@ -1940,13 +1947,6 @@ export const CHECKS: Check[] = [
             WHERE NOT EXISTS (SELECT 1 FROM connect_prd_usage u WHERE u.source_table = 'prd_routing' AND u.source_id = x.routing_id)`,
   },
   {
-    area: "production",
-    name: "a received BSTB Penyebaran gave every pickup a Job, and every one of them is the partai it formed (P347, W92)",
-    sql: `SELECT t.transfer_no, l.line_no, l.job_id, j.partai_id, t.partai_id AS formed
-          FROM prd_transfer t JOIN prd_transfer_line l ON l.transfer_id = t.id LEFT JOIN prd_job j ON j.id = l.job_id
-          WHERE t.kind = 'BstbPartai' AND t.status = 'Received' AND (l.job_id IS NULL OR j.partai_id IS DISTINCT FROM t.partai_id)`,
-  },
-  {
     area: "connect",
     name: "every connect_ copy equals its ERP master, row for row (P341)",
     sql: `(SELECT 'ref_uom' AS master, id FROM ((SELECT "id", "uom_code", "uom_label", "uom_name", "status" FROM ref_uom EXCEPT SELECT "id", "uom_code", "uom_label", "uom_name", "status" FROM connect_ref_uom)
@@ -1961,8 +1961,8 @@ export const CHECKS: Check[] = [
                  UNION ALL (SELECT "id", "unit_code", "unit_label", "unit_name", "workstation_id", "allow_rework", "has_qc", "status" FROM connect_ref_unit EXCEPT SELECT "id", "unit_code", "unit_label", "unit_name", "workstation_id", "allow_rework", "has_qc", "status" FROM ref_unit)) d)
           UNION ALL (SELECT 'ref_unit_step' AS master, id FROM ((SELECT "id", "unit_id", "seq", "process" FROM ref_unit_step EXCEPT SELECT "id", "unit_id", "seq", "process" FROM connect_ref_unit_step)
                  UNION ALL (SELECT "id", "unit_id", "seq", "process" FROM connect_ref_unit_step EXCEPT SELECT "id", "unit_id", "seq", "process" FROM ref_unit_step)) d)
-          UNION ALL (SELECT 'prd_line' AS master, id FROM ((SELECT "id", "line_code", "line_label", "line_name", "status" FROM prd_line EXCEPT SELECT "id", "line_code", "line_label", "line_name", "status" FROM connect_prd_line)
-                 UNION ALL (SELECT "id", "line_code", "line_label", "line_name", "status" FROM connect_prd_line EXCEPT SELECT "id", "line_code", "line_label", "line_name", "status" FROM prd_line)) d)
+          UNION ALL (SELECT 'prd_line' AS master, id FROM ((SELECT "id", "line_code", "line_label", "line_name", "line_type", "status" FROM prd_line EXCEPT SELECT "id", "line_code", "line_label", "line_name", "line_type", "status" FROM connect_prd_line)
+                 UNION ALL (SELECT "id", "line_code", "line_label", "line_name", "line_type", "status" FROM connect_prd_line EXCEPT SELECT "id", "line_code", "line_label", "line_name", "line_type", "status" FROM prd_line)) d)
           UNION ALL (SELECT 'prd_routing' AS master, id FROM ((SELECT "id", "routing_code", "routing_label", "routing_name", "line_id", "status" FROM prd_routing EXCEPT SELECT "id", "routing_code", "routing_label", "routing_name", "line_id", "status" FROM connect_prd_routing)
                  UNION ALL (SELECT "id", "routing_code", "routing_label", "routing_name", "line_id", "status" FROM connect_prd_routing EXCEPT SELECT "id", "routing_code", "routing_label", "routing_name", "line_id", "status" FROM prd_routing)) d)
           UNION ALL (SELECT 'prd_routing_step' AS master, id FROM ((SELECT "id", "routing_id", "seq", "unit_id", "is_checkpoint", "is_skippable" FROM prd_routing_step EXCEPT SELECT "id", "routing_id", "seq", "unit_id", "is_checkpoint", "is_skippable" FROM connect_prd_routing_step)

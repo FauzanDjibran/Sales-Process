@@ -23,13 +23,12 @@ import { formatDate, todayIso } from "@/lib/format";
 /**
  * Packing (P375), Pola Hasil (P376): tab **Packing** lists the finished goods, one per
  * line — the item and its quantity, added from the toolbar; clicking a line opens its
- * inputs, taken through the input bar (a Job whole, a No. Stok without one in part, any
- * partai). No Partai in the header: partai may mix here (PK4). Then Bahan Penolong,
+ * inputs, taken through the input bar (a No. Stok, in part or whole, any partai). No Partai in the header: partai may mix here (PK4). Then Bahan Penolong,
  * Ringkasan Qty under the tabs, *Simpan* or *Posting*, and Buat Lagi or back. No prices
  * on the screen (P275).
  */
 
-type Take = { key: string; jobId: number | null; bucketId: number | null; qty: string };
+type Take = { key: string; bucketId: number; qty: string };
 type Line = { key: string; itemId: number; qty: string; takes: Take[] };
 
 
@@ -38,7 +37,6 @@ export function PackingForm({
   packing,
   options,
   can,
-  initialJobId,
   initialBucketId,
   initialUnitId,
 }: {
@@ -46,7 +44,6 @@ export function PackingForm({
   packing: PackingView | null;
   options: PackingOptions;
   can: ProdDocAbilities;
-  initialJobId?: number;
   initialBucketId?: number;
   initialUnitId?: number;
 }) {
@@ -55,31 +52,16 @@ export function PackingForm({
   const editing = mode !== "view";
   const bucketOf = new Map(options.inputs.map((b) => [b.id, b]));
   const itemOf = new Map(options.items.map((i) => [i.id, i]));
-  const opened = options.inputs.find((b) => (initialJobId ? b.jobId === initialJobId : b.id === initialBucketId));
+  const opened = options.inputs.find((b) => b.id === initialBucketId);
 
   const [unitId, setUnitId] = useState<number | null>(packing?.unitId ?? opened?.unitId ?? initialUnitId ?? (options.units.length === 1 ? options.units[0].id : null));
   const [date, setDate] = useState(packing?.date ?? todayIso());
   const [note, setNote] = useState(packing?.note ?? "");
   const [lines, setLines] = useState<Line[]>(() =>
-    (packing?.lines ?? []).map((l) => {
-      const jobs = new Set<number>();
-      return {
-        key: newKey(),
-        itemId: l.itemId,
-        qty: String(l.qty),
-        takes: l.inputs.flatMap((i): Take[] => {
-          if (!i.jobId) return [{ key: newKey(), jobId: null, bucketId: i.bucketId, qty: String(i.qty) }];
-          if (jobs.has(i.jobId)) return [];
-          jobs.add(i.jobId);
-          return [{ key: newKey(), jobId: i.jobId, bucketId: null, qty: "" }];
-        }),
-      };
-    })
+    (packing?.lines ?? []).map((l) => ({ key: newKey(), itemId: l.itemId, qty: String(l.qty), takes: l.inputs.map((i) => ({ key: newKey(), bucketId: i.bucketId, qty: String(i.qty) })) }))
   );
   // A row the Workspace opened the form on waits as the first input of the first line.
-  const [pending] = useState<Take | null>(() =>
-    packing || !opened ? null : initialJobId ? { key: newKey(), jobId: initialJobId, bucketId: null, qty: "" } : { key: newKey(), jobId: null, bucketId: opened.id, qty: String(opened.qty) }
-  );
+  const [pending] = useState<Take | null>(() => (packing || !opened ? null : { key: newKey(), bucketId: opened.id, qty: String(opened.qty) }));
   const [aux, setAux] = useState<AuxRow[]>(() => packing?.aux.map((a) => ({ key: newKey(), bucket_id: a.bucketId, qty: String(a.qty), job_id: null })) ?? []);
   const [itemPick, setItemPick] = useState<number | null>(null);
   const [qtyPick, setQtyPick] = useState("");
@@ -97,29 +79,18 @@ export function PackingForm({
   const unit = options.units.find((u) => u.id === unitId);
   const unitLabel = packing?.unitLabel ?? unit?.label ?? null;
   // A new form opened from the register stays in the Dokumen menu (P368).
-  const fromMenu = mode === "new" && !initialJobId && !initialBucketId && !initialUnitId;
+  const fromMenu = mode === "new" && !initialBucketId && !initialUnitId;
   const crumbUnit = fromMenu ? null : unitLabel;
   const backToUnit = crumbUnit ? workspaceHref(crumbUnit, "Packing") : PACKING_PATH;
   const posted = packing?.status === "Posted" ? packing : null;
-  const jobNoOf = (id: number) => packing?.jobNos[id] ?? options.inputs.find((b) => b.jobId === id)?.jobNo ?? "";
 
-  /** The buckets a take covers: a Job whole, or the loose No. Stok in part; once posted, what the line stored. */
-  const takenOf = (lineIndex: number, t: Take) =>
-    posted
-      ? (posted.lines[lineIndex]?.inputs ?? [])
-          .filter((i) => (t.jobId ? i.jobId === t.jobId : !i.jobId && i.bucketId === t.bucketId))
-          .flatMap((i) => {
-            const b = bucketOf.get(i.bucketId);
-            return b ? [{ b, qty: i.qty }] : [];
-          })
-      : t.jobId
-        ? options.inputs.filter((b) => b.jobId === t.jobId && b.unitId === unitId && b.qty > 0).map((b) => ({ b, qty: b.qty }))
-        : (() => {
-            const b = t.bucketId ? bucketOf.get(t.bucketId) : undefined;
-            if (!b || !(b.qty > 0)) return [];
-            const q = Math.min(Number(t.qty) || 0, b.qty);
-            return [{ b, qty: q }];
-          })();
+  /** The bucket a take covers and how much of it; once posted, what the line stored. */
+  const takenOf = (lineIndex: number, t: Take) => {
+    const b = bucketOf.get(t.bucketId);
+    if (!b) return [];
+    if (posted) return [{ b, qty: posted.lines[lineIndex]?.inputs.find((i) => i.bucketId === t.bucketId)?.qty ?? 0 }];
+    return b.qty > 0 ? [{ b, qty: Math.min(Number(t.qty) || 0, b.qty) }] : [];
+  };
   const qtyInOfLine = (i: number) => lines[i].takes.reduce((a, t) => a + takenOf(i, t).reduce((x, y) => x + y.qty, 0), 0);
   // The finished good's qty is typed in its own unit, never worked out from its inputs (P377).
   const qtyIn = lines.reduce((a, _, i) => a + qtyInOfLine(i), 0);
@@ -130,7 +101,7 @@ export function PackingForm({
     unit_id: unitId,
     packing_date: date,
     note,
-    lines: lines.map((l) => ({ item_id: l.itemId, qty: l.qty, inputs: l.takes.map((t) => ({ job_id: t.jobId, bucket_id: t.jobId ? null : t.bucketId, qty: t.jobId ? "" : t.qty })) })),
+    lines: lines.map((l) => ({ item_id: l.itemId, qty: l.qty, inputs: l.takes.map((t) => ({ bucket_id: t.bucketId, qty: t.qty })) })),
     aux: aux.map((a) => ({ bucket_id: a.bucket_id, qty: a.qty })),
   });
 
@@ -181,27 +152,21 @@ export function PackingForm({
   // ------------------------------------------------------------ input bar of one line
   const queue = options.inputs.filter((b) => b.unitId === unitId && b.qty > 0);
   const cur = lines.findIndex((l) => l.key === popup);
-  const usedJobs = new Set(lines.flatMap((l) => l.takes.flatMap((t) => (t.jobId ? [t.jobId] : []))));
-  /** What other lines already take of a loose No. Stok: one may be shared out over lines. */
+  /** What other lines already take of a No. Stok: one may be shared out over lines. */
   const takenElsewhere = (bucketId: number) => lines.reduce((a, l, i) => (i === cur ? a : a + l.takes.reduce((x, t) => x + (t.bucketId === bucketId ? Number(t.qty) || 0 : 0), 0)), 0);
   const choices =
     cur < 0
       ? []
-      : [
-          ...[...new Map(queue.filter((b) => b.jobId && !usedJobs.has(b.jobId)).map((b) => [b.jobId!, b])).values()].map((b) => {
-            const rows = queue.filter((x) => x.jobId === b.jobId);
-            return { key: `j${b.jobId}`, jobNo: b.jobNo, lotNo: rows[0].lotNo, itemName: rows[0].itemName, count: rows.length, partaiId: b.partaiId, partaiNo: b.partaiNo, qty: rows.reduce((a, x) => a + x.qty, 0), uomLabel: rows[0].uomLabel };
-          }),
-          ...queue
-            .filter((b) => !b.jobId && !lines[cur].takes.some((t) => t.bucketId === b.id) && takenElsewhere(b.id) < b.qty)
-            .map((b) => ({ key: `b${b.id}`, jobNo: null, lotNo: b.lotNo, itemName: b.itemName, count: 1, partaiId: b.partaiId, partaiNo: b.partaiNo, qty: b.qty - takenElsewhere(b.id), uomLabel: b.uomLabel })),
-        ];
+      : queue
+          .filter((b) => !lines[cur].takes.some((t) => t.bucketId === b.id) && takenElsewhere(b.id) < b.qty)
+          .map((b) => ({ key: `b${b.id}`, jobNo: b.jobNo, lotNo: b.lotNo, itemName: b.itemName, count: 1, partaiId: b.partaiId, partaiNo: b.partaiNo, qty: b.qty - takenElsewhere(b.id), uomLabel: b.uomLabel }));
   function addTake(k: string, taken: number | null) {
     if (cur < 0) return;
-    const b = k[0] === "j" ? undefined : bucketOf.get(Number(k.slice(1)));
-    const left = b ? b.qty - takenElsewhere(b.id) : 0;
-    const qty = b ? Math.min(taken ?? left, left) : 0;
-    updateLine(lines[cur].key, (l) => ({ ...l, takes: [...l.takes, { key: newKey(), jobId: k[0] === "j" ? Number(k.slice(1)) : null, bucketId: b?.id ?? null, qty: b ? String(Math.round(qty * 10_000) / 10_000) : "" }] }));
+    const b = bucketOf.get(Number(k.slice(1)));
+    if (!b) return;
+    const left = b.qty - takenElsewhere(b.id);
+    const qty = Math.min(taken ?? left, left);
+    updateLine(lines[cur].key, (l) => ({ ...l, takes: [...l.takes, { key: newKey(), bucketId: b.id, qty: String(Math.round(qty * 10_000) / 10_000) }] }));
   }
 
   const lineError = (i: number) =>
@@ -211,7 +176,7 @@ export function PackingForm({
     cur >= 0 ? (
       <>
         {editing && unitId && (
-          <InputBar choices={choices} partial={(c) => !c.jobNo} emptyText={`Tidak ada lagi yang menunggu di proses Packing ${unit?.label ?? ""}.`} onAdd={addTake} />
+          <InputBar choices={choices} partial={() => true} emptyText={`Tidak ada lagi yang menunggu di proses Packing ${unit?.label ?? ""}.`} onAdd={addTake} />
         )}
         {lines[cur].takes.length ? (
           <div className="tw">
@@ -231,19 +196,19 @@ export function PackingForm({
               <tbody>
                 {lines[cur].takes.map((t, k) => {
                   const taken = takenOf(cur, t);
-                  const b = taken[0]?.b ?? (t.bucketId ? bucketOf.get(t.bucketId) : undefined);
-                  const err = errors[`lines.${cur}.inputs.${k}.job_id`] ?? errors[`lines.${cur}.inputs.${k}.bucket_id`] ?? errors[`lines.${cur}.inputs.${k}.qty`];
+                  const b = bucketOf.get(t.bucketId);
+                  const err = errors[`lines.${cur}.inputs.${k}.bucket_id`] ?? errors[`lines.${cur}.inputs.${k}.qty`];
                   return (
                     <tr key={t.key} className={err ? "overrow" : undefined}>
                       <td className="no">{k + 1}</td>
-                      <td>{t.jobId ? <span className="mono">{jobNoOf(t.jobId)}</span> : <span className="dash">Tanpa No. Job</span>}</td>
+                      <td>{b?.jobNo ? <span className="mono">{b.jobNo}</span> : <span className="dash">—</span>}</td>
                       <td>
-                        {taken.length === 1 || !t.jobId ? <span className="mono">{b?.lotNo}</span> : `${taken.length} No. Stok`}
+                        <span className="mono">{b?.lotNo}</span>
                         {err && <span className="overtag">{err}</span>}
                       </td>
                       <td className="mono">{b?.partaiNo ?? <span className="dash">—</span>}</td>
                       <td className="num">
-                        {editing && !t.jobId && b ? (
+                        {editing && b ? (
                           <MoneyInput
                             size="sm"
                             decimals={4}
