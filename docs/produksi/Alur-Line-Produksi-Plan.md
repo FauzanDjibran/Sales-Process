@@ -114,4 +114,8 @@ Bahan penolong tidak berubah: tetap milik Unit, tanpa line (`line_id` kosong).
 | 5 | Kirim dan Transfer Line | selesai 29/12/2026 (P433) |
 | 6 | Workspace dan laporan | selesai 29/12/2026 (P433) |
 | 7 | `db:reconcile`, tes, uji layar | selesai 29/12/2026 (P433) |
-| 8 | Neon | |
+| 8 | Neon | selesai 29/12/2026: data produksi lama dihapus atas persetujuan user, lalu migrasi dan seed |
+
+## 9. Ditahan
+
+**HPP per line** (user, 29/12/2026): nilai pindah dari line Persiapan ke line lanjutan tanpa jurnal, jadi cara menghitung HPP per line di closing dibahas nanti bersama user.
