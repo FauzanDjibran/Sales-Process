@@ -29,6 +29,12 @@ import { PRODUCTION_ISSUE_PURPOSES, PRODUCTION_ISSUE_REASONS, issuePurposeOf, ty
 type Tx = Prisma.TransactionClient;
 type Db = Tx | typeof prisma;
 
+/** Which of these documents send finished goods, for the reports. */
+export async function finishGoodsIssues(ids: number[]): Promise<Set<number>> {
+  if (!ids.length) return new Set();
+  return new Set((await prisma.prdIssue.findMany({ where: { id: { in: ids }, purpose: "finish_goods" }, select: { id: true } })).map((i) => i.id));
+}
+
 /** The warehouse each document goes to, for the reports. */
 export async function issueWarehouses(ids: number[]): Promise<Map<number, string>> {
   const rows = await prisma.prdIssue.findMany({ where: { id: { in: ids } }, select: { id: true, warehouse: { select: { warehouse_name: true } } } });

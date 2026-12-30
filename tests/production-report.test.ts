@@ -2,9 +2,10 @@ import test, { after, before, describe } from "node:test";
 import assert from "node:assert/strict";
 
 import { issueStock } from "../src/lib/erp/inventory";
-import { advanceToStandBy, consumeBucket, startProcess, produceIntoBucket, sendInTransit, transferBucket } from "../src/lib/erp/production-ledger";
+import { advanceToStandBy, consumeBucket, decideQcBucket, formPartai, linkTracking, partaiHoldings, startProcess, produceIntoBucket, sendInTransit, transferBucket } from "../src/lib/erp/production-ledger";
 import { uncostedPeriodRefusal } from "../src/lib/erp/production-close";
 import { productionBooksReconcile, productionCardEntriesPage, productionCardReport, productionLots, traceReport, wipBalanceReport } from "../src/lib/erp/production-report";
+import { partaiCards, partaiEntries, productionValueCards, productionValueEntries, wipValueReport } from "../src/lib/erp/production-value-report";
 import { cleanupFiscalYear, cleanupFixtures, disconnect, openFiscalYear, prisma } from "./helpers";
 import { makeProductionFixture, sourceOf, type ProductionFixture, enterProduction } from "./production-helpers";
 
@@ -173,6 +174,61 @@ describe("Kartu Produksi reads moves off the stage columns", () => {
     assert.deepEqual(sent.map((e) => [e.text, e.crossed, e.stage, e.qty]), [["Pindah tahap", 0, "StandBy", -20], ["Pindah tahap", 0, "InTransit", 20]]);
     const { cards } = await productionCardReport("unit", filter(), range);
     assert.deepEqual(cards.find((c) => c.id === f.wsA)!.figures.map((x) => [x.totalIn, x.totalOut]), [[510, 150]], "a stage move does not cross the Unit's border");
+  });
+});
+
+describe("the value reports (P436)", () => {
+  test("a Grading reads as its charge, then its loss with the BJL apart; a QC that failed stays; BJL names its partai but no Job", async () => {
+    await prisma.mItem.update({ where: { id: f.byproduct }, data: { is_bjl: true } });
+    const [birth, grade, qc] = [await sourceOf("prd_line_transfer", "TRL-RP", 900_700_000), await sourceOf("prd_grading", "NG-RP", 900_700_001), await sourceOf("prd_qc_check", "QCK-RP", 900_700_002)];
+    const lot = (no: string, item: number) => prisma.prdTracking.create({ data: { tracking_no: f.key(no), item_id: item, tracking_date: date, source_no: "NG-RP", created_by: f.actor } });
+    const [raw, good, waste] = [await lot("PRAW", f.material), await lot("PGOOD", f.product), await lot("PBJL", f.byproduct)];
+    const partai = await prisma.$transaction(async (tx) => {
+      const by = { date, actorId: f.actor };
+      const p = await formPartai(tx, { lineId: f.line, unitLabel: f.key("WSA"), source: birth, ...by });
+      const born = await produceIntoBucket(tx, { lotId: raw.id, itemId: f.material, unitId: f.wsA, lineId: f.line, afterStepId: null, partaiId: p.id, jobId: null, baseQty: 100, value: 1_000, source: birth, ...by });
+      const taken = await consumeBucket(tx, { bucketId: born.bucketId, baseQty: 100, source: grade, fromStandBy: true, ...by });
+      const made = { unitId: f.wsA, lineId: f.line, afterStepId: null, partaiId: p.id, jobId: null, source: grade, ...by };
+      const out = await produceIntoBucket(tx, { ...made, lotId: good.id, itemId: f.product, baseQty: 90, value: taken.value + 80 });
+      await produceIntoBucket(tx, { ...made, lotId: waste.id, itemId: f.byproduct, baseQty: 6, value: 0 });
+      await linkTracking(tx, { fromBucketId: born.bucketId, fromLotId: raw.id, toLotId: good.id, qty: 90, value: 1_080, source: grade });
+      await tx.prdBalance.update({ where: { id: out.bucketId }, data: { stage: "QcCheck" } });
+      const check = await tx.prdQcCheck.create({ data: { qc_no: f.key("QCK"), qc_date: date, unit_id: f.wsA, created_by: f.actor } });
+      await decideQcBucket(tx, { bucketId: out.bucketId, baseQty: 90, decision: "Return", qcCheckId: check.id, source: qc, ...by });
+      return p;
+    });
+    try {
+      const [card] = await partaiCards([partai.id], { from: today, to: today });
+      assert.deepEqual([card.no, card.running, card.qty, card.value], [partai.no, true, 90, 1_080], "BJL is not in the quantity the HPP divides by");
+      const rows = await partaiEntries(partai.id, today);
+      assert.deepEqual(rows.map((r) => [r.source.no, r.text, r.qty, r.value, r.qtyAfter, r.valueAfter]), [
+        ["TRL-RP", "Transfer Line", 100, 1_000, 100, 1_000],
+        ["NG-RP", "Grading 100 GR", 0, 80, 100, 1_080],
+        ["NG-RP", "Susut 4 GR · BJL 6 GR", -10, 0, 90, 1_080],
+        ["QCK-RP", "QC tidak lolos 90 GR", 0, 0, 90, 1_080],
+      ]);
+      const bjl = await prisma.prdBalance.findFirstOrThrow({ where: { tracking_id: waste.id } });
+      assert.deepEqual([bjl.partai_id, bjl.job_id, bjl.stage], [partai.id, null, "StandBy"]);
+      assert.ok((await partaiHoldings(partai.id)).every((h) => h.lotNo !== f.key("PBJL")), "a checkpoint does not wait for BJL");
+
+      const cards = (await productionValueCards({ itemIds: [f.material, f.product, f.byproduct], lotIds: [] }, { from: today, to: today })).cards;
+      assert.ok(!cards.some((c) => c.id === waste.id), "BJL holds no value");
+      assert.deepEqual((await productionValueCards({ itemIds: [], lotIds: [waste.id] }, { from: today, to: today })).cards.map((c) => c.no), [f.key("PBJL")], "unless its number is asked for");
+      assert.deepEqual(cards.filter((c) => c.id === good.id).map((c) => [c.openingValue, c.valueIn, c.valueOut, c.closingValue, c.entryCount]), [[0, 1_080, 0, 1_080, 2]]);
+      assert.deepEqual((await productionValueEntries(good.id, { from: today, to: today })).map((e) => [e.text, e.qty, e.value]), [["Hasil Grading", 90, 1_080], ["QC tidak lolos", 0, 0]]);
+      const wip = await wipValueReport(today, { ...only(), partaiIds: [partai.id] });
+      assert.deepEqual(wip.map((r) => [r.lotNo, r.qty, r.value, r.qcReturn]), [[f.key("PGOOD"), 90, 1_080, true]]);
+      const back = (await traceReport(f.key("PGOOD")))!.backward;
+      assert.deepEqual(back.map((n) => [n.lotNo, n.via[0].qty, n.uom]), [[f.key("PRAW"), 100, "GR"]], "an input says what the document took of it, not its share of the output");
+    } finally {
+      const own = { tracking_id: { in: [raw.id, good.id, waste.id] } };
+      await prisma.prdTrackingLink.deleteMany({ where: { from_tracking_id: raw.id } });
+      await prisma.prdLedger.deleteMany({ where: own });
+      await prisma.prdBalance.deleteMany({ where: own });
+      await prisma.prdTracking.deleteMany({ where: { id: { in: [raw.id, good.id, waste.id] } } });
+      await prisma.prdQcCheck.deleteMany({ where: { qc_no: f.key("QCK") } });
+      await prisma.prdPartai.deleteMany({ where: { id: partai.id } });
+    }
   });
 });
 

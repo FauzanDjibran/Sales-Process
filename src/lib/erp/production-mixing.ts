@@ -281,7 +281,7 @@ export async function transitionMixing(id: number, action: ProdDocAction, actorI
       const weights = taken.map((t) => t.qty);
       for (const [i, o] of flagged.entries()) {
         const made = await registerMergedStock(tx, { unitLabel: c.unit.unit_label, parentLotIds, itemId: o.item_id, ...common });
-        const placed = await produceIntoBucket(tx, { lotId: made.id, itemId: o.item_id, unitId: c.data.unit_id, lineId: from.lineId, afterStepId: c.step.id, partaiId, jobId: null, baseQty: o.qty, value: share.values[i], ...common });
+        const placed = await produceIntoBucket(tx, { lotId: made.id, itemId: o.item_id, unitId: c.data.unit_id, lineId: from.lineId, afterStepId: c.step.id, partaiId: o.isBjl ? c.data.partai_id : partaiId, jobId: null, baseQty: o.qty, value: share.values[i], ...common });
         // Every output comes from every input, shared by the inputs' quantity.
         const qtys = shareQty(o.qty, weights);
         const values = shareByWeight(share.values[i], weights);

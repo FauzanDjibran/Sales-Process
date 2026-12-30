@@ -1585,8 +1585,65 @@
     "prd_balance",
     "prd_issue",
     "prd_issue_line",
+    "prd_ledger",
     "prd_tracking",
     "prd_tracking_link",
+    "sys_doc_type"
+   ]
+  },
+  "report_partai_card": {
+   "main": null,
+   "w": [],
+   "r": [
+    "connect_m_item",
+    "connect_prd_line",
+    "connect_ref_unit",
+    "connect_ref_unit_step",
+    "connect_ref_uom",
+    "prd_balance",
+    "prd_issue",
+    "prd_job",
+    "prd_ledger",
+    "prd_partai",
+    "prd_tracking",
+    "sys_doc_type"
+   ]
+  },
+  "report_production_value_card": {
+   "main": null,
+   "w": [],
+   "r": [
+    "connect_m_item",
+    "connect_ref_unit",
+    "connect_ref_unit_step",
+    "connect_ref_uom",
+    "prd_balance",
+    "prd_job",
+    "prd_ledger",
+    "prd_partai",
+    "prd_tracking",
+    "sys_doc_type"
+   ]
+  },
+  "report_wip_value": {
+   "main": null,
+   "w": [],
+   "r": [
+    "connect_m_item",
+    "connect_prd_line",
+    "connect_prd_routing",
+    "connect_prd_routing_step",
+    "connect_ref_unit",
+    "connect_ref_unit_step",
+    "connect_ref_warehouse",
+    "prd_balance",
+    "prd_issue",
+    "prd_job",
+    "prd_ledger",
+    "prd_line_transfer",
+    "prd_partai",
+    "prd_tracking",
+    "prd_transfer",
     "sys_doc_type"
    ]
   },

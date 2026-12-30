@@ -1,5 +1,7 @@
 # Estimasi Harga — ringkasan konsep penyebaran biaya
 
+> **Tidak dipakai (P435, 29/12/2026).** User memutuskan produksi tidak memakai harga pasar atau estimasi harga; nilai dibagi menurut gram (W32). Disimpan sebagai catatan.
+
 > Sumber: sheet **Estimasi Harga** di `AKUI SIMULATION.xlsx` (diekspor user, 04/11/2026).
 > Ringkasan konsep saja — **belum ada keputusan** dan belum ada yang diubah di
 > `Produksi Walet (Real).md` atau `Claude-ERP.md`. Ini bahan untuk OD-2 / W-ruling

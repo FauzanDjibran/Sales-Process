@@ -43,7 +43,7 @@ const Mono = ({ text }: { text: string | null }) => (text ? <span className="mon
 // ----------------------------------------------------------- Saldo Produksi
 
 /** A place in production reads like a location: the Unit, its stage and step small under it, `UGH` / `Persiapan Grading`. */
-function Place({ unit, stage, process }: { unit: string; stage: ProductionStage; process: string | null }) {
+export function Place({ unit, stage, process }: { unit: string; stage: ProductionStage; process: string | null }) {
   const name = STAGES.find((st) => st.key === stage)?.name ?? stage;
   return (
     <>
@@ -181,7 +181,7 @@ export function WipBalanceBody({ rows, groupBy, asOf }: { rows: WipRow[]; groupB
 
 // ---------------------------------------------------------- Kartu Produksi
 
-function Source({ s }: { s: ProductionCardEntry["source"] }) {
+export function Source({ s }: { s: ProductionCardEntry["source"] }) {
   // Only documents of this application: a floor user has no ERP to open the others in.
   const href = documentHref(s.table, s.id);
   return href?.startsWith("/production/") ? (
@@ -302,9 +302,8 @@ function CardTable({
   const uoms = new Set([...c.figures.map((x) => x.uomLabel), ...entries.map((e) => e.uomLabel)]);
   const manyUoms = uoms.size > 1;
   // A column no row fills is left out.
-  const inPartai = entries.some((e) => e.partaiNo);
-  const inJob = entries.some((e) => e.jobNo);
-  const lead = 5 + [inPartai, inJob].filter(Boolean).length;
+  const inPartai = entries.some((e) => e.partaiNo || e.jobNo);
+  const lead = 5 + (inPartai ? 1 : 0);
   const cols = lead + 3 + (manyUoms ? 1 : 0);
   // The opening and closing stand in the Saldo column; a row moves its own place only.
   const tail = (n: number) => (
@@ -323,8 +322,7 @@ function CardTable({
             <th>Keterangan</th>
             <th style={{ width: 200 }}>{kind === "lot" ? "Barang" : "Barang / No. Stok"}</th>
             <th style={{ width: 150 }}>Lokasi</th>
-            {inPartai && <th style={{ width: 120 }}>Partai</th>}
-            {inJob && <th style={{ width: 130 }}>No. Job</th>}
+            {inPartai && <th style={{ width: 160 }}>Partai / No. Job</th>}
             <th className="num" style={{ width: 72 }}>Masuk</th>
             <th className="num" style={{ width: 72 }}>Keluar</th>
             <th className="num" style={{ width: 80 }}>Saldo</th>
@@ -343,7 +341,7 @@ function CardTable({
             <tr key={e.id} style={{ cursor: "default" }}>
               <td className="mono mut" style={{ fontSize: "11.5px" }}>{formatDate(e.date)}</td>
               <td><Source s={e.source} /></td>
-              <td>{e.auxiliary ? `${e.text} · bahan penolong` : e.text}</td>
+              <td style={{ whiteSpace: "normal" }}>{e.auxiliary ? `${e.text} · bahan penolong` : e.text}</td>
               <td>
                 {kind === "lot" ? (
                   <span className="lab">{e.itemLabel}</span>
@@ -352,8 +350,7 @@ function CardTable({
                 )}
               </td>
               <td><Place unit={e.unitLabel} stage={e.stage} process={e.process} /></td>
-              {inPartai && <td><Mono text={e.partaiNo} /></td>}
-              {inJob && <td><Mono text={e.jobNo} /></td>}
+              {inPartai && <td><Mono text={e.partaiNo} />{e.jobNo && <span className="rsub">{e.jobNo}</span>}</td>}
               <td className="num">{e.qty > 0 && <Figure n={e.qty} />}</td>
               <td className="num">{e.qty < 0 && <Figure n={-e.qty} />}</td>
               <td />

@@ -8,6 +8,7 @@ import { arBookEntriesPage } from "@/lib/erp/ar-item";
 import { attachDocumentNumbers, withAgreementNumbers } from "@/lib/erp/document-numbers";
 import type { BookEntry, BookKind, BookSide } from "@/lib/erp/partner-book";
 import { productionCardEntriesPage, productionLots, type ProductionCardEntry, type ProductionCardFilter, type ProductionCardKind } from "@/lib/erp/production-report";
+import { partaiEntries, productionValueEntries, type PartaiEntry, type ProductionValueEntry } from "@/lib/erp/production-value-report";
 import { stockCardEntriesPage, valuationEntriesPage, type StockLedgerEntry, type ValuationLedgerEntry } from "@/lib/erp/stock-report";
 import type { BookCursor } from "@/lib/erp/register-query";
 
@@ -124,10 +125,34 @@ export async function loadProductionCardEntries(
   return { ok: true, ...(await productionCardEntriesPage(kind, subjectId, filter, { from, to }, cursor)) };
 }
 
-/** The No. Stok a typed or scanned number names, for Kartu Produksi's filter. */
-export async function findProductionLot(no: string): Promise<{ ok: true; no: string } | { ok: false; error: string }> {
+/** A partai's history, read when its block of Kartu Partai is opened (P436). */
+export async function loadPartaiEntries(partaiId: number, to: string): Promise<Page<PartaiEntry>> {
   try {
-    await authorizeAction("REPORT_PRODUCTION_CARD_VIEW");
+    await authorizeAction("REPORT_PARTAI_CARD_VIEW");
+  } catch (error) {
+    if (isAccessDenied(error)) return { ok: false, error: error.message };
+    throw error;
+  }
+  if (!Number.isInteger(partaiId) || !DAY.test(to)) return { ok: false, error: "Permintaan tidak valid." };
+  return { ok: true, entries: await partaiEntries(partaiId, to), next: null };
+}
+
+/** A No. Stok's rows, read when its card of Kartu Nilai Produksi is opened (P436). */
+export async function loadProductionValueEntries(lotId: number, from: string, to: string): Promise<Page<ProductionValueEntry>> {
+  try {
+    await authorizeAction("REPORT_PRODUCTION_VALUE_VIEW");
+  } catch (error) {
+    if (isAccessDenied(error)) return { ok: false, error: error.message };
+    throw error;
+  }
+  if (!Number.isInteger(lotId) || !DAY.test(from) || !DAY.test(to)) return { ok: false, error: "Permintaan tidak valid." };
+  return { ok: true, entries: await productionValueEntries(lotId, { from, to }), next: null };
+}
+
+/** The No. Stok a typed or scanned number names, for the filter of Kartu Produksi or Kartu Nilai Produksi. */
+export async function findProductionLot(no: string, value = false): Promise<{ ok: true; no: string } | { ok: false; error: string }> {
+  try {
+    await authorizeAction(value ? "REPORT_PRODUCTION_VALUE_VIEW" : "REPORT_PRODUCTION_CARD_VIEW");
   } catch (error) {
     if (isAccessDenied(error)) return { ok: false, error: error.message };
     throw error;

@@ -67,6 +67,7 @@ export function WipBalanceParams({
   partai,
   initial,
   asOf,
+  slug = "wip-balance",
 }: {
   groupBy: ProductionGroupBy;
   groupHrefs: Record<ProductionGroupBy, string>;
@@ -75,6 +76,7 @@ export function WipBalanceParams({
   partai: RefOption[];
   initial: { unitIds: number[]; itemIds: number[]; partaiIds: number[]; auxiliary: boolean };
   asOf: string;
+  slug?: "wip-balance" | "wip-value";
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -84,7 +86,7 @@ export function WipBalanceParams({
     () =>
       startTransition(() => {
         router.push(
-          reportHref("wip-balance", { group: groupBy, units: f.unitIds.join(","), items: f.itemIds.join(","), partai: f.partaiIds.join(","), aux: f.auxiliary ? 1 : null, asOf: day })
+          reportHref(slug, { group: groupBy, units: f.unitIds.join(","), items: f.itemIds.join(","), partai: f.partaiIds.join(","), aux: f.auxiliary ? 1 : null, asOf: day })
         );
       }),
     { blocked: false, pending }
@@ -115,15 +117,18 @@ export function ProductionCardParams({
   lots: initialLots,
   from,
   to,
+  value = false,
 }: {
   groupBy: ProductionGroupBy;
-  groupHrefs: Record<ProductionGroupBy, string>;
+  groupHrefs?: Record<ProductionGroupBy, string>;
   units: RefOption[];
   items: RefOption[];
   initial: { unitIds: number[]; itemIds: number[] };
   lots: string[];
   from: string;
   to: string;
+  /** Kartu Nilai Produksi: a card per No. Stok, so no grouping and no Unit. */
+  value?: boolean;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -142,8 +147,8 @@ export function ProductionCardParams({
     const first = chosen.length > 0 && initialLots.length === 0;
     startTransition(() => {
       router.push(
-        reportHref("production-card", {
-          group: groupBy,
+        reportHref(value ? "production-value-card" : "production-card", {
+          group: value ? null : groupBy,
           units: f.unitIds.join(","),
           items: f.itemIds.join(","),
           lots: chosen.join(","),
@@ -159,7 +164,7 @@ export function ProductionCardParams({
   const add = async () => {
     const typed = text.trim();
     if (!typed) return run();
-    const found = await findProductionLot(typed);
+    const found = await findProductionLot(typed, value);
     if (!found.ok) return setError(found.error);
     const next = lots.includes(found.no) ? lots : [...lots, found.no];
     setLots(next);
@@ -170,8 +175,8 @@ export function ProductionCardParams({
 
   return (
     <>
-      <GroupToggle value={groupBy} hrefs={groupHrefs} />
-      <Chips label="Unit" value={f.unitIds} options={units} all="Semua unit" onChange={(unitIds) => setF({ ...f, unitIds })} />
+      {groupHrefs && <GroupToggle value={groupBy} hrefs={groupHrefs} />}
+      {!value && <Chips label="Unit" value={f.unitIds} options={units} all="Semua unit" onChange={(unitIds) => setF({ ...f, unitIds })} />}
       <Chips label="Barang" value={f.itemIds} options={items} all="Semua barang" onChange={(itemIds) => setF({ ...f, itemIds })} />
       <div className="rrow">
         <span className="rl">No. Stok</span>
@@ -214,6 +219,26 @@ export function ProductionCardParams({
           setTouched(true);
         }}
       />
+    </>
+  );
+}
+
+/** Kartu Partai: the partai and the period they moved in. */
+export function PartaiCardParams({ partai, partaiIds, from, to }: { partai: RefOption[]; partaiIds: number[]; from: string; to: string }) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [ids, setIds] = useState(partaiIds);
+  const [start, setStart] = useState(from);
+  const [end, setEnd] = useState(to);
+  useReportRun(() => startTransition(() => router.push(reportHref("partai-card", { partai: ids.join(","), from: start, to: end }))), {
+    blocked: invalidRange(start, end),
+    hint: INVALID_RANGE_HINT,
+    pending,
+  });
+  return (
+    <>
+      <Chips label="Partai" value={ids} options={partai} all="Semua partai" onChange={setIds} />
+      <PeriodRow start={start} end={end} onStart={setStart} onEnd={setEnd} />
     </>
   );
 }

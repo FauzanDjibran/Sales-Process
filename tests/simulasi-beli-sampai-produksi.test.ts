@@ -202,7 +202,7 @@ describe("dari beli sampai dikerjakan di produksi", () => {
     const waiting = await at(ugh.id, "QcCheck");
     assert.equal(waiting.length, 2, "dua hasil menunggu di QC Check");
     const [bjl] = await at(ugh.id, "StandBy");
-    assert.deepEqual([bjl.itemId, bjl.partaiId, bjl.value], [ids.bjl, null, 0], "BJL langsung ke Stand By tanpa partai (P433)");
+    assert.deepEqual([bjl.itemId, bjl.partaiId, bjl.jobId, bjl.value], [ids.bjl, waiting[0].partaiId, null, 0], "BJL langsung ke Stand By, tetap di partainya (P436)");
     say("No. Grading", `${g.no}: 3.000 g → ${g.outputs.map((o) => `${o.trackingNo} (${o.qty} g)`).join(", ")}`);
   });
 

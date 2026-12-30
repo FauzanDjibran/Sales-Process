@@ -29,7 +29,7 @@ Barang ber-Job selalu utuh. Barang tanpa Job boleh diambil sebagian.
 | Kirim, punya Job | tetap | tetap | tetap | tetap | tetap |
 | Kirim, tanpa Job | tetap | tetap | tetap | baru, satu per ambilan | tetap |
 
-**BJL** begitu muncul dari Grading atau Mixing langsung ke Stand By, tanpa Partai, Job dan QC, bernilai 0. Tidak bisa dikirim ke unit lain; hanya keluar lewat BSTB Pengeluaran. Item BJL tidak bisa masuk produksi sebagai bahan.
+**BJL** begitu muncul dari Grading atau Mixing langsung ke Stand By, tanpa Job dan QC, bernilai 0; No. Partai-nya tetap dicatat (P436). Tidak bisa dikirim ke unit lain; hanya keluar lewat BSTB Pengeluaran. Item BJL tidak bisa masuk produksi sebagai bahan.
 
 ## 3. Alur
 

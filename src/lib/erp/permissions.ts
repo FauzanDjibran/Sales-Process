@@ -407,6 +407,9 @@ export const PERMISSIONS = [
   { code: "REPORT_MAKLOON_HPP_VIEW", name: "Lihat Laporan HPP Makloon", module: "makloon" },
   { code: "REPORT_WIP_BALANCE_VIEW", name: "Lihat Saldo Produksi", module: "production", description: "Barang di produksi per unit dan lot pada satu tanggal." },
   { code: "REPORT_PRODUCTION_CARD_VIEW", name: "Lihat Kartu Produksi", module: "production", description: "Mutasi jumlah per barang per unit, atau per No. Stok." },
+  { code: "REPORT_PARTAI_CARD_VIEW", name: "Lihat Kartu Partai", module: "production", description: "Riwayat biaya dan HPP setiap partai; menampilkan nilai." },
+  { code: "REPORT_PRODUCTION_VALUE_VIEW", name: "Lihat Kartu Nilai Produksi", module: "production", description: "Mutasi nilai setiap No. Stok di produksi." },
+  { code: "REPORT_WIP_VALUE_VIEW", name: "Lihat Saldo Nilai Produksi", module: "production", description: "Nilai WIP per unit atau per barang pada satu tanggal." },
   { code: "REPORT_PRODUCTION_TRACE_VIEW", name: "Lihat Telusur Produksi", module: "production", description: "Silsilah satu lot mundur sampai supplier dan maju sampai customer." },
 
   // -------------------------------------------------------------- inventory

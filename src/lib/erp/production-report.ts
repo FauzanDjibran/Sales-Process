@@ -24,7 +24,7 @@ import { ENTRY_PAGE_SIZE, type BookCursor } from "./register-query";
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const num = (d: Prisma.Decimal | null | undefined) => (d ? d.toNumber() : 0);
-const round6 = (n: number) => Math.round(n * 1e6) / 1e6;
+export const round6 = (n: number) => Math.round(n * 1e6) / 1e6;
 
 export async function stationOptions(): Promise<RefOption[]> {
   const rows = await prisma.connectRefUnit.findMany({ orderBy: { unit_label: "asc" }, select: { id: true, unit_label: true, unit_name: true, status: true } });
@@ -43,7 +43,7 @@ export const PRODUCTION_STAGES = ["Preparation", "Working", "QcCheck", "StandBy"
 export type ProductionStage = (typeof PRODUCTION_STAGES)[number];
 export type StageFigures = Record<ProductionStage, number>;
 const noStages = (): StageFigures => ({ Preparation: 0, Working: 0, QcCheck: 0, StandBy: 0, InTransit: 0 });
-const processText = (p: string | null | undefined) => (p ? (PROCESS_TEXT[p] ?? p) : null);
+export const processText = (p: string | null | undefined) => (p ? (PROCESS_TEXT[p] ?? p) : null);
 
 /** Units in the order goods pass them along each Line's routing; a Unit on no routing comes last. */
 async function unitOrder(): Promise<(unitId: number) => number> {
@@ -494,7 +494,7 @@ export async function productionLots(nos: string[]): Promise<{ id: number; no: s
 
 // ---------------------------------------------------------- Telusur Produksi
 
-/** `href`: the document that made the step (P318). */
+/** `href`: the document that made the step (P318). `qty`: what it took of an input, or its share of an output, in that No. Stok's own unit. */
 export type TraceEdge = { sourceNo: string; href: string | null; stationLabel: string; qty: number; value: number };
 
 export type TraceNode = {
@@ -571,6 +571,18 @@ export async function traceReport(lotNo: string): Promise<TraceReport | null> {
     return { order, truncated };
   };
   const [back, fwd] = await Promise.all([walk("back"), walk("fwd")]);
+  // A link holds the output's quantity; of an input the ledger says what the document took.
+  if (back.order.length) {
+    const taken = await prisma.prdLedger.groupBy({
+      by: ["tracking_id", "source_no"],
+      where: { tracking_id: { in: back.order }, movement: "Consumed", source_no: { in: [...new Set([...edgesOf.back.values()].flatMap((e) => [...e.keys()]))] } },
+      _sum: { qty_change: true },
+    });
+    for (const t of taken) {
+      const e = edgesOf.back.get(t.tracking_id)?.get(t.source_no);
+      if (e) e.qty = -num(t._sum.qty_change);
+    }
+  }
 
   const allIds = [...new Set([...startIds, ...back.order, ...fwd.order])];
   const lots = await prisma.prdTracking.findMany({

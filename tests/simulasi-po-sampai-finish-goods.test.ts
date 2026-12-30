@@ -14,6 +14,7 @@ import { receiveTransfer, sendTransfer } from "../src/lib/erp/production-transfe
 import { receiveLineTransfer, sendLineTransfer } from "../src/lib/erp/production-line-transfer";
 import { sendProductionIssue } from "../src/lib/erp/production-issue";
 import { getStockReceipt, receiveStockReceipt } from "../src/lib/erp/stock-receipt";
+import { partaiCards, partaiEntries, productionValueCards, productionValueEntries, wipValueReport } from "../src/lib/erp/production-value-report";
 import { availableBuckets, startProcess, unitStepsOf, type BucketView } from "../src/lib/erp/production-ledger";
 import { cleanupFiscalYear, cleanupFixtures, cleanupStock, disconnect, makeAccount, openFiscalYear, prisma } from "./helpers";
 import { cleanupProduction, sourceOf, startAll, stockReceiptOf, takeIn, freeRateDay } from "./production-helpers";
@@ -338,5 +339,36 @@ describe("simulasi 7.8: dari PO sampai Gudang Finish Goods", () => {
     const wipGl = await prisma.accJournalLine.aggregate({ _sum: { debit_amount: true, kredit_amount: true }, where: { account_id: ids.wip } });
     assert.equal((wipGl._sum.debit_amount?.toNumber() ?? 0) - (wipGl._sum.kredit_amount?.toNumber() ?? 0), 0, "akun WIP kembali nol");
     say("Neraca", `pembelian Rp 6.000 + biaya Unit Rp ${cost} = stok Rp ${stock} + beban Rp ${beban}`);
+  });
+
+  test("6. Laporan nilai (P436): kedua partai dan setiap No. Stok terbaca utuh dari ledger", async () => {
+    const range = { from: today, to: today };
+    const cards = await partaiCards([...partais], range);
+    assert.deepEqual(cards.map((c) => [c.kind, c.running, c.qty]), [["Persiapan", false, 60], ["Lanjutan REG", false, 50]], "hasil: 60 g dilebur di UPY, 50 g masuk Packing; keping yang keluar bukan hasil");
+    for (const c of cards) {
+      const rows = await partaiEntries(c.id, today);
+      assert.deepEqual([rows.at(-1)!.qtyAfter, rows.at(-1)!.valueAfter], [0, 0], `${c.no} habis di baris terakhir`);
+      // What the ledger says was charged is what each document told the ERP. The Mixing that ends a Persiapan and Packing charge goods that have left the partai.
+      const charged = await prisma.connectPrdPostingCost.aggregate({ _sum: { base_process_amount: true }, where: { rate_version_id: ids.version, partai_no: c.no, unit: { unit_label: { notIn: ["UPY", "UP5"] } } } });
+      const cost = rows.filter((r) => r.value > 0 && r.qty === 0).reduce((a, r) => a + r.value, 0);
+      assert.equal(cost, charged._sum.base_process_amount?.toNumber() ?? 0, `biaya ${c.no}`);
+      assert.ok(cost > 0);
+      const left = rows.filter((r) => r.text === "Keluar produksi").reduce((a, r) => a - r.value, 0);
+      assert.equal(c.value, rows[0].value + cost - left, `nilai ${c.no}`);
+    }
+    const main = await partaiEntries(cards[1].id, today);
+    assert.equal(main[0].text, "Transfer Line");
+    assert.deepEqual(main.filter((r) => r.text.startsWith("Susut")).map((r) => [r.text, r.unitLabel, r.qty, r.value]), [["Susut 5 GR", "UBC", -5, 0]], "biaya dan susut baris sendiri-sendiri");
+
+    const { cards: lots } = await productionValueCards({ itemIds: items, lotIds: [] }, range);
+    assert.ok(lots.length > 11);
+    for (const c of lots) {
+      const rows = await productionValueEntries(c.id, range);
+      assert.equal(rows.length, c.entryCount, c.no);
+      assert.equal(rows.reduce((a, r) => a + r.value, c.openingValue), c.closingValue, c.no);
+      assert.equal(c.openingValue + c.valueIn - c.valueOut, c.closingValue, c.no);
+    }
+    assert.deepEqual(await wipValueReport(today, { unitIds: [], itemIds: items, partaiIds: [], auxiliary: true }), [], "tidak ada nilai tersisa di produksi");
+    say("HPP partai", cards.map((c) => `${c.no}: Rp ${c.value} / ${c.qty} g`).join("; "));
   });
 });

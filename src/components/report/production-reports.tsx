@@ -82,7 +82,7 @@ function TraceTable({ title, lead, nodes, dir }: { title: string; lead: string; 
                       <span className="dstack" style={{ gap: 2 }}>
                         {n.via.map((e) => (
                           <span key={e.sourceNo} className="d2">
-                            <Doc no={e.sourceNo} href={e.href} /> · {e.stationLabel} · {qty(e.qty)} {dir === "back" ? n.uom : ""}
+                            <Doc no={e.sourceNo} href={e.href} /> · {e.stationLabel} · {qty(e.qty)} {n.uom}
                           </span>
                         ))}
                       </span>

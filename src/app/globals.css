@@ -1646,6 +1646,8 @@ table.grid.aging th,table.grid.aging td:first-child,table.grid.aging td:first-ch
 /* A report's group title over its blocks (Kartu Stok: the item or the warehouse). */
 .rgrp{display:flex;align-items:baseline;gap:8px;margin:16px 0 6px;font-size:13px;color:var(--ink)}
 .rgrp span{color:var(--muted-2);font-size:12px}
+/* The quantity under a value in the production value reports, in total rows too (P436). */
+.vqty{display:block;margin-top:2px;font-size:10.5px;font-weight:500;color:var(--muted-2);font-family:var(--f-mono)}
 
 /* Penimbangan (P321, P328). */
 .impact .ttl .bdg{float:right;margin-top:-4px}

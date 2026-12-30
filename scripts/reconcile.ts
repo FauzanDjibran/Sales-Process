@@ -1774,10 +1774,19 @@ export const CHECKS: Check[] = [
   },
   {
     area: "production",
-    name: "BJL holds no Partai and no No. Job, is worth nothing and waits in Stand By or on its way to the warehouse (P433)",
+    name: "what a process document added to production's value in the ledger is the unit cost it told the ERP, less its beban (P436)",
+    sql: `SELECT p.source_no, SUM(c.v) AS cost, SUM(p.base_scrap_amount) AS scrap, l.v AS ledger
+          FROM connect_prd_posting p
+          LEFT JOIN LATERAL (SELECT COALESCE(SUM(base_process_amount), 0) AS v FROM connect_prd_posting_cost WHERE prd_posting_id = p.id) c ON true
+          LEFT JOIN LATERAL (SELECT COALESCE(SUM(value_change), 0) AS v FROM prd_ledger WHERE source_doc_type_id = p.source_doc_type_id AND source_doc_id = p.source_doc_id) l ON true
+          GROUP BY p.source_doc_type_id, p.source_doc_id, p.source_no, l.v HAVING SUM(c.v) - SUM(p.base_scrap_amount) <> l.v`,
+  },
+  {
+    area: "production",
+    name: "BJL holds no No. Job, is worth nothing and waits in Stand By or on its way to the warehouse (P433, P436)",
     sql: `SELECT b.id, i.item_label FROM prd_balance b JOIN connect_m_item i ON i.id = b.item_id
           WHERE i.is_bjl AND NOT b.auxiliary AND b.qty_balance > 0
-            AND (b.partai_id IS NOT NULL OR b.job_id IS NOT NULL OR b.value_balance <> 0 OR b.stage NOT IN ('StandBy', 'InTransit'))`,
+            AND (b.job_id IS NOT NULL OR b.value_balance <> 0 OR b.stage NOT IN ('StandBy', 'InTransit'))`,
   },
   {
     area: "production",

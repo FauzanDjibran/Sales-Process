@@ -195,7 +195,7 @@ describe("Dokumen Grading", () => {
     assert.equal((await persiapan(f.wsA)).find((x) => x.id === b.id)?.qty, 400);
     assert.equal((await inQc(f.wsA)).length, 1, "a Unit with QC holds the result in QC Check");
     const bjl = (await standBy(f.wsA)).filter((x) => x.isBjl);
-    assert.deepEqual(bjl.map((x) => [x.qty, x.value, x.partaiId, x.jobId]), [[250, 0, null, null]], "BJL skips QC and waits in Stand By, without Partai and No. Job (P433)");
+    assert.deepEqual(bjl.map((x) => [x.qty, x.value, x.partaiId, x.jobId]), [[250, 0, null, null]], "BJL skips QC and waits in Stand By, without a No. Job (P433)");
 
     const lines = await prisma.accJournalLine.findMany({ where: { journal: { source_doc_id: r.id, source_doc_type_id: (await sourceOf("prd_grading", "x")).docTypeId } } });
     assert.equal(lines.find((l) => l.account_id === ids.absorbed)?.kredit_amount.toNumber(), 60_000);

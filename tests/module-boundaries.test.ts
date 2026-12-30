@@ -190,7 +190,7 @@ const TABLE_OWNERS: Record<string, string[]> = {
   prdJobOrderInput: ["src/lib/erp/production-job-order.ts"],
   // The production ledger (R3): a book, written only by its module and read by its reports (R18).
   prdBalance: ["src/lib/erp/production-ledger.ts", "src/lib/erp/production-report.ts"],
-  prdLedger: ["src/lib/erp/production-ledger.ts", "src/lib/erp/production-report.ts"],
+  prdLedger: ["src/lib/erp/production-ledger.ts", "src/lib/erp/production-report.ts", "src/lib/erp/production-value-report.ts"],
   prdTrackingLink: ["src/lib/erp/production-ledger.ts", "src/lib/erp/production-report.ts"],
   prdPartai: ["src/lib/erp/production-ledger.ts"],
   prdJob: ["src/lib/erp/production-ledger.ts"],

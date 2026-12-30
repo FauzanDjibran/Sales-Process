@@ -490,7 +490,7 @@ export async function consumeBucket(tx: Tx, t: ProductionTake & { /** A Transfer
 
 /**
  * Places a process result at its Unit: straight into the next process, or QC Check / Stand By after the last (§2.1).
- * A **BJL** skips what follows: it waits in Stand By without Partai, Job or QC, on every Line (P433).
+ * A **BJL** skips what follows: it waits in Stand By without Job or QC, on every Line (P433).
  * `transit` is a Transfer Line's: the goods it made wait Dalam Perjalanan on it.
  */
 export async function produceIntoBucket(
@@ -499,7 +499,8 @@ export async function produceIntoBucket(
 ): Promise<{ bucketId: number }> {
   const item = await productionItem(tx, p.itemId);
   const to = p.transit ? { stage: "InTransit" as const, stepId: null } : item.is_bjl || p.afterStepId == null ? { stage: "StandBy" as const, stepId: null } : await destinationAfter(tx, p.afterStepId);
-  const of = item.is_bjl ? { partaiId: null, jobId: null } : { partaiId: p.partaiId, jobId: p.jobId };
+  // BJL names the partai it came from but no Job: a Job is one wadah and always moves whole (P436).
+  const of = { partaiId: p.partaiId, jobId: item.is_bjl ? null : p.jobId };
   const bucket = await openBucket(tx, { lotId: p.lotId, unitId: p.unitId, lineId: p.lineId, stage: to.stage, stepId: to.stepId, ...of, transit: p.transit, itemId: p.itemId, uomId: item.base_uom_id }, p.actorId);
   await write(tx, bucket, { movement: "Produced", qty: new D(p.baseQty), value: new D(p.value), date: p.date, source: p.source, actorId: p.actorId });
   return { bucketId: bucket.id };
@@ -1004,11 +1005,11 @@ export async function preparationNoteUnits(db: Db = prisma): Promise<Set<number>
 /**
  * Whether a Unit is a checkpoint of the routing a partai follows (T5): leaving it
  * takes the whole partai at once. Says where the rest of the partai is, so the
- * caller can name it.
+ * caller can name it. BJL names its partai (P436) but never travels with it.
  */
 export async function partaiHoldings(partaiId: number, db: Db = prisma): Promise<{ id: number; unitId: number; unitLabel: string; stage: Stage; qty: number; lotNo: string }[]> {
   const rows = await db.prdBalance.findMany({
-    where: { partai_id: partaiId, qty_balance: { gt: 0 }, auxiliary: false },
+    where: { partai_id: partaiId, qty_balance: { gt: 0 }, auxiliary: false, item: { is_bjl: false } },
     select: { id: true, unit_id: true, stage: true, qty_balance: true, unit: { select: { unit_label: true } }, tracking: { select: { tracking_no: true } } },
   });
   return rows.map((r) => ({ id: r.id, unitId: r.unit_id, unitLabel: r.unit.unit_label, stage: r.stage, qty: r.qty_balance.toNumber(), lotNo: r.tracking.tracking_no }));
@@ -1063,6 +1064,11 @@ export async function partaiNosByIds(ids: number[], db: Db = prisma): Promise<Ma
   if (!ids.length) return new Map();
   const rows = await db.prdPartai.findMany({ where: { id: { in: ids } }, select: { id: true, partai_no: true } });
   return new Map(rows.map((r) => [r.id, r.partai_no]));
+}
+
+/** Whether a partai is of a Persiapan or a Lanjutan Line. */
+export async function partaiLineType(id: number, db: Db = prisma): Promise<"Start" | "Main" | null> {
+  return (await db.prdPartai.findUnique({ where: { id }, select: { line: { select: { line_type: true } } } }))?.line.line_type ?? null;
 }
 
 /** Every partai, newest first: a report's filter. */

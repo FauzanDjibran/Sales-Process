@@ -436,12 +436,12 @@ export const MODULES: NavModule[] = [
     path: "production",
     name: "Laporan",
     icon: "trend",
-    desc: "Saldo, mutasi, dan silsilah No. Stok di produksi.",
+    desc: "Jumlah untuk produksi, nilai dan HPP untuk finance.",
     permission: "MENU_PRODUCTION_ACCESS",
     groups: [
       {
         key: "production-report-main",
-        name: "Laporan",
+        name: "Laporan Jumlah",
         entities: [
           {
             key: "report_wip_balance",
@@ -466,6 +466,36 @@ export const MODULES: NavModule[] = [
             icon: "tree",
             desc: "Silsilah satu No. Stok: mundur sampai supplier, maju sampai customer.",
             permission: "REPORT_PRODUCTION_TRACE_VIEW",
+          },
+        ],
+      },
+      {
+        key: "production-report-value",
+        name: "Laporan Nilai",
+        entities: [
+          {
+            key: "report_partai_card",
+            slug: "report/partai-card",
+            name: "Kartu Partai",
+            icon: "book",
+            desc: "Riwayat, biaya dan HPP setiap partai.",
+            permission: "REPORT_PARTAI_CARD_VIEW",
+          },
+          {
+            key: "report_production_value_card",
+            slug: "report/production-value-card",
+            name: "Kartu Nilai Produksi",
+            icon: "trend",
+            desc: "Mutasi nilai setiap No. Stok.",
+            permission: "REPORT_PRODUCTION_VALUE_VIEW",
+          },
+          {
+            key: "report_wip_value",
+            slug: "report/wip-value",
+            name: "Saldo Nilai Produksi",
+            icon: "layers",
+            desc: "Nilai WIP per unit atau per barang pada satu tanggal.",
+            permission: "REPORT_WIP_VALUE_VIEW",
           },
         ],
       },
