@@ -7,6 +7,8 @@ import { isAccessDenied } from "@/lib/erp/auth-errors";
 import { assertUnit } from "@/lib/erp/production-access";
 import { receiveTransfer, sendTransfer, startProcessDoc, transferUnits, type StartInput, type TransferInput, type TransferResult } from "@/lib/erp/production-transfer";
 import { LINE_TRANSFER_PATH, TRANSFER_PATH } from "@/lib/erp/production-transfer-shape";
+import { spreadOrderUnit } from "@/lib/erp/production-spread-plan";
+import { SPREAD_PLAN_PATH } from "@/lib/erp/production-spread-plan-shape";
 import { lineTransferToUnit, receiveLineTransfer, sendLineTransfer, type LineTransferInput, type LineTransferResult } from "@/lib/erp/production-line-transfer";
 
 /**
@@ -65,11 +67,12 @@ export async function receiveTransferAction(id: number): Promise<{ ok: true; mes
 
 /** Kirim of a Transfer Line: the partai, No. Stok and No. Job are born here (P433). */
 export async function sendLineTransferAction(input: LineTransferInput): Promise<LineTransferResult> {
-  const g = await authorize("PRODUCTION_TRANSFER_CREATE", async () => [Number(input.from_unit_id) || null]);
+  const g = await authorize("PRODUCTION_TRANSFER_CREATE", async () => [await spreadOrderUnit(Number(input.spread_order_id) || 0)]);
   if (!g.ok) return g.denial;
   const result = await sendLineTransfer(input, g.actor.user.id);
   if (result.ok) {
     revalidatePath(LINE_TRANSFER_PATH);
+    revalidatePath(SPREAD_PLAN_PATH, "layout");
     revalidatePath("/production/workspace", "layout");
   }
   return result;
@@ -82,6 +85,7 @@ export async function receiveLineTransferAction(id: number): Promise<{ ok: true;
   if (!result.ok) return result;
   revalidatePath(LINE_TRANSFER_PATH);
   revalidatePath(`${LINE_TRANSFER_PATH}/${id}`);
+  revalidatePath(SPREAD_PLAN_PATH, "layout");
   revalidatePath("/production/workspace", "layout");
   return { ok: true, message: "Transfer Line diterima" };
 }

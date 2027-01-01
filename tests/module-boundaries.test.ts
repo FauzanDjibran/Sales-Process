@@ -359,7 +359,7 @@ const PRODUCTION_TABLES = [
   "prd_partai", "prd_job", 
   "prd_balance", "prd_ledger", "prd_tracking_link",
   "prd_grading", "prd_grading_input", "prd_grading_output", "prd_grading_employee", "prd_mixing", "prd_mixing_input", "prd_mixing_output", "prd_mixing_employee", "prd_assign", "prd_assign_line", "prd_aux_use",
-  "prd_qc_check", "prd_qc_check_line", "prd_transfer", "prd_transfer_line", "prd_line_transfer", "prd_line_transfer_line", "prd_line_transfer_input", "prd_receipt", "prd_receipt_line", "prd_issue", "prd_issue_line", "prd_cleaning", "prd_cleaning_line", "prd_cleaning_employee", "prd_job_order", "prd_job_order_line", "prd_job_order_input", "prd_packing", "prd_packing_line", "prd_packing_input",
+  "prd_qc_check", "prd_qc_check_line", "prd_transfer", "prd_transfer_line", "prd_line_transfer", "prd_line_transfer_line", "prd_line_transfer_input", "prd_spread_plan", "prd_spread_order", "prd_spread_box", "prd_receipt", "prd_receipt_line", "prd_issue", "prd_issue_line", "prd_cleaning", "prd_cleaning_line", "prd_cleaning_employee", "prd_job_order", "prd_job_order_line", "prd_job_order_input", "prd_packing", "prd_packing_line", "prd_packing_input",
 ];
 
 describe("every table belongs to one application", () => {

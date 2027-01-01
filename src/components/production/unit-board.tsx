@@ -214,7 +214,7 @@ export function UnitBoard({
     }
     if (t === "standby" && g.rows[0].next?.exit === "TransferLine") {
       if (!can.transfer) return toast("Tidak diizinkan", "Anda tidak boleh membuat Transfer Line.", "err");
-      return router.push(`${LINE_TRANSFER_PATH}/new?unit=${at}&bucket=${ids}`);
+      return router.push(`${LINE_TRANSFER_PATH}?unit=${at}`);
     }
     if (t === "standby" && unit.endsLine) {
       if (!can.finishGoods) return toast("Tidak diizinkan", "Anda tidak boleh mengirim ke Finish Goods.", "err");
@@ -300,7 +300,7 @@ export function UnitBoard({
           ? unit.endsLine
             ? { label: "Kirim ke Finish Goods", icon: "send", href: `/production/issue/finish-goods?unit=${at}`, allowed: can.finishGoods }
             : unit.endsStart
-              ? { label: "Transfer Line", icon: "send", href: `${LINE_TRANSFER_PATH}/new?unit=${at}`, allowed: can.transfer }
+              ? { label: "Transfer Line", icon: "send", href: `${LINE_TRANSFER_PATH}?unit=${at}`, allowed: can.transfer }
               : { label: "Kirim", icon: "send", href: `/production/transfer/new?unit=${at}`, allowed: can.transfer }
           : stepProcess === "Work"
             ? pickedRunning
@@ -338,7 +338,7 @@ export function UnitBoard({
         : tab === "qc"
           ? EMPTY.QC
           : EMPTY[stepProcess ?? "Assign"];
-  const hint = tab === "persiapan" ? "Centang baris, lalu Mulai Proses." : stepProcess === "Work" ? "Centang Job yang belum dikerjakan untuk Mulai Cabut, atau yang sedang dikerjakan untuk Selesaikan. Cabut Team tercentang bersama." : stepProcess === "JobOrder" ? "Klik hasil Mixing untuk membuat Job Order." : standby ? (unit.endsStart ? "Klik baris untuk Transfer Line. BJL keluar lewat BSTB Pengeluaran." : "Tujuan mengikuti routing partai. BJL keluar lewat BSTB Pengeluaran.") : "Klik baris, atau tombol di atas untuk mengisi lewat baris input.";
+  const hint = tab === "persiapan" ? "Centang baris, lalu Mulai Proses." : stepProcess === "Work" ? "Centang Job yang belum dikerjakan untuk Mulai Cabut, atau yang sedang dikerjakan untuk Selesaikan. Cabut Team tercentang bersama." : stepProcess === "JobOrder" ? "Klik hasil Mixing untuk membuat Job Order." : standby ? (unit.endsStart ? "Transfer Line mengisi perintah PPIC. BJL keluar lewat BSTB Pengeluaran." : "Tujuan mengikuti routing partai. BJL keluar lewat BSTB Pengeluaran.") : "Klik baris, atau tombol di atas untuk mengisi lewat baris input.";
 
   // The stages of the Unit, each a count of its rows, one per No. Stok.
   const count = (t: BoardTab) => (t === "masuk" ? incoming.length + transfers.length + lineTransfers.length : tabRows(t).reduce((a, g) => a + g.rows.length, 0));

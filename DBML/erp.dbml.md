@@ -5414,12 +5414,64 @@ table prd_transfer_line {
   }
 }
 
+// Planning Penyebaran (P437): PPIC's form for one period. An order is one day and one Line, met whole by one Transfer
+// Line (one partai); a box is one item and its quantity, becoming one No. Stok with one No. Job.
+table prd_spread_plan {
+  id                          int [pk, increment, not null]
+  plan_no                     varchar [not null, unique] // PPY_<unit>_ddmmyy_NNNNN
+  date_from                   date [not null]
+  date_to                     date [not null] // CHECK >= date_from
+  from_unit_id                int [not null, ref : > connect_ref_unit.id]
+  status                      enum('Draft', 'Released', 'Cancelled') [not null, default: 'Draft']
+  status_reason               varchar
+  note                        varchar
+
+  created_by                  int [not null]
+  updated_by                  int
+  created_at                  timestamptz [not null, default: `now()`]
+  updated_at                  timestamptz [not null, default: `now()`]
+
+  indexes {
+    (from_unit_id, status)
+  }
+}
+
+table prd_spread_order {
+  id                          int [pk, increment, not null]
+  spread_plan_id              int [not null, ref : > prd_spread_plan.id]
+  seq                         int [not null]
+  order_date                  date [not null] // within the period
+  to_line_id                  int [not null, ref : > connect_prd_line.id]
+  closed_at                   timestamptz // closed before anything was sent; CHECK with closed_by and status_reason
+  closed_by                   int
+  status_reason               varchar
+
+  indexes {
+    (spread_plan_id, seq) [unique]
+    order_date
+  }
+}
+
+table prd_spread_box {
+  id                          int [pk, increment, not null]
+  spread_order_id             int [not null, ref : > prd_spread_order.id]
+  box_no                      int [not null]
+  item_id                     int [not null, ref : > connect_m_item.id]
+  base_qty                    decimal(18,6) [not null] // CHECK > 0
+
+  indexes {
+    (spread_order_id, box_no) [unique]
+    item_id
+  }
+}
+
 // Transfer Line (P433): Stand By of a Persiapan Line's last Unit to the first Unit of a Lanjutan Line. A line gathers
 // No. Stok of one item into one new No. Stok with one No. Job; the document is one partai. Every number is born at
 // Kirim; no Draft, no journal, no Unit cost. One Workstation: received at once.
 table prd_line_transfer {
   id                          int [pk, increment, not null]
   transfer_no                 varchar [not null, unique] // TRL_<from>_ddmmyy_NNNNN
+  spread_order_id             int [unique, ref : - prd_spread_order.id] // PPIC's order it fills (P437); empty only before orders existed
   transfer_date               date [not null]
   from_unit_id                int [not null, ref : > connect_ref_unit.id]
   to_unit_id                  int [not null, ref : > connect_ref_unit.id] // first Unit of the Line's active routing
@@ -5445,7 +5497,8 @@ table prd_line_transfer {
 table prd_line_transfer_line {
   id                          int [pk, increment, not null]
   line_transfer_id            int [not null, ref : > prd_line_transfer.id]
-  line_no                     int [not null]
+  line_no                     int [not null] // the box's number
+  spread_box_id               int [unique, ref : - prd_spread_box.id] // same item and quantity (P437)
   item_id                     int [not null, ref : > connect_m_item.id]
   base_qty                    decimal(18,6) [not null] // the sum of its inputs
   base_cost_amount            decimal(18,2) [not null, default: 0]

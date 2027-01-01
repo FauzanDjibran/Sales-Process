@@ -9,6 +9,7 @@ import { TransferReceiveButton } from "@/components/production/transfer-receive-
 import { requirePermission } from "@/lib/erp/auth";
 import { unitIdsOf } from "@/lib/erp/production-access";
 import { getLineTransfer } from "@/lib/erp/production-line-transfer";
+import { SPREAD_PLAN_PATH, dayName } from "@/lib/erp/production-spread-plan-shape";
 import { LINE_TRANSFER_PATH, TRANSFER_STATUS_TEXT } from "@/lib/erp/production-transfer-shape";
 import { formatDate } from "@/lib/format";
 
@@ -66,10 +67,28 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
               <Field label="Unit Tujuan" span={3}>
                 {ro(<span className="lab">{doc.toLabel}</span>)}
               </Field>
-              <Field label="Partai" span={6}>
+              <Field label="Partai" span={4}>
                 {ro(<span className="mono">{doc.partaiNo}</span>)}
               </Field>
-              <Field label="Diterima" span={6}>
+              <Field label="Perintah" span={5}>
+                {doc.order ? (
+                  ro(
+                    <>
+                      {actor.permissions.has("SPREAD_PLAN_VIEW") ? (
+                        <Link className="lab" href={`${SPREAD_PLAN_PATH}/${doc.order.planId}`}>
+                          {doc.order.planNo}
+                        </Link>
+                      ) : (
+                        <span className="mono">{doc.order.planNo}</span>
+                      )}{" "}
+                      {dayName(doc.order.date)} {formatDate(doc.order.date)}
+                    </>
+                  )
+                ) : (
+                  <div className="ro nil">dibuat sebelum ada perintah</div>
+                )}
+              </Field>
+              <Field label="Diterima" span={3}>
                 {doc.receivedAt ? ro(formatDate(doc.receivedAt)) : <div className="ro nil">belum</div>}
               </Field>
               <Field label="Catatan" span={12}>
@@ -118,7 +137,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
                           <td className="uw-hint">
                             {l.from.map((f) => (
                               <span key={f.lotNo} style={{ marginRight: 8 }}>
-                                <span className="mono">{f.lotNo}</span> {qtyText(f.qty)}
+                                <span className="mono">{f.lotNo}</span> · {qtyText(f.qty)}
                               </span>
                             ))}
                           </td>

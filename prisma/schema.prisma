@@ -5726,23 +5726,17 @@ model PrdTransferLine {
   @@map("prd_transfer_line")
 }
 
-/// Transfer Line (P433): goods waiting without Partai and Job at the last Unit of a Start line,
-/// merged by jenis into new No. Stok, one per line with a No. Job of its own, and sent as one new
-/// partai to the first Unit of a Main line. Made and sent in one step, never a Draft.
-model PrdLineTransfer {
-  id            Int            @id @default(autoincrement())
-  /// `TRL_<unit>_<ddmmyy>_<NNNNN>`.
-  transfer_no   String         @unique
-  transfer_date DateTime       @db.Date
+/// Planning Penyebaran (P437): PPIC's form for one period, handed to the last Unit of a Persiapan
+/// Line. It holds orders; each is one day and one Line, and is met whole by one Transfer Line.
+model PrdSpreadPlan {
+  id            Int                 @id @default(autoincrement())
+  /// `PPY_<unit>_<ddmmyy>_<NNNNN>`.
+  plan_no       String              @unique
+  date_from     DateTime            @db.Date
+  date_to       DateTime            @db.Date
   from_unit_id  Int
-  to_unit_id    Int
-  from_line_id  Int
-  to_line_id    Int
-  /// Born at Kirim, on the active routing of the line it goes to; empty only while that posting runs.
-  partai_id     Int?           @unique
-  status        HandoverStatus
-  received_at   DateTime?      @db.Date
-  received_by   Int?
+  status        PrdSpreadPlanStatus @default(Draft)
+  status_reason String?
   note          String?
 
   created_by Int
@@ -5750,12 +5744,93 @@ model PrdLineTransfer {
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  from_unit ConnectRefUnit        @relation("PrdLineTransferFrom", fields: [from_unit_id], references: [id])
-  to_unit   ConnectRefUnit        @relation("PrdLineTransferTo", fields: [to_unit_id], references: [id])
-  from_line ConnectPrdLine        @relation("LineTransferFrom", fields: [from_line_id], references: [id])
-  to_line   ConnectPrdLine        @relation("LineTransferTo", fields: [to_line_id], references: [id])
-  partai    PrdPartai?            @relation(fields: [partai_id], references: [id])
-  lines     PrdLineTransferLine[]
+  from_unit ConnectRefUnit   @relation(fields: [from_unit_id], references: [id])
+  orders    PrdSpreadOrder[]
+
+  @@index([from_unit_id, status])
+  @@map("prd_spread_plan")
+}
+
+enum PrdSpreadPlanStatus {
+  Draft
+  Released
+  Cancelled
+}
+
+/// One order of a Planning: one day, one Line = one Transfer Line = one partai.
+model PrdSpreadOrder {
+  id             Int       @id @default(autoincrement())
+  spread_plan_id Int
+  seq            Int
+  order_date     DateTime  @db.Date
+  to_line_id     Int
+  /// Closed by PPIC before anything was sent, with a reason.
+  closed_at      DateTime? @db.Timestamptz(6)
+  closed_by      Int?
+  status_reason  String?
+
+  spread_plan   PrdSpreadPlan    @relation(fields: [spread_plan_id], references: [id], onDelete: Cascade)
+  to_line       ConnectPrdLine   @relation(fields: [to_line_id], references: [id])
+  boxes         PrdSpreadBox[]
+  /// What carried it out; an order is sent once, whole.
+  line_transfer PrdLineTransfer?
+
+  @@unique([spread_plan_id, seq])
+  @@index([order_date])
+  @@map("prd_spread_order")
+}
+
+/// One kotak: one item and its quantity, becoming one new No. Stok with one No. Job.
+model PrdSpreadBox {
+  id              Int     @id @default(autoincrement())
+  spread_order_id Int
+  box_no          Int
+  item_id         Int
+  /// In the item's base unit; CHECK > 0.
+  base_qty        Decimal @db.Decimal(18, 6)
+
+  spread_order  PrdSpreadOrder       @relation(fields: [spread_order_id], references: [id], onDelete: Cascade)
+  item          ConnectMItem         @relation(fields: [item_id], references: [id])
+  transfer_line PrdLineTransferLine?
+
+  @@unique([spread_order_id, box_no])
+  @@index([item_id])
+  @@map("prd_spread_box")
+}
+
+/// Transfer Line (P433): goods waiting without Partai and Job at the last Unit of a Start line,
+/// merged by jenis into new No. Stok, one per line with a No. Job of its own, and sent as one new
+/// partai to the first Unit of a Main line. Made and sent in one step, never a Draft.
+model PrdLineTransfer {
+  id              Int            @id @default(autoincrement())
+  /// `TRL_<unit>_<ddmmyy>_<NNNNN>`.
+  transfer_no     String         @unique
+  /// PPIC's order it fills (P437); empty only on a document made before orders existed.
+  spread_order_id Int?           @unique
+  transfer_date   DateTime       @db.Date
+  from_unit_id    Int
+  to_unit_id      Int
+  from_line_id    Int
+  to_line_id      Int
+  /// Born at Kirim, on the active routing of the line it goes to; empty only while that posting runs.
+  partai_id       Int?           @unique
+  status          HandoverStatus
+  received_at     DateTime?      @db.Date
+  received_by     Int?
+  note            String?
+
+  created_by Int
+  updated_by Int?
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  from_unit    ConnectRefUnit        @relation("PrdLineTransferFrom", fields: [from_unit_id], references: [id])
+  to_unit      ConnectRefUnit        @relation("PrdLineTransferTo", fields: [to_unit_id], references: [id])
+  from_line    ConnectPrdLine        @relation("LineTransferFrom", fields: [from_line_id], references: [id])
+  to_line      ConnectPrdLine        @relation("LineTransferTo", fields: [to_line_id], references: [id])
+  partai       PrdPartai?            @relation(fields: [partai_id], references: [id])
+  lines        PrdLineTransferLine[]
+  spread_order PrdSpreadOrder?       @relation(fields: [spread_order_id], references: [id], onDelete: Restrict)
 
   @@index([from_unit_id])
   @@index([to_unit_id, status])
@@ -5767,6 +5842,8 @@ model PrdLineTransferLine {
   id                Int     @id @default(autoincrement())
   line_transfer_id  Int
   line_no           Int
+  /// The kotak it fills, with the same item and quantity (P437); empty as on the document.
+  spread_box_id     Int?    @unique
   item_id           Int
   /// The sum of its inputs, in the item's base unit.
   base_qty          Decimal @db.Decimal(18, 6)
@@ -5784,6 +5861,7 @@ model PrdLineTransferLine {
   item          ConnectMItem           @relation(fields: [item_id], references: [id])
   job           PrdJob                 @relation(fields: [job_id], references: [id])
   inputs        PrdLineTransferInput[]
+  spread_box    PrdSpreadBox?          @relation(fields: [spread_box_id], references: [id], onDelete: Restrict)
 
   @@unique([line_transfer_id, line_no])
   @@index([item_id])
@@ -7045,6 +7123,7 @@ model ConnectMItem {
   job_order_targets   PrdJobOrderLine[]
   mixing_outputs      PrdMixingOutput[]
   line_transfer_lines PrdLineTransferLine[]
+  spread_boxes        PrdSpreadBox[]
   packing_lines       PrdPackingLine[]
   prd_trackings       PrdTracking[]
   stock_issue_lines   ConnectLogStockIssueLine[]
@@ -7104,6 +7183,7 @@ model ConnectRefUnit {
   transfers_out       PrdTransfer[]               @relation("PrdTransferFrom")
   transfers_in        PrdTransfer[]               @relation("PrdTransferTo")
   line_transfers_from PrdLineTransfer[]           @relation("PrdLineTransferFrom")
+  spread_plans        PrdSpreadPlan[]
   line_transfers_to   PrdLineTransfer[]           @relation("PrdLineTransferTo")
   jobs                PrdJob[]
   cleanings           PrdCleaning[]
@@ -7152,6 +7232,7 @@ model ConnectPrdLine {
   ledger         PrdLedger[]
   transfers_from PrdLineTransfer[]      @relation("LineTransferFrom")
   transfers_to   PrdLineTransfer[]      @relation("LineTransferTo")
+  spread_orders  PrdSpreadOrder[]
   stock_issues   ConnectLogStockIssue[]
 
   @@map("connect_prd_line")

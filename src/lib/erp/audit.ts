@@ -51,6 +51,7 @@ import { assignNumbersByIds } from "./production-assign";
 import { qcNumbersByIds } from "./production-qc";
 import { transferNumbersByIds } from "./production-transfer";
 import { lineTransferNumbersByIds } from "./production-line-transfer";
+import { spreadPlanNumbersByIds } from "./production-spread-plan";
 import { workNumbersByIds } from "./production-work";
 import { jobOrderNumbersByIds } from "./production-job-order";
 import { packingNumbersByIds } from "./production-packing";
@@ -148,6 +149,7 @@ const EXTRA_SUBJECTS: Record<string, Subject> = {
   prd_assign: { label: "Assign", resolve: assignNumbersByIds },
   prd_qc_check: { label: "QC Check", resolve: qcNumbersByIds },
   prd_transfer: { label: "Push dan BSTB", resolve: transferNumbersByIds },
+  prd_spread_plan: { label: "Planning Penyebaran", resolve: spreadPlanNumbersByIds },
   prd_line_transfer: { label: "Transfer Line", resolve: lineTransferNumbersByIds },
   prd_cleaning: { label: "Cabut", resolve: workNumbersByIds },
   prd_job_order: { label: "Job Order", resolve: jobOrderNumbersByIds },

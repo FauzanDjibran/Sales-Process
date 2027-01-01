@@ -40,7 +40,8 @@ import { availableBuckets, unitStepsOf, type BucketView } from "../src/lib/erp/p
 import { createQcCheck, transitionQcCheck } from "../src/lib/erp/production-qc";
 import { takeInShipment } from "../src/lib/erp/production-receipt";
 import { receiveTransfer, sendTransfer, startProcessDoc } from "../src/lib/erp/production-transfer";
-import { receiveLineTransfer, sendLineTransfer } from "../src/lib/erp/production-line-transfer";
+import { receiveLineTransfer } from "../src/lib/erp/production-line-transfer";
+import { orderAndSend } from "./lib/spread-order";
 import { createAssign, transitionAssign } from "../src/lib/erp/production-assign";
 import { createPurchaseOrder, transitionPurchaseOrder } from "../src/lib/erp/purchase-order";
 import { createPurchaseRequest, transitionPurchaseRequest } from "../src/lib/erp/purchase-request";
@@ -277,7 +278,7 @@ async function send(from: string, to: string, batch: string): Promise<Sent> {
   // Penyebaran ends the Persiapan line: one Job per No. Stok, one new partai (P433).
   const line = from === "UPY";
   const r = line
-    ? ok(await sendLineTransfer({ from_unit_id: a.id, to_line_id: (await prisma.prdLine.findFirstOrThrow({ where: { line_label: "REG" } })).id, transfer_date: day(), note: "", lines: rows.map((x) => ({ parts: [{ bucket_id: x.id, qty: x.qty }] })) }, actor), `Transfer Line ${from} → ${to}`)
+    ? ok(await orderAndSend({ fromUnitId: a.id, toLineId: (await prisma.prdLine.findFirstOrThrow({ where: { line_label: "REG" } })).id, date: day(), boxes: rows.map((x) => ({ itemId: x.itemId, qty: x.qty, parts: [{ bucket_id: x.id, qty: x.qty }] })) }, actor), `Transfer Line ${from} → ${to}`)
     : ok(await sendTransfer({ from_unit_id: a.id, to_unit_id: b.id, transfer_date: day(), note: "", lines: rows.map((x) => ({ bucket_id: x.id, qty: x.qty })) }, actor), `Kirim ${from} → ${to}`);
   return r.status === "InTransit" ? { id: r.id, line } : null;
 }

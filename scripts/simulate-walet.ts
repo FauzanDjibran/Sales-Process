@@ -23,7 +23,8 @@ import { createGrading, transitionGrading, type GradingItemInput } from "../src/
 import { createQcCheck, transitionQcCheck } from "../src/lib/erp/production-qc";
 import { createAssign, transitionAssign } from "../src/lib/erp/production-assign";
 import { receiveTransfer, sendTransfer, startProcessDoc } from "../src/lib/erp/production-transfer";
-import { receiveLineTransfer, sendLineTransfer } from "../src/lib/erp/production-line-transfer";
+import { receiveLineTransfer } from "../src/lib/erp/production-line-transfer";
+import { orderAndSend } from "./lib/spread-order";
 import { closeWork, startWork } from "../src/lib/erp/production-work";
 import { postJobOrder } from "../src/lib/erp/production-job-order";
 import { createMixing, transitionMixing } from "../src/lib/erp/production-mixing";
@@ -180,7 +181,7 @@ async function main() {
   await report("UPY");
   const upy = await unit("UPY");
   const spread = goods(await availableBuckets({ unitIds: [upy.id], stage: "StandBy" })).filter((b) => !b.isBjl);
-  const tl = ok(await sendLineTransfer({ from_unit_id: upy.id, to_line_id: regular.id, transfer_date: today, note: "", lines: spread.map((b) => ({ parts: [{ bucket_id: b.id, qty: b.qty }] })) }, actor), "Transfer Line");
+  const tl = ok(await orderAndSend({ fromUnitId: upy.id, toLineId: regular.id, date: today, boxes: spread.map((b) => ({ itemId: b.itemId, qty: b.qty, parts: [{ bucket_id: b.id, qty: b.qty }] })) }, actor), "Transfer Line");
   if (tl.status === "InTransit") ok(await receiveLineTransfer(tl.id, actor), "Terima Transfer Line");
 
   // 4. Line Reguler.

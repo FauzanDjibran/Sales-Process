@@ -113,6 +113,10 @@ export async function cleanupProduction(itemIds: number[]): Promise<void> {
   const moved = await prisma.prdLineTransfer.findMany({ where: { lines: { some: { item_id: { in: itemIds } } } }, select: { id: true, partai_id: true } });
   await prisma.auditLog.deleteMany({ where: { entity_key: "prd_line_transfer", row_id: { in: moved.map((m) => m.id) } } });
   await prisma.prdLineTransfer.deleteMany({ where: { id: { in: moved.map((m) => m.id) } } });
+  // The Plannings that ordered them (P437).
+  const plans = (await prisma.prdSpreadPlan.findMany({ where: { orders: { some: { boxes: { some: { item_id: { in: itemIds } } } } } }, select: { id: true } })).map((p) => p.id);
+  await prisma.auditLog.deleteMany({ where: { entity_key: "prd_spread_plan", row_id: { in: plans } } });
+  await prisma.prdSpreadPlan.deleteMany({ where: { id: { in: plans } } });
   await prisma.prdJob.deleteMany({ where: { tracking_id: { in: lots } } });
   await prisma.prdTracking.deleteMany({ where: { id: { in: lots } } });
   await prisma.prdPartai.deleteMany({ where: { OR: [{ id: { in: moved.flatMap((m) => (m.partai_id ? [m.partai_id] : [])) } }, ...registered.flatMap((l) => [{ partai_no: l.tracking_no }, { partai_no: { startsWith: `${l.tracking_no}/` } }])] } });

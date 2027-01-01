@@ -12,6 +12,7 @@ import { createMixing, transitionMixing } from "../src/lib/erp/production-mixing
 import { createPacking, transitionPacking } from "../src/lib/erp/production-packing";
 import { receiveTransfer, sendTransfer } from "../src/lib/erp/production-transfer";
 import { receiveLineTransfer, sendLineTransfer } from "../src/lib/erp/production-line-transfer";
+import { releaseOrder } from "../scripts/lib/spread-order";
 import { sendProductionIssue } from "../src/lib/erp/production-issue";
 import { getStockReceipt, receiveStockReceipt } from "../src/lib/erp/stock-receipt";
 import { partaiCards, partaiEntries, productionValueCards, productionValueEntries, wipValueReport } from "../src/lib/erp/production-value-report";
@@ -264,11 +265,12 @@ describe("simulasi 7.8: dari PO sampai Gudang Finish Goods", () => {
     const [upy, upw] = [await unit("UPY"), await unit("UPW")];
     const [spread] = await at(upy.id, "StandBy");
     assert.deepEqual([spread.partaiId, spread.jobId, spread.qty], [null, null, 60], "Mixing terakhir melepas Partai dan No. Job");
-    // Two rows from the one No. Stok: two wadah of one partai.
-    const send = (lines: { bucket_id: number; qty: number }[][]) => sendLineTransfer({ from_unit_id: upy.id, to_line_id: ids.regular, transfer_date: today, note: "", lines: lines.map((parts) => ({ parts })) }, w.actor);
-    const over = await send([[{ bucket_id: spread.id, qty: 40 }], [{ bucket_id: spread.id, qty: 21 }]]);
+    // PPIC orders two boxes; the one No. Stok fills both: two wadah of one partai.
+    const o = await releaseOrder({ fromUnitId: upy.id, toLineId: ids.regular, date: today, boxes: [40, 20].map((qty) => ({ itemId: spread.itemId, qty, parts: [] })) }, w.actor);
+    const send = (...qty: number[]) => sendLineTransfer({ spread_order_id: o.orderId, transfer_date: today, note: "", boxes: o.boxIds.map((box_id, i) => ({ box_id, parts: [{ bucket_id: spread.id, qty: qty[i] }] })) }, w.actor);
+    const over = await send(40, 21);
     assert.ok(!over.ok && /melebihi saldo/.test(JSON.stringify(over.errors)));
-    const r = await send([[{ bucket_id: spread.id, qty: 40 }], [{ bucket_id: spread.id, qty: 20 }]]);
+    const r = await send(40, 20);
     assert.ok(r.ok, JSON.stringify(r));
     assert.equal(r.status, "InTransit", "beda workstation: menunggu Terima");
     assert.equal((await at(upw.id, "Preparation")).length, 0);

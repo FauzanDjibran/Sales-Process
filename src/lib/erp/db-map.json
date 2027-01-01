@@ -332,6 +332,9 @@
   "prd_issue_line": "production-dokumen-lantai-produksi",
   "prd_transfer": "production-dokumen-lantai-produksi",
   "prd_transfer_line": "production-dokumen-lantai-produksi",
+  "prd_spread_plan": "production-dokumen-lantai-produksi",
+  "prd_spread_order": "production-dokumen-lantai-produksi",
+  "prd_spread_box": "production-dokumen-lantai-produksi",
   "prd_line_transfer": "production-dokumen-lantai-produksi",
   "prd_line_transfer_line": "production-dokumen-lantai-produksi",
   "prd_line_transfer_input": "production-dokumen-lantai-produksi",
@@ -1458,6 +1461,28 @@
     "sys_doc_type"
    ]
   },
+  "prd_spread_plan": {
+   "main": "prd_spread_plan",
+   "w": [
+    "audit_log",
+    "mkl_close",
+    "prd_spread_box",
+    "prd_spread_order",
+    "prd_spread_plan",
+    "sys_role_permission"
+   ],
+   "r": [
+    "connect_m_item",
+    "connect_prd_line",
+    "connect_prd_routing",
+    "connect_prd_routing_step",
+    "connect_ref_unit",
+    "connect_ref_uom",
+    "prd_balance",
+    "prd_line_transfer",
+    "prd_user_unit"
+   ]
+  },
   "prd_line_transfer": {
    "main": "prd_line_transfer",
    "w": [
@@ -1487,6 +1512,9 @@
     "connect_ref_unit",
     "connect_ref_unit_step",
     "connect_ref_uom",
+    "prd_spread_box",
+    "prd_spread_order",
+    "prd_spread_plan",
     "prd_user_unit",
     "sys_doc_type"
    ]

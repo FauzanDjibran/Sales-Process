@@ -47,6 +47,7 @@ async function main() {
     "QC Check": await prisma.prdQcCheck.count(),
     "Push dan BSTB": await prisma.prdTransfer.count(),
     "Transfer Line": await prisma.prdLineTransfer.count(),
+    "Planning Penyebaran": await prisma.prdSpreadPlan.count(),
     "Pengerjaan": await prisma.prdCleaning.count(),
     "Job Order": await prisma.prdJobOrder.count(),
     "Mixing": await prisma.prdMixing.count(),
@@ -128,6 +129,7 @@ async function main() {
       await tx.prdTransferLine.deleteMany({});
       await tx.prdTransfer.deleteMany({});
       await tx.prdLineTransfer.deleteMany({});
+      await tx.prdSpreadPlan.deleteMany({});
       await tx.prdQcCheckLine.deleteMany({});
       await tx.prdQcCheck.deleteMany({});
       await tx.prdAuxUse.deleteMany({});
@@ -189,7 +191,7 @@ async function main() {
             { entity_key: "prd_job_order", row_id: { in: docIds.jobOrder } },
             { entity_key: "prd_mixing", row_id: { in: docIds.mixing } },
             { entity_key: "prd_packing", row_id: { in: docIds.packing } },
-            { entity_key: { in: ["log_stock_receipt", "prd_receipt", "prd_issue"] } },
+            { entity_key: { in: ["log_stock_receipt", "prd_receipt", "prd_issue", "prd_spread_plan"] } },
           ],
         },
       });

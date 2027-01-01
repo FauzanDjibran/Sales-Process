@@ -89,6 +89,8 @@ Bahan penolong tidak berubah: tetap milik Unit, tanpa line (`line_id` kosong).
 
 ## 6. Transfer Line
 
+> Sejak P437, Transfer Line hanya mengisi perintah PPIC: line tujuan, barang dan qty tiap baris datang dari perintahnya (`Perintah-Penyebaran-Plan.md`).
+
 - Dibuat dari Stand By unit terakhir line Persiapan. Header: Tanggal, Unit asal, **Line Tujuan**, Catatan.
 - User menambah baris kosong, lalu memasukkan No. Stok ke dalamnya, boleh sebagian. Satu baris = satu jenis = satu No. Stok baru = satu No. Job. Baris berisi satu No. Stok tetap mendapat nomor baru.
 - Satu dokumen = satu partai baru, mengikuti routing aktif line tujuan. Barang dari beberapa partai awal boleh bergabung di sini.
