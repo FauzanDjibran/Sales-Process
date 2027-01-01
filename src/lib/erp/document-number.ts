@@ -43,9 +43,9 @@ export function dailySeries(prefix: string, date: Date | string): string {
   return `${prefix}_${iso.slice(8, 10)}${iso.slice(5, 7)}${iso.slice(2, 4)}_`;
 }
 
-/** The next number of a daily series, from the highest one the reader finds. */
+/** The next number of a daily series, from the highest one the reader finds, which may be a graded child (`…00004-2`). */
 export function nextDailyNumber(series: string, last: string | null): string {
-  const n = last ? Number(last.slice(series.length)) + 1 : 1;
+  const n = last ? parseInt(last.slice(series.length), 10) + 1 : 1;
   return `${series}${String(n).padStart(5, "0")}`;
 }
 

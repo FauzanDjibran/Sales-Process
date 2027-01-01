@@ -1800,6 +1800,27 @@ export const CHECKS: Check[] = [
   },
   {
     area: "production",
+    name: "a Transfer Line fills PPIC's order exactly: its Unit, its Line, and every kotak once with its item and quantity (P437)",
+    sql: `SELECT t.transfer_no, o.id AS spread_order_id, x.box_no FROM prd_line_transfer t
+            JOIN prd_spread_order o ON o.id = t.spread_order_id JOIN prd_spread_plan p ON p.id = o.spread_plan_id
+            LEFT JOIN LATERAL (
+              SELECT b.box_no, l.id AS line_id, (b.item_id = l.item_id AND b.base_qty = l.base_qty) AS same
+                FROM (SELECT * FROM prd_spread_box WHERE spread_order_id = o.id) b
+                FULL JOIN (SELECT * FROM prd_line_transfer_line WHERE line_transfer_id = t.id) l ON l.spread_box_id = b.id) x ON true
+           WHERE p.status <> 'Released' OR o.closed_at IS NOT NULL OR p.from_unit_id <> t.from_unit_id OR o.to_line_id <> t.to_line_id OR x.same IS NOT TRUE
+          UNION ALL
+          SELECT t.transfer_no, NULL, l.line_no FROM prd_line_transfer t LEFT JOIN prd_line_transfer_line l ON l.line_transfer_id = t.id AND l.spread_box_id IS NOT NULL
+           WHERE t.spread_order_id IS NULL AND (l.id IS NOT NULL OR t.id > (SELECT MIN(id) FROM prd_line_transfer WHERE spread_order_id IS NOT NULL))`,
+  },
+  {
+    area: "production",
+    name: "every order of a Planning Penyebaran is within its period, for a Lanjutan line, with a kotak; only a released one has closed orders (P437)",
+    sql: `SELECT p.plan_no, o.seq FROM prd_spread_plan p JOIN prd_spread_order o ON o.spread_plan_id = p.id JOIN connect_prd_line l ON l.id = o.to_line_id
+           WHERE o.order_date NOT BETWEEN p.date_from AND p.date_to OR l.line_type <> 'Main' OR (o.closed_at IS NOT NULL AND p.status <> 'Released')
+              OR NOT EXISTS (SELECT 1 FROM prd_spread_box b WHERE b.spread_order_id = o.id)`,
+  },
+  {
+    area: "production",
     name: "a costed period takes nothing after its close: no production row but the warehouse taking in what was sent, no journal row on a locked account (R15, P426)",
     sql: `SELECT 'production' AS book, l.id, l.source_no, l.posting_date FROM prd_ledger l
             JOIN acc_fiscal_period fp ON l.posting_date BETWEEN fp.start_date AND fp.end_date

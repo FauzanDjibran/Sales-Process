@@ -6,6 +6,7 @@ import { getLineTransfer, lineTransferOptions, sendLineTransfer, waitingOrders, 
 import { closeSpreadOrder, getSpreadPlan, listSpreadPlans } from "../src/lib/erp/production-spread-plan";
 import { sendTransfer } from "../src/lib/erp/production-transfer";
 import { releaseOrder } from "../scripts/lib/spread-order";
+import { CHECKS } from "../scripts/reconcile";
 import { cleanupFiscalYear, cleanupFixtures, disconnect, openFiscalYear, prisma } from "./helpers";
 import { cleanupProduction, enterProduction, makeProductionFixture, sourceOf, type ProductionFixture } from "./production-helpers";
 
@@ -149,5 +150,31 @@ describe("Transfer Line", () => {
     assert.match(refusal(await send(o, [[{ bucket_id: a.id, qty: 7 }]])), /selesaikan Mixing/);
     await close(o);
     assert.match(refusal(await send(await order([[f.material, 50]]), [[]])), /kurang 5 /, "45 loose; the 7 in a Job are not counted");
+  });
+
+  test("db:reconcile's checks on the orders agree, and catch a tampered row", async () => {
+    const [fills, orders] = CHECKS.filter((c) => /\(P437\)/.test(c.name));
+    const sent = await prisma.prdLineTransfer.findFirstOrThrow({ where: { from_unit_id: f.wsA }, orderBy: { id: "desc" }, include: { lines: true } });
+    const last = await prisma.prdSpreadOrder.findUniqueOrThrow({ where: { id: sent.spread_order_id! } });
+    const tampers: [typeof fills, string][] = [
+      [fills, `UPDATE prd_spread_box SET base_qty = base_qty + 1 WHERE spread_order_id = ${last.id}`],
+      [fills, `INSERT INTO prd_spread_box (spread_order_id, box_no, item_id, base_qty) VALUES (${last.id}, 99, ${f.material}, 1)`],
+      [fills, `UPDATE prd_line_transfer_line SET spread_box_id = NULL WHERE id = ${sent.lines[0].id}`],
+      [fills, `UPDATE prd_spread_order SET closed_at = now(), closed_by = 1, status_reason = 'x' WHERE id = ${last.id}`],
+      [fills, `UPDATE prd_spread_order SET to_line_id = ${ids.start} WHERE id = ${last.id}`],
+      [fills, `UPDATE prd_line_transfer SET spread_order_id = NULL WHERE id = ${sent.id}`],
+      [orders, `UPDATE prd_spread_order SET order_date = order_date - 60 WHERE id = ${last.id}`],
+      [orders, `UPDATE prd_spread_order SET to_line_id = ${ids.start} WHERE id = ${last.id}`],
+    ];
+    for (const c of [fills, orders]) assert.deepEqual(await prisma.$queryRawUnsafe(c.sql), [], c.name);
+    for (const [check, sql] of tampers)
+      await assert.rejects(
+        prisma.$transaction(async (tx) => {
+          await tx.$executeRawUnsafe(sql);
+          assert.ok(((await tx.$queryRawUnsafe(check.sql)) as unknown[]).length, `${check.name} misses: ${sql}`);
+          throw new Error("rollback");
+        }),
+        /rollback/
+      );
   });
 });

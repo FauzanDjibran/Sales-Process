@@ -76,6 +76,7 @@ describe("numbers per day (W11)", () => {
     assert.equal(dailySeries("P", "2026-05-19"), "P_190526_");
     assert.equal(nextDailyNumber("P_190526_", null), "P_190526_00001");
     assert.equal(nextDailyNumber("P_190526_", "P_190526_00041"), "P_190526_00042");
+    assert.equal(nextDailyNumber("S_UPY_190526_", "S_UPY_190526_00004-2"), "S_UPY_190526_00005", "a graded child of a mixed No. Stok does not break the series");
   });
 });
 

@@ -1,6 +1,6 @@
 # Rencana Perintah Penyebaran dan Transfer Line
 
-> **Status:** disetujui user 31/12/2026 (P437); **langkah 1 sampai 3 dari 4 dibangun**.
+> **Status:** disetujui user 31/12/2026 (P437); **dibangun seluruhnya** 01/01/2027.
 > **Mengubah** `Alur-Line-Produksi-Plan.md` §6 (P433) pada cara Transfer Line diisi. Nomor, partai, Job dan nilai tidak berubah.
 > **Contoh form:** `walet/11.04 PLANNING PRODUKSI.xlsx`, sheet *PLANNING PENYEBARAN JBG*.
 > **Di luar cakupan:** timbangan dan toleransinya, planning Cleaning, Moulding dan Packing, hubungan ke Sales Order.
@@ -84,9 +84,9 @@ Dikirim dan Diterima dibaca dari Transfer Line-nya, tidak disimpan dua kali. `sp
 | 1 ✅ 31/12/2026 | Skema, izin, DBML, Planning Penyebaran: buat, ubah, rilis, tambah perintah, tutup | Perintah terkunci setelah rilis; penutupan ditolak setelah dikirim |
 | 2 ✅ 31/12/2026 | Transfer Line dari perintah; Workspace | Tanpa perintah, kurang, lebih, atau jenis lain ditolak server; contoh §2 menghasilkan 3 Job dan 1 partai |
 | 3 ✅ 01/01/2027 | Pemenuhan: aktual, persentase, Analisa, Solusi | Angkanya sama dengan Transfer Line |
-| 4 | `db:reconcile`, tes, dan script simulasi memakai perintah; uji layar; `Produksi Walet (Real).md` dan `Claude-ERP.md` | Semua lolos |
+| 4 ✅ 01/01/2027 | `db:reconcile`, tes, dan script simulasi memakai perintah; uji layar; `Produksi Walet (Real).md` dan `Claude-ERP.md` | Semua lolos |
 
-Script dan tes yang mengirim Transfer Line sudah membuat perintahnya dulu lewat `scripts/lib/spread-order.ts` (langkah 2); `reset-production-data` ikut menghapus Planning Penyebaran.
+Script dan tes yang mengirim Transfer Line sudah membuat perintahnya dulu lewat `scripts/lib/spread-order.ts` (langkah 2); `reset-production-data` ikut menghapus Planning Penyebaran. Langkah 4 menambah dua pemeriksaan `db:reconcile`, tes yang membuktikan keduanya menangkap data yang dirusak, dan `Script Penjelasan/Produksi/15`. `db:seed-walet-ledger` dan `db:simulate-walet` dijalankan penuh di database sementara; yang pertama menemukan nomor No. Stok campuran rusak (`…00NaN`) bila turunan hasil grading-nya lahir di hari yang sama, sudah diperbaiki di `nextDailyNumber`.
 
 ## 8. Keputusan kecil (user, 31/12/2026: mulai tanpa koreksi)
 

@@ -12,7 +12,7 @@ semua bagian, jadi bagian mana pun bisa dicocokkan dengan bagian lain.
 > pertama lahir di Production Receipt, *BSTB Penyebaran* diganti **Transfer Line**, No. Job
 > bertahan di Grading, dan BJL langsung ke Stand By. Aturan yang berlaku ada di
 > `docs/produksi/Alur-Line-Produksi-Plan.md`; bagian 02, 03, 04, 07 dan 08 seri ini
-> masih menurut aturan lama.
+> masih menurut aturan lama. Transfer Line dan perintah PPIC dijelaskan di bagian **15** (P437).
 
 ---
 
@@ -33,6 +33,7 @@ semua bagian, jadi bagian mana pun bisa dicocokkan dengan bagian lain.
 | **10** | BSTB ke Finish Goods dan BSTB Pengeluaran | barang keluar produksi |
 | **11** | Nilai dan jurnal ujung ke ujung, query, cek | menelusuri angka |
 | **12** | Alur Unit UGH: Terima, Grading, QC, Push (kode terkini, untuk tim Workspace) | membangun Workspace UGH |
+| **15** | Planning Penyebaran dan Transfer Line | barang pindah dari Persiapan ke line Lanjutan |
 
 Yang paling penting dipahami: **bagian 02**. Semua dokumen produksi hanya cara
 yang berbeda untuk memanggil buku yang sama.

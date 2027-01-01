@@ -609,7 +609,7 @@ export async function registerAssembledStock(
   const stem = `${r.prefix}-${d.slice(8, 10)}${d.slice(5, 7)}${d.slice(2, 4)}-`;
   await lockSeries(tx, stem);
   const last = await tx.prdTracking.findFirst({ where: { tracking_no: { startsWith: stem } }, orderBy: { tracking_no: "desc" }, select: { tracking_no: true } });
-  const no = `${stem}${String((Number(last?.tracking_no.slice(stem.length)) || 0) + 1).padStart(3, "0")}`;
+  const no = `${stem}${String((parseInt(last?.tracking_no.slice(stem.length) ?? "", 10) || 0) + 1).padStart(3, "0")}`;
   const row = await tx.prdTracking.create({
     data: { tracking_no: no, tracking_date: r.date, item_id: r.itemId, source_no: r.source.no, created_by: r.actorId },
   });
