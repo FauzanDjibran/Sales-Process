@@ -14,10 +14,11 @@ import { FormTabs, tabHasError } from "@/components/ui/form-tabs";
 import { MoneyInput } from "@/components/ui/money-input";
 import { SaveButtons, useInitialAction, withStep } from "@/components/ui/save-buttons";
 import { useToast } from "@/components/ui/toast";
+import { SpreadPlanFulfilment } from "@/components/production/spread-plan-fulfilment";
 import { ErrorBox, WorkspaceCrumb, idc, qtyText, refs, ro } from "@/components/production/execution-parts";
 import { addSpreadOrdersAction, cancelSpreadPlanAction, closeSpreadOrderAction, createSpreadPlanAction, releaseSpreadPlanAction, updateSpreadPlanAction } from "@/app/actions/production-spread-plan";
 import type { SpreadOrderView, SpreadPlanOptions, SpreadPlanResult, SpreadPlanView } from "@/lib/erp/production-spread-plan";
-import { MAX_DAYS, SPREAD_PLAN_PATH, SPREAD_PLAN_STATUS_BADGE, SPREAD_PLAN_STATUS_TEXT, dayName, daysOf, perItem, shortages, type BoxQty, type SpreadPlanAbilities } from "@/lib/erp/production-spread-plan-shape";
+import { MAX_DAYS, SPREAD_PLAN_PATH, SPREAD_PLAN_STATUS_BADGE, SPREAD_PLAN_STATUS_TEXT, dayName, daysOf, isLate, perItem, shortages, totalQty as total, type BoxQty, type SpreadPlanAbilities } from "@/lib/erp/production-spread-plan-shape";
 import { LINE_TRANSFER_PATH, TRANSFER_STATUS_TEXT } from "@/lib/erp/production-transfer-shape";
 import { formatDate, todayIso } from "@/lib/format";
 
@@ -30,8 +31,6 @@ import { formatDate, todayIso } from "@/lib/format";
 type Mode = "new" | "edit" | "view" | "add";
 type Order = { key: number; date: string; lineId: number | null; boxes: BoxQty[]; stored?: SpreadOrderView };
 type Asking = { step: "release" | "cancel" | "add" } | { step: "close"; order: Order };
-
-const total = (boxes: BoxQty[]) => Math.round(boxes.reduce((a, b) => a + b.qty, 0) * 10_000) / 10_000;
 
 export function SpreadPlanForm({ mode, plan, options, can }: { mode: Mode; plan: SpreadPlanView | null; options: SpreadPlanOptions; can: SpreadPlanAbilities }) {
   const router = useRouter();
@@ -168,7 +167,7 @@ export function SpreadPlanForm({ mode, plan, options, can }: { mode: Mode; plan:
     if (s.sent)
       return (
         <>
-          <span className="bdg s-ok">{s.sent.status === "Received" ? TRANSFER_STATUS_TEXT.Received : "Dikirim"}</span> {s.sent.date > o.date && <span className="bdg t-warn">Terlambat</span>}
+          <span className="bdg s-ok">{s.sent.status === "Received" ? TRANSFER_STATUS_TEXT.Received : "Dikirim"}</span> {isLate(s, todayIso()) && <span className="bdg t-warn">Terlambat</span>}
           <div className="uw-hint">
             <Link href={`${LINE_TRANSFER_PATH}/${s.sent.id}`} onClick={(e) => e.stopPropagation()}>
               {s.sent.no}
@@ -180,7 +179,7 @@ export function SpreadPlanForm({ mode, plan, options, can }: { mode: Mode; plan:
     return (
       <>
         <span className={`bdg ${s.short.length ? "s-warn" : "s-ok"}`}>{s.short.length ? "Stok belum cukup" : "Siap"}</span>
-        {o.date < todayIso() && <span className="bdg t-warn">Terlambat</span>}
+        {isLate(s, todayIso()) && <span className="bdg t-warn">Terlambat</span>}
         {s.short.map((x) => (
           <div key={x.itemId} className="uw-hint">
             kurang {qtyText(x.qty)} {uom(x.itemId)} {items.get(x.itemId)?.label}
@@ -470,6 +469,12 @@ export function SpreadPlanForm({ mode, plan, options, can }: { mode: Mode; plan:
                 )}
               </div>
             ),
+          },
+          mode === "view" && released && {
+            key: "fulfilment",
+            label: "Pemenuhan",
+            icon: "check",
+            content: <SpreadPlanFulfilment plan={plan!} options={options} canEdit={can.edit} />,
           },
           plan?.status !== "Cancelled" && {
             key: "recap",

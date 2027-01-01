@@ -96,6 +96,7 @@ describe("Transfer Line", () => {
     assert.equal(await lineTransferOptions(o.orderId), null);
     assert.deepEqual((await getSpreadPlan(o.planId))!.orders.map((x) => [x.sent?.no, x.sent?.status, x.short]), [[r.no, "Received", []]]);
     assert.equal((await listSpreadPlans([f.wsA])).find((p) => p.id === o.planId)!.open, 0);
+    assert.deepEqual((await getSpreadPlan(o.planId))!.orders[0].sent!.boxes.map((b) => [b.itemId, b.qty]).sort((x, y) => y[1] - x[1]), [[f.material, 90], [f.product, 20], [f.product, 10]], "Pemenuhan reads what the Transfer Line holds");
     // 60 of the material is left; the next test counts from there.
     ids.left = rest.id;
   });

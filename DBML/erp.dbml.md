@@ -5445,6 +5445,8 @@ table prd_spread_order {
   closed_at                   timestamptz // closed before anything was sent; CHECK with closed_by and status_reason
   closed_by                   int
   status_reason               varchar
+  analysis                    text // PPIC's words on how it went; what was sent is read from the Transfer Line
+  solution                    text
 
   indexes {
     (spread_plan_id, seq) [unique]

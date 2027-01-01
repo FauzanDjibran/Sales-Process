@@ -280,6 +280,7 @@ const SPREAD_PLAN_EVENTS: Record<string, AuditEventLabel> = {
   release: { label: "Dirilis — perintahnya terkunci", icon: "send", tone: "neutral" },
   add: { label: "Perintah ditambahkan", icon: "plus", tone: "neutral" },
   close: { label: "Satu perintah ditutup", icon: "lock", tone: "neutral" },
+  analysis: { label: "Analisa dan Solusi diisi", icon: "pen", tone: "neutral" },
   cancel: { label: "Dibatalkan", icon: "block", tone: "danger" },
 };
 

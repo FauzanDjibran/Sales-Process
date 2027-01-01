@@ -34,6 +34,15 @@ export type BoxQty = { itemId: number; qty: number };
 
 const SCALE = 10_000;
 
+/** The sum of boxes of one unit of measure. */
+export const totalQty = (boxes: BoxQty[]) => Math.round(boxes.reduce((a, b) => a + b.qty, 0) * SCALE) / SCALE;
+
+/** Sent ÷ asked in percent, one decimal, rounded down so 100 only ever means all of it. */
+export const achieved = (asked: number, sent: number) => (asked > 0 ? Math.floor((Math.round(sent * SCALE) * 1000) / Math.round(asked * SCALE)) / 10 : 0);
+
+/** Sent after its day, or still waiting past it; a closed order is never late. */
+export const isLate = (o: { date: string; sent: { date: string } | null; closedReason: string | null }, today: string) => (o.sent ? o.sent.date > o.date : !o.closedReason && o.date < today);
+
 /** What boxes ask per item, first asked first. */
 export function perItem(boxes: BoxQty[]): Map<number, number> {
   const out = new Map<number, number>();

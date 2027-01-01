@@ -5768,6 +5768,9 @@ model PrdSpreadOrder {
   closed_at      DateTime? @db.Timestamptz(6)
   closed_by      Int?
   status_reason  String?
+  /// PPIC's words on how it went; never a figure.
+  analysis       String?
+  solution       String?
 
   spread_plan   PrdSpreadPlan    @relation(fields: [spread_plan_id], references: [id], onDelete: Cascade)
   to_line       ConnectPrdLine   @relation(fields: [to_line_id], references: [id])

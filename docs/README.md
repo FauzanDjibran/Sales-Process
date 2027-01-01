@@ -100,7 +100,7 @@ Dua draf yang belum di-commit juga sudah dipindah dan belum didaftar: `penjualan
 | [Partai-Flag-Plan.md](produksi/Partai-Flag-Plan.md) | Buat Partai sebagai tanda langkah routing; satu routing per Line (dibangun, P379) |
 | [Line-Awal-Plan.md](produksi/Line-Awal-Plan.md) | Line awal sebelum partai, line tujuan dipilih di akhirnya, Line di bucket (digantikan Alur-Line-Produksi-Plan, P433) |
 | [Alur-Line-Produksi-Plan.md](produksi/Alur-Line-Produksi-Plan.md) | **Line Persiapan dan Lanjutan, Transfer Line, aturan No. Partai, No. Job, No. Stok dan BJL (dibangun, P433)** |
-| [Perintah-Penyebaran-Plan.md](produksi/Perintah-Penyebaran-Plan.md) | Planning Penyebaran dari PPIC per periode; Transfer Line hanya memenuhi kotaknya (P437, langkah 1 dan 2 dari 4 dibangun) |
+| [Perintah-Penyebaran-Plan.md](produksi/Perintah-Penyebaran-Plan.md) | Planning Penyebaran dari PPIC per periode; Transfer Line hanya memenuhi kotaknya (P437, langkah 1 sampai 3 dari 4 dibangun) |
 | [Simulasi-Gudang-Produksi-Plan.md](produksi/Simulasi-Gudang-Produksi-Plan.md) | Alur PO, Gudang, Produksi, Gudang |
 | [Perintah-Produksi-Concept.md](produksi/Perintah-Produksi-Concept.md) | Usulan konsep Perintah Produksi |
 | [Perintah-Produksi-Plan.md](produksi/Perintah-Produksi-Plan.md) | Rencana, Perintah dan Planning Produksi |

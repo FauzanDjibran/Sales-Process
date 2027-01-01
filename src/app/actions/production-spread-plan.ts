@@ -11,6 +11,7 @@ import {
   closeSpreadOrder,
   createSpreadPlan,
   releaseSpreadPlan,
+  saveSpreadAnalysis,
   spreadOrderUnit,
   spreadPlanUnit,
   updateSpreadPlan,
@@ -76,4 +77,10 @@ export async function closeSpreadOrderAction(orderId: number, reason: string): P
   const g = await authorize("SPREAD_PLAN_CLOSE", async () => [await spreadOrderUnit(orderId)]);
   if (!g.ok) return g.denial;
   return finish(await closeSpreadOrder(orderId, reason, g.actor.user.id));
+}
+
+export async function saveSpreadAnalysisAction(orderId: number, analysis: string, solution: string): Promise<SpreadPlanResult> {
+  const g = await authorize("SPREAD_PLAN_EDIT", async () => [await spreadOrderUnit(orderId)]);
+  if (!g.ok) return g.denial;
+  return finish(await saveSpreadAnalysis(orderId, analysis, solution, g.actor.user.id));
 }

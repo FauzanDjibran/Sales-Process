@@ -1480,6 +1480,7 @@
     "connect_ref_uom",
     "prd_balance",
     "prd_line_transfer",
+    "prd_line_transfer_line",
     "prd_user_unit"
    ]
   },

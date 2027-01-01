@@ -2,8 +2,8 @@ import test, { after, before, describe } from "node:test";
 import assert from "node:assert/strict";
 
 import { advanceToStandBy } from "../src/lib/erp/production-ledger";
-import { addSpreadOrders, cancelSpreadPlan, closeSpreadOrder, createSpreadPlan, getSpreadPlan, releaseSpreadPlan, spreadPlanOptions, updateSpreadPlan, type SpreadOrderInput } from "../src/lib/erp/production-spread-plan";
-import { daysOf, shortages } from "../src/lib/erp/production-spread-plan-shape";
+import { addSpreadOrders, cancelSpreadPlan, closeSpreadOrder, createSpreadPlan, getSpreadPlan, releaseSpreadPlan, saveSpreadAnalysis, spreadPlanOptions, updateSpreadPlan, type SpreadOrderInput } from "../src/lib/erp/production-spread-plan";
+import { achieved, daysOf, isLate, shortages } from "../src/lib/erp/production-spread-plan-shape";
 import { cleanupFiscalYear, cleanupFixtures, disconnect, openFiscalYear, prisma } from "./helpers";
 import { cleanupProduction, enterProduction, makeProductionFixture, sourceOf, type ProductionFixture } from "./production-helpers";
 
@@ -64,6 +64,9 @@ describe("Planning Penyebaran", () => {
     assert.deepEqual([...got.values()], [[], [{ itemId: 1, qty: 500 }], [{ itemId: 1, qty: 0.1 }, { itemId: 2, qty: 5 }]]);
     assert.equal(daysOf("2027-01-04", "2027-01-10").length, 7);
     assert.deepEqual([daysOf("2027-01-10", "2027-01-04"), daysOf("2027-01-01", "2027-03-01")], [[], []]);
+    assert.deepEqual([achieved(2000, 1300), achieved(3, 3), achieved(10_000, 9_999.9), achieved(5, 0), achieved(0, 0)], [65, 100, 99.9, 0, 0], "100 only when all of it was sent");
+    const late = (sent: string | null, closedReason: string | null = null) => isLate({ date: "2027-01-04", sent: sent ? { date: sent } : null, closedReason }, "2027-01-05");
+    assert.deepEqual([late("2027-01-04"), late("2027-01-05"), late(null), late(null, "salah")], [false, true, true, false]);
   });
 
   test("a day may stay empty, a day may hold two orders, and boxes of one item stay apart", async () => {
@@ -120,6 +123,11 @@ describe("Planning Penyebaran", () => {
       [day(3), 700, null, [250]],
     ]);
     const draft = await make(order(1, 5));
+    const words = async (id: number) => (await getSpreadPlan(id))!.orders.map((o) => [o.analysis, o.solution]);
+    assert.ok((await saveSpreadAnalysis(first.id, " barang salah ", "ganti perintah", f.actor)).ok, "a closed order too");
+    assert.ok((await saveSpreadAnalysis(first.id, "barang salah", "", f.actor)).ok);
+    assert.deepEqual((await words(one.id))[0], ["barang salah", ""]);
+    assert.match(refusal(await saveSpreadAnalysis((await getSpreadPlan(draft.id))!.orders[0].id, "x", "", f.actor)), /Muat ulang/);
     assert.match(refusal(await addSpreadOrders(draft.id, [order(1, 5)], f.actor)), /Muat ulang/);
   });
 });

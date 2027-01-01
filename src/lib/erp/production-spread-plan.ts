@@ -174,6 +174,19 @@ export async function closeSpreadOrder(orderId: number, reason: string, actorId:
   );
 }
 
+/** PPIC's words on how an order went, sent, closed or still waiting; they may be changed later. */
+export async function saveSpreadAnalysis(orderId: number, analysis: string, solution: string, actorId: number): Promise<SpreadPlanResult> {
+  return refusable(() =>
+    prisma.$transaction(async (tx) => {
+      const held = await tx.prdSpreadOrder.updateMany({ where: { id: orderId, spread_plan: { status: "Released" } }, data: { analysis: text(analysis), solution: text(solution) } });
+      if (held.count !== 1) throw new Refused({ _form: STALE });
+      const o = await tx.prdSpreadOrder.findUniqueOrThrow({ where: { id: orderId }, select: { spread_plan: { select: { id: true, plan_no: true } } } });
+      await audit(tx, o.spread_plan.id, "UPDATE", "analysis", actorId);
+      return { ok: true as const, id: o.spread_plan.id, no: o.spread_plan.plan_no };
+    })
+  );
+}
+
 // -------------------------------------------------------------------- reads
 
 export type SpreadPlanRow = { id: number; no: string; status: SpreadPlanStatus; dateFrom: string; dateTo: string; unitLabel: string; unitName: string; orders: number; open: number; boxes: number };
@@ -206,15 +219,17 @@ export type SpreadOrderView = {
   boxes: BoxQty[];
   /** Why PPIC closed it; null while it stands. */
   closedReason: string | null;
-  /** The Transfer Line that carried it out. */
-  sent: { id: number; no: string; date: string; status: TransferStatus } | null;
+  /** The Transfer Line that carried it out, with what its own lines hold. */
+  sent: { id: number; no: string; date: string; status: TransferStatus; boxes: BoxQty[] } | null;
+  analysis: string;
+  solution: string;
   /** What stock lacks for it after the earlier orders; empty when it can be done, or when it does not wait. */
   short: BoxQty[];
 };
 export type SpreadPlanView = { id: number; no: string; status: SpreadPlanStatus; statusReason: string | null; dateFrom: string; dateTo: string; unitId: number; note: string; orders: SpreadOrderView[] };
 
 export async function getSpreadPlan(id: number): Promise<SpreadPlanView | null> {
-  const p = await prisma.prdSpreadPlan.findUnique({ where: { id }, include: { orders: { orderBy: [{ order_date: "asc" }, { seq: "asc" }], include: { line_transfer: true, boxes: { orderBy: { box_no: "asc" } } } } } });
+  const p = await prisma.prdSpreadPlan.findUnique({ where: { id }, include: { orders: { orderBy: [{ order_date: "asc" }, { seq: "asc" }], include: { line_transfer: { include: { lines: { select: { item_id: true, base_qty: true } } } }, boxes: { orderBy: { box_no: "asc" } } } } } });
   if (!p) return null;
   const short = p.status === "Released" ? await orderShortages(p.from_unit_id) : new Map<number, BoxQty[]>();
   return {
@@ -232,7 +247,9 @@ export async function getSpreadPlan(id: number): Promise<SpreadPlanView | null> 
       lineId: o.to_line_id,
       boxes: o.boxes.map((b) => ({ itemId: b.item_id, qty: b.base_qty.toNumber() })),
       closedReason: o.closed_at ? o.status_reason : null,
-      sent: o.line_transfer ? { id: o.line_transfer.id, no: o.line_transfer.transfer_no, date: isoDay(o.line_transfer.transfer_date), status: o.line_transfer.status } : null,
+      sent: o.line_transfer ? { id: o.line_transfer.id, no: o.line_transfer.transfer_no, date: isoDay(o.line_transfer.transfer_date), status: o.line_transfer.status, boxes: o.line_transfer.lines.map((l) => ({ itemId: l.item_id, qty: l.base_qty.toNumber() })) } : null,
+      analysis: o.analysis ?? "",
+      solution: o.solution ?? "",
       short: short.get(o.id) ?? [],
     })),
   };
