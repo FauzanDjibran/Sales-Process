@@ -63,8 +63,8 @@ export function CostBillList({ rows: all, can }: { rows: CostBillListRow[]; can:
           <div className="ph-act">{can.create && newButton}</div>
         </div>
         <p className="ph-sub">
-          Biaya tenaga kerja dan overhead, diakui pada bulan terjadinya per Jenis Biaya. Yang dibayar dilunasi lewat
-          Pengeluaran — Pembayaran Biaya Produksi; yang tidak dibayar, seperti penyusutan, cukup dicatat.
+          Biaya tenaga kerja dan overhead, diakui pada bulan terjadinya per Jenis Biaya. Dilunasi lewat
+          Pengeluaran — Pembayaran Biaya Produksi. Penyusutan tidak ditagih siapa pun: catat lewat Journal manual.
         </p>
       </div>
 
@@ -154,7 +154,7 @@ export function CostBillList({ rows: all, can }: { rows: CostBillListRow[]; can:
             <p>
               {q || status
                 ? "Tidak ada tagihan yang sesuai dengan pencarian atau filter."
-                : "Catat biaya produksi bulan ini — upah, listrik pabrik, penyusutan mesin — per Jenis Biaya."}
+                : "Catat biaya produksi bulan ini — upah, listrik pabrik, sewa mesin — per Jenis Biaya."}
             </p>
             {q || status ? (
               <div className="cta">

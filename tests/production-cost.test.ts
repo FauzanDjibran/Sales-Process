@@ -69,12 +69,13 @@ const payment = (cash: number): CashPaymentInput => ({
 
 before(async () => {
   actor = await systemUserId();
+  // First: a before() that fails later must not let after() delete the real setting.
+  savedPayable = (await prisma.sysSetting.findUnique({ where: { setting_key: PAYABLE_KEY } }))?.setting_value;
   await openFiscalYear();
   f.supplier = await makePartner({ categoryLabel: "Supplier" });
   f.labour = await makeAccount({ subcategoryLabel: "5.1.1" });
   f.power = await makeAccount({ subcategoryLabel: "5.1.1" });
   f.payable = await makeAccount({ subcategoryLabel: "2.1.3", normalBalance: "Kredit" });
-  savedPayable = (await prisma.sysSetting.findUnique({ where: { setting_key: PAYABLE_KEY } }))?.setting_value;
   await setPayable(String(f.payable));
   f.bankAcc = await makeAccount({ subcategoryLabel: CASH_BANK_SUBCATEGORY });
   const stamp = String(Date.now() % 100000);
@@ -164,6 +165,23 @@ describe("posting books the cost; Pembayaran Biaya Produksi pays it", () => {
     assert.equal((await prisma.prdCostBill.findUniqueOrThrow({ where: { id: f.bill } })).payable_account_id, f.payable);
   });
 
+  test("one supplier number is one live bill: refused again, free once cancelled, never asked of a bill without one", async () => {
+    const again = await create(header({ supplier_ref: " pln-10 " }), [line(f.tPower, 1_000)]);
+    assert.ok(!again.ok && /Sudah dicatat pada TBP/.test(again.errors.supplier_ref));
+
+    const draft = await create(header({ supplier_ref: "PLN-11" }), [line(f.tPower, 1_000)]);
+    assert.ok(draft.ok);
+    assert.ok((await updateCostBill(draft.id, header({ supplier_ref: "PLN-11" }), [line(f.tPower, 2_000)], actor)).ok, "a bill is not its own duplicate");
+    assert.ok((await costBillPreview(draft.id, actor)).ok, "nor when it posts");
+    const taken = await updateCostBill(draft.id, header({ supplier_ref: "PLN-10" }), [line(f.tPower, 2_000)], actor);
+    assert.ok(!taken.ok && taken.errors.supplier_ref);
+    assert.ok((await transitionCostBill(draft.id, "cancel", actor, "uji")).ok);
+    const reused = await create(header({ supplier_ref: "PLN-11" }), [line(f.tPower, 1_000)]);
+    assert.ok(reused.ok, "a cancelled bill frees its number");
+
+    for (let i = 0; i < 2; i++) assert.ok((await create(header({ supplier_ref: "" }), [line(f.tLabour, 1_000)])).ok);
+  });
+
   test("a posted bill is final", async () => {
     const r = await updateCostBill(f.bill, header(), [line(f.tLabour, 1)], actor);
     assert.ok(!r.ok && /Draft/.test(r.errors._form));
@@ -187,7 +205,7 @@ describe("posting books the cost; Pembayaran Biaya Produksi pays it", () => {
   });
 
   test("without Hutang Biaya Produksi in Account Mapping a bill saves but does not post", async () => {
-    const r = await create(header(), [line(f.tPower, 250_000)]);
+    const r = await create(header({ supplier_ref: "" }), [line(f.tPower, 250_000)]);
     assert.ok(r.ok, JSON.stringify(r));
     await setPayable(null);
     try {
@@ -200,7 +218,7 @@ describe("posting books the cost; Pembayaran Biaya Produksi pays it", () => {
   });
 
   test("Batalkan a Draft asks for a reason", async () => {
-    const r = await create(header(), [line(f.tLabour, 5_000)]);
+    const r = await create(header({ supplier_ref: "" }), [line(f.tLabour, 5_000)]);
     assert.ok(r.ok);
     const bare = await transitionCostBill(r.id, "cancel", actor);
     assert.ok(!bare.ok && bare.errors.reason);

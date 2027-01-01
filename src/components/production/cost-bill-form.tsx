@@ -90,7 +90,8 @@ export function CostBillForm({
   };
   const set = <K extends keyof CostBillInput>(key: K, v: CostBillInput[K]) => {
     setHeader((h) => ({ ...h, [key]: v }));
-    touch(key);
+    // A number already recorded is that supplier's, so either field clears it.
+    touch(key, ...(key === "partner_id" ? ["supplier_ref"] : []));
   };
   const setLine = (key: string, patch: Partial<LineState>) => {
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
@@ -156,9 +157,9 @@ export function CostBillForm({
             <Field label="Account Hutang" span={4} help={editing ? "dari Account Mapping" : undefined}>
               {payable ? chip(payable.label, payable.name) : nil(bill?.status === "Posted" ? "tidak dibayar" : "belum diatur di Account Mapping")}
             </Field>
-            <Field label="No. Tagihan Supplier" span={4} help={editing ? "opsional" : undefined}>
+            <Field label="No. Tagihan Supplier" span={4} help={editing ? "opsional" : undefined} error={errors.supplier_ref}>
               {editing ? (
-                <input className="inp" value={header.supplier_ref ?? ""} placeholder="Nomor tagihan / invoice dari supplier" onChange={(e) => set("supplier_ref", e.target.value)} />
+                <input className={`inp${errors.supplier_ref ? " bad" : ""}`} value={header.supplier_ref ?? ""} placeholder="Nomor tagihan / invoice dari supplier" onChange={(e) => set("supplier_ref", e.target.value)} />
               ) : header.supplier_ref ? (
                 ro(<span className="mono">{header.supplier_ref}</span>)
               ) : (
@@ -278,7 +279,7 @@ export function CostBillForm({
                         value={l.cost_type_id}
                         options={options.costTypes}
                         placeholder="Pilih Jenis Biaya…"
-                        emptyText="Belum ada Jenis Biaya. Buat di Master › Referensi."
+                        emptyText="Belum ada Jenis Biaya. Buat di Produksi › Master Biaya."
                         invalid={Boolean(lineErr(l.key, "cost_type_id"))}
                         onChange={(v) => setLine(l.key, { cost_type_id: v })}
                       />
@@ -330,7 +331,7 @@ export function CostBillForm({
             })}
             {lines.length === 0 && (
               <tr>
-                <td colSpan={7} className="mut" style={{ textAlign: "center" }}>
+                <td colSpan={editing ? 6 : 5} className="mut" style={{ textAlign: "center" }}>
                   Belum ada biaya. Tambahkan dengan tombol di atas.
                 </td>
               </tr>
@@ -338,7 +339,7 @@ export function CostBillForm({
           </tbody>
           <tfoot>
             <tr>
-              <td colSpan={4} style={{ textAlign: "right" }}>
+              <td colSpan={3} style={{ textAlign: "right" }}>
                 <b>Total</b>
               </td>
               <td className="num">

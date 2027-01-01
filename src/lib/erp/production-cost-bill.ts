@@ -142,7 +142,8 @@ export type CheckedCostBill = {
 export async function checkCostBill(
   db: Db,
   input: CostBillInput,
-  lines: CostBillLineInput[]
+  lines: CostBillLineInput[],
+  selfId?: number
 ): Promise<{ ok: true; c: CheckedCostBill } | { ok: false; errors: Record<string, string> }> {
   const errors: Record<string, string> = {};
   const date = String(input.bill_date ?? "").trim();
@@ -192,6 +193,21 @@ export async function checkCostBill(
     else if (p.status !== "Active") errors.partner_id = "Supplier tersebut sudah nonaktif.";
   } else errors.partner_id = "Pilih Supplier yang menagih.";
 
+  // The number is optional (wages have none); once given, one supplier number is one live bill.
+  const supplierRef = String(input.supplier_ref ?? "").trim() || null;
+  if (partnerId && supplierRef) {
+    const dup = await db.prdCostBill.findFirst({
+      where: {
+        partner_id: partnerId,
+        supplier_ref: { equals: supplierRef, mode: "insensitive" },
+        status: { not: "Cancelled" },
+        ...(selfId ? { id: { not: selfId } } : {}),
+      },
+      select: { bill_no: true },
+    });
+    if (dup) errors.supplier_ref = `Sudah dicatat pada ${dup.bill_no}.`;
+  }
+
   if (!errors._lines && Object.keys(errors).some((k) => k.startsWith("lines."))) errors._lines = "Ada baris yang perlu diperbaiki.";
   if (Object.keys(errors).length) return { ok: false, errors };
 
@@ -201,7 +217,7 @@ export async function checkCostBill(
       data: {
         bill_date: asDate(date),
         partner_id: partnerId!,
-        supplier_ref: String(input.supplier_ref ?? "").trim() || null,
+        supplier_ref: supplierRef,
         due_date: due ? asDate(due) : null,
         description,
         note: String(input.note ?? "").trim() || null,
@@ -250,7 +266,7 @@ export async function updateCostBill(id: number, input: CostBillInput, lines: Co
   const current = await prisma.prdCostBill.findUnique({ where: { id }, select: { status: true, bill_no: true } });
   if (!current) return { ok: false, errors: { _form: "Tagihan tidak ditemukan." } };
   if (!costBillIsEditable(current.status as CostBillStatus)) return { ok: false, errors: { _form: "Hanya Draft yang dapat diubah." } };
-  const r = await checkCostBill(prisma, input, lines);
+  const r = await checkCostBill(prisma, input, lines, id);
   if (!r.ok) return r;
   return prisma.$transaction(async (tx) => {
     const done = await tx.prdCostBill.updateMany({ where: { id, status: "Draft" }, data: { ...r.c.data, updated_by: actorId } });
@@ -323,7 +339,8 @@ export async function transitionCostBill(
       const r = await checkCostBill(
         tx,
         input,
-        b.lines.map((l) => ({ cost_type_id: l.cost_type_id, amount: l.amount.toString(), note: l.note }))
+        b.lines.map((l) => ({ cost_type_id: l.cost_type_id, amount: l.amount.toString(), note: l.note })),
+        id
       );
       if (!r.ok) {
         const first = Object.entries(r.errors).find(([k]) => !k.startsWith("_"))?.[1] ?? Object.values(r.errors)[0];
