@@ -1,6 +1,5 @@
 import { notFound } from "next/navigation";
 import { CostBillForm } from "@/components/production/cost-bill-form";
-import { CostBillPaymentsCard } from "@/components/production/cost-bill-payments";
 import { RecordHistoryCard } from "@/components/ui/record-history-card";
 import { requirePermission } from "@/lib/erp/auth";
 import { costBillPayments } from "@/lib/erp/cash-payment";
@@ -14,10 +13,10 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const actor = await requirePermission("PRODUCTION_COST_BILL_VIEW", COST_BILL_PATH);
   const bill = await getCostBill(Number(id));
   if (!bill) notFound();
+  const [options, payments] = await Promise.all([costBillOptions(), costBillPayments(bill.id)]);
   return (
     <>
-      <CostBillForm mode="view" bill={bill} options={await costBillOptions()} can={costBillAbilities(actor.permissions)} />
-      {bill.isPayable && <CostBillPaymentsCard payments={await costBillPayments(bill.id)} />}
+      <CostBillForm mode="view" bill={bill} options={options} can={costBillAbilities(actor.permissions)} payments={payments.filter((p) => p.status === "Posted")} />
       <RecordHistoryCard entityKey="prd_cost_bill" rowId={bill.id} />
     </>
   );

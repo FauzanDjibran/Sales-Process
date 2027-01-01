@@ -6,6 +6,7 @@ import { Icon } from "@/components/icon";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { JournalPreview } from "@/components/ui/journal-preview";
 import { Field } from "@/components/ui/form";
+import { useInitialAction } from "@/components/ui/save-buttons";
 import { useToast } from "@/components/ui/toast";
 import { previewCostBillPostingAction, transitionCostBillAction } from "@/app/actions/production-cost-bill";
 import { headerButtonClass, orderForHeader, type ActionTone } from "@/lib/erp/header-actions";
@@ -31,7 +32,7 @@ const LOCK_TEXT: Partial<Record<CostBillStatus, string>> = {
  */
 export function CostBillActions({ id, subject, status, can }: { id: number; subject: string; status: CostBillStatus; can: CostBillAbilities }) {
   const toast = useToast();
-  const [confirm, setConfirm] = useState<CostBillAction | null>(null);
+  const [confirm, setConfirm] = useState<CostBillAction | null>(useInitialAction<CostBillAction>(availableCostBillActions(status, can)));
   const [reason, setReason] = useState("");
   const [reasonError, setReasonError] = useState("");
   const [busy, setBusy] = useState(false);

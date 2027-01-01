@@ -1,13 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { Icon } from "@/components/icon";
-import { Pager, usePaging } from "@/components/ui/pager";
-import { SearchField } from "@/components/ui/search-field";
-import { Select } from "@/components/ui/select";
-import { formatDate, formatMoney } from "@/lib/format";
+import { Amount } from "@/components/ui/amount";
+import { DocumentRegister, rowSteps } from "@/components/ui/document-register";
 import type { CostBillListRow } from "@/lib/erp/production-cost-bill";
 import {
   COST_BILL_PATH,
@@ -15,165 +9,59 @@ import {
   COST_BILL_PAYMENT_TEXT,
   COST_BILL_STATUS_BADGE,
   COST_BILL_STATUS_TEXT,
+  COST_BILL_TRANSITIONS,
+  availableCostBillActions,
+  costBillIsEditable,
   costBillPayment,
   type CostBillAbilities,
   type CostBillStatus,
 } from "@/lib/erp/production-cost-bill-workflow";
+import { todayIso } from "@/lib/format";
 
-/**
- * The Tagihan Biaya register (R9). Drafts sort first — somebody
- * still has something to do about them — then newest first. A payable bill
- * shows what it was paid.
- */
-export function CostBillList({ rows: all, can }: { rows: CostBillListRow[]; can: CostBillAbilities }) {
-  const router = useRouter();
-  const [query, setQuery] = useState("");
-  const [status, setStatus] = useState("");
-  const q = query.trim().toLowerCase();
-  const rows = useMemo(() => {
-    const out = all.filter(
-      (r) =>
-        (!status || r.status === status) &&
-        (!q || r.billNo.toLowerCase().includes(q) || r.description.toLowerCase().includes(q) || (r.partnerName ?? "").toLowerCase().includes(q))
-    );
-    return out.sort((a, b) => Number(b.status === "Draft") - Number(a.status === "Draft"));
-  }, [all, q, status]);
-  const paging = usePaging(rows, `${q}|${status}`);
-  const newButton = (
-    <Link className="btn primary" href={`${COST_BILL_PATH}/new`}>
-      <Icon name="plus" size={15} /> Tagihan Biaya Baru
-    </Link>
-  );
+const STATUSES: CostBillStatus[] = ["Draft", "Posted", "Cancelled"];
 
+/** The Tagihan Biaya register (R9), in the shape of Tagihan Lain-lain (P439). */
+export function CostBillList({ rows, can }: { rows: CostBillListRow[]; can: CostBillAbilities }) {
+  const today = todayIso();
   return (
-    <>
-      <div className="ph">
-        <div className="crumb">
-          <span>Produksi</span>
-          <span>/</span>
-          <span className="cur">Tagihan Biaya</span>
-        </div>
-        <div className="ph-row">
-          <h1>
-            <span className="ph-ico">
-              <Icon name="file" size={16} />
-            </span>
-            Tagihan Biaya
-          </h1>
-          <div className="ph-act">{can.create && newButton}</div>
-        </div>
-        <p className="ph-sub">
-          Biaya tenaga kerja dan overhead, diakui pada bulan terjadinya per Jenis Biaya. Dilunasi lewat
-          Pengeluaran — Pembayaran Biaya Produksi. Penyusutan tidak ditagih siapa pun: catat lewat Journal manual.
-        </p>
-      </div>
-
-      <div className="card">
-        <div className="toolbar">
-          <SearchField value={query} onChange={setQuery} placeholder="Cari nomor, uraian atau supplier…" />
-          <Select
-            variant="toolbar"
-            value={status}
-            set={Boolean(status)}
-            options={[
-              { value: "", label: "Status: semua" },
-              ...(["Draft", "Posted", "Cancelled"] as CostBillStatus[]).map((s) => ({ value: s, label: COST_BILL_STATUS_TEXT[s] })),
-            ]}
-            onChange={setStatus}
-          />
-          <span className="tspace" />
-          <span className="count">
-            <b>{rows.length}</b> tagihan
-          </span>
-        </div>
-
-        {rows.length ? (
-          <>
-            <div className="tw">
-              <table className="grid" style={{ minWidth: 900 }}>
-                <thead>
-                  <tr>
-                    <th style={{ width: 160 }}>Nomor</th>
-                    <th style={{ width: 110 }}>Status</th>
-                    <th style={{ width: 100 }}>Tanggal</th>
-                    <th>Uraian</th>
-                    <th style={{ width: 200 }}>Supplier</th>
-                    <th className="num" style={{ width: 150 }}>
-                      Total
-                    </th>
-                    <th style={{ width: 130 }}>Pembayaran</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {paging.pageRows.map((r) => {
-                    const pay = costBillPayment(r.total, r.paid);
-                    return (
-                      <tr key={r.id} onClick={() => router.push(`${COST_BILL_PATH}/${r.id}`)}>
-                        <td>
-                          <Link className="lab" href={`${COST_BILL_PATH}/${r.id}`}>
-                            {r.billNo}
-                          </Link>
-                        </td>
-                        <td>
-                          <span className={`bdg ${COST_BILL_STATUS_BADGE[r.status]}`}>{COST_BILL_STATUS_TEXT[r.status]}</span>
-                        </td>
-                        <td>{formatDate(r.billDate)}</td>
-                        <td className="trunc">{r.description}</td>
-                        <td>{r.partnerName ?? <span className="dash">—</span>}</td>
-                        <td className="num">
-                          <span className="mny">{formatMoney(r.total, "IDR")}</span>
-                        </td>
-                        <td>
-                          {r.isPayable && r.status === "Posted" ? (
-                            <span className={`bdg ${COST_BILL_PAYMENT_BADGE[pay]}`}>{COST_BILL_PAYMENT_TEXT[pay]}</span>
-                          ) : (
-                            <span className="dash">—</span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-            <Pager
-              page={paging.page}
-              pages={paging.pages}
-              total={paging.total}
-              perPage={paging.perPage}
-              onPage={paging.setPage}
-              onPerPage={paging.setPerPage}
-            />
-          </>
-        ) : (
-          <div className="empty">
-            <div className="ic">
-              <Icon name="file" size={20} />
-            </div>
-            <h4>{q || status ? "Tidak ada yang cocok" : "Belum ada Tagihan Biaya"}</h4>
-            <p>
-              {q || status
-                ? "Tidak ada tagihan yang sesuai dengan pencarian atau filter."
-                : "Catat biaya produksi bulan ini — upah, listrik pabrik, sewa mesin — per Jenis Biaya."}
-            </p>
-            {q || status ? (
-              <div className="cta">
-                <button
-                  className="btn"
-                  onClick={() => {
-                    setQuery("");
-                    setStatus("");
-                  }}
-                >
-                  Bersihkan filter
-                </button>
-              </div>
-            ) : (
-              can.create && <div className="cta">{newButton}</div>
-            )}
-          </div>
-        )}
-      </div>
-    </>
+    <DocumentRegister
+      module="Produksi"
+      icon="file"
+      title="Tagihan Biaya"
+      sub="Upah dan overhead pabrik per Jenis Biaya; penyusutan dicatat lewat Journal manual."
+      base={COST_BILL_PATH}
+      newLabel="Buat Tagihan Biaya"
+      canCreate={can.create}
+      searchHint="Cari nomor, supplier, uraian atau jenis biaya…"
+      statuses={STATUSES}
+      statusText={COST_BILL_STATUS_TEXT}
+      statusBadge={COST_BILL_STATUS_BADGE}
+      partnerLabel="Supplier"
+      sourceLabel="No. Tagihan Supplier"
+      columns={[{ key: "types", label: "Jenis Biaya", width: 200 }]}
+      valueLabel="Nilai"
+      payment
+      empty="Catat upah, listrik pabrik dan biaya produksi lain bulan ini."
+      rows={rows.map((r) => {
+        const state = costBillPayment(r.total, r.paid);
+        const payable = r.isPayable && r.status === "Posted";
+        return {
+          id: r.id,
+          no: r.billNo,
+          status: r.status,
+          date: r.billDate,
+          due: r.dueDate ?? undefined,
+          overdue: payable && state !== "Paid" && r.dueDate !== null && r.dueDate < today,
+          partner: r.partnerLabel && r.partnerName ? { label: r.partnerLabel, name: r.partnerName } : null,
+          source: r.supplierRef ? { no: r.supplierRef } : null,
+          cells: { types: <span>{r.types}</span> },
+          value: <Amount value={r.total} />,
+          pay: payable ? { state, text: COST_BILL_PAYMENT_TEXT[state], tone: COST_BILL_PAYMENT_BADGE[state] } : null,
+          search: `${r.types} ${r.description}`,
+          editable: can.edit && costBillIsEditable(r.status),
+          steps: rowSteps(availableCostBillActions(r.status, can), COST_BILL_TRANSITIONS),
+        };
+      })}
+    />
   );
 }

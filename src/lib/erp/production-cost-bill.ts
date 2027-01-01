@@ -6,7 +6,7 @@ import { BASE_CURRENCY_LABEL } from "./currency";
 import { nextDocumentNumber } from "./document-number";
 import { checkTransactionDate, holdPostingPeriod, PeriodShut } from "./fiscal";
 import { PeriodLockRefusal } from "./period-lock";
-import { PostingDryRun, describeJournalLines, postJournal, type JournalLineInput, type JournalPreviewResult } from "./journal";
+import { PostingDryRun, describeJournalLines, journalNumbersByIds, postJournal, type JournalLineInput, type JournalPreviewResult } from "./journal";
 import { costTypeOptions, costTypesByIds } from "./production-cost";
 import { checkAccountIsLeaf } from "./records";
 import { fallbackAccounts } from "./system-settings";
@@ -70,16 +70,7 @@ async function docTypeId(db: Db, table: string): Promise<number> {
 
 export type CostBillOptions = {
   suppliers: { id: number; label: string; name: string; active: boolean }[];
-  costTypes: {
-    id: number;
-    label: string;
-    name: string;
-    expenseAccountLabel: string;
-    expenseAccountName: string;
-    active: boolean;
-  }[];
-  /** Account Mapping's Hutang Biaya Produksi today — the credit of a bill posted now; null when unset. */
-  payableAccount: { label: string; name: string } | null;
+  costTypes: { id: number; label: string; name: string; active: boolean }[];
 };
 
 /** Account Mapping's Hutang Biaya Produksi, or null when unset. */
@@ -93,26 +84,17 @@ async function mappedPayable(db: Db) {
 }
 
 export async function costBillOptions(): Promise<CostBillOptions> {
-  const [suppliers, costTypes, payable] = await Promise.all([
+  const [suppliers, costTypes] = await Promise.all([
     prisma.mPartner.findMany({
       where: { category: { category_label: "Supplier" } },
       select: { id: true, partner_label: true, partner_name: true, status: true },
       orderBy: { partner_label: "asc" },
     }),
     costTypeOptions(),
-    mappedPayable(prisma),
   ]);
   return {
     suppliers: suppliers.map((p) => ({ id: p.id, label: p.partner_label, name: p.partner_name, active: p.status === "Active" })),
-    costTypes: costTypes.map((t) => ({
-      id: t.id,
-      label: t.label,
-      name: t.name,
-      expenseAccountLabel: t.expenseAccountLabel,
-      expenseAccountName: t.expenseAccountName,
-      active: t.active,
-    })),
-    payableAccount: payable ? { label: payable.account_label, name: payable.account_name } : null,
+    costTypes: costTypes.map((t) => ({ id: t.id, label: t.label, name: t.name, active: t.active })),
   };
 }
 
@@ -426,6 +408,10 @@ export type CostBillListRow = {
   id: number;
   billNo: string;
   billDate: string;
+  dueDate: string | null;
+  supplierRef: string | null;
+  /** The Jenis Biaya it holds, by name. */
+  types: string;
   description: string;
   partnerLabel: string | null;
   partnerName: string | null;
@@ -437,13 +423,19 @@ export type CostBillListRow = {
 
 export async function listCostBills(): Promise<CostBillListRow[]> {
   const rows = await prisma.prdCostBill.findMany({
-    include: { partner: { select: { partner_label: true, partner_name: true } } },
+    include: {
+      partner: { select: { partner_label: true, partner_name: true } },
+      lines: { orderBy: { line_no: "asc" }, select: { cost_type: { select: { cost_type_name: true } } } },
+    },
     orderBy: [{ bill_date: "desc" }, { id: "desc" }],
   });
   return rows.map((r) => ({
     id: r.id,
     billNo: r.bill_no,
     billDate: isoDay(r.bill_date),
+    dueDate: isoDay(r.due_date) || null,
+    supplierRef: r.supplier_ref,
+    types: [...new Set(r.lines.map((l) => l.cost_type.cost_type_name))].join(", "),
     description: r.description,
     partnerLabel: r.partner?.partner_label ?? null,
     partnerName: r.partner?.partner_name ?? null,
@@ -458,8 +450,6 @@ export type CostBillLineView = {
   costTypeId: number;
   costTypeLabel: string;
   costTypeName: string;
-  expenseAccountLabel: string;
-  expenseAccountName: string;
   amount: number;
   note: string | null;
 };
@@ -479,26 +469,17 @@ export type CostBillView = {
   total: number;
   /** A Draft always; a posted bill when it was credited to a payable . */
   isPayable: boolean;
-  /** The account a posted bill was credited to; null on a Draft, which shows Account Mapping's today. */
-  payableAccount: { label: string; name: string } | null;
   paid: number;
-  journalId: number | null;
+  journal: { id: number; no: string } | null;
   lines: CostBillLineView[];
 };
 
 export async function getCostBill(id: number): Promise<CostBillView | null> {
-  const acc = { select: { account_label: true, account_name: true } } as const;
   const b = await prisma.prdCostBill.findUnique({
     where: { id },
     include: {
       partner: { select: { partner_label: true, partner_name: true } },
-      payable_account: acc,
-      lines: {
-        orderBy: { line_no: "asc" },
-        include: {
-          cost_type: { include: { expense_account: acc } },
-        },
-      },
+      lines: { orderBy: { line_no: "asc" }, include: { cost_type: true } },
     },
   });
   if (!b) return null;
@@ -516,15 +497,12 @@ export async function getCostBill(id: number): Promise<CostBillView | null> {
     cancelReason: b.cancel_reason,
     total: b.total_amount.toNumber(),
     isPayable: b.status !== "Posted" || b.payable_account_id !== null,
-    payableAccount: b.payable_account ? { label: b.payable_account.account_label, name: b.payable_account.account_name } : null,
     paid: b.paid_amount.toNumber(),
-    journalId: b.journal_id,
+    journal: b.journal_id ? { id: b.journal_id, no: (await journalNumbersByIds([b.journal_id])).get(b.journal_id) ?? "" } : null,
     lines: b.lines.map((l) => ({
       costTypeId: l.cost_type_id,
       costTypeLabel: l.cost_type.cost_type_label,
       costTypeName: l.cost_type.cost_type_name,
-      expenseAccountLabel: l.cost_type.expense_account.account_label,
-      expenseAccountName: l.cost_type.expense_account.account_name,
       amount: l.amount.toNumber(),
       note: l.note,
     })),

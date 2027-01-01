@@ -1195,6 +1195,12 @@ const DOCUMENT_SCREENS: {
   lifecycle?: false;
 }[] = [
   {
+    name: "Tagihan Biaya",
+    form: "src/components/production/cost-bill-form.tsx",
+    list: "src/components/production/cost-bill-list.tsx",
+    routes: "src/app/(erp)/costing/cost-bill",
+  },
+  {
     name: "Journal",
     form: "src/components/accounting/journal-form.tsx",
     list: "src/components/accounting/journal-list.tsx",

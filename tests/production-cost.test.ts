@@ -157,7 +157,7 @@ describe("posting books the cost; Pembayaran Biaya Produksi pays it", () => {
     assert.ok((await transitionCostBill(f.bill, "post", actor)).ok);
     const bill = (await getCostBill(f.bill))!;
     assert.equal(bill.status, "Posted");
-    const lines = await prisma.accJournalLine.findMany({ where: { journal_id: bill.journalId! }, orderBy: { sequence_no: "asc" } });
+    const lines = await prisma.accJournalLine.findMany({ where: { journal_id: bill.journal!.id }, orderBy: { sequence_no: "asc" } });
     assert.deepEqual(
       lines.map((l) => [l.account_id, l.debit_amount.toNumber(), l.kredit_amount.toNumber()]),
       [[f.labour, 600_000, 0], [f.power, 400_000, 0], [f.payable, 0, 1_000_000]]
